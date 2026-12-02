@@ -105,7 +105,7 @@ const TIMESTAMP_GETTERS: [&str; 10] = [
 const DURATION_GETTERS: [&str; 4] = ["getHours", "getMinutes", "getSeconds", "getMilliseconds"];
 
 /// Text's methods.
-const TEXT_METHODS: [&str; 4] = ["contains", "startsWith", "endsWith", "size"];
+const TEXT_METHODS: [&str; 5] = ["contains", "startsWith", "endsWith", "size", "trim"];
 
 /// The macros, which are written as methods of a list or map.
 const MACROS: [&str; 6] = ["all", "exists", "exists_one", "existsOne", "map", "filter"];
@@ -1173,7 +1173,7 @@ impl<'a> Checker<'a> {
         // Before its arguments: `items.exsts(x, …)` is about `exsts`, not `x`.
         let known = match name {
             "size" => sized(&target) || matches!(target, Ty::Dyn),
-            "contains" | "startsWith" | "endsWith" => target.textual(),
+            "trim" | "contains" | "startsWith" | "endsWith" => target.textual(),
             getter if TIMESTAMP_GETTERS.contains(&getter) => {
                 matches!(target, Ty::Timestamp | Ty::Dyn)
                     || (matches!(target, Ty::Duration) && DURATION_GETTERS.contains(&getter))
@@ -1200,6 +1200,8 @@ impl<'a> Checker<'a> {
                     Err(self.at(expr.id, arity(0)))
                 }
             }
+            ("trim", _) if args.is_empty() => Ok(Ty::Str(None)),
+            ("trim", _) => Err(self.at(expr.id, arity(0))),
             ("contains" | "startsWith" | "endsWith", t) if t.textual() => match args.as_slice() {
                 [arg] if arg.textual() => Ok(Ty::Bool),
                 [arg] => Err(self.at(

@@ -35,9 +35,12 @@ def procedures() -> dict[str, ReviewProcedure]:
 
 def starters() -> list[tuple[str, Starter]]:
     return [
-        (qualified, starter)
-        for name in sorted(d.name for d in PRODUCT_PLUGINS.values())
-        for qualified, starter in loaded(name).starters.items()
+        *core_plugin().starters.items(),
+        *(
+            (qualified, starter)
+            for name in sorted(d.name for d in PRODUCT_PLUGINS.values())
+            for qualified, starter in loaded(name).starters.items()
+        ),
     ]
 
 

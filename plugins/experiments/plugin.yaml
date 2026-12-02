@@ -1,8 +1,0 @@
-apiVersion: iki/v1
-kind: Plugin
-name: iki/experiments
-version: 0.6.0
-title: Historical experiment review
-description: The earlier review procedure for experiment records.
-iki: ">=0.1"
-license: Apache-2.0

@@ -567,3 +567,37 @@ def test_an_ordinary_state_declares_its_independence(tmp_path: Path) -> None:
 def test_an_ordinary_states_editors_name_their_window(tmp_path: Path) -> None:
     loose = LOT.replace("{ editors: { in: [quarantined, retest_due] } }", "editors")
     assert "editors-without-window" in codes(make(tmp_path, {"types/batch.yaml": loose}))
+
+
+def test_flow_guards_round_trip_in_order_and_only_apply_to_the_declared_flow() -> None:
+    from dataclasses import replace
+
+    from iki_spec.model import procedure_from_dict, procedure_to_dict
+
+    core = shipped_core()
+    procedure = core.procedures["iki/core.notebook_review@3"]
+    restored = procedure_from_dict(procedure_to_dict(procedure))
+    assert restored == procedure
+
+    regulated = procedures.compile_flow(restored, "regulated_qc", field="review", binding=BINDING)
+    assert list(regulated["submitted"].guards)[-3:] == [
+        "exact_citations",
+        "regulated_method",
+        "regulated_evidence",
+    ]
+    assert regulated["submitted"].returns is not None
+    assert regulated["reviewed"].returns is not None
+    research = procedures.compile_flow(restored, "research", field="review", binding=BINDING)
+    assert "exact_citations" in research["witnessed"].guards
+    assert "regulated_method" not in research["witnessed"].guards
+    assert "regulated_evidence" not in research["witnessed"].guards
+
+    review = core.types["iki/core.NotebookEntry"].review
+    assert review is not None
+    unfit = procedures.misfits(review, "Other record", restored, ["regulated_qc"], fields={})
+    assert any("needs the record fields" in reason for reason in unfit)
+
+    flow = restored.flows["regulated_qc"]
+    bad = replace(flow, guards=(replace(flow.guards[0], on=("witnessed",)),))
+    invalid = replace(restored, flows={**restored.flows, flow.name: bad})
+    assert any(p.code == "unknown-state" for p in procedures.check_procedure(invalid))

@@ -43,7 +43,7 @@ def world() -> World:
     return world
 
 
-def choose(world: World, flow: str, project: Project | None = None, *, version: int = 2) -> None:
+def choose(world: World, flow: str, project: Project | None = None, *, version: int = 3) -> None:
     choices.choose(
         world.users["admin"],
         project=project or world.project,
@@ -341,7 +341,7 @@ def test_submission_signs_the_checkpoint_and_credits_its_editor(world: World) ->
     ready(world, second_factor_provider())
     choose(world, "regulated_qc")
     author, reviewer = Api(world.browser("editor")), Api(world.browser("admin"))
-    entry = make(world, title="Draft for submission")
+    entry = make(world, title="Draft for submission", protocol_id="SOP-7", protocol_revision="2")
     url = draft_path(entry)
     before = response(author.get(url + "/draft"))
     saved = response(save(author, url, before, [prose("Submission content")]))
@@ -367,7 +367,7 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
     ready(world, second_factor_provider())
     choose(world, "regulated_qc")
     author = Api(world.browser("editor"))
-    entry = make(world, title="IL-6 ELISA, plate 3")
+    entry = make(world, title="IL-6 ELISA, plate 3", protocol_id="SOP-7", protocol_revision="2")
     url = draft_path(entry)
     first = response(author.get(url + "/draft"))
     assert first["correction"] is None
@@ -432,7 +432,13 @@ def test_qa_returns_reviewed_with_its_own_signature_and_a_fresh_review_cycle(wor
     choose(world, "regulated_qc")
     author = Api(world.browser("editor"))
     qa = Api(world.browser("viewer"))
-    entry = make(world, title="QA checks the assay")
+    entry = make(
+        world,
+        title="QA checks the assay",
+        protocol_id="SOP-7",
+        protocol_revision="2",
+        body=[prose("A positive control passed and the reading held.")],
+    )
     url = f"/entities/{entry['id']}"
     submitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
     assert submitted is not None
@@ -501,10 +507,36 @@ def test_qa_returns_reviewed_with_its_own_signature_and_a_fresh_review_cycle(wor
         begin(world, "viewer", entry["id"], "recorded", field="review", reason="Reopen release")
 
 
-def test_notebook_pinned_to_v1_keeps_its_signed_reversal(world: World) -> None:
+def test_notebook_pinned_to_v1_keeps_its_signed_reversal(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import Path
+
+    from iki_server.reviews import sync
+    from iki_spec.procedures import read_procedure
+    from iki_spec.yamlsource import read_documents
+
+    fixture = Path(__file__).parent / "data" / "notebook_review_v1.yaml"
+    documents, errors = read_documents(fixture, fixture.name)
+    assert not errors
+    older = read_procedure("iki/core", documents[0].data, fixture.name)
+    declared = sync.declared()
     ready(world, second_factor_provider())
-    choose(world, "regulated_qc", version=1)
-    entry = make(world, title="A record under the earlier procedure")
+    with monkeypatch.context() as old:
+        old.setattr(sync, "declared", lambda: {**declared, older.qualified_name: older})
+        sync.install_procedures()
+        choose(world, "regulated_qc", version=1)
+        entry = make(world, title="A record under the earlier procedure")
+
+    retired = Api(world.browser("editor")).post(
+        "/entities",
+        {
+            "type": notebooks.ENTRY,
+            "project": str(world.project.pk),
+            "values": {"title": "New record under a retired flow"},
+        },
+    )
+    assert "retired Regulated QC" in problem(retired, 409, "procedure_not_chosen")["detail"]
     choose(world, "regulated_qc")
     signed(world, "editor", entry["id"], "submitted", field="review")
     with pytest.raises(PermissionDenied, match="Notebook author"):
@@ -606,3 +638,146 @@ def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
     child = make(world, title="Plate reading", part_of=filed["id"])
     (row,) = viewer.every(url + "/children")
     assert (row["id"], row["review_label"]) == (child["id"], "Draft")
+
+
+@pytest.mark.parametrize(
+    ("fields", "refusal"),
+    [
+        ({"body": [prose("Recorded reading")]}, "no established method"),
+        (
+            {"body": [prose("  \t ")], "no_established_method_reason": "Method development"},
+            "write it in this entry",
+        ),
+        (
+            {"body": [section("Observations")], "protocol_id": "SOP-7", "protocol_revision": "2"},
+            "Record observations",
+        ),
+        (
+            {"body": [prose("Recorded reading")], "protocol_id": "SOP-7"},
+            "exact revision",
+        ),
+        (
+            {"eln_revision": "42", "protocol_id": "SOP-7", "protocol_revision": "2"},
+            "exact revision",
+        ),
+    ],
+)
+def test_regulated_qc_checks_method_and_evidence_on_plain_entries(
+    world: World, fields: dict[str, Any], refusal: str
+) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    entry = make(world, title="Plain notebook entry", **fields)
+    assert entry["values"]["entry_kind"] == "note"
+    with pytest.raises(Refused, match=refusal):
+        begin(world, "editor", entry["id"], "submitted", field="review")
+
+
+def test_research_witnesses_plain_entries_without_method_or_evidence(world: World) -> None:
+    choose(world, "research")
+    entry = make(world, title="Research notebook")
+    witnessed = signed(world, "admin", entry["id"], "witnessed", field="review").signature
+    assert witnessed and all(check.ok for check in signing.verify(witnessed))
+
+
+def test_regulated_qc_accepts_a_written_method_with_an_explanation(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    entry = make(
+        world,
+        title="Method development",
+        no_established_method_reason="This is a new instrument.",
+        body=[prose("Read each display setting and record its repeatability.")],
+    )
+    submitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert submitted is not None
+    assert all(check.ok for check in signing.verify(submitted))
+
+
+def test_regulated_qc_pins_new_evidence_after_a_return(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    author = Api(world.browser("editor"))
+    result = make(world, title="Measured value")
+    entry = make(
+        world,
+        title="Inspection",
+        protocol_id="SOP-7",
+        protocol_revision="2",
+        body=[{"kind": "record", "record_id": result["id"]}],
+    )
+    url = draft_path(entry)
+    original = checkpoint(author, url, response(author.get(url + "/draft")), "submit")
+    submitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert submitted is not None and original["body"][0]["record_revision"] == 1
+    signed(
+        world, "admin", entry["id"], "recorded", field="review", reason="Use the revised readings"
+    )
+    response(
+        author.patch(
+            f"/entities/{result['id']}", {"values": {"title": "Revised reading"}}, headers=seen(1)
+        )
+    )
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "editor", entry["id"], "submitted", field="review")
+    returned = response(author.get(url + "/draft"))
+    current = response(
+        author.post(
+            url + "/checkpoints",
+            {"edit": returned["edit"], "kind": "submit", "reason": "Reviewed revised readings"},
+            headers=seen(returned["revision"]),
+        )
+    )
+    assert current["body"][0]["record_revision"] == 2
+    again = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert again is not None
+    assert json.loads(submitted.content)["values"]["body"][0]["record_revision"] == 1
+    assert json.loads(again.content)["values"]["body"][0]["record_revision"] == 2
+    assert all(check.ok for signature in (submitted, again) for check in signing.verify(signature))
+
+
+def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World) -> None:
+    from test_notebook_protocols import (
+        APPROVER,
+        PUBLISHER,
+        approve,
+        draft,
+        family,
+        publish,
+        run_url,
+        start_with,
+        step,
+    )
+
+    from iki_server.entities import protocols
+
+    ready(world, second_factor_provider())
+    roles(world, editor=(AUTHOR,), admin=(REVIEWER, APPROVER, PUBLISHER), viewer=(QA,))
+    choose(world, "regulated_qc")
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name=protocols.VERSION,
+        procedure="iki/core.notebook_protocol_review@1",
+        flow="approval",
+        binding={"author": AUTHOR, "approver": APPROVER},
+    )
+    version = draft(world, family(world), "1", body=[step("Record the display", required=True)])
+    approve(world, version)
+    response(publish(world, version))
+    entry = response(start_with(world, version), 201)
+    author = Api(world.browser("editor"))
+    run = response(author.get(run_url(entry)))
+    (done,) = run["steps"]
+    response(
+        author.put(
+            f"{run_url(entry)}/steps/{done['block_id']}",
+            {"status": "done"},
+            headers=seen(run["revision"]),
+        )
+    )
+    signed_entry = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert signed_entry is not None
+    values = json.loads(signed_entry.content)["values"]
+    assert values["protocol_version"][0]["record_id"] == version
+    assert values["protocol_steps"][0]["status"] == "done"

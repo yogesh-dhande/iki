@@ -36,6 +36,12 @@ reviewed: it can't receive a request until it has.
 Projects choose how notebook entries, including experiments, are signed. Their
 review choices bind the author, reviewer and QA slots to the core notebook roles.
 
+```sh
+iki starter preview iki/core.notebook_review --version 1.0.0 \
+  --flow author_signed --project "$PROJECT" \
+  --role "iki/core.notebook_author=$AUTHOR"
+```
+
 A starter (`kind: Starter`) is named by its qualified name, and its flows are
 its procedure's. It binds each part of the procedure to a lab role, the shared
 `iki/lab_roles` one unless it says otherwise; `--slot` has another declared

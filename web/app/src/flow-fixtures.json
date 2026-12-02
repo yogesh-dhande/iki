@@ -2110,7 +2110,7 @@
         "on_send": false,
         "flows": [
           {
-            "procedure": "iki/core.notebook_review@1",
+            "procedure": "iki/core.notebook_review@3",
             "procedure_label": "Notebook entry review",
             "flow": "author_signed",
             "label": "Author sign-off",
@@ -2164,6 +2164,15 @@
                       "message": "Only whoever created this record, or edited it since it was Draft, can sign it.",
                       "standing": false,
                       "added_by": null
+                    },
+                    {
+                      "name": "exact_citations",
+                      "description": null,
+                      "check": "((record.eln_id == null && record.eln_url == null) == (record.eln_revision == null)) && ((record.protocol_id == null) == (record.protocol_revision == null))",
+                      "when": null,
+                      "message": "Give the exact revision and identifier of each outside notebook entry and protocol you cite.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -2188,7 +2197,7 @@
             }
           },
           {
-            "procedure": "iki/core.notebook_review@1",
+            "procedure": "iki/core.notebook_review@3",
             "procedure_label": "Notebook entry review",
             "flow": "research",
             "label": "Research",
@@ -2242,6 +2251,15 @@
                       "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Draft.",
                       "standing": false,
                       "added_by": null
+                    },
+                    {
+                      "name": "exact_citations",
+                      "description": null,
+                      "check": "((record.eln_id == null && record.eln_url == null) == (record.eln_revision == null)) && ((record.protocol_id == null) == (record.protocol_revision == null))",
+                      "when": null,
+                      "message": "Give the exact revision and identifier of each outside notebook entry and protocol you cite.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -2266,11 +2284,11 @@
             }
           },
           {
-            "procedure": "iki/core.notebook_review@1",
+            "procedure": "iki/core.notebook_review@3",
             "procedure_label": "Notebook entry review",
             "flow": "regulated_qc",
             "label": "Regulated QC",
-            "summary": "An author submits the entry, an independent reviewer reviews it, and QA releases it.",
+            "summary": "An author records the method and evidence before submitting. An independent reviewer reviews it, and QA releases it.",
             "starter": "iki/core.notebook_review",
             "suggested": false,
             "chosen": false,
@@ -2332,6 +2350,33 @@
                       "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
                       "when": null,
                       "message": "Only whoever created this record, or edited it since it was Draft, can sign it.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "exact_citations",
+                      "description": null,
+                      "check": "((record.eln_id == null && record.eln_url == null) == (record.eln_revision == null)) && ((record.protocol_id == null) == (record.protocol_revision == null))",
+                      "when": null,
+                      "message": "Give the exact revision and identifier of each outside notebook entry and protocol you cite.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "regulated_method",
+                      "description": null,
+                      "check": "size(record.protocol_version) > 0 || (record.protocol_id != null && record.protocol_revision != null) || (record.no_established_method_reason != null &&\n record.body.exists(block, block.kind in [\"checklist\", \"step\"] ||\n   (block.kind == \"prose\" && block.prose.exists(span, span.text.trim() != \"\")) ||\n   (block.kind == \"prompt\" && block.prompt_answer != null &&\n     block.prompt_answer.trim() != \"\")))",
+                      "when": null,
+                      "message": "Cite the protocol and revision, or say why there is no established method and write it in this entry.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "regulated_evidence",
+                      "description": null,
+                      "check": "record.eln_revision != null || (record.material_draws != null && size(record.material_draws) > 0) || record.protocol_steps.exists(step, step.status in [\"done\", \"done_with_deviation\"]) || record.body.exists(block,\n  block.kind in [\"image\", \"file\"] ||\n  (block.kind == \"record\" && (block.record_revision != null || block.run_snapshot != null)) ||\n  (block.kind == \"prose\" && block.prose.exists(span, span.text.trim() != \"\")) ||\n  (block.kind == \"checklist\" && block.steps.exists(item, item.checked)) ||\n  (block.kind == \"prompt\" && block.prompt_answer != null && block.prompt_answer.trim() != \"\") ||\n  (block.kind == \"table\" && size(block.table.rows) > 0))",
+                      "when": null,
+                      "message": "Record observations, completed work or captured results, or attach or pin evidence before submitting.",
                       "standing": false,
                       "added_by": null
                     }

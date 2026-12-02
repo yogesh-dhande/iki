@@ -2558,7 +2558,9 @@ class _Semantics:
             for t in [governed, *self.followers(governed)]:
                 spec = self.review_spec(t)
                 assert spec is not None  # noqa: S101 - governed and followers are reviewed
-                for problem in procedures.misfits(spec, t.label, procedure, flows):
+                for problem in procedures.misfits(
+                    spec, t.label, procedure, flows, fields=self.effective_of(t).fields
+                ):
                     self.add("procedure-misfit", problem, source, ("procedure",))
             used = {
                 slot

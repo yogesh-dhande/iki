@@ -41,7 +41,6 @@ def served() -> dict[str, Any]:
     from iki_server.api.entities import _flow_field
     from iki_spec import effective, procedures
     from iki_spec.builtin import core_plugin
-    from iki_spec.model import Starter, StarterSlot
     from iki_spec.validate import load_plugin
 
     types: list[dict[str, Any]] = []
@@ -51,29 +50,12 @@ def served() -> dict[str, Any]:
     for plugin, names in DRAWN.items():
         if plugin == "core":
             found_plugin = core
-            starters = [
-                Starter(
-                    plugin="iki/core",
-                    name="notebook_review",
-                    version="1.0.0",
-                    label="Notebook entry review",
-                    governs="iki/core.NotebookEntry",
-                    procedure="iki/core.notebook_review@1",
-                    flows=("author_signed", "research", "regulated_qc"),
-                    suggested="research",
-                    slots={
-                        role: StarterSlot(role=f"iki/core.notebook_{role}")
-                        for role in ("author", "reviewer", "qa")
-                    },
-                )
-            ]
         else:
             directory = PLUGINS / plugin
             loaded = load_plugin(directory, dependencies=list(FIRST_PARTY[directory]))
             assert loaded.problems == [], loaded.problems
             assert loaded.plugin is not None
             found_plugin = loaded.plugin
-            starters = list(found_plugin.starters.values())
         installed.update(found_plugin.procedures)
         for role in found_plugin.roles.values():
             roles[role.qualified_name] = role.label
@@ -107,7 +89,7 @@ def served() -> dict[str, Any]:
                         lineage.add(at)
                         at = known[at].extends
                 flows = []
-                for starter in starters:
+                for starter in found_plugin.starters.values():
                     if starter.governs not in lineage:
                         continue
                     procedure = installed[starter.procedure]

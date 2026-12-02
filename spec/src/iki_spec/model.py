@@ -843,6 +843,8 @@ class ReviewFlow:
     route: tuple[str, ...]
     #: The other moves it allows: into a state, from these states.
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Conditions set by this flow on its own destinations.
+    guards: tuple[TypeGuard, ...] = ()
 
     @property
     def open(self) -> str:
@@ -923,7 +925,7 @@ class ReviewNeeds:
 
 @dataclass(frozen=True)
 class TypeGuard:
-    """A reviewed type's own condition on some of its procedure's states (ADR 0301)."""
+    """A condition on selected destinations in a review procedure (ADR 0301)."""
 
     guard: Guard
     #: State names, ``signed`` or ``final``.
@@ -3042,6 +3044,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (
                 isinstance(value, ReviewState | State) and f.name == "returns" and not value.returns
             )
+            and not (isinstance(value, ReviewFlow) and f.name == "guards" and not value.guards)
             and not (isinstance(value, Field) and f.name == "procedure" and not value.procedure)
             and not (isinstance(value, Field) and f.name == "group" and value.group is None)
             and not (isinstance(value, Field) and f.name == "made_by" and value.made_by is None)
@@ -3291,6 +3294,13 @@ def _procedure(data: dict[str, Any]) -> ReviewProcedure:
                         **v,
                         "route": tuple(v["route"]),
                         "moves": {s: tuple(f) for s, f in (v.get("moves") or {}).items()},
+                        "guards": tuple(
+                            TypeGuard(
+                                guard=_guards({g["guard"]["name"]: g["guard"]})[g["guard"]["name"]],
+                                on=tuple(g["on"]),
+                            )
+                            for g in v.get("guards", ())
+                        ),
                     }
                 )
                 for k, v in data["flows"].items()

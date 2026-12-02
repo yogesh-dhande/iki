@@ -584,7 +584,7 @@ def notebook(
             w.users["admin"],
             project=w.project,
             type_name=notebooks.ENTRY,
-            procedure="iki/core.notebook_review@1",
+            procedure="iki/core.notebook_review@3",
             flow="author_signed",
             binding={
                 "author": "iki/core.notebook_author",
@@ -620,6 +620,10 @@ def notebook(
         return f"/notebook-entries/{made.pk}{suffix}{query}", payload, {"If-Match": '"1"'}
 
     return build
+
+
+def notebook_mentions(w: World) -> tuple[Any, ...]:
+    return f"/notebook-references/{_entity(w).pk}/mentioned-in", None
 
 
 def capture_request(operation: str) -> Build:
@@ -2809,6 +2813,8 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(200, org_admin=403),
     ),
     # Project notebook drafts and edit snapshots are private to the owning project.
+    ("GET", "/notebook-entries/{ref}/references", notebook("/references"), readers(200)),
+    ("GET", "/notebook-references/{record_id}/mentioned-in", notebook_mentions, readers(200)),
     ("GET", "/notebook-entries/{ref}/draft", notebook("/draft"), readers(200)),
     (
         "PUT",

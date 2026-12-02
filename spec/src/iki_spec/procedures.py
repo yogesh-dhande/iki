@@ -33,6 +33,7 @@ from iki_spec.model import (
     Signature,
     Slot,
     State,
+    TypeGuard,
 )
 
 __all__ = [
@@ -94,6 +95,13 @@ def read_procedure(plugin: str, data: Mapping[str, Any], file: str | None) -> Re
                 summary=str(f.get("summary") or ""),
                 route=tuple(f.get("route") or ()),
                 moves={k: tuple(v) for k, v in (f.get("moves") or {}).items()},
+                guards=tuple(
+                    TypeGuard(
+                        replace(Guard.from_manifest(g["name"], g), reads=tuple(g["reads"])),
+                        tuple(g["on"]),
+                    )
+                    for g in f.get("guards", ())
+                ),
             )
             for n, f in flows.items()
             if isinstance(f, dict)
@@ -321,6 +329,18 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
                         "moves",
                         target,
                     )
+        names: set[str] = set()
+        for i, extra in enumerate(flow.guards):
+            guard = extra.guard.name
+            where = (*at, "guards", i)
+            if guard in COMPILED_GUARDS or guard in names:
+                add(
+                    "flow-guard-name", f"`{guard}` is already a guard of this flow.", *where, "name"
+                )
+            names.add(guard)
+            for target in extra.on:
+                if target not in flow.states:
+                    add("unknown-state", f"`{target}` isn't in `{name}`.", *where, "on")
         for s in flow.states:
             in_a_flow.add(s)
             found = procedure.states.get(s)
@@ -388,7 +408,12 @@ def _return_problem(
 
 
 def misfits(
-    review: ReviewSpec, type_label: str, procedure: ReviewProcedure, flows: Iterable[str]
+    review: ReviewSpec,
+    type_label: str,
+    procedure: ReviewProcedure,
+    flows: Iterable[str],
+    *,
+    fields: Mapping[str, Field] | None = None,
 ) -> list[str]:
     """Why ``procedure``'s ``flows`` can't review the type, one sentence each; empty if
     they fit what it needs (ADR 0301)."""
@@ -417,6 +442,11 @@ def misfits(
         route = _route(flow, review)
         if review.opens:
             continue
+        for extra in flow.guards:
+            if extra.guard.name in review.guards:
+                no(f"its flow `{flow_name}` already declares the guard `{extra.guard.name}`.")
+            if fields is not None and (problem := _guard_misfit(extra.guard, type_label, fields)):
+                no(f"its flow `{flow_name}` has a guard that {problem}")
         if route[0] != needs.open:
             no(
                 f"its flow `{flow_name}` starts in `{route[0]}`, and {type_label}'s actions "
@@ -452,6 +482,25 @@ def misfits(
                 else:
                     no(f"{ending}.")
     return out
+
+
+def _guard_misfit(guard: Guard, label: str, fields: Mapping[str, Field]) -> str | None:
+    from iki_spec import rules, wasm
+
+    named = {n: fields[n] for n in guard.reads if n in fields and not fields[n].removed}
+    if missing := sorted(set(guard.reads) - named.keys()):
+        return f"needs the record fields {', '.join(f'`{name}`' for name in missing)}."
+    variables = rules.rule_variables(rules.record_schema(label, named, None))
+    try:
+        checks = rules.type_check(
+            variables, [(guard.check, rules.CONDITION), (guard.message, rules.MESSAGE)]
+        )
+    except wasm.UnavailableError:
+        return "can't be checked without iki-wasm."
+    for checked in checks:
+        if checked.error:
+            return f"can't read `{guard.name}`: {checked.error}"
+    return None
 
 
 def route(flow: ReviewFlow, review: ReviewSpec | None) -> tuple[str, ...]:
@@ -522,7 +571,7 @@ def compile_flow(
     """The states a record pinned to ``flow_name`` moves through, in the procedure's order,
     as the state field ``field`` of its type: who sets each (``binding`` from slot to lab
     role), its lock, reason and signature, and its guards: the route, ``maker`` and
-    ``independent_of`` compiled, then the type's own (ADR 0301)."""
+    ``independent_of`` compiled, then the type's and the flow's own (ADR 0301)."""
     flow = procedure.flows[flow_name]
     names = _flow_states(flow, review)
     labels = {s: procedure.states[s].label for s in names}
@@ -566,6 +615,7 @@ def compile_flow(
                     or ("final" in on and name == final and name != flow.open)
                 ):
                     guards[gname] = extra.guard
+        guards.update({extra.guard.name: extra.guard for extra in flow.guards if name in extra.on})
         out[name] = State(
             name=name,
             label=st.label,

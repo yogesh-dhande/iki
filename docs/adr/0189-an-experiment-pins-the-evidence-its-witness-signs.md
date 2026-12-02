@@ -85,3 +85,10 @@ the resulting typed records. Material draws write the source movement and the
 receipt on the notebook entry in the same transaction. A signature covers the
 checkpointed document, the citations and the draw ledger. The notebook review
 roles staff the project's chosen review procedure.
+
+Notebook review version 3 keeps the signed correction returns from version 2.
+Regulated QC requires a native or outside method, or a written method and the
+reason no established method exists. It also requires recorded or pinned
+evidence before the author signs the submission. Research can witness a
+notebook entry without those prerequisites. An outside citation includes its
+identifier and exact revision in every flow.

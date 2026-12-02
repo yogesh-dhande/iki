@@ -107,7 +107,7 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
         ProjectMembership.objects.create(project=project, user=lead, role=ProjectRole.ADMIN)
         choices.choose(
             lead, project=project, type_name="iki/core.NotebookEntry",
-            procedure="iki/core.notebook_review@1", flow="research",
+            procedure="iki/core.notebook_review@3", flow="research",
             binding={
                 "author": "iki/core.notebook_author",
                 "reviewer": "iki/core.notebook_reviewer",
