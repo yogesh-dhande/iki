@@ -97,7 +97,7 @@ def exercise() -> None:
         {"name": "Synthetic result", "sequence": "GSAG"},
     ).entity
     result = cast("Entity", made_result)
-    attachment = fixture_file(world, "text/plain", "a")
+    attachment = fixture_file(world, "text/csv", "a")
     made_lot = services.create(
         editor,
         "iki/lots.GenericLot",

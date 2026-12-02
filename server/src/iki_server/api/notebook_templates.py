@@ -204,8 +204,10 @@ def create_notebook_template(
     user = caller(request)
     owner = project(user, payload.project, Action.PROJECT_EDIT)
     values = payload.model_dump(mode="json", exclude={"project"}, exclude_none=True)
-    if payload.body is None and payload.entry_kind == "experiment":
-        values["body"] = notebook_templates.experiment_body()
+    if payload.body is None:
+        values["body"] = (
+            notebook_templates.experiment_body() if payload.entry_kind == "experiment" else []
+        )
     with _change_errors():
         saved = services.create(user, notebook_templates.TYPE, owner, values)
     template = NotebookTemplate.objects.get(pk=saved.entity.pk)
