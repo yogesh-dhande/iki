@@ -35,7 +35,6 @@ if TYPE_CHECKING:
 
     from iki.file_types import FileFilters, FileSort, FileWithUses
     from iki.schema import (
-        AcquisitionOut,
         ActionOut,
         AliquotsOut,
         AmountMovedOut,
@@ -45,9 +44,17 @@ if TYPE_CHECKING:
         AttemptLogOut,
         BackupHealthOut,
         BudgetOut,
-        CollectedOut,
+        CollectedFileOut,
+        CollectionAcquisitionOut,
+        CollectionFlagOut,
         CollectionLinkOut,
+        CollectionLinkTarget,
+        CollectionPreviewEntryOut,
+        CollectionPreviewPage,
+        CollectionRuleConfig,
+        CollectionRuleControl,
         CollectionRuleOut,
+        CollectionRuleVersionOut,
         ContentUrlOut,
         CostSummaryOut,
         CreatedOut,
@@ -59,13 +66,11 @@ if TYPE_CHECKING:
         FileCountOut,
         FileOut,
         FileRowOut,
-        FlagOut,
         GraphOut,
         IkiIdConfirmationIn,
         InspectionOut,
         InspectionPickIn,
         IntakeOut,
-        LinkTarget,
         MakingOut,
         MeOut,
         MovementOut,
@@ -98,8 +103,6 @@ if TYPE_CHECKING:
         NotebookTemplateSummary,
         NotificationOut,
         OriginOut,
-        PreviewEntryOut,
-        PreviewPage,
         PreviewRowOut,
         ProjectOut,
         ProjectRef,
@@ -116,9 +119,6 @@ if TYPE_CHECKING:
         ReviewAssignmentsOut,
         RevisionDetailOut,
         RevisionOut,
-        RuleConfig,
-        RuleControl,
-        RuleVersionOut,
         RunArtifactOut,
         RunAttemptOut,
         RunOut,
@@ -2383,7 +2383,7 @@ class Files(_Part):
         return cast("CollectionRuleOut", self._client.request("GET", path))
 
     def create_collection_rule(
-        self, project: str | Mapping[str, Any], config: RuleConfig
+        self, project: str | Mapping[str, Any], config: CollectionRuleConfig
     ) -> CollectionRuleOut:
         """Create an instrument rule as a project Admin."""
         return cast(
@@ -2396,7 +2396,7 @@ class Files(_Part):
         project: str | Mapping[str, Any],
         rule_id: str,
         version: int,
-        config: RuleConfig,
+        config: CollectionRuleConfig,
     ) -> CollectionRuleOut:
         """Publish a new edition if ``version`` is current. Set enabled=False to stop the rule."""
         path = self._collection_rules_path(project) + _path("/{r}", r=rule_id)
@@ -2411,7 +2411,7 @@ class Files(_Part):
         rule_id: str,
         *,
         limit: int = DEFAULT_LIMIT,
-    ) -> Results[RuleVersionOut]:
+    ) -> Results[CollectionRuleVersionOut]:
         """List a rule's immutable editions and who configured them."""
         path = self._collection_rules_path(project) + _path("/{r}/versions", r=rule_id)
         return _pages(self._client, path, limit=limit)
@@ -2424,7 +2424,7 @@ class Files(_Part):
         unmatched: bool = False,
         acquisition: str | None = None,
         limit: int = DEFAULT_LIMIT,
-    ) -> Results[CollectedOut]:
+    ) -> Results[CollectedFileOut]:
         """List collected evidence, optionally only files that still need a link."""
         path = self._collection_rules_path(project) + _path("/{r}/files", r=rule_id)
         return _pages(
@@ -2437,23 +2437,23 @@ class Files(_Part):
         rule_id: str,
         *,
         limit: int = DEFAULT_LIMIT,
-    ) -> Results[FlagOut]:
+    ) -> Results[CollectionFlagOut]:
         """Read a rule's source changes and disappearances with their checksums."""
         path = self._collection_rules_path(project) + _path("/{r}/flags", r=rule_id)
         return _pages(self._client, path, limit=limit)
 
-    def file_collection(self, project: str | Mapping[str, Any], file_id: str) -> CollectedOut:
+    def file_collection(self, project: str | Mapping[str, Any], file_id: str) -> CollectedFileOut:
         """Read the worker, source, rule edition and link for a collected file."""
         path = _path(
             "/projects/{p}/files/{f}/collection", p=self._client._project_id(project), f=file_id
         )
-        return cast("CollectedOut", self._client.request("GET", path))
+        return cast("CollectedFileOut", self._client.request("GET", path))
 
     def link_collected_file(
         self,
         project: str | Mapping[str, Any],
         collection_id: str,
-        target: LinkTarget,
+        target: CollectionLinkTarget,
     ) -> CollectionLinkOut:
         """Link an unmatched collection to an existing record or run in this project."""
         path = _path(
@@ -2467,7 +2467,7 @@ class Files(_Part):
         self,
         project: str | Mapping[str, Any],
         rule_id: str,
-        control: RuleControl,
+        control: CollectionRuleControl,
     ) -> CollectionRuleOut:
         """Approve, preview, start or stop a collection rule edition."""
         path = self._collection_rules_path(project) + _path("/{r}/control", r=rule_id)
@@ -2479,7 +2479,7 @@ class Files(_Part):
         rule_id: str,
         *,
         limit: int = DEFAULT_LIMIT,
-    ) -> Results[PreviewEntryOut]:
+    ) -> Results[CollectionPreviewEntryOut]:
         """List an inventory's candidate files, prospective acquisitions and target links."""
         path = self._collection_rules_path(project) + _path("/{r}/preview", r=rule_id)
         return _pages(self._client, path, limit=limit)
@@ -2491,11 +2491,11 @@ class Files(_Part):
         *,
         limit: int = DEFAULT_LIMIT,
         cursor: str | None = None,
-    ) -> PreviewPage:
+    ) -> CollectionPreviewPage:
         """Read one dry-run page with its effective date and file counts."""
         path = self._collection_rules_path(project) + _path("/{r}/preview", r=rule_id)
         return cast(
-            "PreviewPage",
+            "CollectionPreviewPage",
             self._client.request("GET", path, params={"limit": limit, "cursor": cursor}),
         )
 
@@ -2505,7 +2505,7 @@ class Files(_Part):
         rule_id: str,
         *,
         limit: int = DEFAULT_LIMIT,
-    ) -> Results[AcquisitionOut]:
+    ) -> Results[CollectionAcquisitionOut]:
         """List the instrument acquisitions the rule grouped."""
         path = self._collection_rules_path(project) + _path("/{r}/acquisitions", r=rule_id)
         return _pages(self._client, path, limit=limit)

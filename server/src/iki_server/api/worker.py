@@ -45,14 +45,14 @@ from iki_server.files import instrument_collection as collection
 from iki_server.files import scan_state, storage
 from iki_server.files import services as files
 from iki_server.files.collection_config import (
+    CollectionHealthIn,
+    CollectionObservation,
     CollectionPartsIn,
-    HealthIn,
-    Observation,
-    PreviewIn,
-    TrackedSourcePage,
-    TransferIn,
-    TransferOut,
-    WorkerRule,
+    CollectionPreviewIn,
+    CollectionTrackedSourcePage,
+    CollectionTransferIn,
+    CollectionTransferOut,
+    CollectionWorkerRule,
 )
 from iki_server.files.models import Upload, UploadState
 from iki_server.org.services import Refused
@@ -310,7 +310,7 @@ def register(request: HttpRequest, payload: RegisterIn) -> Any:  # noqa: ANN401
     if payload.collection_only != (isinstance(auth, RegistrationToken) and auth.collection_only):
         raise Problem(403, "This registration token is for a different worker capability.")
     if payload.collection_only and payload.plugins:
-        raise Problem(422, "A collection worker cannot register compute plugins.")
+        raise Refused("A collection worker cannot register compute plugins.", field="plugins")
     if isinstance(auth, Launch):
         template = catalog.compute().templates.get(auth.template)
         if template is None:
@@ -1226,18 +1226,24 @@ class CollectionPartOut(Schema):
     url: str
 
 
-@api.get("/collection/rules", response=list[WorkerRule], auth=collection_auth)
+@api.get("/collection/rules", response=list[CollectionWorkerRule], auth=collection_auth)
 def collection_rules(request: HttpRequest) -> list[dict[str, Any]]:
     return collection.assigned(_worker(request))
 
 
 @api.post("/collection/rules/{rule_id}/health", response={204: None}, auth=collection_auth)
-def collection_health(request: HttpRequest, rule_id: UUID, payload: HealthIn) -> Status[None]:
+def collection_health(
+    request: HttpRequest, rule_id: UUID, payload: CollectionHealthIn
+) -> Status[None]:
     collection.heartbeat(_worker(request), rule_id, payload)
     return Status(204, None)
 
 
-@api.get("/collection/rules/{rule_id}/sources", response=TrackedSourcePage, auth=collection_auth)
+@api.get(
+    "/collection/rules/{rule_id}/sources",
+    response=CollectionTrackedSourcePage,
+    auth=collection_auth,
+)
 def collection_sources(
     request: HttpRequest,
     rule_id: UUID,
@@ -1247,8 +1253,12 @@ def collection_sources(
     return page(collection.tracked(_worker(request), rule_id, version), params)
 
 
-@api.post("/collection/rules/{rule_id}/observe", response=TransferOut, auth=collection_auth)
-def collection_observe(request: HttpRequest, rule_id: UUID, payload: Observation) -> dict[str, Any]:
+@api.post(
+    "/collection/rules/{rule_id}/observe", response=CollectionTransferOut, auth=collection_auth
+)
+def collection_observe(
+    request: HttpRequest, rule_id: UUID, payload: CollectionObservation
+) -> dict[str, Any]:
     return collection.observe(_worker(request), rule_id, payload)
 
 
@@ -1271,14 +1281,14 @@ def collection_parts(
 
 @api.post(
     "/collection/rules/{rule_id}/files/{item_id}/complete",
-    response=TransferOut,
+    response=CollectionTransferOut,
     auth=collection_auth,
 )
 def collection_complete(
     request: HttpRequest,
     rule_id: UUID,
     item_id: UUID,
-    payload: TransferIn,
+    payload: CollectionTransferIn,
 ) -> dict[str, Any]:
     item = collection.uploading(_worker(request), rule_id, item_id, payload.version)
     if item.upload is not None:
@@ -1288,6 +1298,8 @@ def collection_complete(
 
 
 @api.post("/collection/rules/{rule_id}/preview", response={204: None}, auth=collection_auth)
-def collection_preview(request: HttpRequest, rule_id: UUID, payload: PreviewIn) -> Status[None]:
+def collection_preview(
+    request: HttpRequest, rule_id: UUID, payload: CollectionPreviewIn
+) -> Status[None]:
     collection.preview_report(_worker(request), rule_id, payload)
     return Status(204, None)

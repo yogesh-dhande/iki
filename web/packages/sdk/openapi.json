@@ -77,37 +77,6 @@
         "title": "AcquiredOut",
         "type": "object"
       },
-      "AcquisitionOut": {
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "rule_id": {
-            "format": "uuid",
-            "title": "Rule Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "rule_id",
-          "key",
-          "created_at"
-        ],
-        "title": "AcquisitionOut",
-        "type": "object"
-      },
       "ActionApiOut": {
         "properties": {
           "api": {
@@ -3851,50 +3820,7 @@
         ],
         "type": "object"
       },
-      "CollectedFilters": {
-        "properties": {
-          "acquisition": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acquisition"
-          },
-          "cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "From the previous page's next_cursor.",
-            "title": "Cursor"
-          },
-          "limit": {
-            "default": 50,
-            "description": "Items per page.",
-            "maximum": 100,
-            "minimum": 1,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "unmatched": {
-            "default": false,
-            "title": "Unmatched",
-            "type": "boolean"
-          }
-        },
-        "title": "CollectedFilters",
-        "type": "object"
-      },
-      "CollectedOut": {
+      "CollectedFileOut": {
         "properties": {
           "acquisition_id": {
             "anyOf": [
@@ -4047,7 +3973,184 @@
           "original_id",
           "link"
         ],
-        "title": "CollectedOut",
+        "title": "CollectedFileOut",
+        "type": "object"
+      },
+      "CollectedFilters": {
+        "properties": {
+          "acquisition": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "unmatched": {
+            "default": false,
+            "title": "Unmatched",
+            "type": "boolean"
+          }
+        },
+        "title": "CollectedFilters",
+        "type": "object"
+      },
+      "CollectionAcquisitionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "rule_id": {
+            "format": "uuid",
+            "title": "Rule Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "key",
+          "created_at"
+        ],
+        "title": "CollectionAcquisitionOut",
+        "type": "object"
+      },
+      "CollectionFlagOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "changed",
+              "missing"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "observed_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Sha256"
+          },
+          "previous_sha256": {
+            "title": "Previous Sha256",
+            "type": "string"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "rule_version": {
+            "title": "Rule Version",
+            "type": "integer"
+          },
+          "worker_id": {
+            "format": "uuid",
+            "title": "Worker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "relative_path",
+          "folder",
+          "rule_version",
+          "worker_id",
+          "kind",
+          "previous_sha256",
+          "observed_sha256",
+          "observed_at",
+          "created_at"
+        ],
+        "title": "CollectionFlagOut",
+        "type": "object"
+      },
+      "CollectionGrouping": {
+        "properties": {
+          "by": {
+            "enum": [
+              "folder",
+              "prefix"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "separator": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Separator"
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "title": "CollectionGrouping",
         "type": "object"
       },
       "CollectionIn": {
@@ -4144,6 +4247,427 @@
         "title": "CollectionLinkOut",
         "type": "object"
       },
+      "CollectionLinkRule": {
+        "properties": {
+          "content_field": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sample_id",
+                  "plate_id",
+                  "run_name"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Field"
+          },
+          "entity_type": {
+            "anyOf": [
+              {
+                "maxLength": 112,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Type"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "from_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "name",
+                  "folder"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Path"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern"
+          }
+        },
+        "title": "CollectionLinkRule",
+        "type": "object"
+      },
+      "CollectionLinkTarget": {
+        "properties": {
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "title": "CollectionLinkTarget",
+        "type": "object"
+      },
+      "CollectionPreviewEntryOut": {
+        "properties": {
+          "acquisition": {
+            "title": "Acquisition",
+            "type": "string"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "modified_at": {
+            "format": "date-time",
+            "title": "Modified At",
+            "type": "string"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "relative_path",
+          "size",
+          "complete",
+          "modified_at",
+          "acquisition",
+          "entity_id",
+          "run_id"
+        ],
+        "title": "CollectionPreviewEntryOut",
+        "type": "object"
+      },
+      "CollectionPreviewPage": {
+        "properties": {
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionPreviewEntryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "on_or_after": {
+            "title": "On Or After",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "before",
+          "on_or_after",
+          "effective_from",
+          "completed_at"
+        ],
+        "title": "CollectionPreviewPage",
+        "type": "object"
+      },
+      "CollectionRuleConfig": {
+        "properties": {
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "const": "all",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.",
+            "title": "Effective From"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "exclude": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "folder": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Folder",
+            "type": "string"
+          },
+          "grouping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionGrouping"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Include",
+            "type": "array"
+          },
+          "instrument": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Instrument",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9]([a-z0-9._-]{0,48}[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "linking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionLinkRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "marker_suffix": {
+            "anyOf": [
+              {
+                "pattern": "^\\.[a-zA-Z0-9_.-]{1,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker Suffix"
+          },
+          "mode": {
+            "default": "upload",
+            "enum": [
+              "upload",
+              "in_place"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "object_prefix": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Prefix"
+          },
+          "quiet_seconds": {
+            "default": 3600,
+            "maximum": 2592000,
+            "minimum": 60,
+            "title": "Quiet Seconds",
+            "type": "integer"
+          },
+          "stable_seconds": {
+            "default": 10,
+            "maximum": 3600,
+            "minimum": 1,
+            "title": "Stable Seconds",
+            "type": "integer"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          }
+        },
+        "required": [
+          "instrument",
+          "folder"
+        ],
+        "title": "CollectionRuleConfig",
+        "type": "object"
+      },
+      "CollectionRuleControl": {
+        "properties": {
+          "change": {
+            "enum": [
+              "approve",
+              "preview",
+              "start",
+              "stop"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "change"
+        ],
+        "title": "CollectionRuleControl",
+        "type": "object"
+      },
       "CollectionRuleOut": {
         "properties": {
           "approved_at": {
@@ -4163,7 +4687,7 @@
             "type": "integer"
           },
           "config": {
-            "$ref": "#/components/schemas/RuleConfig"
+            "$ref": "#/components/schemas/CollectionRuleConfig"
           },
           "effective_from": {
             "anyOf": [
@@ -4289,6 +4813,54 @@
           "status"
         ],
         "title": "CollectionRuleOut",
+        "type": "object"
+      },
+      "CollectionRuleUpdate": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/CollectionRuleConfig"
+          },
+          "version": {
+            "description": "The current rule version, to check for concurrent edits.",
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "config"
+        ],
+        "title": "CollectionRuleUpdate",
+        "type": "object"
+      },
+      "CollectionRuleVersionOut": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/CollectionRuleConfig"
+          },
+          "configured_by_id": {
+            "format": "uuid",
+            "title": "Configured By Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "configured_by_id",
+          "created_at",
+          "config"
+        ],
+        "title": "CollectionRuleVersionOut",
         "type": "object"
       },
       "CollectionSearch": {
@@ -10872,79 +11444,6 @@
         "title": "FiringOut",
         "type": "object"
       },
-      "FlagOut": {
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "folder": {
-            "title": "Folder",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "changed",
-              "missing"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "observed_at": {
-            "format": "date-time",
-            "title": "Observed At",
-            "type": "string"
-          },
-          "observed_sha256": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed Sha256"
-          },
-          "previous_sha256": {
-            "title": "Previous Sha256",
-            "type": "string"
-          },
-          "relative_path": {
-            "title": "Relative Path",
-            "type": "string"
-          },
-          "rule_version": {
-            "title": "Rule Version",
-            "type": "integer"
-          },
-          "worker_id": {
-            "format": "uuid",
-            "title": "Worker Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "relative_path",
-          "folder",
-          "rule_version",
-          "worker_id",
-          "kind",
-          "previous_sha256",
-          "observed_sha256",
-          "observed_at",
-          "created_at"
-        ],
-        "title": "FlagOut",
-        "type": "object"
-      },
       "FlowFieldOut": {
         "properties": {
           "initial": {
@@ -12225,36 +12724,6 @@
           "run"
         ],
         "title": "GraphRunOut",
-        "type": "object"
-      },
-      "Grouping": {
-        "properties": {
-          "by": {
-            "enum": [
-              "folder",
-              "prefix"
-            ],
-            "title": "By",
-            "type": "string"
-          },
-          "separator": {
-            "anyOf": [
-              {
-                "maxLength": 16,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Separator"
-          }
-        },
-        "required": [
-          "by"
-        ],
-        "title": "Grouping",
         "type": "object"
       },
       "GuardOut": {
@@ -16060,110 +16529,6 @@
           "field"
         ],
         "title": "LineageReferenceOut",
-        "type": "object"
-      },
-      "LinkTarget": {
-        "properties": {
-          "entity_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entity Id"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          }
-        },
-        "title": "LinkTarget",
-        "type": "object"
-      },
-      "Linking": {
-        "properties": {
-          "content_field": {
-            "anyOf": [
-              {
-                "enum": [
-                  "sample_id",
-                  "plate_id",
-                  "run_name"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content Field"
-          },
-          "entity_type": {
-            "anyOf": [
-              {
-                "maxLength": 112,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entity Type"
-          },
-          "field": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z][a-z0-9_]{0,62}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Field"
-          },
-          "from_path": {
-            "anyOf": [
-              {
-                "enum": [
-                  "name",
-                  "folder"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Path"
-          },
-          "pattern": {
-            "anyOf": [
-              {
-                "maxLength": 256,
-                "minLength": 4,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pattern"
-          }
-        },
-        "title": "Linking",
         "type": "object"
       },
       "ListCan": {
@@ -22788,35 +23153,6 @@
         "title": "PageParams",
         "type": "object"
       },
-      "Page_AcquisitionOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AcquisitionOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pass as cursor for the next page; null at the end.",
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "title": "Page[AcquisitionOut]",
-        "type": "object"
-      },
       "Page_ActionOut_": {
         "properties": {
           "items": {
@@ -23049,11 +23385,11 @@
         "title": "Page[CheckedOutOut]",
         "type": "object"
       },
-      "Page_CollectedOut_": {
+      "Page_CollectedFileOut_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/CollectedOut"
+              "$ref": "#/components/schemas/CollectedFileOut"
             },
             "title": "Items",
             "type": "array"
@@ -23075,7 +23411,65 @@
           "items",
           "next_cursor"
         ],
-        "title": "Page[CollectedOut]",
+        "title": "Page[CollectedFileOut]",
+        "type": "object"
+      },
+      "Page_CollectionAcquisitionOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionAcquisitionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[CollectionAcquisitionOut]",
+        "type": "object"
+      },
+      "Page_CollectionFlagOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionFlagOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[CollectionFlagOut]",
         "type": "object"
       },
       "Page_CollectionRuleOut_": {
@@ -23105,6 +23499,35 @@
           "next_cursor"
         ],
         "title": "Page[CollectionRuleOut]",
+        "type": "object"
+      },
+      "Page_CollectionRuleVersionOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionRuleVersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[CollectionRuleVersionOut]",
         "type": "object"
       },
       "Page_ComponentOut_": {
@@ -23453,35 +23876,6 @@
           "next_cursor"
         ],
         "title": "Page[FiringOut]",
-        "type": "object"
-      },
-      "Page_FlagOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/FlagOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pass as cursor for the next page; null at the end.",
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "title": "Page[FlagOut]",
         "type": "object"
       },
       "Page_FolderFound_": {
@@ -24968,35 +25362,6 @@
           "next_cursor"
         ],
         "title": "Page[RevisionOut]",
-        "type": "object"
-      },
-      "Page_RuleVersionOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/RuleVersionOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pass as cursor for the next page; null at the end.",
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "title": "Page[RuleVersionOut]",
         "type": "object"
       },
       "Page_RunArtifactOut_": {
@@ -28001,137 +28366,6 @@
           "project_webhooks"
         ],
         "title": "PolicyOut",
-        "type": "object"
-      },
-      "PreviewEntryOut": {
-        "properties": {
-          "acquisition": {
-            "title": "Acquisition",
-            "type": "string"
-          },
-          "complete": {
-            "title": "Complete",
-            "type": "boolean"
-          },
-          "entity_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entity Id"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "modified_at": {
-            "format": "date-time",
-            "title": "Modified At",
-            "type": "string"
-          },
-          "relative_path": {
-            "title": "Relative Path",
-            "type": "string"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "size": {
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "relative_path",
-          "size",
-          "complete",
-          "modified_at",
-          "acquisition",
-          "entity_id",
-          "run_id"
-        ],
-        "title": "PreviewEntryOut",
-        "type": "object"
-      },
-      "PreviewPage": {
-        "properties": {
-          "before": {
-            "title": "Before",
-            "type": "integer"
-          },
-          "completed_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed At"
-          },
-          "effective_from": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective From"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/PreviewEntryOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pass as cursor for the next page; null at the end.",
-            "title": "Next Cursor"
-          },
-          "on_or_after": {
-            "title": "On Or After",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "before",
-          "on_or_after",
-          "effective_from",
-          "completed_at"
-        ],
-        "title": "PreviewPage",
         "type": "object"
       },
       "PreviewRowOut": {
@@ -36539,192 +36773,6 @@
         "title": "RowRoleOut",
         "type": "object"
       },
-      "RuleConfig": {
-        "properties": {
-          "effective_from": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "const": "all",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.",
-            "title": "Effective From"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "exclude": {
-            "items": {
-              "maxLength": 256,
-              "minLength": 1,
-              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
-              "type": "string"
-            },
-            "maxItems": 30,
-            "title": "Exclude",
-            "type": "array"
-          },
-          "folder": {
-            "maxLength": 4096,
-            "minLength": 1,
-            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-            "title": "Folder",
-            "type": "string"
-          },
-          "grouping": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Grouping"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "include": {
-            "items": {
-              "maxLength": 256,
-              "minLength": 1,
-              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
-              "type": "string"
-            },
-            "maxItems": 30,
-            "minItems": 1,
-            "title": "Include",
-            "type": "array"
-          },
-          "instrument": {
-            "maxLength": 160,
-            "minLength": 1,
-            "title": "Instrument",
-            "type": "string"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z0-9]([a-z0-9._-]{0,48}[a-z0-9])?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "linking": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Linking"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "marker_suffix": {
-            "anyOf": [
-              {
-                "pattern": "^\\.[a-zA-Z0-9_.-]{1,32}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Marker Suffix"
-          },
-          "mode": {
-            "default": "upload",
-            "enum": [
-              "upload",
-              "in_place"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "object_prefix": {
-            "anyOf": [
-              {
-                "maxLength": 4096,
-                "minLength": 1,
-                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Object Prefix"
-          },
-          "quiet_seconds": {
-            "default": 3600,
-            "maximum": 2592000,
-            "minimum": 60,
-            "title": "Quiet Seconds",
-            "type": "integer"
-          },
-          "stable_seconds": {
-            "default": 10,
-            "maximum": 3600,
-            "minimum": 1,
-            "title": "Stable Seconds",
-            "type": "integer"
-          },
-          "worker_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Worker Id"
-          }
-        },
-        "required": [
-          "instrument",
-          "folder"
-        ],
-        "title": "RuleConfig",
-        "type": "object"
-      },
-      "RuleControl": {
-        "properties": {
-          "change": {
-            "enum": [
-              "approve",
-              "preview",
-              "start",
-              "stop"
-            ],
-            "title": "Change",
-            "type": "string"
-          },
-          "version": {
-            "minimum": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "change"
-        ],
-        "title": "RuleControl",
-        "type": "object"
-      },
       "RuleOut": {
         "description": "A rule its records keep at every save (ADR 0127): a CEL `check`, or one the\ndatabase holds (`unique` together, ranges that don't overlap). A unique field is a\none-field `unique` rule named for it (ADR 0082).",
         "properties": {
@@ -36885,54 +36933,6 @@
           "reads"
         ],
         "title": "RuleOut",
-        "type": "object"
-      },
-      "RuleUpdate": {
-        "properties": {
-          "config": {
-            "$ref": "#/components/schemas/RuleConfig"
-          },
-          "version": {
-            "description": "The current rule version, to check for concurrent edits.",
-            "minimum": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "config"
-        ],
-        "title": "RuleUpdate",
-        "type": "object"
-      },
-      "RuleVersionOut": {
-        "properties": {
-          "config": {
-            "$ref": "#/components/schemas/RuleConfig"
-          },
-          "configured_by_id": {
-            "format": "uuid",
-            "title": "Configured By Id",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "configured_by_id",
-          "created_at",
-          "config"
-        ],
-        "title": "RuleVersionOut",
         "type": "object"
       },
       "RunApiOut": {
@@ -83431,7 +83431,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LinkTarget"
+                "$ref": "#/components/schemas/CollectionLinkTarget"
               }
             }
           },
@@ -83710,7 +83710,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RuleConfig"
+                "$ref": "#/components/schemas/CollectionRuleConfig"
               }
             }
           },
@@ -83977,7 +83977,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RuleUpdate"
+                "$ref": "#/components/schemas/CollectionRuleUpdate"
               }
             }
           },
@@ -84159,7 +84159,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_AcquisitionOut_"
+                  "$ref": "#/components/schemas/Page_CollectionAcquisitionOut_"
                 }
               }
             },
@@ -84278,7 +84278,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RuleControl"
+                "$ref": "#/components/schemas/CollectionRuleControl"
               }
             }
           },
@@ -84487,7 +84487,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_CollectedOut_"
+                  "$ref": "#/components/schemas/Page_CollectedFileOut_"
                 }
               }
             },
@@ -84639,7 +84639,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_FlagOut_"
+                  "$ref": "#/components/schemas/Page_CollectionFlagOut_"
                 }
               }
             },
@@ -84791,7 +84791,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PreviewPage"
+                  "$ref": "#/components/schemas/CollectionPreviewPage"
                 }
               }
             },
@@ -84943,7 +84943,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_RuleVersionOut_"
+                  "$ref": "#/components/schemas/Page_CollectionRuleVersionOut_"
                 }
               }
             },
@@ -85739,7 +85739,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CollectedOut"
+                  "$ref": "#/components/schemas/CollectedFileOut"
                 }
               }
             },

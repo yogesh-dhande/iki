@@ -8,7 +8,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cap_std::fs::{Dir, Metadata};
-use iki_protocol::{Observation, PreviewFile, RuleConfigMode, WorkerRule, globs};
+use iki_protocol::{
+    CollectionObservation, CollectionPreviewFile, CollectionRuleConfigMode, CollectionWorkerRule,
+    globs,
+};
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 
@@ -70,7 +73,7 @@ fn complete_since(
     (now, false)
 }
 
-pub(crate) fn included(rule: &WorkerRule, path: &str) -> bool {
+pub(crate) fn included(rule: &CollectionWorkerRule, path: &str) -> bool {
     let config = &rule.config;
     !config
         .marker_suffix
@@ -86,8 +89,8 @@ pub(crate) fn included(rule: &WorkerRule, path: &str) -> bool {
             .is_none_or(|exclude| !exclude.iter().any(|glob| globs::matches(glob, path)))
 }
 
-pub(crate) fn observation(rule: &WorkerRule, path: String) -> Observation {
-    Observation {
+pub(crate) fn observation(rule: &CollectionWorkerRule, path: String) -> CollectionObservation {
+    CollectionObservation {
         version: rule.version,
         relative_path: path,
         observed_at: Timestamp::now().to_string(),
@@ -188,7 +191,7 @@ impl Scanner {
     fn capture(
         &mut self,
         root: &Dir,
-        rule: &WorkerRule,
+        rule: &CollectionWorkerRule,
         path: &str,
         metadata: &Metadata,
         journal: &mut Journal,
@@ -255,10 +258,10 @@ impl Scanner {
         report.changed_at = times.changed.map(|value| value.to_string());
         report.first_seen_at = Some(first_seen_at);
         report.created_at = times.created.map(timestamp).transpose()?;
-        let spooled = match rule.config.mode.unwrap_or(RuleConfigMode::Upload) {
-            RuleConfigMode::Upload => true,
-            RuleConfigMode::InPlace => false,
-            RuleConfigMode::Unknown => {
+        let spooled = match rule.config.mode.unwrap_or(CollectionRuleConfigMode::Upload) {
+            CollectionRuleConfigMode::Upload => true,
+            CollectionRuleConfigMode::InPlace => false,
+            CollectionRuleConfigMode::Unknown => {
                 return Err(io::Error::other(
                     "This rule uses an unknown collection mode.",
                 ));
@@ -283,7 +286,7 @@ impl Scanner {
     pub fn scan(
         &mut self,
         root: &Dir,
-        rule: &WorkerRule,
+        rule: &CollectionWorkerRule,
         journal: &mut Journal,
     ) -> io::Result<ScanReport> {
         let mut report = ScanReport {
@@ -324,7 +327,7 @@ impl Scanner {
     fn walk(
         &mut self,
         root: &Dir,
-        rule: &WorkerRule,
+        rule: &CollectionWorkerRule,
         journal: &mut Journal,
         found: &mut BTreeSet<String>,
         report: &mut ScanReport,
@@ -344,7 +347,7 @@ impl Scanner {
 
 fn walk(
     root: &Dir,
-    rule: &WorkerRule,
+    rule: &CollectionWorkerRule,
     mut file: impl FnMut(&str, &Metadata) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut directories = vec![(root.try_clone()?, PathBuf::new())];
@@ -376,8 +379,8 @@ fn walk(
 
 pub(crate) fn preview(
     root: &Dir,
-    rule: &WorkerRule,
-    mut report: impl FnMut(PreviewFile) -> io::Result<()>,
+    rule: &CollectionWorkerRule,
+    mut report: impl FnMut(CollectionPreviewFile) -> io::Result<()>,
 ) -> io::Result<()> {
     let content_linking = rule
         .config
@@ -402,7 +405,7 @@ pub(crate) fn preview(
         } else {
             None
         };
-        report(PreviewFile {
+        report(CollectionPreviewFile {
             relative_path: relative.to_owned(),
             size: i64::try_from(times.size).map_err(io::Error::other)?,
             complete,
@@ -442,7 +445,7 @@ mod tests {
         let marker = folder.join("run").join("plate.csv.done");
         fs::write(&source, b"first chunk")?;
         let root = Dir::open_ambient_dir(&folder, ambient_authority())?;
-        let rule: WorkerRule = serde_json::from_value(serde_json::json!({
+        let rule: CollectionWorkerRule = serde_json::from_value(serde_json::json!({
             "id": "reader",
             "version": 1,
             "config": {

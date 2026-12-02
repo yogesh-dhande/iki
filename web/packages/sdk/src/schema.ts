@@ -7630,26 +7630,6 @@ export interface components {
              */
             source_label: string;
         };
-        /** AcquisitionOut */
-        AcquisitionOut: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Key */
-            key: string;
-            /**
-             * Rule Id
-             * Format: uuid
-             */
-            rule_id: string;
-        };
         /** ActionApiOut */
         ActionApiOut: {
             /**
@@ -9516,29 +9496,8 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
-        /** CollectedFilters */
-        CollectedFilters: {
-            /** Acquisition */
-            acquisition?: string | null;
-            /**
-             * Cursor
-             * @description From the previous page's next_cursor.
-             */
-            cursor?: string | null;
-            /**
-             * Limit
-             * @description Items per page.
-             * @default 50
-             */
-            limit: number;
-            /**
-             * Unmatched
-             * @default false
-             */
-            unmatched: boolean;
-        };
-        /** CollectedOut */
-        CollectedOut: {
+        /** CollectedFileOut */
+        CollectedFileOut: {
             /** Acquisition Id */
             acquisition_id: string | null;
             /**
@@ -9598,6 +9557,95 @@ export interface components {
              */
             worker_id: string;
         };
+        /** CollectedFilters */
+        CollectedFilters: {
+            /** Acquisition */
+            acquisition?: string | null;
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Unmatched
+             * @default false
+             */
+            unmatched: boolean;
+        };
+        /** CollectionAcquisitionOut */
+        CollectionAcquisitionOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * Rule Id
+             * Format: uuid
+             */
+            rule_id: string;
+        };
+        /** CollectionFlagOut */
+        CollectionFlagOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Folder */
+            folder: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "changed" | "missing";
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Observed Sha256 */
+            observed_sha256: string | null;
+            /** Previous Sha256 */
+            previous_sha256: string;
+            /** Relative Path */
+            relative_path: string;
+            /** Rule Version */
+            rule_version: number;
+            /**
+             * Worker Id
+             * Format: uuid
+             */
+            worker_id: string;
+        };
+        /** CollectionGrouping */
+        CollectionGrouping: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "folder" | "prefix";
+            /** Separator */
+            separator?: string | null;
+        };
         /** CollectionIn */
         CollectionIn: {
             /** Description */
@@ -9637,13 +9685,133 @@ export interface components {
             /** Run Id */
             run_id: string | null;
         };
+        /** CollectionLinkRule */
+        CollectionLinkRule: {
+            /** Content Field */
+            content_field?: ("sample_id" | "plate_id" | "run_name") | null;
+            /** Entity Type */
+            entity_type?: string | null;
+            /** Field */
+            field?: string | null;
+            /** From Path */
+            from_path?: ("name" | "folder") | null;
+            /** Pattern */
+            pattern?: string | null;
+        };
+        /** CollectionLinkTarget */
+        CollectionLinkTarget: {
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+        };
+        /** CollectionPreviewEntryOut */
+        CollectionPreviewEntryOut: {
+            /** Acquisition */
+            acquisition: string;
+            /** Complete */
+            complete: boolean;
+            /** Entity Id */
+            entity_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Modified At
+             * Format: date-time
+             */
+            modified_at: string;
+            /** Relative Path */
+            relative_path: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Size */
+            size: number;
+        };
+        /** CollectionPreviewPage */
+        CollectionPreviewPage: {
+            /** Before */
+            before: number;
+            /** Completed At */
+            completed_at: string | null;
+            /** Effective From */
+            effective_from: string | null;
+            /** Items */
+            items: components["schemas"]["CollectionPreviewEntryOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+            /** On Or After */
+            on_or_after: number;
+        };
+        /** CollectionRuleConfig */
+        CollectionRuleConfig: {
+            /**
+             * Effective From
+             * @description Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.
+             */
+            effective_from?: string | "all" | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Exclude */
+            exclude?: string[];
+            /** Folder */
+            folder: string;
+            grouping?: components["schemas"]["CollectionGrouping"] | null;
+            /** Include */
+            include?: string[];
+            /** Instrument */
+            instrument: string;
+            /** Label */
+            label?: string | null;
+            linking?: components["schemas"]["CollectionLinkRule"] | null;
+            /** Marker Suffix */
+            marker_suffix?: string | null;
+            /**
+             * Mode
+             * @default upload
+             * @enum {string}
+             */
+            mode: "upload" | "in_place";
+            /** Object Prefix */
+            object_prefix?: string | null;
+            /**
+             * Quiet Seconds
+             * @default 3600
+             */
+            quiet_seconds: number;
+            /**
+             * Stable Seconds
+             * @default 10
+             */
+            stable_seconds: number;
+            /** Worker Id */
+            worker_id?: string | null;
+        };
+        /** CollectionRuleControl */
+        CollectionRuleControl: {
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "approve" | "preview" | "start" | "stop";
+            /** Version */
+            version: number;
+        };
         /** CollectionRuleOut */
         CollectionRuleOut: {
             /** Approved At */
             approved_at: string | null;
             /** Backlog */
             backlog: number;
-            config: components["schemas"]["RuleConfig"];
+            config: components["schemas"]["CollectionRuleConfig"];
             /** Effective From */
             effective_from: string | null;
             /** Error */
@@ -9677,6 +9845,31 @@ export interface components {
             version: number;
             /** Worker Id */
             worker_id: string | null;
+        };
+        /** CollectionRuleUpdate */
+        CollectionRuleUpdate: {
+            config: components["schemas"]["CollectionRuleConfig"];
+            /**
+             * Version
+             * @description The current rule version, to check for concurrent edits.
+             */
+            version: number;
+        };
+        /** CollectionRuleVersionOut */
+        CollectionRuleVersionOut: {
+            config: components["schemas"]["CollectionRuleConfig"];
+            /**
+             * Configured By Id
+             * Format: uuid
+             */
+            configured_by_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Version */
+            version: number;
         };
         /**
          * CollectionSearch
@@ -12641,44 +12834,6 @@ export interface components {
              */
             trigger: string;
         };
-        /** FlagOut */
-        FlagOut: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Folder */
-            folder: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "changed" | "missing";
-            /**
-             * Observed At
-             * Format: date-time
-             */
-            observed_at: string;
-            /** Observed Sha256 */
-            observed_sha256: string | null;
-            /** Previous Sha256 */
-            previous_sha256: string;
-            /** Relative Path */
-            relative_path: string;
-            /** Rule Version */
-            rule_version: number;
-            /**
-             * Worker Id
-             * Format: uuid
-             */
-            worker_id: string;
-        };
         /** FlowFieldOut */
         FlowFieldOut: {
             /** Initial */
@@ -13263,16 +13418,6 @@ export interface components {
             key: string;
             /** @description The run, if you can read its project. */
             run: components["schemas"]["RunRefOut"] | null;
-        };
-        /** Grouping */
-        Grouping: {
-            /**
-             * By
-             * @enum {string}
-             */
-            by: "folder" | "prefix";
-            /** Separator */
-            separator?: string | null;
         };
         /**
          * GuardOut
@@ -15138,26 +15283,6 @@ export interface components {
              * Format: uuid
              */
             on: string;
-        };
-        /** LinkTarget */
-        LinkTarget: {
-            /** Entity Id */
-            entity_id?: string | null;
-            /** Run Id */
-            run_id?: string | null;
-        };
-        /** Linking */
-        Linking: {
-            /** Content Field */
-            content_field?: ("sample_id" | "plate_id" | "run_name") | null;
-            /** Entity Type */
-            entity_type?: string | null;
-            /** Field */
-            field?: string | null;
-            /** From Path */
-            from_path?: ("name" | "folder") | null;
-            /** Pattern */
-            pattern?: string | null;
         };
         /** ListCan */
         ListCan: {
@@ -17954,16 +18079,6 @@ export interface components {
              */
             limit: number;
         };
-        /** Page[AcquisitionOut] */
-        Page_AcquisitionOut_: {
-            /** Items */
-            items: components["schemas"]["AcquisitionOut"][];
-            /**
-             * Next Cursor
-             * @description Pass as cursor for the next page; null at the end.
-             */
-            next_cursor: string | null;
-        };
         /** Page[ActionOut] */
         Page_ActionOut_: {
             /** Items */
@@ -18044,10 +18159,30 @@ export interface components {
              */
             next_cursor: string | null;
         };
-        /** Page[CollectedOut] */
-        Page_CollectedOut_: {
+        /** Page[CollectedFileOut] */
+        Page_CollectedFileOut_: {
             /** Items */
-            items: components["schemas"]["CollectedOut"][];
+            items: components["schemas"]["CollectedFileOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[CollectionAcquisitionOut] */
+        Page_CollectionAcquisitionOut_: {
+            /** Items */
+            items: components["schemas"]["CollectionAcquisitionOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[CollectionFlagOut] */
+        Page_CollectionFlagOut_: {
+            /** Items */
+            items: components["schemas"]["CollectionFlagOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -18058,6 +18193,16 @@ export interface components {
         Page_CollectionRuleOut_: {
             /** Items */
             items: components["schemas"]["CollectionRuleOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[CollectionRuleVersionOut] */
+        Page_CollectionRuleVersionOut_: {
+            /** Items */
+            items: components["schemas"]["CollectionRuleVersionOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -18178,16 +18323,6 @@ export interface components {
         Page_FiringOut_: {
             /** Items */
             items: components["schemas"]["FiringOut"][];
-            /**
-             * Next Cursor
-             * @description Pass as cursor for the next page; null at the end.
-             */
-            next_cursor: string | null;
-        };
-        /** Page[FlagOut] */
-        Page_FlagOut_: {
-            /** Items */
-            items: components["schemas"]["FlagOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -18698,16 +18833,6 @@ export interface components {
         Page_RevisionOut_: {
             /** Items */
             items: components["schemas"]["RevisionOut"][];
-            /**
-             * Next Cursor
-             * @description Pass as cursor for the next page; null at the end.
-             */
-            next_cursor: string | null;
-        };
-        /** Page[RuleVersionOut] */
-        Page_RuleVersionOut_: {
-            /** Items */
-            items: components["schemas"]["RuleVersionOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -19969,49 +20094,6 @@ export interface components {
              * @description Project Admins may add webhooks to their projects.
              */
             project_webhooks: boolean;
-        };
-        /** PreviewEntryOut */
-        PreviewEntryOut: {
-            /** Acquisition */
-            acquisition: string;
-            /** Complete */
-            complete: boolean;
-            /** Entity Id */
-            entity_id: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Modified At
-             * Format: date-time
-             */
-            modified_at: string;
-            /** Relative Path */
-            relative_path: string;
-            /** Run Id */
-            run_id: string | null;
-            /** Size */
-            size: number;
-        };
-        /** PreviewPage */
-        PreviewPage: {
-            /** Before */
-            before: number;
-            /** Completed At */
-            completed_at: string | null;
-            /** Effective From */
-            effective_from: string | null;
-            /** Items */
-            items: components["schemas"]["PreviewEntryOut"][];
-            /**
-             * Next Cursor
-             * @description Pass as cursor for the next page; null at the end.
-             */
-            next_cursor: string | null;
-            /** On Or After */
-            on_or_after: number;
         };
         /** PreviewRowOut */
         PreviewRowOut: {
@@ -23397,63 +23479,6 @@ export interface components {
                 [key: string]: string[];
             };
         };
-        /** RuleConfig */
-        RuleConfig: {
-            /**
-             * Effective From
-             * @description Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.
-             */
-            effective_from?: string | "all" | null;
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /** Exclude */
-            exclude?: string[];
-            /** Folder */
-            folder: string;
-            grouping?: components["schemas"]["Grouping"] | null;
-            /** Include */
-            include?: string[];
-            /** Instrument */
-            instrument: string;
-            /** Label */
-            label?: string | null;
-            linking?: components["schemas"]["Linking"] | null;
-            /** Marker Suffix */
-            marker_suffix?: string | null;
-            /**
-             * Mode
-             * @default upload
-             * @enum {string}
-             */
-            mode: "upload" | "in_place";
-            /** Object Prefix */
-            object_prefix?: string | null;
-            /**
-             * Quiet Seconds
-             * @default 3600
-             */
-            quiet_seconds: number;
-            /**
-             * Stable Seconds
-             * @default 10
-             */
-            stable_seconds: number;
-            /** Worker Id */
-            worker_id?: string | null;
-        };
-        /** RuleControl */
-        RuleControl: {
-            /**
-             * Change
-             * @enum {string}
-             */
-            change: "approve" | "preview" | "start" | "stop";
-            /** Version */
-            version: number;
-        };
         /**
          * RuleOut
          * @description A rule its records keep at every save (ADR 0127): a CEL `check`, or one the
@@ -23522,31 +23547,6 @@ export interface components {
              * @description For `unique`: where no two share the values, a project's records or a registry's entries.
              */
             within?: ("project" | "registry") | null;
-        };
-        /** RuleUpdate */
-        RuleUpdate: {
-            config: components["schemas"]["RuleConfig"];
-            /**
-             * Version
-             * @description The current rule version, to check for concurrent edits.
-             */
-            version: number;
-        };
-        /** RuleVersionOut */
-        RuleVersionOut: {
-            config: components["schemas"]["RuleConfig"];
-            /**
-             * Configured By Id
-             * Format: uuid
-             */
-            configured_by_id: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Version */
-            version: number;
         };
         /** RunApiOut */
         RunApiOut: {
@@ -47778,7 +47778,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LinkTarget"];
+                "application/json": components["schemas"]["CollectionLinkTarget"];
             };
         };
         responses: {
@@ -47942,7 +47942,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RuleConfig"];
+                "application/json": components["schemas"]["CollectionRuleConfig"];
             };
         };
         responses: {
@@ -48103,7 +48103,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RuleUpdate"];
+                "application/json": components["schemas"]["CollectionRuleUpdate"];
             };
         };
         responses: {
@@ -48202,7 +48202,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_AcquisitionOut_"];
+                    "application/json": components["schemas"]["Page_CollectionAcquisitionOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -48269,7 +48269,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RuleControl"];
+                "application/json": components["schemas"]["CollectionRuleControl"];
             };
         };
         responses: {
@@ -48370,7 +48370,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_CollectedOut_"];
+                    "application/json": components["schemas"]["Page_CollectedFileOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -48448,7 +48448,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_FlagOut_"];
+                    "application/json": components["schemas"]["Page_CollectionFlagOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -48526,7 +48526,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewPage"];
+                    "application/json": components["schemas"]["CollectionPreviewPage"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -48604,7 +48604,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_RuleVersionOut_"];
+                    "application/json": components["schemas"]["Page_CollectionRuleVersionOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -49072,7 +49072,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CollectedOut"];
+                    "application/json": components["schemas"]["CollectedFileOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

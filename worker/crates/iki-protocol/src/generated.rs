@@ -725,6 +725,92 @@ pub struct CheckpointIn {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionGrouping {
+    pub by: CollectionGroupingBy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separator: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CollectionGroupingBy {
+    #[serde(rename = "folder")]
+    Folder,
+    #[serde(rename = "prefix")]
+    Prefix,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionHealthIn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backlog: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_missing: Option<bool>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionLinkRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_field: Option<CollectionLinkRuleContentField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_path: Option<CollectionLinkRuleFromPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CollectionLinkRuleContentField {
+    #[serde(rename = "sample_id")]
+    SampleId,
+    #[serde(rename = "plate_id")]
+    PlateId,
+    #[serde(rename = "run_name")]
+    RunName,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CollectionLinkRuleFromPath {
+    #[serde(rename = "name")]
+    Name,
+    #[serde(rename = "folder")]
+    Folder,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionObservation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_seen_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_at: Option<String>,
+    pub observed_at: String,
+    pub relative_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CollectionPartOut {
     pub number: i64,
     pub size: i64,
@@ -734,6 +820,134 @@ pub struct CollectionPartOut {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CollectionPartsIn {
     pub numbers: Vec<i64>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionPreviewFile {
+    pub complete: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub csv_prefix: Option<String>,
+    pub modified_at: String,
+    pub relative_path: String,
+    pub size: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionPreviewIn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<CollectionPreviewFile>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<bool>,
+    pub preview_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<bool>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionRuleConfig {
+    /// Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_from: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude: Option<Vec<String>>,
+    pub folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grouping: Option<CollectionGrouping>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include: Option<Vec<String>>,
+    pub instrument: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linking: Option<CollectionLinkRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker_suffix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<CollectionRuleConfigMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_seconds: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stable_seconds: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CollectionRuleConfigMode {
+    #[serde(rename = "upload")]
+    Upload,
+    #[serde(rename = "in_place")]
+    InPlace,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionTrackedSource {
+    pub observed_at: String,
+    pub relative_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionTrackedSourcePage {
+    pub items: Vec<CollectionTrackedSource>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionTransferIn {
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionTransferOut {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_size: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+    pub state: CollectionTransferOutState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CollectionTransferOutState {
+    #[serde(rename = "missing")]
+    Missing,
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "checking")]
+    Checking,
+    #[serde(rename = "scanning")]
+    Scanning,
+    #[serde(rename = "ready")]
+    Ready,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "retry")]
+    Retry,
+    #[serde(rename = "skipped")]
+    Skipped,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionWorkerRule {
+    pub config: CollectionRuleConfig,
+    pub effective_from: Option<String>,
+    pub id: String,
+    pub preview_id: Option<String>,
+    pub started_at: Option<String>,
     pub version: i64,
 }
 
@@ -836,35 +1050,6 @@ pub struct FailOut {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Grouping {
-    pub by: GroupingBy,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub separator: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum GroupingBy {
-    #[serde(rename = "folder")]
-    Folder,
-    #[serde(rename = "prefix")]
-    Prefix,
-    /// A value this version of the protocol doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HealthIn {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backlog: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub folder_missing: Option<bool>,
-    pub version: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatIn {
     pub lease_token: String,
     /// What it's doing now: staging inputs, running, or uploading results.
@@ -906,44 +1091,6 @@ pub struct LeaseIn {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Linking {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content_field: Option<LinkingContentField>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entity_type: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub field: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_path: Option<LinkingFromPath>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum LinkingContentField {
-    #[serde(rename = "sample_id")]
-    SampleId,
-    #[serde(rename = "plate_id")]
-    PlateId,
-    #[serde(rename = "run_name")]
-    RunName,
-    /// A value this version of the protocol doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum LinkingFromPath {
-    #[serde(rename = "name")]
-    Name,
-    #[serde(rename = "folder")]
-    Folder,
-    /// A value this version of the protocol doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LogIn {
     pub lease_token: String,
     /// Where this chunk starts, in bytes of UTF-8.
@@ -954,25 +1101,6 @@ pub struct LogIn {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LogOut {
     pub next_offset: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Observation {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changed_at: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created_at: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub first_seen_at: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modified_at: Option<String>,
-    pub observed_at: String,
-    pub relative_path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sha256: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size: Option<i64>,
-    pub version: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1023,28 +1151,6 @@ pub struct PluginCode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PreviewFile {
-    pub complete: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub csv_prefix: Option<String>,
-    pub modified_at: String,
-    pub relative_path: String,
-    pub size: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PreviewIn {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub files: Option<Vec<PreviewFile>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub finished: Option<bool>,
-    pub preview_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reset: Option<bool>,
-    pub version: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressIn {
     pub fraction: f64,
     pub lease_token: String,
@@ -1076,50 +1182,6 @@ pub struct RegisteredOut {
     pub tier: String,
     /// Its own token, for everything else. Shown once.
     pub token: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RuleConfig {
-    /// Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effective_from: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exclude: Option<Vec<String>>,
-    pub folder: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub grouping: Option<Grouping>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub include: Option<Vec<String>>,
-    pub instrument: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linking: Option<Linking>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub marker_suffix: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<RuleConfigMode>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub object_prefix: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quiet_seconds: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stable_seconds: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worker_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum RuleConfigMode {
-    #[serde(rename = "upload")]
-    Upload,
-    #[serde(rename = "in_place")]
-    InPlace,
-    /// A value this version of the protocol doesn't know.
-    #[serde(other)]
-    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1319,58 +1381,6 @@ pub enum StartedOutState {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TrackedSource {
-    pub observed_at: String,
-    pub relative_path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TrackedSourcePage {
-    pub items: Vec<TrackedSource>,
-    pub next_cursor: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TransferIn {
-    pub version: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TransferOut {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub part_size: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size: Option<i64>,
-    pub state: TransferOutState,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TransferOutState {
-    #[serde(rename = "missing")]
-    Missing,
-    #[serde(rename = "pending")]
-    Pending,
-    #[serde(rename = "checking")]
-    Checking,
-    #[serde(rename = "scanning")]
-    Scanning,
-    #[serde(rename = "ready")]
-    Ready,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "retry")]
-    Retry,
-    #[serde(rename = "skipped")]
-    Skipped,
-    /// A value this version of the protocol doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
 /// A release of iki-worker to update to (ADR 0060). It checks the release's signature
 /// before running it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1447,16 +1457,6 @@ pub struct WorkerOut {
     /// For a self-hosted worker: the release to update itself to, when it's idle. Null when it runs the one it should.
     pub update: Option<UpdateOut>,
     pub version: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WorkerRule {
-    pub config: RuleConfig,
-    pub effective_from: Option<String>,
-    pub id: String,
-    pub preview_id: Option<String>,
-    pub started_at: Option<String>,
-    pub version: i64,
 }
 
 /// The `/worker/v1` paths, with `{placeholders}` for their parameters.

@@ -16,18 +16,18 @@ PathText = Annotated[str, Field(min_length=1, max_length=4096, pattern=r"^[^\x00
 Glob = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[^\x00-\x1f\x7f\\]+$")]
 
 
-class LinkTarget(Schema):
+class CollectionLinkTarget(Schema):
     run_id: UUID | None = None
     entity_id: UUID | None = None
 
     @model_validator(mode="after")
-    def one_target(self) -> "LinkTarget":
+    def one_target(self) -> "CollectionLinkTarget":
         if (self.run_id is None) == (self.entity_id is None):
             raise ValueError("Give exactly one run or record ID.")
         return self
 
 
-class Linking(Schema):
+class CollectionLinkRule(Schema):
     from_path: Literal["name", "folder"] | None = None
     pattern: Annotated[str, Field(min_length=4, max_length=256)] | None = None
     content_field: Literal["sample_id", "plate_id", "run_name"] | None = None
@@ -35,7 +35,7 @@ class Linking(Schema):
     field: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")] | None = None
 
     @model_validator(mode="after")
-    def capture(self) -> "Linking":
+    def capture(self) -> "CollectionLinkRule":
         if self.pattern is not None:
             prefix, sep, suffix = self.pattern.partition("{id}")
             if not sep or any(char in prefix + suffix for char in "{}"):
@@ -58,12 +58,12 @@ class Linking(Schema):
         return value if 0 < len(value) <= 255 else ""
 
 
-class Grouping(Schema):
+class CollectionGrouping(Schema):
     by: Literal["folder", "prefix"]
     separator: Annotated[str, Field(min_length=1, max_length=16)] | None = None
 
     @model_validator(mode="after")
-    def prefix_separator(self) -> "Grouping":
+    def prefix_separator(self) -> "CollectionGrouping":
         if (self.by == "prefix") != (self.separator is not None):
             raise ValueError("A shared prefix needs its separator.")
         return self
@@ -79,7 +79,7 @@ class Grouping(Schema):
         return value if len(value) <= 255 else ""
 
 
-class RuleConfig(Schema):
+class CollectionRuleConfig(Schema):
     instrument: Annotated[str, Field(min_length=1, max_length=160)]
     folder: PathText
     worker_id: UUID | None = None
@@ -97,8 +97,8 @@ class RuleConfig(Schema):
     marker_suffix: Annotated[str, Field(pattern=r"^\.[a-zA-Z0-9_.-]{1,32}$")] | None = None
     mode: Literal["upload", "in_place"] = "upload"
     object_prefix: PathText | None = None
-    linking: Linking | None = None
-    grouping: Grouping | None = None
+    linking: CollectionLinkRule | None = None
+    grouping: CollectionGrouping | None = None
     quiet_seconds: int = Field(3600, ge=60, le=30 * 86400)
 
     @field_validator("effective_from")
@@ -107,7 +107,7 @@ class RuleConfig(Schema):
         return value.astimezone(UTC) if isinstance(value, datetime) else value
 
     @model_validator(mode="after")
-    def valid_rule(self) -> "RuleConfig":
+    def valid_rule(self) -> "CollectionRuleConfig":
         if any(pattern.split("/").count("**") > 1 for pattern in (*self.include, *self.exclude)):
             raise ValueError("Each pattern may have one recursive ** segment.")
         if (self.worker_id is None) == (self.label is None):
@@ -125,7 +125,7 @@ class RuleConfig(Schema):
         return self
 
 
-class HealthIn(Schema):
+class CollectionHealthIn(Schema):
     version: int = Field(ge=1)
     folder_missing: bool = False
     backlog: int = Field(0, ge=0, le=2**31 - 1)
@@ -139,7 +139,7 @@ def safe_relative_path(path: str) -> str:
     return path
 
 
-class Observation(Schema):
+class CollectionObservation(Schema):
     version: int = Field(ge=1)
     relative_path: PathText
     observed_at: AwareDatetime
@@ -151,31 +151,31 @@ class Observation(Schema):
     first_seen_at: AwareDatetime | None = None
 
     @model_validator(mode="after")
-    def facts(self) -> "Observation":
+    def facts(self) -> "CollectionObservation":
         safe_relative_path(self.relative_path)
         if self.sha256 is not None and (self.size is None or self.modified_at is None):
             raise ValueError("An observed file needs its size and modification time.")
         return self
 
 
-class TransferIn(Schema):
+class CollectionTransferIn(Schema):
     version: int = Field(ge=1)
 
 
-class CollectionPartsIn(TransferIn):
+class CollectionPartsIn(CollectionTransferIn):
     numbers: list[int] = Field(min_length=1, max_length=32)
 
 
-class WorkerRule(Schema):
+class CollectionWorkerRule(Schema):
     id: UUID
     version: int
-    config: RuleConfig
+    config: CollectionRuleConfig
     started_at: datetime | None
     effective_from: datetime | None
     preview_id: UUID | None
 
 
-class PreviewFile(Schema):
+class CollectionPreviewFile(Schema):
     relative_path: PathText
     size: int = Field(ge=0, le=2**63 - 1)
     complete: bool
@@ -184,19 +184,19 @@ class PreviewFile(Schema):
     csv_prefix: str | None = Field(None, max_length=22000)
 
     @model_validator(mode="after")
-    def relative(self) -> "PreviewFile":
+    def relative(self) -> "CollectionPreviewFile":
         safe_relative_path(self.relative_path)
         return self
 
 
-class PreviewIn(TransferIn):
+class CollectionPreviewIn(CollectionTransferIn):
     preview_id: UUID
-    files: list[PreviewFile] = Field(default_factory=list, max_length=16)
+    files: list[CollectionPreviewFile] = Field(default_factory=list, max_length=16)
     finished: bool = False
     reset: bool = False
 
 
-class TransferOut(Schema):
+class CollectionTransferOut(Schema):
     id: UUID
     state: Literal[
         "missing", "pending", "checking", "scanning", "ready", "failed", "retry", "skipped"
@@ -206,11 +206,11 @@ class TransferOut(Schema):
     error: str = ""
 
 
-class TrackedSource(Schema):
+class CollectionTrackedSource(Schema):
     relative_path: str
     observed_at: datetime
 
 
-class TrackedSourcePage(Schema):
-    items: list[TrackedSource]
+class CollectionTrackedSourcePage(Schema):
+    items: list[CollectionTrackedSource]
     next_cursor: str | None

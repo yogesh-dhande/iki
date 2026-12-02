@@ -5,13 +5,13 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use iki_protocol::{Observation, WorkerRule};
+use iki_protocol::{CollectionObservation, CollectionWorkerRule};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct State {
-    pub rules: Vec<WorkerRule>,
+    pub rules: Vec<CollectionWorkerRule>,
     pub seen: BTreeMap<String, BTreeMap<String, Seen>>,
     pub first_seen: BTreeMap<String, BTreeMap<String, String>>,
     pub pending: BTreeMap<u64, Pending>,
@@ -27,7 +27,7 @@ pub(crate) struct Seen {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Pending {
     pub rule: String,
-    pub observation: Observation,
+    pub observation: CollectionObservation,
     pub spooled: bool,
     #[serde(default)]
     pub next_part: i64,
@@ -121,8 +121,8 @@ impl Journal {
 
     pub fn record(
         &mut self,
-        rule: &WorkerRule,
-        observation: Observation,
+        rule: &CollectionWorkerRule,
+        observation: CollectionObservation,
         spooled: bool,
     ) -> io::Result<()> {
         let id = self.state.next;
@@ -172,6 +172,6 @@ impl Journal {
     }
 }
 
-pub(crate) fn edition_key(rule: &WorkerRule) -> String {
+pub(crate) fn edition_key(rule: &CollectionWorkerRule) -> String {
     format!("{}:{}", rule.id, rule.version)
 }

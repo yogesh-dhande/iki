@@ -219,6 +219,243 @@
         "title": "CheckpointIn",
         "type": "object"
       },
+      "CollectionGrouping": {
+        "properties": {
+          "by": {
+            "enum": [
+              "folder",
+              "prefix"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "separator": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Separator"
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "title": "CollectionGrouping",
+        "type": "object"
+      },
+      "CollectionHealthIn": {
+        "properties": {
+          "backlog": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Backlog",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Error",
+            "type": "string"
+          },
+          "folder_missing": {
+            "default": false,
+            "title": "Folder Missing",
+            "type": "boolean"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "CollectionHealthIn",
+        "type": "object"
+      },
+      "CollectionLinkRule": {
+        "properties": {
+          "content_field": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sample_id",
+                  "plate_id",
+                  "run_name"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Field"
+          },
+          "entity_type": {
+            "anyOf": [
+              {
+                "maxLength": 112,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Type"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "from_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "name",
+                  "folder"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Path"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern"
+          }
+        },
+        "title": "CollectionLinkRule",
+        "type": "object"
+      },
+      "CollectionObservation": {
+        "properties": {
+          "changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
+          "modified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified At"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "relative_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "maximum": 9223372036854775807,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "relative_path",
+          "observed_at"
+        ],
+        "title": "CollectionObservation",
+        "type": "object"
+      },
       "CollectionPartOut": {
         "properties": {
           "number": {
@@ -264,6 +501,418 @@
           "numbers"
         ],
         "title": "CollectionPartsIn",
+        "type": "object"
+      },
+      "CollectionPreviewFile": {
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "csv_prefix": {
+            "anyOf": [
+              {
+                "maxLength": 22000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csv Prefix"
+          },
+          "modified_at": {
+            "format": "date-time",
+            "title": "Modified At",
+            "type": "string"
+          },
+          "relative_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "size": {
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "relative_path",
+          "size",
+          "complete",
+          "modified_at"
+        ],
+        "title": "CollectionPreviewFile",
+        "type": "object"
+      },
+      "CollectionPreviewIn": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionPreviewFile"
+            },
+            "maxItems": 16,
+            "title": "Files",
+            "type": "array"
+          },
+          "finished": {
+            "default": false,
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "preview_id": {
+            "format": "uuid",
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "reset": {
+            "default": false,
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "preview_id"
+        ],
+        "title": "CollectionPreviewIn",
+        "type": "object"
+      },
+      "CollectionRuleConfig": {
+        "properties": {
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "const": "all",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.",
+            "title": "Effective From"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "exclude": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "folder": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Folder",
+            "type": "string"
+          },
+          "grouping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionGrouping"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Include",
+            "type": "array"
+          },
+          "instrument": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Instrument",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9]([a-z0-9._-]{0,48}[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "linking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionLinkRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "marker_suffix": {
+            "anyOf": [
+              {
+                "pattern": "^\\.[a-zA-Z0-9_.-]{1,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker Suffix"
+          },
+          "mode": {
+            "default": "upload",
+            "enum": [
+              "upload",
+              "in_place"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "object_prefix": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Prefix"
+          },
+          "quiet_seconds": {
+            "default": 3600,
+            "maximum": 2592000,
+            "minimum": 60,
+            "title": "Quiet Seconds",
+            "type": "integer"
+          },
+          "stable_seconds": {
+            "default": 10,
+            "maximum": 3600,
+            "minimum": 1,
+            "title": "Stable Seconds",
+            "type": "integer"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          }
+        },
+        "required": [
+          "instrument",
+          "folder"
+        ],
+        "title": "CollectionRuleConfig",
+        "type": "object"
+      },
+      "CollectionTrackedSource": {
+        "properties": {
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relative_path",
+          "observed_at"
+        ],
+        "title": "CollectionTrackedSource",
+        "type": "object"
+      },
+      "CollectionTrackedSourcePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionTrackedSource"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "CollectionTrackedSourcePage",
+        "type": "object"
+      },
+      "CollectionTransferIn": {
+        "properties": {
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "CollectionTransferIn",
+        "type": "object"
+      },
+      "CollectionTransferOut": {
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "part_size": {
+            "default": 0,
+            "title": "Part Size",
+            "type": "integer"
+          },
+          "size": {
+            "default": 0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "missing",
+              "pending",
+              "checking",
+              "scanning",
+              "ready",
+              "failed",
+              "retry",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "title": "CollectionTransferOut",
+        "type": "object"
+      },
+      "CollectionWorkerRule": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/CollectionRuleConfig"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "preview_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Id"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config",
+          "started_at",
+          "effective_from",
+          "preview_id"
+        ],
+        "title": "CollectionWorkerRule",
         "type": "object"
       },
       "CompleteIn": {
@@ -502,68 +1151,6 @@
         "title": "FailOut",
         "type": "object"
       },
-      "Grouping": {
-        "properties": {
-          "by": {
-            "enum": [
-              "folder",
-              "prefix"
-            ],
-            "title": "By",
-            "type": "string"
-          },
-          "separator": {
-            "anyOf": [
-              {
-                "maxLength": 16,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Separator"
-          }
-        },
-        "required": [
-          "by"
-        ],
-        "title": "Grouping",
-        "type": "object"
-      },
-      "HealthIn": {
-        "properties": {
-          "backlog": {
-            "default": 0,
-            "maximum": 2147483647,
-            "minimum": 0,
-            "title": "Backlog",
-            "type": "integer"
-          },
-          "error": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Error",
-            "type": "string"
-          },
-          "folder_missing": {
-            "default": false,
-            "title": "Folder Missing",
-            "type": "boolean"
-          },
-          "version": {
-            "minimum": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version"
-        ],
-        "title": "HealthIn",
-        "type": "object"
-      },
       "HeartbeatIn": {
         "properties": {
           "lease_token": {
@@ -643,80 +1230,6 @@
         "title": "LeaseIn",
         "type": "object"
       },
-      "Linking": {
-        "properties": {
-          "content_field": {
-            "anyOf": [
-              {
-                "enum": [
-                  "sample_id",
-                  "plate_id",
-                  "run_name"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content Field"
-          },
-          "entity_type": {
-            "anyOf": [
-              {
-                "maxLength": 112,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entity Type"
-          },
-          "field": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z][a-z0-9_]{0,62}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Field"
-          },
-          "from_path": {
-            "anyOf": [
-              {
-                "enum": [
-                  "name",
-                  "folder"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Path"
-          },
-          "pattern": {
-            "anyOf": [
-              {
-                "maxLength": 256,
-                "minLength": 4,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pattern"
-          }
-        },
-        "title": "Linking",
-        "type": "object"
-      },
       "LogIn": {
         "properties": {
           "lease_token": {
@@ -755,107 +1268,6 @@
           "next_offset"
         ],
         "title": "LogOut",
-        "type": "object"
-      },
-      "Observation": {
-        "properties": {
-          "changed_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Changed At"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "first_seen_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Seen At"
-          },
-          "modified_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Modified At"
-          },
-          "observed_at": {
-            "format": "date-time",
-            "title": "Observed At",
-            "type": "string"
-          },
-          "relative_path": {
-            "maxLength": 4096,
-            "minLength": 1,
-            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-            "title": "Relative Path",
-            "type": "string"
-          },
-          "sha256": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sha256"
-          },
-          "size": {
-            "anyOf": [
-              {
-                "maximum": 9223372036854775807,
-                "minimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
-          },
-          "version": {
-            "minimum": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "relative_path",
-          "observed_at"
-        ],
-        "title": "Observation",
         "type": "object"
       },
       "OutputErrorOut": {
@@ -1029,90 +1441,6 @@
         "title": "PluginCode",
         "type": "object"
       },
-      "PreviewFile": {
-        "properties": {
-          "complete": {
-            "title": "Complete",
-            "type": "boolean"
-          },
-          "csv_prefix": {
-            "anyOf": [
-              {
-                "maxLength": 22000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Csv Prefix"
-          },
-          "modified_at": {
-            "format": "date-time",
-            "title": "Modified At",
-            "type": "string"
-          },
-          "relative_path": {
-            "maxLength": 4096,
-            "minLength": 1,
-            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-            "title": "Relative Path",
-            "type": "string"
-          },
-          "size": {
-            "maximum": 9223372036854775807,
-            "minimum": 0,
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "relative_path",
-          "size",
-          "complete",
-          "modified_at"
-        ],
-        "title": "PreviewFile",
-        "type": "object"
-      },
-      "PreviewIn": {
-        "properties": {
-          "files": {
-            "items": {
-              "$ref": "#/components/schemas/PreviewFile"
-            },
-            "maxItems": 16,
-            "title": "Files",
-            "type": "array"
-          },
-          "finished": {
-            "default": false,
-            "title": "Finished",
-            "type": "boolean"
-          },
-          "preview_id": {
-            "format": "uuid",
-            "title": "Preview Id",
-            "type": "string"
-          },
-          "reset": {
-            "default": false,
-            "title": "Reset",
-            "type": "boolean"
-          },
-          "version": {
-            "minimum": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "preview_id"
-        ],
-        "title": "PreviewIn",
-        "type": "object"
-      },
       "ProgressIn": {
         "properties": {
           "fraction": {
@@ -1218,167 +1546,6 @@
           "heartbeat_every"
         ],
         "title": "RegisteredOut",
-        "type": "object"
-      },
-      "RuleConfig": {
-        "properties": {
-          "effective_from": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "const": "all",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.",
-            "title": "Effective From"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "exclude": {
-            "items": {
-              "maxLength": 256,
-              "minLength": 1,
-              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
-              "type": "string"
-            },
-            "maxItems": 30,
-            "title": "Exclude",
-            "type": "array"
-          },
-          "folder": {
-            "maxLength": 4096,
-            "minLength": 1,
-            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-            "title": "Folder",
-            "type": "string"
-          },
-          "grouping": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Grouping"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "include": {
-            "items": {
-              "maxLength": 256,
-              "minLength": 1,
-              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
-              "type": "string"
-            },
-            "maxItems": 30,
-            "minItems": 1,
-            "title": "Include",
-            "type": "array"
-          },
-          "instrument": {
-            "maxLength": 160,
-            "minLength": 1,
-            "title": "Instrument",
-            "type": "string"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z0-9]([a-z0-9._-]{0,48}[a-z0-9])?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "linking": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Linking"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "marker_suffix": {
-            "anyOf": [
-              {
-                "pattern": "^\\.[a-zA-Z0-9_.-]{1,32}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Marker Suffix"
-          },
-          "mode": {
-            "default": "upload",
-            "enum": [
-              "upload",
-              "in_place"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "object_prefix": {
-            "anyOf": [
-              {
-                "maxLength": 4096,
-                "minLength": 1,
-                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Object Prefix"
-          },
-          "quiet_seconds": {
-            "default": 3600,
-            "maximum": 2592000,
-            "minimum": 60,
-            "title": "Quiet Seconds",
-            "type": "integer"
-          },
-          "stable_seconds": {
-            "default": 10,
-            "maximum": 3600,
-            "minimum": 1,
-            "title": "Stable Seconds",
-            "type": "integer"
-          },
-          "worker_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Worker Id"
-          }
-        },
-        "required": [
-          "instrument",
-          "folder"
-        ],
-        "title": "RuleConfig",
         "type": "object"
       },
       "SetupFinishIn": {
@@ -1798,111 +1965,6 @@
         "title": "StartedOut",
         "type": "object"
       },
-      "TrackedSource": {
-        "properties": {
-          "observed_at": {
-            "format": "date-time",
-            "title": "Observed At",
-            "type": "string"
-          },
-          "relative_path": {
-            "title": "Relative Path",
-            "type": "string"
-          }
-        },
-        "required": [
-          "relative_path",
-          "observed_at"
-        ],
-        "title": "TrackedSource",
-        "type": "object"
-      },
-      "TrackedSourcePage": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/TrackedSource"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "title": "TrackedSourcePage",
-        "type": "object"
-      },
-      "TransferIn": {
-        "properties": {
-          "version": {
-            "minimum": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version"
-        ],
-        "title": "TransferIn",
-        "type": "object"
-      },
-      "TransferOut": {
-        "properties": {
-          "error": {
-            "default": "",
-            "title": "Error",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "part_size": {
-            "default": 0,
-            "title": "Part Size",
-            "type": "integer"
-          },
-          "size": {
-            "default": 0,
-            "title": "Size",
-            "type": "integer"
-          },
-          "state": {
-            "enum": [
-              "missing",
-              "pending",
-              "checking",
-              "scanning",
-              "ready",
-              "failed",
-              "retry",
-              "skipped"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "state"
-        ],
-        "title": "TransferOut",
-        "type": "object"
-      },
       "UpdateOut": {
         "description": "A release of iki-worker to update to (ADR 0060). It checks the release's signature\nbefore running it.",
         "properties": {
@@ -2118,68 +2180,6 @@
         ],
         "title": "WorkerOut",
         "type": "object"
-      },
-      "WorkerRule": {
-        "properties": {
-          "config": {
-            "$ref": "#/components/schemas/RuleConfig"
-          },
-          "effective_from": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective From"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "preview_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview Id"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "config",
-          "started_at",
-          "effective_from",
-          "preview_id"
-        ],
-        "title": "WorkerRule",
-        "type": "object"
       }
     },
     "securitySchemes": {
@@ -2210,7 +2210,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/WorkerRule"
+                    "$ref": "#/components/schemas/CollectionWorkerRule"
                   },
                   "title": "Response",
                   "type": "array"
@@ -2257,7 +2257,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TransferIn"
+                "$ref": "#/components/schemas/CollectionTransferIn"
               }
             }
           },
@@ -2268,7 +2268,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TransferOut"
+                  "$ref": "#/components/schemas/CollectionTransferOut"
                 }
               }
             },
@@ -2361,7 +2361,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/HealthIn"
+                "$ref": "#/components/schemas/CollectionHealthIn"
               }
             }
           },
@@ -2399,7 +2399,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Observation"
+                "$ref": "#/components/schemas/CollectionObservation"
               }
             }
           },
@@ -2410,7 +2410,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TransferOut"
+                  "$ref": "#/components/schemas/CollectionTransferOut"
                 }
               }
             },
@@ -2444,7 +2444,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PreviewIn"
+                "$ref": "#/components/schemas/CollectionPreviewIn"
               }
             }
           },
@@ -2524,7 +2524,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TrackedSourcePage"
+                  "$ref": "#/components/schemas/CollectionTrackedSourcePage"
                 }
               }
             },

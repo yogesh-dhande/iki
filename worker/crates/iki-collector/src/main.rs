@@ -14,7 +14,7 @@ use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::time::Duration;
 
 use cap_std::{ambient_authority, fs::Dir};
-use iki_protocol::{Capacity, RegisterIn, TransferOutState, WorkerRule};
+use iki_protocol::{Capacity, CollectionTransferOutState, CollectionWorkerRule, RegisterIn};
 use iki_worker_client::token::{self, Saved};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
@@ -116,7 +116,7 @@ fn open_source(folder: &Path, private: &[PathBuf]) -> io::Result<(PathBuf, Dir)>
 
 fn send_events(
     api: &Api,
-    rule: &WorkerRule,
+    rule: &CollectionWorkerRule,
     journal: &mut Journal,
     error: &mut String,
 ) -> Result<(), Error> {
@@ -155,13 +155,15 @@ fn send_events(
             Err(err) => return Err(err),
         };
         match reply.state {
-            TransferOutState::Ready | TransferOutState::Missing | TransferOutState::Skipped => {
+            CollectionTransferOutState::Ready
+            | CollectionTransferOutState::Missing
+            | CollectionTransferOutState::Skipped => {
                 journal.state.pending.remove(&id);
                 // Save the acknowledgement before deleting the only local copy of a queued file.
                 journal.save().map_err(Error::local)?;
                 journal::remove_if_there(&journal.spool(id)).map_err(Error::local)?;
             }
-            TransferOutState::Pending => {
+            CollectionTransferOutState::Pending => {
                 let file = File::open(journal.spool(id)).map_err(Error::local)?;
                 let next = match api.upload(rule, &reply, file, entry.next_part) {
                     Ok(UploadProgress::More(next)) => next,
@@ -179,13 +181,13 @@ fn send_events(
                 // A slow upload cannot hold the pass up for the remaining candidates.
                 break;
             }
-            TransferOutState::Checking | TransferOutState::Scanning => {}
-            TransferOutState::Retry => {
+            CollectionTransferOutState::Checking | CollectionTransferOutState::Scanning => {}
+            CollectionTransferOutState::Retry => {
                 *error = reply
                     .error
                     .unwrap_or_else(|| "Iki deferred the transfer.".to_owned());
             }
-            TransferOutState::Failed => {
+            CollectionTransferOutState::Failed => {
                 *error = reply
                     .error
                     .unwrap_or_else(|| "Iki rejected a collected file.".to_owned());
@@ -193,7 +195,7 @@ fn send_events(
                     entry.failed.clone_from(error);
                 }
             }
-            TransferOutState::Unknown => {
+            CollectionTransferOutState::Unknown => {
                 return Err(Error::local(
                     "The server returned an unknown collection state.",
                 ));
@@ -203,7 +205,7 @@ fn send_events(
     Ok(())
 }
 
-fn rule_health(journal: &Journal, rule: &WorkerRule) -> (usize, String) {
+fn rule_health(journal: &Journal, rule: &CollectionWorkerRule) -> (usize, String) {
     let mut backlog = 0;
     let mut error = String::new();
     for event in journal
@@ -223,7 +225,7 @@ fn rule_health(journal: &Journal, rule: &WorkerRule) -> (usize, String) {
     (backlog, error)
 }
 
-fn reconcile(api: &Api, rule: &WorkerRule, journal: &mut Journal) -> Result<(), Error> {
+fn reconcile(api: &Api, rule: &CollectionWorkerRule, journal: &mut Journal) -> Result<(), Error> {
     let seen = journal.state.seen.entry(edition_key(rule)).or_default();
     for source in api.sources(rule)? {
         seen.entry(source.relative_path).or_insert(Seen {
@@ -243,7 +245,7 @@ struct Health {
 
 fn claim(
     api: &Api,
-    rule: &WorkerRule,
+    rule: &CollectionWorkerRule,
     health: &Health,
     online: bool,
 ) -> Result<Option<bool>, Error> {
@@ -258,14 +260,14 @@ fn claim(
     }
 }
 
-fn report_health(health: &mut Health, rule: &WorkerRule, new: Health) {
+fn report_health(health: &mut Health, rule: &CollectionWorkerRule, new: Health) {
     if !new.error.is_empty() && new.error != health.error {
         eprintln!("Collection rule {}: {}", rule.id, new.error);
     }
     *health = new;
 }
 
-fn adopt_rules(journal: &mut Journal, rules: Vec<WorkerRule>) {
+fn adopt_rules(journal: &mut Journal, rules: Vec<CollectionWorkerRule>) {
     for next in &rules {
         let date_edit = journal.state.rules.iter().any(|old| {
             old.id == next.id
@@ -295,7 +297,7 @@ struct RuleProgress {
     health: Health,
 }
 
-fn send_preview(api: &Api, rule: &WorkerRule, root: &Dir, id: &str) -> Result<(), Error> {
+fn send_preview(api: &Api, rule: &CollectionWorkerRule, root: &Dir, id: &str) -> Result<(), Error> {
     let mut files = Vec::with_capacity(16);
     api.preview_batch(rule, id, Vec::new(), true, false)?;
     scan::preview(root, rule, |file| {
@@ -312,7 +314,7 @@ fn send_preview(api: &Api, rule: &WorkerRule, root: &Dir, id: &str) -> Result<()
 
 fn process_rule(
     api: &Api,
-    rule: &WorkerRule,
+    rule: &CollectionWorkerRule,
     root: &Dir,
     leased: bool,
     journal: &mut Journal,

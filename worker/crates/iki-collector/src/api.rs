@@ -5,9 +5,10 @@ use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
 
 use iki_protocol::{
-    CollectionPartOut, CollectionPartsIn, HealthIn, Observation, PreviewFile, PreviewIn,
-    RegisterIn, RegisteredOut, TrackedSource, TrackedSourcePage, TransferIn, TransferOut,
-    WorkerRule, fill, paths,
+    CollectionHealthIn, CollectionObservation, CollectionPartOut, CollectionPartsIn,
+    CollectionPreviewFile, CollectionPreviewIn, CollectionTrackedSource,
+    CollectionTrackedSourcePage, CollectionTransferIn, CollectionTransferOut, CollectionWorkerRule,
+    RegisterIn, RegisteredOut, fill, paths,
 };
 use iki_worker_client::{Api as WorkerApi, Error as WorkerError, agent_config};
 use ureq::Agent;
@@ -89,20 +90,20 @@ impl Api {
         content(self.server.post(paths::REGISTER, registration)?)
     }
 
-    pub fn rules(&self) -> Result<Vec<WorkerRule>, Error> {
+    pub fn rules(&self) -> Result<Vec<CollectionWorkerRule>, Error> {
         content(self.server.get(paths::COLLECTION_RULES)?)
     }
 
     pub fn health(
         &self,
-        rule: &WorkerRule,
+        rule: &CollectionWorkerRule,
         backlog: usize,
         error: &str,
         folder_missing: bool,
     ) -> Result<(), Error> {
         self.server.post::<_, serde_json::Value>(
             &fill(paths::COLLECTION_RULES_HEALTH, &[&rule.id]),
-            &HealthIn {
+            &CollectionHealthIn {
                 version: rule.version,
                 backlog: Some(i64::try_from(backlog.min(2_147_483_647)).map_err(Error::local)?),
                 error: Some(error.chars().take(2000).collect()),
@@ -114,16 +115,16 @@ impl Api {
 
     pub fn preview_batch(
         &self,
-        rule: &WorkerRule,
+        rule: &CollectionWorkerRule,
         preview_id: &str,
-        files: Vec<PreviewFile>,
+        files: Vec<CollectionPreviewFile>,
         reset: bool,
         finished: bool,
     ) -> Result<(), Error> {
         let path = fill(paths::COLLECTION_RULES_PREVIEW, &[&rule.id]);
         self.server.post::<_, serde_json::Value>(
             &path,
-            &PreviewIn {
+            &CollectionPreviewIn {
                 version: rule.version,
                 preview_id: preview_id.to_owned(),
                 files: Some(files),
@@ -134,7 +135,10 @@ impl Api {
         Ok(())
     }
 
-    pub fn sources(&self, rule: &WorkerRule) -> Result<Vec<TrackedSource>, Error> {
+    pub fn sources(
+        &self,
+        rule: &CollectionWorkerRule,
+    ) -> Result<Vec<CollectionTrackedSource>, Error> {
         let mut sources = Vec::new();
         let mut cursor = None::<String>;
         let path = fill(paths::COLLECTION_RULES_SOURCES, &[&rule.id]);
@@ -144,7 +148,7 @@ impl Api {
             if let Some(value) = &cursor {
                 query.push(("cursor", value));
             }
-            let page: TrackedSourcePage = content(self.server.get_query(&path, &query)?)?;
+            let page: CollectionTrackedSourcePage = content(self.server.get_query(&path, &query)?)?;
             sources.extend(page.items);
             cursor = page.next_cursor;
             if cursor.is_none() {
@@ -155,9 +159,9 @@ impl Api {
 
     pub fn observe(
         &self,
-        rule: &WorkerRule,
-        observation: &Observation,
-    ) -> Result<TransferOut, Error> {
+        rule: &CollectionWorkerRule,
+        observation: &CollectionObservation,
+    ) -> Result<CollectionTransferOut, Error> {
         content(self.server.post(
             &fill(paths::COLLECTION_RULES_OBSERVE, &[&rule.id]),
             observation,
@@ -166,8 +170,8 @@ impl Api {
 
     pub fn upload(
         &self,
-        rule: &WorkerRule,
-        transfer: &TransferOut,
+        rule: &CollectionWorkerRule,
+        transfer: &CollectionTransferOut,
         mut file: File,
         start: i64,
     ) -> Result<UploadProgress, Error> {
@@ -218,12 +222,12 @@ impl Api {
         if end < part_count {
             return Ok(UploadProgress::More(end + 1));
         }
-        self.server.post::<_, TransferOut>(
+        self.server.post::<_, CollectionTransferOut>(
             &fill(
                 paths::COLLECTION_RULES_FILES_COMPLETE,
                 &[&rule.id, &transfer.id],
             ),
-            &TransferIn {
+            &CollectionTransferIn {
                 version: rule.version,
             },
         )?;

@@ -31,7 +31,7 @@ from iki_server.api.folders import (
 )
 from iki_server.api.graph import FollowedName
 from iki_server.api.inspection import InspectionPickIn
-from iki_server.api.instrument_collection import RuleControl
+from iki_server.api.instrument_collection import CollectionRuleControl
 from iki_server.api.notebook_templates import (
     NotebookTemplateChanges,
     NotebookTemplateIn,
@@ -59,7 +59,7 @@ from iki_server.api.schemas import TeamRoleName
 from iki_server.bundles.inspection import MAX_RECORDS as MAX_INSPECTION_RECORDS
 from iki_server.entities.folders import DeleteMode
 from iki_server.entities.record_exports import MAX_RECORDS
-from iki_server.files.collection_config import LinkTarget, RuleConfig
+from iki_server.files.collection_config import CollectionLinkTarget, CollectionRuleConfig
 from iki_server.files.listing import Sort as FileSort
 from iki_server.graph import queries
 from iki_server.mcp.api import Query, call, path, web_url
@@ -800,7 +800,7 @@ def build() -> MCPServer:
         return answer(await call("GET", where))
 
     @server.tool(annotations=ADD, title="Create instrument collection rule")
-    async def create_collection_rule(project: UUID, config: RuleConfig) -> CallToolResult:
+    async def create_collection_rule(project: UUID, config: CollectionRuleConfig) -> CallToolResult:
         """Set up collection from an instrument folder a worker already permits locally."""
         where = path("/projects/{p}/collection-rules", p=str(project))
         return answer(await call("POST", where, body=config.model_dump(mode="json")))
@@ -810,7 +810,7 @@ def build() -> MCPServer:
         project: UUID,
         rule: UUID,
         version: int,
-        config: RuleConfig,
+        config: CollectionRuleConfig,
     ) -> CallToolResult:
         """Publish a new edition if version is current. Set config.enabled=false to stop it."""
         where = path("/projects/{p}/collection-rules/{r}", p=str(project), r=str(rule))
@@ -876,7 +876,7 @@ def build() -> MCPServer:
     async def link_collected_file(
         project: UUID,
         collection: UUID,
-        target: LinkTarget,
+        target: CollectionLinkTarget,
     ) -> CallToolResult:
         """Link an unmatched collection to one run or record in its project."""
         where = path("/projects/{p}/collected-files/{c}/link", p=str(project), c=str(collection))
@@ -886,7 +886,7 @@ def build() -> MCPServer:
     async def control_collection_rule(
         project: UUID,
         rule: UUID,
-        control: RuleControl,
+        control: CollectionRuleControl,
     ) -> CallToolResult:
         """Approve, request a dry run, start or stop collection."""
         where = path("/projects/{p}/collection-rules/{r}/control", p=str(project), r=str(rule))

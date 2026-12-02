@@ -19,12 +19,12 @@ from iki_server.entities import registry
 from iki_server.entities.models import Entity
 from iki_server.files import acquired, services, storage
 from iki_server.files.collection_config import (
-    HealthIn,
-    Linking,
-    LinkTarget,
-    Observation,
-    PreviewIn,
-    RuleConfig,
+    CollectionHealthIn,
+    CollectionLinkRule,
+    CollectionLinkTarget,
+    CollectionObservation,
+    CollectionPreviewIn,
+    CollectionRuleConfig,
     safe_relative_path,
 )
 from iki_server.files.collection_models import (
@@ -58,7 +58,7 @@ QUIET = kinds.register(
 )
 
 
-def _validate_link(linking: Linking | None) -> None:
+def _validate_link(linking: CollectionLinkRule | None) -> None:
     if linking is None or linking.entity_type is None:
         return
     if linking.entity_type not in registry.types():
@@ -76,7 +76,7 @@ def _validate_link(linking: Linking | None) -> None:
 def configure(
     project: Project,
     actor: User,
-    config: RuleConfig,
+    config: CollectionRuleConfig,
     *,
     rule_id: UUID | None = None,
     version: int = 0,
@@ -153,7 +153,7 @@ def set_state(
     if rule.version != version:
         raise Refused("The collection rule has changed. Read the current version first.")
     row = edition(rule)
-    config = RuleConfig.model_validate(row.config)
+    config = CollectionRuleConfig.model_validate(row.config)
     now = timezone.now()
     if change == "approve":
         if rule.approved_at is not None:
@@ -212,7 +212,7 @@ def set_state(
     return rule
 
 
-def effective_date(rule: CollectionRule, config: RuleConfig) -> dt.datetime | None:
+def effective_date(rule: CollectionRule, config: CollectionRuleConfig) -> dt.datetime | None:
     if config.effective_from == "all":
         return None
     return config.effective_from or rule.started_at
@@ -232,7 +232,7 @@ def rule_status(rule: CollectionRule) -> str:
 def _eligible(
     worker: Worker,
     row: CollectionRuleVersion,
-    config: RuleConfig,
+    config: CollectionRuleConfig,
 ) -> bool:
     return (
         row.rule.approved_at is not None
@@ -276,7 +276,7 @@ def assigned(worker: Worker) -> list[dict[str, Any]]:
             "preview_id": row.rule.preview_id if row.rule.preview_at is None else None,
         }
         for row in editions
-        if _eligible(worker, row, config := RuleConfig.model_validate(row.config))
+        if _eligible(worker, row, config := CollectionRuleConfig.model_validate(row.config))
     ]
 
 
@@ -288,7 +288,7 @@ def _worker_rule(
     lock: bool = False,
     claim: bool = False,
     preview: bool = False,
-) -> tuple[CollectionRule, CollectionRuleVersion, RuleConfig]:
+) -> tuple[CollectionRule, CollectionRuleVersion, CollectionRuleConfig]:
     rules = CollectionRule.objects.select_related("project__team")
     if lock:
         rules = rules.select_for_update(of=("self",))
@@ -297,7 +297,7 @@ def _worker_rule(
         raise LookupError("No such assigned collection rule.")
     current = Worker.objects.get(pk=worker.pk)
     row = edition(rule)
-    config = RuleConfig.model_validate(row.config)
+    config = CollectionRuleConfig.model_validate(row.config)
     if not workers.covers(current, rule.project_id) or not _eligible(current, row, config):
         raise LookupError("No such assigned collection rule.")
     if rule.version != version:
@@ -312,7 +312,7 @@ def _worker_rule(
 
 
 @transaction.atomic
-def heartbeat(worker: Worker, rule_id: UUID, report: HealthIn) -> None:
+def heartbeat(worker: Worker, rule_id: UUID, report: CollectionHealthIn) -> None:
     rule, _, _ = _worker_rule(worker, rule_id, report.version, lock=True, claim=True)
     rule.worker = worker
     rule.heartbeat_at = timezone.now()
@@ -327,7 +327,7 @@ def tracked(worker: Worker, rule_id: UUID, version: int) -> models.QuerySet[Coll
     return rule.sources.filter(folder=config.folder, missing=False).exclude(current_sha256="")
 
 
-def _included(config: RuleConfig, path: str) -> bool:
+def _included(config: CollectionRuleConfig, path: str) -> bool:
     return (
         not (config.marker_suffix and path.endswith(config.marker_suffix))
         and any(matches(pattern, path) for pattern in config.include)
@@ -336,7 +336,7 @@ def _included(config: RuleConfig, path: str) -> bool:
 
 
 @transaction.atomic
-def preview_report(worker: Worker, rule_id: UUID, report: PreviewIn) -> None:
+def preview_report(worker: Worker, rule_id: UUID, report: CollectionPreviewIn) -> None:
     rule, _, config = _worker_rule(worker, rule_id, report.version, lock=True, preview=True)
     if rule.preview_id != report.preview_id or rule.started_at is not None:
         raise Refused("Refresh the rule before reporting its dry run.")
@@ -388,7 +388,7 @@ def _flag(
     source: CollectionSource,
     row: CollectionRuleVersion,
     worker: Worker,
-    report: Observation,
+    report: CollectionObservation,
 ) -> None:
     if not source.current_sha256 or source.current_sha256 == report.sha256:
         return
@@ -441,7 +441,7 @@ def transfer(found: Collection) -> dict[str, Any]:
 
 
 @transaction.atomic
-def observe(worker: Worker, rule_id: UUID, report: Observation) -> dict[str, Any]:
+def observe(worker: Worker, rule_id: UUID, report: CollectionObservation) -> dict[str, Any]:
     rule, row, config = _worker_rule(worker, rule_id, report.version, lock=True)
     if not _included(config, report.relative_path):
         raise Refused("That path is excluded by this collection rule.", field="relative_path")
@@ -510,8 +510,8 @@ def observe(worker: Worker, rule_id: UUID, report: Observation) -> dict[str, Any
 def _begin(
     item: Collection,
     row: CollectionRuleVersion,
-    config: RuleConfig,
-    report: Observation,
+    config: CollectionRuleConfig,
+    report: CollectionObservation,
 ) -> None:
     rule = row.rule
     assert report.sha256 is not None and report.size is not None  # noqa: S101
@@ -575,10 +575,10 @@ def parts(upload: Upload, numbers: list[int]) -> list[dict[str, Any]]:
 
 def _by_rule(
     project: Project,
-    linking: Linking | None,
+    linking: CollectionLinkRule | None,
     path: str,
     facts: dict[str, Any],
-) -> LinkTarget | None:
+) -> CollectionLinkTarget | None:
     if linking is None:
         return None
     from_file = facts.get(linking.content_field, {}).get("value") if linking.content_field else None
@@ -589,7 +589,9 @@ def _by_rule(
     return None
 
 
-def _match_target(project: Project, linking: Linking, value: str) -> LinkTarget | None:
+def _match_target(
+    project: Project, linking: CollectionLinkRule, value: str
+) -> CollectionLinkTarget | None:
     if linking.entity_type is None:
         runs = ActionRun.objects.filter(project=project)
         if linking.field is None:
@@ -599,7 +601,7 @@ def _match_target(project: Project, linking: Linking, value: str) -> LinkTarget 
                 collection_value=value,
             )
         ids = list(runs.values_list("pk", flat=True)[:2])
-        return LinkTarget(run_id=ids[0]) if len(ids) == 1 else None
+        return CollectionLinkTarget(run_id=ids[0]) if len(ids) == 1 else None
     entity_type = linking.entity_type
     if entity_type not in registry.types():
         return None
@@ -618,10 +620,10 @@ def _match_target(project: Project, linking: Linking, value: str) -> LinkTarget 
         values = model._default_manager.filter(**{linking.field: value}).values("pk")
         matched = entities.filter(pk__in=values)
     ids = list(matched.values_list("pk", flat=True)[:2])
-    return LinkTarget(entity_id=ids[0]) if len(ids) == 1 else None
+    return CollectionLinkTarget(entity_id=ids[0]) if len(ids) == 1 else None
 
 
-def _link(item: Collection, target: LinkTarget, actor: User | None) -> CollectionLink:
+def _link(item: Collection, target: CollectionLinkTarget, actor: User | None) -> CollectionLink:
     project = item.source.rule.project
     if (
         target.run_id is not None
@@ -657,7 +659,9 @@ def _link(item: Collection, target: LinkTarget, actor: User | None) -> Collectio
 
 
 @transaction.atomic
-def link(project: Project, item_id: UUID, target: LinkTarget, actor: User) -> CollectionLink:
+def link(
+    project: Project, item_id: UUID, target: CollectionLinkTarget, actor: User
+) -> CollectionLink:
     item = (
         Collection.objects.select_for_update()
         .filter(
@@ -697,7 +701,7 @@ def finish(file: File, origin: Upload | Registration) -> None:
         .order_by("collected_at", "id")
         .first()
     )
-    config = RuleConfig.model_validate(item.edition.config)
+    config = CollectionRuleConfig.model_validate(item.edition.config)
     if config.grouping is not None and (key := config.grouping.key(item.source.relative_path)):
         identity = f"{item.source.folder}\n{config.grouping.by}\n{config.grouping.separator}\n{key}"
         item.acquisition, _ = CollectionAcquisition.objects.get_or_create(
@@ -752,11 +756,11 @@ def quiet_rules() -> int:
         version=models.F("rule__version"), rule__started_at__isnull=False
     )
     for row in candidates.iterator():
-        config = RuleConfig.model_validate(row.config)
+        config = CollectionRuleConfig.model_validate(row.config)
         deadline = now - dt.timedelta(seconds=config.quiet_seconds)
         with transaction.atomic():
             rule = (
-                CollectionRule.objects.select_for_update()
+                CollectionRule.objects.select_for_update(of=("self",))
                 .select_related("project")
                 .get(pk=row.rule_id)
             )
