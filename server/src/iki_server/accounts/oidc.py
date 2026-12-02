@@ -8,10 +8,16 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import requests
+from allauth.socialaccount.internal import jwtkit
+from allauth.socialaccount.models import SocialApp
 from allauth.socialaccount.providers.oauth2.client import OAuth2Error
+from allauth.socialaccount.providers.oauth2.views import OAuth2CallbackView
 from allauth.socialaccount.providers.openid_connect.provider import OpenIDConnectProvider
+from allauth.socialaccount.providers.openid_connect.views import OpenIDConnectOAuth2Adapter
+from django.http import Http404, HttpRequest, HttpResponse
 
 from iki_server import __version__
+from iki_server.accounts import google_workspace
 
 TIMEOUT = (5, 10)  # connect, read (seconds)
 MAX_BYTES = 512 * 1024
@@ -24,6 +30,19 @@ def scopes(issuer: str) -> list[str]:
     if issuer == CILOGON_ISSUER:
         defaults.append("org.cilogon.userinfo")
     return defaults
+
+
+#: The hosts of Microsoft Entra ID's issuers and SAML entity IDs, in each of its clouds.
+ENTRA_HOSTS = frozenset(
+    {
+        "login.microsoftonline.com",
+        "login.microsoftonline.us",
+        "login.partner.microsoftonline.cn",
+        "login.chinacloudapi.cn",
+        "sts.windows.net",
+        "sts.chinacloudapi.cn",
+    }
+)
 
 
 class DiscoveryError(Exception):
@@ -92,9 +111,17 @@ def fetch(url: str, *, accept: str, what: str, redirect_hint: str) -> bytes:
     return body
 
 
+def is_shared_entra_issuer(issuer: str) -> bool:
+    parts = urlsplit(issuer)
+    authority = parts.path.strip("/").split("/")[0].lower()
+    return parts.hostname in ENTRA_HOSTS and authority in {"common", "organizations", "consumers"}
+
+
 def discover(issuer: str, *, allow_http: bool = False) -> ProviderMetadata:
     """Fetches and validates the provider's discovery document (OpenID Connect Discovery 1.0)."""
     check_url(issuer, allow_http=allow_http, what="issuer URL")
+    if is_shared_entra_issuer(issuer):
+        raise DiscoveryError("Enter your Microsoft Entra tenant’s issuer URL.")
     url = discovery_url(issuer)
     body = fetch(
         url,
@@ -161,3 +188,34 @@ class IkiOIDCProvider(OpenIDConnectProvider):  # type: ignore[misc]
         ):
             raise OAuth2Error("CILogon did not return one consistent subject.")
         return sub
+
+
+class _CallbackAdapter(OpenIDConnectOAuth2Adapter):  # type: ignore[misc]
+    def _decode_id_token(self, app: SocialApp, id_token: str) -> dict[str, Any]:
+        server_url = app.settings["server_url"]
+        if server_url == discovery_url(CILOGON_ISSUER):
+            issuer = CILOGON_ISSUER
+        elif google_workspace.is_google(server_url):
+            issuer = google_workspace.ISSUER
+        else:
+            return super()._decode_id_token(app, id_token)  # type: ignore[no-any-return]
+        config = self.openid_config
+        if config.get("issuer") != issuer:
+            raise OAuth2Error("Unexpected discovery issuer.")
+        claims: dict[str, Any] = jwtkit.verify_and_decode(
+            credential=id_token,
+            keys_url=config["jwks_uri"],
+            issuer=issuer,
+            audience=app.client_id,
+            lookup_kid=jwtkit.lookup_kid_jwk,
+            verify_signature=True,
+        )
+        return claims
+
+
+def callback(request: HttpRequest, provider_id: str) -> HttpResponse:
+    try:
+        view = OAuth2CallbackView.adapter_view(_CallbackAdapter(request, provider_id))
+        return view(request)  # type: ignore[no-any-return]
+    except SocialApp.DoesNotExist:
+        raise Http404 from None

@@ -233,6 +233,8 @@ class IdentityProvider(models.Model):
     #: SAML single sign-on URL. Sign-in forms post to Iki, which redirects
     #: here, so the CSP form-action must allow this origin.
     authorization_endpoint = models.URLField(max_length=500)
+    #: Allowed ID-token hosted domains when the OIDC issuer is Google.
+    google_workspace_domains = models.JSONField(default=list, blank=True)
     # SAML
     #: The identity provider's signing certificate (PEM). Responses must be
     #: signed with its key; it changes only through the setup wizard.
@@ -271,6 +273,12 @@ class IdentityProvider(models.Model):
     @property
     def is_saml(self) -> bool:
         return self.protocol == Protocol.SAML
+
+    @property
+    def is_google_workspace_oidc(self) -> bool:
+        from iki_server.accounts.google_workspace import is_google
+
+        return not self.is_saml and is_google(self.issuer)
 
     @property
     def client_secret(self) -> str:
@@ -326,7 +334,7 @@ class IdentityProvider(models.Model):
                 "scope": scopes(self.issuer),
                 "oauth_pkce_enabled": True,
                 "token_auth_method": self.token_auth_method,
-                "fetch_userinfo": True,
+                "fetch_userinfo": not self.is_google_workspace_oidc,
             },
         )
 

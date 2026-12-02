@@ -12,6 +12,10 @@
       <p>Your institution sent a sign-in attribute outside its registered domains. Ask campus IT to check the attribute release and the scopes in its SAML metadata.</p>
     {% elif reason == "saml_subject" %}
       <p>Your institution didn’t send a usable permanent identifier. Ask campus IT to release SAML <code>subject-id</code> or <code>pairwise-id</code> for Iki.</p>
+    {% elif reason == "google_workspace_domain" %}
+      <p>Sign in with your organization’s Google Workspace account. If Google already has the right account selected, ask an Iki administrator to check which Workspace domains can sign in.</p>
+    {% elif reason == "entra_tenant_required" %}
+      <p>Ask an Iki administrator to configure sign-in with your organization’s Microsoft Entra tenant.</p>
     {% elif reason == "email_in_use" %}
       <p>Another Iki account already uses your email address, linked to a different identity. Ask an Iki administrator for help.</p>
     {% elif reason == "already_linked" %}

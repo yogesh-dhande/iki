@@ -1,6 +1,11 @@
+import re
 from typing import Any
 
 from django import forms
+from django.core.exceptions import ValidationError
+from django.core.validators import DomainNameValidator
+
+from iki_server.accounts.google_workspace import is_google
 
 
 class TokenForm(forms.Form):
@@ -47,6 +52,13 @@ class IdentityProviderForm(forms.Form):
             "Iki reads /.well-known/openid-configuration under it."
         ),
     )
+    google_workspace_domains = forms.CharField(
+        label="Google Workspace domains",
+        max_length=4000,
+        required=False,
+        widget=forms.TextInput(attrs={"spellcheck": "false", "placeholder": "example.edu"}),
+        help_text="For Google, enter the Workspace domains that can sign in, separated by commas.",
+    )
     client_id = forms.CharField(
         label="Client ID",
         max_length=255,
@@ -77,6 +89,38 @@ class IdentityProviderForm(forms.Form):
         data = super().clean() or {}
         if not self.has_secret and not data.get("client_secret"):
             self.add_error("client_secret", "Enter the client secret.")
+        issuer = data.get("issuer")
+        raw_domains = data.get("google_workspace_domains", "")
+        if issuer and is_google(issuer):
+            domains = sorted(
+                {
+                    domain.lower().removesuffix(".")
+                    for domain in re.split(r"[,\s]+", raw_domains)
+                    if domain
+                }
+            )
+            if not domains:
+                self.add_error(
+                    "google_workspace_domains", "Enter at least one Google Workspace domain."
+                )
+            else:
+                validate_domain = DomainNameValidator(accept_idna=False)
+                try:
+                    for domain in domains:
+                        validate_domain(domain)
+                except ValidationError:
+                    self.add_error(
+                        "google_workspace_domains",
+                        "Enter complete domain names, such as example.edu.",
+                    )
+                else:
+                    data["google_workspace_domains"] = domains
+        elif issuer and raw_domains:
+            self.add_error(
+                "google_workspace_domains", "These domains apply only to Google Workspace."
+            )
+        else:
+            data["google_workspace_domains"] = []
         return data
 
 

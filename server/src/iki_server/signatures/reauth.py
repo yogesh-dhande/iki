@@ -36,7 +36,6 @@ import structlog
 from allauth.core.internal import httpkit
 from allauth.socialaccount.internal import jwtkit
 from allauth.socialaccount.providers.oauth2.client import OAuth2Error
-from allauth.socialaccount.providers.openid_connect import views as oidc_views
 from allauth.socialaccount.providers.openid_connect.views import OpenIDConnectOAuth2Adapter
 from allauth.socialaccount.providers.saml import views as saml_views
 from allauth.socialaccount.providers.saml.utils import build_saml_config, prepare_django_request
@@ -201,7 +200,7 @@ def oidc_callback(request: HttpRequest, provider_id: str) -> HttpResponse:
         entry = _take(request, state)
         assert entry is not None  # noqa: S101 - just checked
         return _oidc_finish(request, provider_id, entry)
-    return oidc_views.callback(request, provider_id)  # type: ignore[no-any-return]
+    return oidc.callback(request, provider_id)
 
 
 def _oidc_finish(request: HttpRequest, provider_id: str, entry: dict[str, Any]) -> HttpResponse:

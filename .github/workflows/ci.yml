@@ -552,6 +552,18 @@ jobs:
           --tag iki-server:ci --load .
       - name: Check the server runtime
         run: scripts/ci/smoke-server-image.sh iki-server:ci linux/amd64 "$RUNNER_TEMP/server-wasm"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: github.event_name == 'pull_request'
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Dry run the unsigned release manifest
+        if: github.event_name == 'pull_request'
+        run: |
+          scripts/ci/server-release-anchor.sh iki-server:ci > "$RUNNER_TEMP/release-anchor.json"
+          uv run --locked --only-group release-manifest python scripts/ci/release_manifest.py \
+            --dry-run --built-anchor "$RUNNER_TEMP/release-anchor.json" \
+            --output "$RUNNER_TEMP/iki-release-manifest.json"
       - name: Install Grype and Syft (pinned, checksum verified)
         run: scripts/ci/install-tools.sh grype syft
       - name: Vulnerability scan (fails on fixable high/critical)

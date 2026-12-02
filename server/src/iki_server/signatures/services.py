@@ -161,9 +161,10 @@ def why_cant_sign(user: User) -> str | None:
             "to the FDA that its electronic signatures bind as handwritten ones do "
             "(21 CFR 11.100(c))."
         )
-    if identity(user) is None:
+    signed_in = identity(user)
+    if signed_in is None:
         return "You haven’t signed in through this organization’s identity provider."
-    return None
+    return assurance.unavailable_reason(signed_in[0])
 
 
 @dataclass(frozen=True)
@@ -737,6 +738,9 @@ def _policy_digest(policy: assurance.SigningPolicy) -> str:
 def signing_policy(signing: Signing, provider: IdentityProvider) -> assurance.SigningPolicy:
     if not provider.is_enabled:
         raise Failure("provider", "That identity provider is no longer in use. Start again.")
+    unavailable = assurance.unavailable_reason(provider)
+    if unavailable:
+        raise Failure("provider", unavailable)
     try:
         policy = assurance.SigningPolicy.read(provider)
     except ValueError:

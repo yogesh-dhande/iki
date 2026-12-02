@@ -65,6 +65,7 @@
   <input type="hidden" name="protocol" value="oidc">
   {% include "web/_field.html" with field=form.display_name %}
   {% include "web/_field.html" with field=form.issuer %}
+  {% include "web/_field.html" with field=form.google_workspace_domains %}
   {% include "web/_field.html" with field=form.client_id %}
   {% include "web/_field.html" with field=form.client_secret %}
   {% include "accounts/_signing_assurance.html" %}

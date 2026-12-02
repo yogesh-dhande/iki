@@ -740,6 +740,31 @@ def at_idp(api: Api, idp: FakeIdP, started: dict[str, Any], **claims: Any) -> An
     return answer
 
 
+def test_google_workspace_oidc_cannot_be_used_for_signing(lab: World, oidc: FakeIdP) -> None:
+    IdentityProvider.objects.filter(is_enabled=True).update(
+        issuer="https://accounts.google.com", google_workspace_domains=["example.com"]
+    )
+    api = api_as(lab, "editor")
+    ref = lot(lab)["id"]
+    reviewed = api.get(f"/entities/{ref}")
+    answer = api.post(
+        f"/entities/{ref}/signatures",
+        {
+            "field": "status",
+            "state": "in_review",
+            "reason": "Ready",
+            "acknowledge": True,
+            "return_to": f"/entities/{ref}",
+        },
+        headers={"If-Match": reviewed["ETag"]},
+    )
+    assert answer.status_code == 409, answer.content
+    assert (
+        "Google Workspace over OpenID Connect can’t be used for Part 11 signing"
+        in (answer.json()["detail"])
+    )
+
+
 def test_signing_signs_in_again_at_the_identity_provider(lab: World, oidc: FakeIdP) -> None:
     made = lot(lab)
     api = api_as(lab, "editor")
