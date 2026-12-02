@@ -86,6 +86,21 @@ export const REFRESHES = {
   ],
   "POST /api/v1/notebook-entries/{ref}/checkpoints": () => [ENTITIES],
   "POST /api/v1/notebook-entries/{ref}/revisions/{number}/start-from": () => [ENTITIES, VIEWS],
+  // A protocol run's outcomes each make a revision of the entry (ADR 0335).
+  "PUT /api/v1/notebook-entries/{ref}/protocol-run/steps/{block_id}": () => [ENTITIES],
+  "POST /api/v1/notebook-entries/{ref}/protocol-run/finish-steps": () => [ENTITIES],
+  // A result table's rows checked as they're typed, and submitted as records.
+  "POST /api/v1/notebook-entries/{ref}/result-tables/check": NOTHING,
+  "POST /api/v1/notebook-entries/{ref}/result-tables/{block_id}/submit": () => [ENTITIES, VIEWS],
+  // The notebook library: protocols, their versions, and templates.
+  "POST /api/v1/notebook-protocols": () => [ENTITIES],
+  "PATCH /api/v1/notebook-protocols/{ref}": () => [ENTITIES],
+  "POST /api/v1/notebook-protocols/{ref}/versions": () => [ENTITIES],
+  "PATCH /api/v1/notebook-protocol-versions/{ref}": () => [ENTITIES],
+  "POST /api/v1/notebook-protocol-versions/{ref}/start-from": () => [ENTITIES, VIEWS],
+  "POST /api/v1/notebook-templates": () => [ENTITIES],
+  "PATCH /api/v1/notebook-templates/{ref}": () => [ENTITIES],
+  "POST /api/v1/notebook-templates/{ref}/start-from": () => [ENTITIES, VIEWS],
   "POST /api/v1/entities/assign": () => [WORK, ENTITIES],
   "POST /api/v1/entities/{ref}/take": () => [WORK, ENTITIES],
   // Storage shows how much is left in each thing it keeps, and whether it's held.

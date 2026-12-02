@@ -17,7 +17,6 @@ import {
   replaceText,
   savable,
   serialize,
-  startedFrom,
   stepOutcomes,
   textOf,
   timelineOf,
@@ -197,29 +196,6 @@ describe("a protocol's steps", () => {
       ["e2", skipped],
       ["e3", done],
     ]);
-  });
-});
-
-describe("starting from a revision", () => {
-  it("copies sections with the new date and method blocks, unchecked; leaves the rest", () => {
-    const body: ServerBlock[] = [
-      section("b1", "Day 1", "2026-11-01"),
-      prose("b2", "Results: 42% knockdown"),
-      {
-        block_id: "b3",
-        kind: "checklist",
-        steps: [{ text: "Thaw", checked: true }],
-        method: true,
-      },
-      { block_id: "b4", kind: "image", image: "f1", caption: "Blot" },
-      { block_id: "b5", kind: "step", instruction: "Block for 1 h", required: true },
-    ];
-    const { carried, left } = startedFrom(body, "2026-12-01");
-    expect(carried).toEqual([
-      { kind: "section", date: "2026-12-01", heading: "Day 1" },
-      { kind: "checklist", steps: [{ text: "Thaw", checked: false }], method: true },
-    ]);
-    expect(left.map((b) => b.block_id)).toEqual(["b2", "b4", "b5"]);
   });
 });
 

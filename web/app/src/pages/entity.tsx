@@ -54,6 +54,7 @@ import { isServiceField } from "../requests";
 import { APP_TYPE } from "../apps";
 import { VIEW_TYPE } from "../views";
 import { isNotebookType, NOTEBOOK_FIELDS } from "../notebook";
+import { LIBRARY_FIELDS, libraryType } from "../notebook-library";
 import { AppPanel, AppSpec } from "./app";
 import { COLLECTION_FIELDS, CollectionMembers, isCollection } from "./collections";
 import { DetachedNote } from "./detached-note";
@@ -98,6 +99,7 @@ import { refreshFor } from "../refreshed-when";
 
 const EntityGel = lazy(() => import("./entity-gel"));
 const NotebookEntryPanel = lazy(() => import("./notebook-entry"));
+const LibraryPanel = lazy(() => import("./notebook-library-panel"));
 
 /** What the page after a move shows: the records it changed to refer to the new entry. */
 interface MovedState {
@@ -1069,11 +1071,14 @@ export function EntityOverview() {
   // A collection's members and search have a section of their own, as an app's spec does.
   // A notebook entry's document and its place in the notebook have sections of their own.
   const notebook = isNotebookType(type);
+  // A protocol, its versions and templates have their method and sharing shown their way.
+  const library = libraryType(type);
   const fields = (type?.fields ?? []).filter(
     (f) =>
       !(collection && COLLECTION_FIELDS.has(f.name)) &&
       !(app && f.name === "spec") &&
-      !(notebook && NOTEBOOK_FIELDS.has(f.name)),
+      !(notebook && NOTEBOOK_FIELDS.has(f.name)) &&
+      !(library && LIBRARY_FIELDS.has(f.name)),
   );
   // A record of a registry entry (ADR 0115): the entry's values, then the project's own.
   const entry = entity.entry;
@@ -1144,6 +1149,11 @@ export function EntityOverview() {
           {notebook ? (
             <Suspense fallback={<Loading label="Loading the entry…" />}>
               <NotebookEntryPanel entity={entity} type={type} types={types} />
+            </Suspense>
+          ) : null}
+          {library ? (
+            <Suspense fallback={<Loading label="Loading…" />}>
+              <LibraryPanel entity={entity} />
             </Suspense>
           ) : null}
           {type?.name === VIEW_TYPE ? <SavedViewPanel view={entity} types={types} /> : null}

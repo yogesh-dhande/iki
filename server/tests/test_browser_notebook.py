@@ -28,9 +28,9 @@ from test_browser import (  # noqa: F401 - fixtures
 from test_signatures import ready, second_factor_provider, signed
 
 from iki_plugin_iki__core.models import NotebookEntry
-from iki_server.entities import notebooks, protocols, states
+from iki_server.entities import folders, notebooks, protocols, states
 from iki_server.entities import services as entities
-from iki_server.entities.models import Entity, NotebookEdit, Revision
+from iki_server.entities.models import Entity, FolderPlacement, NotebookEdit, Revision
 from iki_server.org import permissions
 from iki_server.org.models import LabRoleGrant
 from iki_server.reviews import choices
@@ -177,9 +177,9 @@ def test_a_new_entry_starts_from_another_entrys_method(open_as: Any, world: Worl
     page = open_as("editor", f"/projects/{world.project.slug}/notebook/")
     page.get_by_role("table", name="Entries").get_by_text(source.title).wait_for()
     page.get_by_role("button", name="New entry").click()
-    page.get_by_role("menuitem", name="Start from another entry…").click()
-    dialog = page.get_by_role("alertdialog", name="Start a new entry from another")
-    dialog.get_by_role("combobox", name="Start from").fill("plate 3")
+    page.get_by_role("menuitem", name="Copy another entry…").click()
+    dialog = page.get_by_role("alertdialog", name="Copy another entry")
+    dialog.get_by_role("combobox", name="Copy").fill("plate 3")
     page.get_by_role("option", name=re.compile("IL-6 ELISA, plate 3")).click()
     expect(dialog.get_by_role("combobox", name="Revision")).to_have_value("1")
     dialog.get_by_role("textbox", name="Title of the new entry").fill("IL-6 ELISA, plate 4")
@@ -187,7 +187,8 @@ def test_a_new_entry_starts_from_another_entrys_method(open_as: Any, world: Worl
     preview = dialog.locator(".nb-start-carried")
     preview.get_by_text("Coat at 2 µg/mL in PBS overnight at 4 °C.").wait_for()
     assert preview.get_by_text("Plate 3 read").count() == 0
-    dialog.get_by_text("1 block not marked as method").wait_for()
+    # What it leaves behind, as Iki says before it's made.
+    expect(dialog.get_by_role("list", name="Left behind")).to_contain_text("Results")
     assert_clean(page)
     dialog.get_by_role("button", name="Create entry").click()
 
@@ -261,10 +262,10 @@ def test_signing_a_parent_waits_for_a_checkpoint_and_pins_its_children(
     fits_a_phone(page)
 
 
-def protocol_entry(world: World) -> NotebookEntry:
+def protocol_entry(world: World, *, recorded: bool = True) -> NotebookEntry:
     """An entry started from a protocol's approved, published version, as an author would:
-    its steps copied, one done by them, one skipped by the admin with a reason, one not
-    recorded yet."""
+    its steps copied, one done by them, one skipped by the admin with a reason, one optional;
+    or, not `recorded`, its required steps waiting for their outcomes."""
     for who, role in (
         ("editor", "iki/core.protocol_approver"),
         ("admin", "iki/core.protocol_approver"),
@@ -317,6 +318,8 @@ def protocol_entry(world: World) -> NotebookEntry:
         notebooks.Start("Passage HEK293, P12", today, notebooks.ENTRY, None),
     )
     entry = NotebookEntry.objects.get(pk=started.entity.pk)
+    if not recorded:
+        return entry
     run = protocols.run_at(editor, entry, entry.revision)
     assert run is not None
     thaw, count = (UUID(row["block_id"]) for row in run.steps)
@@ -339,10 +342,21 @@ def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
     expect(steps.nth(0)).to_contain_text("RequiredThaw one vial on ice")
     expect(steps.nth(0)).to_contain_text(re.compile(r"Done by you, "))
     expect(steps.nth(1)).to_contain_text(re.compile(r"Skipped by .+: Counter out of service"))
-    expect(steps.nth(2)).to_contain_text("Image at 48 h")
-    # They're the approved version's: nothing in them is written in, moved or removed.
+    # An optional step reads as part of the method, with nothing to record.
+    optional = doc.get_by_role("group", name="Protocol step, optional")
+    expect(optional).to_have_text("Protocol stepOptionalImage at 48 h")
+    # They're the approved version's: nothing in them is written in, moved or removed; a
+    # recorded outcome can be changed.
     expect(steps.get_by_role("textbox")).to_have_count(0)
-    expect(steps.get_by_role("button")).to_have_count(0)
+    expect(steps.get_by_role("button")).to_have_count(2)
+    expect(steps.nth(0).get_by_role("button")).to_have_accessible_name(
+        "Change the outcome: Thaw one vial on ice"
+    )
+    run = page.get_by_role("region", name="Protocol run")
+    expect(run).to_contain_text("2 of 2 required steps have an outcome.")
+    expect(run.get_by_role("region", name="Differences from the protocol")).to_contain_text(
+        "Why: Counter out of service"
+    )
     assert_clean(page)
 
     doc.get_by_role("textbox", name="Text").last.click()
@@ -431,3 +445,262 @@ def test_an_author_corrects_an_entry_review_returned_giving_a_reason_once(
     expect(timeline.get_by_text(f"Reason: “{why}”", exact=True)).to_be_visible()
     expect(timeline).to_contain_text(re.compile(rf"autosaves by .*\. Reason: “{why}”"))
     assert_clean(page)
+
+
+def test_an_author_records_each_step_and_a_reader_sees_what_differs(
+    open_as: Any, world: World
+) -> None:
+    notebook(world)
+    entry = protocol_entry(world, recorded=False)
+    page = open_as("editor", f"/entities/{entry.hrid}/")
+    document(page, entry.title)
+    run = page.get_by_role("region", name="Protocol run")
+    expect(run).to_contain_text("0 of 2 required steps have an outcome.")
+    assert_clean(page)
+
+    # Done as written: one press.
+    page.get_by_role("button", name="Done: Thaw one vial on ice").click()
+    expect(run).to_contain_text("1 of 2 required steps have an outcome.")
+    # Done another way: what instead, and why.
+    page.get_by_role("button", name="Done with a deviation: Count with trypan blue").click()
+    dialog = page.get_by_role("alertdialog", name="Done with a deviation")
+    dialog.get_by_role("textbox", name="What you did instead").fill("Counted on the Countess 3")
+    dialog.get_by_role("textbox", name="Why you deviated").fill("Hemocytometer cracked")
+    assert_clean(page)
+    dialog.get_by_role("button", name="Record outcome").click()
+    expect(run).to_contain_text("2 of 2 required steps have an outcome.")
+    differences = run.get_by_role("region", name="Differences from the protocol")
+    expect(differences).to_contain_text("Instead: Counted on the Countess 3")
+    expect(differences).to_contain_text("Why: Hemocytometer cracked")
+    steps = document(page, entry.title).get_by_role("group", name="Protocol step")
+    expect(steps.nth(1)).to_contain_text(re.compile(r"Done with a deviation by you, "))
+    assert_clean(page)
+    fits_a_phone(page)
+
+    entry.refresh_from_db()
+    outcomes = values(entry)["protocol_steps"]
+    assert [(row["status"], row["performed"], row["reason"]) for row in outcomes] == [
+        ("done", None, None),
+        ("done_with_deviation", "Counted on the Countess 3", "Hemocytometer cracked"),
+    ]
+
+    # A reader, such as QA, sees the same differences in one place, and records nothing.
+    other = open_as("viewer", f"/entities/{entry.hrid}/")
+    run = other.get_by_role("region", name="Protocol run")
+    expect(run.get_by_role("region", name="Differences from the protocol")).to_contain_text(
+        "Instead: Counted on the Countess 3"
+    )
+    expect(run.get_by_role("button")).to_have_count(0)
+    assert_clean(other)
+
+
+def test_results_typed_in_a_table_are_checked_and_submitted_as_records(
+    open_as: Any, world: World
+) -> None:
+    notebook(world)
+    made = entry(world, "ABL1 kinase domain purification", [section("Purification")])
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    doc = document(page, made.title)
+    doc.get_by_role("button", name="Insert").click()
+    page.get_by_role("menuitem", name=re.compile("^Result table")).click()
+    dialog = page.get_by_role("alertdialog", name="Add a result table")
+    dialog.get_by_role("combobox", name="Record type").fill("Sample")
+    page.get_by_role("option", name=re.compile(r"^Sample acme/protein")).click()
+    dialog.get_by_role("list", name="Columns, in order").get_by_text("Label").wait_for()
+    dialog.get_by_role("button", name="Add Concentration").click()
+    dialog.get_by_role("button", name="Add Purity").click()
+    unit = dialog.get_by_role("combobox", name="Unit")
+    micro = next(
+        u for u in unit.locator("option").all_inner_texts() if re.fullmatch(r"[uµ]g/mL", u)
+    )
+    unit.select_option(label=micro)
+    assert_clean(page)
+    dialog.get_by_role("button", name="Add table").click()
+
+    table = doc.get_by_role("group", name="Result table · Sample")
+    expect(table.get_by_role("columnheader", name=f"Concentration ({micro})")).to_be_visible()
+    table.get_by_role("textbox", name="Label, row 1").fill("ABL1-A")
+    table.get_by_role("textbox", name="Concentration, row 1").fill("1250")
+    purity = table.get_by_role("textbox", name="Purity, row 1")
+    purity.fill("120")
+    # Checked as it's typed: the problem is on its cell.
+    expect(purity).to_have_attribute("aria-invalid", "true")
+    expect(table).to_contain_text("1 of 1 row needs correcting.")
+    assert_clean(page)
+    purity.fill("98.5")
+    expect(purity).not_to_have_attribute("aria-invalid", "true")
+    page.keyboard.press("Enter")
+    expect(table.get_by_role("textbox", name="Purity, row 2")).to_be_focused()
+    table.get_by_role("textbox", name="Label, row 2").fill("ABL1-B")
+    table.get_by_role("textbox", name="Concentration, row 2").fill("3 mM")
+    table.get_by_role("button", name="Submit results").click()
+
+    # The row that passes makes a record, linked from its row; the other stays to correct.
+    expect(table).to_contain_text("1 row submitted. 1 row needs correcting")
+    link = table.get_by_role("link", name=re.compile(r"^[A-Z]+-\d+$"))
+    expect(link).to_have_count(1)
+    expect(table.get_by_role("textbox", name="Label, row 1")).to_have_count(0)
+    failed = table.get_by_role("textbox", name="Concentration, row 2")
+    expect(failed).to_have_attribute("aria-invalid", "true")
+    assert_clean(page)
+    failed.fill("2100")
+    table.get_by_role("button", name="Submit the corrected rows").click()
+    expect(table).to_contain_text("All 2 rows submitted.")
+    expect(table.get_by_role("link", name=re.compile(r"^[A-Z]+-\d+$"))).to_have_count(2)
+    assert_clean(page)
+    fits_a_phone(page)
+
+    samples = Entity.objects.filter(type="acme/protein.Sample").order_by("created_at")
+    concentrations = [
+        entities.current_values(entities.specific(s))["concentration"] for s in samples
+    ]
+    assert concentrations == [pytest.approx(1.25), pytest.approx(2.1)]
+    link.first.click()
+    page.wait_for_url(re.compile(rf"/entities/{samples[0].hrid}/$"))
+
+
+def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_from_it(
+    open_as: Any, world: World
+) -> None:
+    notebook(world)
+    LabRoleGrant.objects.create(
+        membership=world.project.memberships.get(user=world.users["admin"]),
+        role="iki/core.template_manager",
+        granted_by=world.users["org_admin"],
+    )
+    permissions.forget(world.users["admin"])
+    round_2 = folders.create(world.users["editor"], world.project, "Round 2", None, 0)
+
+    page = open_as("admin", f"/projects/{world.project.slug}/notebook/templates/")
+    page.get_by_text("No templates yet.").wait_for()
+    assert_clean(page)
+    page.get_by_role("button", name="Add the Experiment template").click()
+    page.get_by_role("alertdialog", name="Add the Experiment template").get_by_role(
+        "button", name="Add template"
+    ).click()
+    page.wait_for_url(re.compile(r"/notebook/templates/NBT-\d+/$"))
+    card = page.get_by_role("region", name=re.compile("^Experiment"))
+    expect(card).to_contain_text("Purpose")
+    assert_clean(page)
+    page.context.close()
+
+    page = open_as("editor", f"/projects/{world.project.slug}/notebook/templates/")
+    expect(page.get_by_role("button", name="New template")).to_have_count(0)
+    page.get_by_role("button", name="Use Experiment").click()
+    dialog = page.get_by_role("alertdialog", name="Start an entry from “Experiment”")
+    dialog.get_by_role("textbox", name="Title of the new entry").fill(
+        "SPR binding of ABL1 to imatinib"
+    )
+    dialog.get_by_role("combobox", name=re.compile("^Folder")).fill("Round")
+    page.get_by_role("option", name="Round 2").click()
+    dialog.locator(".nb-start-carried").get_by_text("Purpose").wait_for()
+    assert_clean(page)
+    dialog.get_by_role("button", name="Create entry").click()
+    page.wait_for_url(re.compile(r"/entities/NBK-\d+/$"))
+    started = NotebookEntry.objects.get(title="SPR binding of ABL1 to imatinib")
+    assert values(started)["entry_kind"] == "experiment"
+    assert FolderPlacement.objects.filter(membership__entity_id=started.pk, folder=round_2).exists()
+
+    # An experiment says which method it followed: here, none established yet.
+    method = page.get_by_role("region", name="Method")
+    method.get_by_role("button", name="Change the method").click()
+    dialog = page.get_by_role("alertdialog", name="The method this entry followed")
+    dialog.get_by_role("radio", name=re.compile("^No established method")).check()
+    dialog.get_by_role("textbox", name="Why there’s no established method").fill(
+        "First SPR run on the new chip; the SOP is written from this work"
+    )
+    dialog.get_by_role("button", name="Save method").click()
+    expect(method).to_contain_text("No established method.")
+    assert_clean(page)
+    assert values(started)["no_established_method_reason"].startswith("First SPR run")
+
+    # The notebook finds its experiments.
+    page.goto(f"/projects/{world.project.slug}/notebook/")
+    page.get_by_role("combobox", name="Show").select_option(label="Experiments")
+    table = page.get_by_role("table", name="Experiments")
+    expect(table).to_contain_text("SPR binding of ABL1 to imatinib")
+    expect(table).to_contain_text("Experiment")
+    assert_clean(page)
+    fits_a_phone(page)
+
+
+def test_an_author_writes_publishes_and_runs_a_research_protocol_alone(
+    open_as: Any, world: World
+) -> None:
+    notebook(world)
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name=protocols.VERSION,
+        procedure="iki/core.notebook_protocol_review@2",
+        flow="research",
+        binding={"author": AUTHOR, "approver": "iki/core.protocol_approver"},
+    )
+    world.project.allow_sharing = True
+    world.project.save(update_fields=["allow_sharing"])
+
+    page = open_as("editor", f"/projects/{world.project.slug}/notebook/protocols/")
+    page.get_by_text("No protocols yet.").wait_for()
+    page.get_by_role("button", name="New protocol").click()
+    dialog = page.get_by_role("alertdialog", name="New protocol")
+    dialog.get_by_role("textbox", name="Title").fill("HEK293 passage")
+    assert_clean(page)
+    dialog.get_by_role("button", name="Create and write the method").click()
+    page.wait_for_url(re.compile(r"/entities/NPV-\d+/$"))
+
+    method = page.get_by_role("region", name="Method")
+    expect(method).to_contain_text("sign it as its author, then publish it")
+    for instruction, required in (
+        ("Aspirate medium and rinse with 5 mL DPBS", True),
+        ("Image the flask at 10×", False),
+    ):
+        method.get_by_role("button", name="Add a block").click()
+        page.get_by_role("menuitem", name=re.compile("^Step")).click()
+        method.get_by_role("textbox", name="Instruction").last.fill(instruction)
+        if not required:
+            method.get_by_role("checkbox", name=re.compile("^Required")).last.uncheck()
+    assert_clean(page)
+    method.get_by_role("button", name="Save method").click()
+    page.get_by_text("Saved the method.").wait_for()
+    version = Entity.objects.get(type=protocols.VERSION)
+    body = entities.current_values(entities.specific(version))["body"]
+    assert [(b["instruction"], b["required"]) for b in body] == [
+        ("Aspirate medium and rinse with 5 mL DPBS", True),
+        ("Image the flask at 10×", False),
+    ]
+
+    # Signed by its author (the signature leaves for the identity provider), then published
+    # by them alone.
+    signed(world, "editor", str(version.pk), "signed", field="review")
+    page.reload()
+    method = page.get_by_role("region", name="Method")
+    expect(method).to_contain_text("Signed. Publish it from the States section")
+    expect(method.get_by_role("button", name="Save method")).to_have_count(0)
+    page.get_by_role("button", name="Set Publication").click()
+    dialog = page.get_by_role("alertdialog", name=re.compile("^Set Publication"))
+    dialog.get_by_role("radio", name=re.compile("^Published")).check()
+    dialog.get_by_role("button", name="Set Publication").click()
+    expect(page.get_by_role("region", name="Method")).to_contain_text("Published and in effect")
+    assert_clean(page)
+
+    # Shared with every project, and run from the library.
+    page.get_by_role("link", name="HEK293 passage").click()
+    page.wait_for_url(re.compile(r"/notebook/protocols/NPT-\d+/$"))
+    page.get_by_role("button", name="Sharing").click()
+    dialog = page.get_by_role("alertdialog", name="Share “HEK293 passage”")
+    dialog.get_by_role("radio", name=re.compile("^Every project")).check()
+    dialog.get_by_role("button", name="Save sharing").click()
+    page.get_by_text("Every project").wait_for()
+    family = Entity.objects.get(type=protocols.PROTOCOL)
+    assert entities.current_values(entities.specific(family))["sharing"]["scope"] == "deployment"
+    page.get_by_role("button", name="Run this protocol").click()
+    dialog = page.get_by_role("alertdialog", name="Run “HEK293 passage”")
+    dialog.get_by_role("textbox", name="Title of the new entry").fill("HEK293 passage, P14")
+    dialog.locator(".nb-start-carried").get_by_text("Image the flask at 10×").wait_for()
+    assert_clean(page)
+    dialog.get_by_role("button", name="Create entry").click()
+    page.wait_for_url(re.compile(r"/entities/NBK-\d+/$"))
+    run = page.get_by_role("region", name="Protocol run")
+    expect(run).to_contain_text("0 of 1 required step has an outcome.")
+    assert_clean(page)
+    fits_a_phone(page)

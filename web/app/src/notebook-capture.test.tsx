@@ -1,0 +1,521 @@
+/**
+ * Recording in a notebook entry (ADR 0335, 62u and 62v), against a fake API: a result
+ * table's cells checked as they're typed, each problem on its cell, submitted with a record
+ * for each row that passes and the rest kept to correct and send again; a protocol step's
+ * outcome recorded in one press, or with why; and the method an experiment followed.
+ */
+
+import type { Schemas } from "@ikisci/sdk";
+import { screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { entity, field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
+import type { ServerBlock } from "./notebook";
+import { draftTiming } from "./notebook-draft";
+import { tableTiming } from "./pages/notebook-table";
+import { answer, calls, ME, page, type Sent } from "./test-server";
+
+const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
+const DRAFT = `/api/v1/notebook-entries/${ENTRY_ID}/draft`;
+const TABLE = "00000000-0000-4000-8000-0000000000a1";
+const R1 = "00000000-0000-4000-8000-0000000000b1";
+const RUN = `/api/v1/notebook-entries/${ENTRY_ID}/protocol-run`;
+
+const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
+  ...PROTEIN,
+  name: "iki/core.NotebookEntry",
+  plugin: "iki/core",
+  label: "Notebook entry",
+  label_plural: "Notebook entries",
+  ancestors: ["iki/core.Entity"],
+  hrid_prefix: "NBK",
+  identity: [],
+  fields: [
+    field({ name: "title", label: "Title", type: "string", required: true }),
+    field({ name: "entry_kind", label: "Entry kind", type: "enum" }),
+    field({ name: "body", label: "Body", type: "list" }),
+    field({ name: "protocol_id", label: "Outside protocol ID or URL", type: "string" }),
+    field({ name: "no_established_method_reason", label: "No established method", type: "string" }),
+  ],
+};
+
+function target(
+  overrides: Partial<Schemas["FieldTargetOut"]> & { name: string; label: string },
+): Schemas["FieldTargetOut"] {
+  return {
+    type: "string",
+    item_type: null,
+    unit: null,
+    units: [],
+    choices: [],
+    choice_labels: {},
+    to: [],
+    required: false,
+    identity: false,
+    unique: false,
+    why_not: null,
+    ...overrides,
+  };
+}
+
+const FIELDS = [
+  target({ name: "name", label: "Name", required: true }),
+  target({
+    name: "molecular_weight",
+    label: "Molecular weight",
+    type: "quantity",
+    unit: "u",
+    units: ["u", "ku"],
+  }),
+  target({ name: "sequence", label: "Sequence", why_not: "Sequences are imported from files." }),
+];
+
+function onEntry(body: ServerBlock[], values: Record<string, unknown> = {}): void {
+  withTypes();
+  answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE]));
+  answer(
+    "GET /api/v1/entities/NBK-000001",
+    entity({
+      id: ENTRY_ID,
+      hrid: "NBK-000001",
+      title: "Kinase panel expression",
+      type: "iki/core.NotebookEntry",
+      revision: 3,
+      values: { title: "Kinase panel expression", body, ...values },
+    }),
+  );
+  answer("GET /api/v1/entities/NBK-000001/provenance", {});
+  answer("GET /api/v1/entities/NBK-000001/projects", page([]));
+  answer("GET /api/v1/entities/NBK-000001/signatures", { signatures: [], missing: [] });
+  let edit = 4;
+  let saved = body;
+  answer(`GET ${DRAFT}`, () => ({
+    id: ENTRY_ID,
+    revision: 3,
+    edit,
+    pending: false,
+    body: saved,
+    correction: null,
+  }));
+  answer(`PUT ${DRAFT}`, (call: Sent) => {
+    edit += 1;
+    saved = (call.body as { body: ServerBlock[] }).body;
+    return { id: ENTRY_ID, revision: 3, edit, pending: true, body: saved, correction: null };
+  });
+  answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/children`, page([]));
+  answer(`GET /api/v1/entities/${ENTRY_ID}/revisions`, page([]));
+  answer(`GET /api/v1/projects/${KINASE.id}/members`, page([]));
+}
+
+const timing = { draft: { ...draftTiming }, table: { ...tableTiming } };
+beforeEach(() => {
+  Object.assign(draftTiming, { quiet: 5, most: 50, backup: 1 });
+  tableTiming.quiet = 5;
+  window.localStorage.clear();
+});
+afterEach(() => {
+  Object.assign(draftTiming, timing.draft);
+  Object.assign(tableTiming, timing.table);
+});
+
+function tableBlock(rows: { id: string; cells: (string | null)[] }[]): ServerBlock {
+  return {
+    block_id: TABLE,
+    kind: "table",
+    table: {
+      type: "iki/protein.Protein",
+      columns: [{ field: "name" }, { field: "molecular_weight", unit: "ku" }],
+      rows,
+    },
+  };
+}
+
+interface Row {
+  id: string;
+  cells: unknown[];
+}
+
+/** Iki's check: a weight that isn't a number is wrong on its cell. */
+function checking(call: Sent) {
+  const rows = (call.body as { table: { rows: Row[] } }).table.rows;
+  return {
+    submission_id: null,
+    idempotency_key: null,
+    complete: false,
+    edit: 5,
+    rows: rows.map((row) => {
+      const weight = row.cells[1];
+      const bad = typeof weight === "string" && Number.isNaN(Number(weight));
+      return {
+        id: row.id,
+        status: bad ? "invalid" : "ready",
+        record: null,
+        problems: bad
+          ? [{ column: 1, field: "molecular_weight", detail: "Enter a number, such as 42." }]
+          : [],
+      };
+    }),
+  };
+}
+
+describe("a result table in an entry", () => {
+  it("checks each cell as it's typed, submits the rows that pass and keeps the rest to correct", async () => {
+    onEntry([tableBlock([{ id: R1, cells: [null, null] }])]);
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/columns`, {
+      type: "iki/protein.Protein",
+      fields: FIELDS,
+    });
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}`, {
+      submission_id: null,
+      idempotency_key: null,
+      complete: false,
+      edit: 4,
+      rows: [{ id: R1, status: "pending", record: null, problems: [] }],
+    });
+    answer(`POST /api/v1/notebook-entries/${ENTRY_ID}/result-tables/check`, checking);
+    let second = "";
+    answer(
+      `POST /api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}/submit`,
+      (call: Sent) => {
+        const result = checking({ ...call, body: { table: { rows: lastTable() } } });
+        return {
+          ...result,
+          submission_id: "00000000-0000-4000-8000-0000000000c1",
+          idempotency_key: (call.body as { idempotency_key: string }).idempotency_key,
+          complete: result.rows.every((r) => r.status === "ready"),
+          rows: result.rows.map((r, i) =>
+            r.status === "ready"
+              ? {
+                  ...r,
+                  status: "submitted",
+                  record: {
+                    id: `00000000-0000-7000-8000-00000000e10${String(i)}`,
+                    hrid: i === 0 ? "PRT-000010" : (second = "PRT-000011"),
+                    revision: 1,
+                    entry_revision: 1,
+                    source_edit: 6,
+                  },
+                }
+              : r,
+          ),
+        };
+      },
+    );
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await screen.findByRole("group", { name: "Result table · Protein" });
+    // Its columns as chosen, the weight read in kilodaltons.
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["Row", "Name *", "Molecular weight (ku)", "Record", "Actions"]);
+
+    await user.type(
+      within(table).getByRole("textbox", { name: "Name, row 1" }),
+      "ABL1 kinase domain",
+    );
+    const weight = within(table).getByRole("textbox", { name: "Molecular weight, row 1" });
+    await user.type(weight, "about 33");
+    await waitFor(() => {
+      expect(weight).toHaveAttribute("aria-invalid", "true");
+    });
+    expect(weight).toHaveAccessibleDescription("Enter a number, such as 42.");
+    expect(table).toHaveTextContent("1 of 1 row needs correcting.");
+    await user.clear(weight);
+    await user.type(weight, "33.4");
+    await waitFor(() => {
+      expect(weight).not.toHaveAttribute("aria-invalid");
+    });
+
+    // Enter goes down a row, adding one at the end.
+    await user.keyboard("{Enter}");
+    const name2 = within(table).getByRole("textbox", { name: "Molecular weight, row 2" });
+    expect(name2).toHaveFocus();
+    await user.type(within(table).getByRole("textbox", { name: "Name, row 2" }), "SRC SH2");
+    await user.type(name2, "n/a");
+    await user.click(within(table).getByRole("button", { name: "Submit results" }));
+
+    await waitFor(() => {
+      expect(table).toHaveTextContent(
+        "1 row submitted. 1 row needs correcting: fix the highlighted cells and submit again.",
+      );
+    });
+    const first = calls(
+      "POST",
+      `/api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}/submit`,
+    )[0];
+    const key = (first?.body as { idempotency_key: string }).idempotency_key;
+    expect(first?.body).toEqual({
+      edit: expect.any(Number) as number,
+      idempotency_key: key,
+      reason: "",
+    });
+    expect(first?.headers.get("If-Match")).toBe('"3"');
+    // The row that made a record links to it and can't be changed here; the other stays.
+    expect(within(table).getByRole("link", { name: "PRT-000010" })).toHaveAttribute(
+      "href",
+      "/entities/PRT-000010/",
+    );
+    expect(within(table).queryByRole("textbox", { name: "Name, row 1" })).not.toBeInTheDocument();
+    const failed = within(table).getByRole("textbox", { name: "Molecular weight, row 2" });
+    expect(failed).toHaveAttribute("aria-invalid", "true");
+    expect(within(table).queryByRole("button", { name: /Remove the .* table/ })).toBeNull();
+
+    // Corrected and sent again, under the same submission.
+    await user.clear(failed);
+    await user.type(failed, "11.2");
+    await user.click(within(table).getByRole("button", { name: "Submit the corrected rows" }));
+    await waitFor(() => {
+      expect(table).toHaveTextContent("All 2 rows submitted.");
+    });
+    const retry = calls(
+      "POST",
+      `/api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}/submit`,
+    )[1];
+    expect((retry?.body as { idempotency_key: string }).idempotency_key).toBe(key);
+    expect(within(table).getByRole("link", { name: second })).toBeInTheDocument();
+    expect(within(table).queryByRole("button", { name: "Add row" })).toBeNull();
+  });
+
+  it("adds a table of a type, with its required fields first and units for its quantities", async () => {
+    onEntry([{ block_id: R1, kind: "prose", prose: [{ text: "Expressed in BL21." }] }]);
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/columns`, {
+      type: "iki/protein.Protein",
+      fields: FIELDS,
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    await screen.findByRole("region", { name: "Kinase panel expression: Entry" });
+    await user.click(screen.getByRole("button", { name: "Insert" }));
+    await user.click(screen.getByRole("menuitem", { name: /Result table/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Add a result table" });
+    await user.type(within(dialog).getByRole("combobox", { name: /Record type/ }), "Prot");
+    await user.click(await screen.findByRole("option", { name: /Protein/ }));
+    await user.tab();
+    const chosen = await within(dialog).findByRole("list", { name: "Columns, in order" });
+    expect(
+      within(chosen)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual([expect.stringMatching(/^Name \(required\)/) as string]);
+    // A field a cell can't set says why, and can't be added.
+    expect(within(dialog).getByRole("button", { name: "Add Sequence" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Add Sequence" }),
+    ).toHaveAccessibleDescription("Sequences are imported from files.");
+    await user.click(within(dialog).getByRole("button", { name: "Add Molecular weight" }));
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Unit" }), "ku");
+    await user.click(within(dialog).getByRole("button", { name: "Move Molecular weight left" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add table" }));
+    await waitFor(() => {
+      const put = calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined;
+      expect(put?.body.find((b) => b.kind === "table")).toMatchObject({
+        kind: "table",
+        table: {
+          type: "iki/protein.Protein",
+          columns: [{ field: "molecular_weight", unit: "ku" }, { field: "name" }],
+        },
+      });
+    });
+  });
+});
+
+const P1 = "00000000-0000-4000-8000-0000000000d1";
+const P2 = "00000000-0000-4000-8000-0000000000d2";
+const E1 = "00000000-0000-4000-8000-0000000000e1";
+const E2 = "00000000-0000-4000-8000-0000000000e2";
+
+function step(id: string, instruction: string): Extract<ServerBlock, { kind: "step" }> {
+  return { block_id: id, kind: "step", instruction, required: true };
+}
+
+/** The run as Iki answers it: each step's outcome, and what differs from the protocol. */
+function run(
+  statuses: [Schemas["ProtocolStepOut"]["status"], Schemas["ProtocolStepOut"]["status"]],
+  deviation: { performed: string; reason: string } | null = null,
+): Schemas["ProtocolRunOut"] {
+  const rows: Schemas["ProtocolStepOut"][] = [
+    { block_id: P1, entry_block_id: E1, status: statuses[0] },
+    { block_id: P2, entry_block_id: E2, status: statuses[1] },
+  ].map((r) => ({
+    ...r,
+    required: true,
+    by: r.status === "pending" ? null : ME.id,
+    at: r.status === "pending" ? null : "2026-12-02T09:00:00Z",
+    reason:
+      r.status === "skipped"
+        ? "Counter out of service"
+        : r.status === "done_with_deviation"
+          ? (deviation?.reason ?? null)
+          : null,
+    performed: r.status === "done_with_deviation" ? (deviation?.performed ?? null) : null,
+  }));
+  return {
+    id: ENTRY_ID,
+    revision: 3,
+    template_start: null,
+    no_established_method_reason: null,
+    protocol: {
+      id: "00000000-0000-7000-8000-0000000000c1",
+      hrid: "NPV-000002",
+      version: "2",
+      revision: 4,
+      effective_from: "2026-11-01",
+      newer_version_note: null,
+      body: [step(P1, "Thaw one vial of HEK293 on ice"), step(P2, "Count with trypan blue")],
+    },
+    steps: rows,
+    differences: {
+      deviations: rows.filter((r) => r.status === "done_with_deviation"),
+      skipped: rows.filter((r) => r.status === "skipped"),
+      additions: [],
+    },
+  };
+}
+
+/** The run as Iki keeps it: each change answered with, and then read as, the run it makes. */
+function runs(changes: [string, ReturnType<typeof run>][]): void {
+  let current = run(["pending", "pending"]);
+  answer(`GET ${RUN}`, () => current);
+  for (const [route, next] of changes) {
+    answer(route, () => (current = next));
+  }
+}
+
+describe("a protocol run in an entry", () => {
+  it("records a step done in one press, a skip with why, and the rest done together", async () => {
+    onEntry([step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")], {
+      protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+    });
+    runs([
+      [`PUT ${RUN}/steps/${P1}`, run(["done", "pending"])],
+      [`PUT ${RUN}/steps/${P2}`, run(["done", "skipped"])],
+    ]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const panel = await screen.findByRole("region", { name: "Protocol run" });
+    expect(panel).toHaveTextContent("0 of 2 required steps have an outcome.");
+    await user.click(
+      await screen.findByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }),
+    );
+    await waitFor(() => {
+      expect(panel).toHaveTextContent("1 of 2 required steps have an outcome.");
+    });
+    const done = calls("PUT", `${RUN}/steps/${P1}`)[0];
+    expect(done?.body).toEqual({ status: "done", reason: "", performed: "" });
+    expect(done?.headers.get("If-Match")).toBe('"3"');
+
+    await user.click(screen.getByRole("button", { name: "Skip: Count with trypan blue" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Skip this step" });
+    expect(within(dialog).getByRole("button", { name: "Skip step" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Why you skipped it" }),
+      "Counter out of service",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Skip step" }));
+    await waitFor(() => {
+      expect(
+        within(panel).getByRole("region", { name: "Differences from the protocol" }),
+      ).toHaveTextContent(/SkippedCount with trypan blue.*Why: Counter out of service/);
+    });
+    expect(calls("PUT", `${RUN}/steps/${P2}`)[0]?.body).toEqual({
+      status: "skipped",
+      reason: "Counter out of service",
+      performed: "",
+    });
+  });
+
+  it("records a deviation with what was done instead, and marks the rest done", async () => {
+    onEntry([step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")], {
+      protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+    });
+    const why = { performed: "Thawed at 37 °C", reason: "Ice bath unavailable" };
+    const deviated = run(["done_with_deviation", "pending"], why);
+    runs([
+      [`PUT ${RUN}/steps/${P1}`, deviated],
+      [`POST ${RUN}/finish-steps`, run(["done_with_deviation", "done"], why)],
+    ]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Done with a deviation: Thaw one vial of HEK293 on ice",
+      }),
+    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Done with a deviation" });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "What you did instead" }),
+      "Thawed at 37 °C",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Why you deviated" }),
+      "Ice bath unavailable",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Record outcome" }));
+    const panel = screen.getByRole("region", { name: "Protocol run" });
+    await waitFor(() => {
+      expect(panel).toHaveTextContent(
+        /DeviationThaw one vial of HEK293 on ice.*Instead: Thawed at 37 °CWhy: Ice bath unavailable/,
+      );
+    });
+    expect(calls("PUT", `${RUN}/steps/${P1}`)[0]?.body).toEqual({
+      status: "done_with_deviation",
+      reason: "Ice bath unavailable",
+      performed: "Thawed at 37 °C",
+    });
+
+    await user.click(within(panel).getByRole("button", { name: "Mark the rest done" }));
+    const finish = await screen.findByRole("alertdialog", {
+      name: "Mark the remaining step done?",
+    });
+    await user.click(within(finish).getByRole("button", { name: "Mark done" }));
+    await waitFor(() => {
+      expect(panel).toHaveTextContent("2 of 2 required steps have an outcome.");
+    });
+    expect(calls("POST", `${RUN}/finish-steps`)[0]?.body).toEqual({ reason: "" });
+  });
+});
+
+describe("an experiment's method", () => {
+  it("says why there's no established method, when it wasn't run from a protocol", async () => {
+    onEntry([], { entry_kind: "experiment" });
+    answer(
+      "PATCH /api/v1/entities/" + ENTRY_ID,
+      entity({ id: ENTRY_ID, hrid: "NBK-000001", type: "iki/core.NotebookEntry" }),
+    );
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const card = await screen.findByRole("region", { name: "Method" });
+    expect(card).toHaveTextContent(/Not recorded\./);
+    await user.click(within(card).getByRole("button", { name: "Change the method" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "The method this entry followed",
+    });
+    await user.click(within(dialog).getByRole("radio", { name: /No established method/ }));
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Why there’s no established method" }),
+      "First run of the new SPR assay",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save method" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/entities/${ENTRY_ID}`)).toHaveLength(1);
+    });
+    expect(calls("PATCH", `/api/v1/entities/${ENTRY_ID}`)[0]?.body).toEqual({
+      values: {
+        no_established_method_reason: "First run of the new SPR assay",
+        protocol_id: null,
+        protocol_revision: null,
+      },
+      reason: "",
+    });
+  });
+});
+
+/** The table the entry's draft last saved: what a submission reads. */
+function lastTable(): Row[] {
+  const put = calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined;
+  const block = put?.body.find((b) => b.kind === "table");
+  return block?.kind === "table" ? block.table.rows : [];
+}

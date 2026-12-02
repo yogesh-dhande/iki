@@ -9265,3 +9265,387 @@ button.scan-choice:disabled {
     transition: opacity 120ms ease;
   }
 }
+
+/* The notebook's own pages: its entries, protocols and templates (ADR 0335). */
+.nb-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.nb-nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.nb-nav-link:hover {
+  color: var(--text);
+}
+
+.nb-nav-link[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.nb-kind-filter {
+  display: flex;
+  align-items: center;
+}
+
+.nb-table-caption {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  font-weight: 600;
+}
+
+.nb-library-item {
+  min-width: 0;
+}
+
+.nb-library-item .section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.nb-library-method {
+  margin-top: 1rem;
+}
+
+.nb-publishing {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+/* A method or template written block by block, each with its own fields. */
+.nb-method-form {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  margin: 0.5rem 0 1rem;
+}
+
+.nb-method-blocks {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nb-method-block {
+  min-width: 0;
+  padding: 0.5rem 0.75rem 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.nb-method-block-invalid {
+  border-color: var(--error);
+}
+
+.nb-method-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.nb-method-block-kind {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.nb-method-block-actions,
+.nb-column-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.nb-method-block .nb-prose {
+  min-height: 2.5rem;
+  margin-bottom: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-sm);
+}
+
+.nb-method-table {
+  margin: 0 0 0.5rem;
+}
+
+.nb-method-empty {
+  margin: 0;
+}
+
+/* Choosing a result table's columns: in order, each quantity with its unit. */
+.nb-columns-title {
+  margin: 0.75rem 0 0.35rem;
+  font-size: var(--text-sm);
+}
+
+.nb-columns-list {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nb-column {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-height: 2rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.nb-column-name {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nb-column-why {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.nb-column-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--text-sm);
+}
+
+/* A result table in an entry: typed like a spreadsheet, each cell's problem on the cell. */
+.nb-result {
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.nb-result-head,
+.nb-result-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+}
+
+.nb-result-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.nb-result-status {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.nb-result-actions {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.nb-result-foot {
+  margin-top: 0.5rem;
+}
+
+.nb-result-help {
+  font-size: var(--text-sm);
+}
+
+.nb-table-wrap {
+  margin-top: 0.5rem;
+}
+
+.nb-result-table td,
+.nb-result-table th {
+  vertical-align: top;
+}
+
+.nb-row-number {
+  width: 2.5rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.nb-row-actions {
+  width: 2.5rem;
+}
+
+.nb-cell-input {
+  width: 100%;
+  min-width: 7rem;
+  min-height: 1.75rem;
+}
+
+.nb-cell-invalid .nb-cell-input {
+  border-color: var(--error);
+  box-shadow: inset 0 0 0 1px var(--error);
+}
+
+.nb-cell-error {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--error);
+  font-size: var(--text-xs);
+}
+
+.nb-row-done td {
+  background: var(--success-bg);
+}
+
+.nb-row-record {
+  white-space: nowrap;
+}
+
+/* A step's outcome recorded where it is: done in one press, the rest asking why. */
+.nb-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+
+.nb-step-quote {
+  margin: 0 0 0.75rem;
+  padding: 0.35rem 0.75rem;
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-2);
+  white-space: pre-wrap;
+}
+
+.nb-protocol-step-optional {
+  border-left-style: dashed;
+}
+
+.nb-protocol-step-deviation,
+.nb-protocol-step-done_with_deviation {
+  border-left-color: var(--warning);
+}
+
+.nb-protocol-step-optional-tag {
+  font-weight: 500;
+}
+
+/* The run as a whole, and what differs from the protocol, in one place. */
+.nb-run-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.nb-run-progress p {
+  margin: 0;
+}
+
+.nb-differences {
+  margin-top: 0.75rem;
+}
+
+.nb-difference-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nb-difference {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.nb-difference-kind {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--warning);
+}
+
+.nb-difference-added .nb-difference-kind {
+  color: var(--accent-text);
+}
+
+.nb-difference-text {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* A template's prompt in an entry: what to record, and the answer. */
+.nb-prompt {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.nb-prompt-label {
+  font-weight: 600;
+}
+
+.nb-prompt-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.nb-prompt-answer {
+  width: 100%;
+  min-height: 2.5rem;
+}
+
+.nb-start-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.5rem 1rem;
+}
+
+.nb-start-list-title {
+  margin: 0.5rem 0 0.25rem;
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 48rem) {
+  .nb-difference {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nb-result-actions {
+    margin-left: 0;
+  }
+}
