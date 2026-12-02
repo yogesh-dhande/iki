@@ -228,3 +228,19 @@ def test_edit_after_signing_checkpoint_requires_reviewing_a_new_checkpoint(world
     saved = response(author.get(f"{url}/edits/{refreshed['edit']}"))
     assert saved["body"] == pinned["body"]
     assert refreshed["revision"] > pinned["revision"]
+
+
+def test_refreshing_evidence_keeps_the_entrys_pinned_review_flow(world: World) -> None:
+    choose(world, "research")
+    author = Api(world.browser("editor"))
+    target = make(world, title="Inspection reading")
+    entry = make(world, title="Inspection", body=[ref("record", target["id"])])
+    url = draft_path(entry)
+
+    choose(world, "author_signed")
+    checkpoint(author, url, response(author.get(url + "/draft")), "sign")
+    values = response(author.get(f"/entities/{entry['id']}"))["values"]
+    assert values["review_flow"] == "research"
+    with pytest.raises(Refused):
+        begin(world, "editor", entry["id"], "signed", field="review")
+    assert signed(world, "admin", entry["id"], "witnessed", field="review").signature is not None
