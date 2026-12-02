@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -97,6 +97,7 @@ def test_an_override_is_audited_even_when_a_migration_fails(migrate: Mock) -> No
     attempt = AuditEvent.objects.get(action=recovery.BYPASSED)
     assert attempt.data["reason"] == "Restore service during incident 42"
     assert attempt.data["operator"] == "on-call@example.com"
+    assert attempt.actor_label == "on-call@example.com"
     assert not AuditEvent.objects.filter(action=recovery.FINISHED).exists()
 
 
@@ -153,7 +154,8 @@ def test_a_verified_drill_appears_for_org_admin_only(
     found = response.json()
     assert found["pitr"] == "disabled"
     assert found["failed_backups"] is None
-    assert found["last_restore_drill_at"] == evidence.model_dump(mode="json")["verified_at"]
+    observed = datetime.fromisoformat(found["last_restore_drill_at"])
+    assert abs(observed - evidence.verified_at) < timedelta(milliseconds=1)
     assert found["restore_drill_age_seconds"] >= 0
     assert {alert["code"] for alert in found["alerts"]} == {
         "pitr_disabled",

@@ -199,6 +199,8 @@ Iki connects to Postgres as two roles (ADR 0025):
   runs the plugins' migrations, `sync_plugins` and `grant_app_privileges` in
   one transaction, so nothing writes to a table whose guards haven't caught
   up with it (ADR 0134). The Helm migrate Job does this on every deploy.
+  For an initialized deployment it first requires a
+  [verified recovery point](../docs/disaster-recovery.md#prepare-a-recovery-point-for-an-upgrade).
 - The **app role** is what web pods and maintenance jobs use. It reads and
   writes rows, but can't change the schema, truncate tables, write the
   migration history, or change or delete audit events. A web pod connected

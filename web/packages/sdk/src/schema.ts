@@ -8256,7 +8256,7 @@ export interface components {
             alerts: components["schemas"]["BackupAlertOut"][];
             /**
              * Failed Backups
-             * @description Failed backups in the last 24 hours.
+             * @description Provider-reported backup failures in the last 24 hours.
              */
             failed_backups: number | null;
             /**

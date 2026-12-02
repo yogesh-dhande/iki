@@ -1219,7 +1219,7 @@ def _record(
     )
 
 
-def check_backup_health(tools: Tools, provider: str) -> None:
+def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = False) -> None:
     """Read what the deployment actually collected with its own pod identity."""
 
     def received() -> bool:
@@ -1234,7 +1234,10 @@ def check_backup_health(tools: Tools, provider: str) -> None:
             return False
         # Replication metrics can be absent until there are writes. The deployment must
         # say they are unknown in that case, rather than presenting a zero.
-        return lines[-1].split()[-1] in {"measured", "unknown", "unavailable"}
+        replication = lines[-1].split()[-1]
+        if require_lag:
+            return replication == "measured"
+        return replication in {"measured", "unknown", "unavailable"}
 
     until(f"{provider} backup telemetry readable with the collector's identity", received, 900)
 

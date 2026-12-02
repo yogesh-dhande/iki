@@ -37,11 +37,16 @@ def storage_(s3: Any) -> Any:
     return s3
 
 
-def stored(world: World, data: bytes = PDB, name: str = "1abc.pdb") -> File:
+def stored(world: World, data: bytes = PDB, name: str = "1abc.pdb", *, pin: bool = False) -> File:
     sha = hashlib.sha256(data).hexdigest()
     key = storage.blob_key(sha)
-    storage.client().put_object(Bucket=storage.bucket(), Key=key, Body=data)
-    blob = Blob.objects.create(sha256=sha, size=len(data), storage_uri=storage.uri(key))
+    written = storage.client().put_object(Bucket=storage.bucket(), Key=key, Body=data)
+    blob = Blob.objects.create(
+        sha256=sha,
+        size=len(data),
+        storage_uri=storage.uri(key),
+        object_version=written["VersionId"] if pin else "",
+    )
     return File.objects.create(
         blob=blob, name=name, media_type="chemical/x-pdb", project=world.project
     )
@@ -234,8 +239,8 @@ def test_restored_elsewhere_it_reads_the_files_replicas_through_an_alias(
     assert storage.bucket() in url and gone not in url
 
 
-def test_recovery_manifest_requires_an_actual_version_and_hashes_that_version(world: World) -> None:
-    file = stored(world)
+def test_recovery_manifest_requires_an_actual_version(world: World) -> None:
+    stored(world)
     seen: list[tuple[restore.Stored, str]] = []
     check = restore.files(
         sample=None, hashes=True, external=True, keep_version=lambda f, v: seen.append((f, v))
@@ -244,16 +249,18 @@ def test_recovery_manifest_requires_an_actual_version_and_hashes_that_version(wo
     assert "no recoverable object version" in check.problems[0]
     assert not seen
 
+
+def test_recovery_manifest_hashes_the_pinned_version(world: World) -> None:
     client = storage.client()
     client.put_bucket_versioning(
         Bucket=storage.bucket(), VersioningConfiguration={"Status": "Enabled"}
     )
+    file = stored(world, pin=True)
     key = storage.blob_key(file.blob.sha256)
-    previous = client.put_object(Bucket=storage.bucket(), Key=key, Body=PDB)["VersionId"]
     client.put_object(Bucket=storage.bucket(), Key=key, Body=b"?" * len(PDB))
-    Blob.objects.filter(pk=file.blob_id).update(object_version=previous)
+    seen: list[tuple[restore.Stored, str]] = []
     check = restore.files(
         sample=None, hashes=True, external=True, keep_version=lambda f, v: seen.append((f, v))
     )
     assert check.ok, check.problems
-    assert [version for _, version in seen] == [previous]
+    assert [version for _, version in seen] == [file.blob.object_version]

@@ -24,7 +24,9 @@ class BackupHealthOut(Schema):
     observed_at: datetime | None
     pitr: backup_health.Pitr
     latest_restorable_at: datetime | None
-    failed_backups: int | None = Field(description="Failed backups in the last 24 hours.")
+    failed_backups: int | None = Field(
+        description="Provider-reported backup failures in the last 24 hours."
+    )
     file_replication: backup_health.Replication
     file_replication_lag_seconds: int | None
     last_restore_drill_at: datetime | None

@@ -1247,6 +1247,10 @@ def test_the_dr_backup_covers_the_database_recovery_window(deployment: Deploymen
     iki_live.check_aws_dr_recovery_window(database, backup)
 
 
+def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment) -> None:
+    iki_live.check_backup_health(deployment.aws, "aws", require_lag=True)
+
+
 def test_tearing_down_leaves_only_what_aws_keeps(deployment: Deployment) -> None:
     """Last: everything goes, and nothing else in the account changed."""
     problems = deployment.tear_down()

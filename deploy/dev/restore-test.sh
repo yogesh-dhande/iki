@@ -96,6 +96,7 @@ pass "the restore holds everything the live deployment did when the backup began
 
 # Verify an actual restore with the source deployment's image and keys. Each manifest line
 # names the version that was hashed, including those read without a version in the app.
+# shellcheck disable=SC2016 # expanded by the pod's shell
 kc exec deploy/iki-web -c web -- sh -ceu '
     temp=$(mktemp -d)
     trap "rm -rf \"$temp\"" EXIT
@@ -125,6 +126,7 @@ grep -q 'No verified recovery point was supplied' "$work/refused.log" ||
   fail "migration refused for the wrong reason: $(cat "$work/refused.log")"
 pass "migration stopped before writing without evidence"
 
+# shellcheck disable=SC2016 # expanded by the pod's shell
 kc exec -i deploy/iki-web -c web -- sh -ceu '
     evidence=$(mktemp)
     trap "rm -f \"$evidence\"" EXIT
@@ -133,3 +135,24 @@ kc exec -i deploy/iki-web -c web -- sh -ceu '
     iki-server shell -c "from iki_server.core.backup_health import status; h = status(); assert h.pitr == \"disabled\" and h.last_restore_drill_at is not None"
   ' <"$work/evidence.json"
 pass "backup health records the drill and reports the dev database has no point-in-time recovery"
+
+# Exercise the same guarded migration command as the Helm hook, as the dev migrator.
+# Feed its database URL directly into the pod alongside the verified evidence.
+# shellcheck disable=SC2016 # expanded by the pod's shell
+{
+  kc get secret iki-db-app -o jsonpath='{.data.uri}' | base64 -d
+  printf '\n'
+  cat "$work/evidence.json"
+} | kc exec -i deploy/iki-web -c web -- sh -ceu '
+    IFS= read -r migrator_url
+    export IKI_APP_DATABASE_URL="$IKI_DATABASE_URL"
+    export IKI_DATABASE_URL="$migrator_url" IKI_DB_POOL=false
+    evidence=$(mktemp)
+    trap "rm -f \"$evidence\"" EXIT
+    cat >"$evidence"
+    iki-server migrate_deployment --require-recovery --deployment-image "$1" \
+      --recovery-evidence "$evidence"
+  ' sh "$image" >"$work/migration.log" 2>&1 ||
+  fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
+grep -q 'Deployment audit record' "$work/migration.log" || fail "migration had no audit record"
+pass "migration ran from the verified point and recorded the attempt"

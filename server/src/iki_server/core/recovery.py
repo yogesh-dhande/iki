@@ -19,7 +19,7 @@ from django.utils.dateparse import parse_datetime
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from iki_server.audit import log as audit
-from iki_server.audit.models import AuditEvent
+from iki_server.audit.models import AuditEvent, Via
 from iki_server.core import restore
 from iki_server.entities import registry
 
@@ -131,7 +131,8 @@ def prepare(image: str, operator: str) -> AuditEvent:
     keys = _key_versions()
     if settings.IKI_ENVIRONMENT not in {"dev", "test", "build"} and not keys["deployment"]:
         raise RecoveryError("Set the immutable deployment key versions before preparing a point.")
-    with deploy_lock(), audit.cli():
+    operator = _operator(operator)
+    with deploy_lock(), audit.using(audit.Context(via=Via.CLI, actor_label=operator)):
         last = AuditEvent.objects.filter(action=FINISHED).first()
         last_digest = last.data["candidate"]["image_digest"] if last else None
         if last_digest and last_digest != build["image_digest"]:
@@ -139,7 +140,7 @@ def prepare(image: str, operator: str) -> AuditEvent:
         return audit.record(
             MARKER,
             data={
-                "operator": _operator(operator),
+                "operator": operator,
                 "source": build,
                 "database": _database(),
                 "migration_revision": _migration_revision(),
@@ -274,12 +275,11 @@ def _check_evidence(evidence: Evidence) -> AuditEvent:
 
 
 def record_drill(evidence: Evidence, operator: str) -> None:
-    with deploy_lock(), audit.cli():
+    operator = _operator(operator)
+    with deploy_lock(), audit.using(audit.Context(via=Via.CLI, actor_label=operator)):
         _check_evidence(evidence)
         if not AuditEvent.objects.filter(action=DRILL, data__marker=str(evidence.marker)).exists():
-            audit.record(
-                DRILL, data={**evidence.model_dump(mode="json"), "operator": _operator(operator)}
-            )
+            audit.record(DRILL, data={**evidence.model_dump(mode="json"), "operator": operator})
 
 
 def authorize(
@@ -302,15 +302,17 @@ def authorize(
                     "An emergency override needs a reason (up to 1000 characters), an operator "
                     "and no recovery evidence file."
                 )
-            return audit.record(
-                BYPASSED,
-                data={
-                    "operator": _operator(operator),
-                    "reason": override_reason.strip(),
-                    "candidate": candidate,
-                    "key_versions": _key_versions(),
-                },
-            )
+            operator = _operator(operator)
+            with audit.using(audit.Context(via=Via.CLI, actor_label=operator)):
+                return audit.record(
+                    BYPASSED,
+                    data={
+                        "operator": operator,
+                        "reason": override_reason.strip(),
+                        "candidate": candidate,
+                        "key_versions": _key_versions(),
+                    },
+                )
         try:
             if not image:
                 raise RecoveryError("The candidate server image has no pinned digest.")

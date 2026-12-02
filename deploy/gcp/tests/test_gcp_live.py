@@ -1822,6 +1822,10 @@ def test_a_vm_tier_run_reads_the_volume_from_its_image_on_a_machine_of_its_own(
     check_attempt_machine(deployment, attempt["worker"])
 
 
+def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment) -> None:
+    iki_live.check_backup_health(deployment.gcp, "gcp", require_lag=True)
+
+
 def test_tearing_down_leaves_only_what_google_cloud_keeps(deployment: Deployment) -> None:
     """Last: everything goes, and nothing else in the project changed."""
     problems = deployment.tear_down()

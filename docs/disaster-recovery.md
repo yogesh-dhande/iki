@@ -201,7 +201,8 @@ attempt. Use a fresh point if the Job began migrating and failed.
    Use a candidate pinned by `image.digest`.
 
    ```console
-   kubectl -n iki create secret generic "$POINT_SECRET" --from-file=evidence.json
+   kubectl -n iki create secret generic "$POINT_SECRET" --from-file=evidence.json      --dry-run=client -o json |
+     jq '.immutable = true' | kubectl -n iki create -f -
    helm upgrade iki ./deploy/helm/iki -n iki -f production-values.yaml      --set-string "migrate.recovery.evidenceSecret=$POINT_SECRET"
    ```
 

@@ -218,9 +218,6 @@ def collect() -> BackupHealth:
     elif provider == "disabled":
         reading = (("disabled", None), None, None)
     (pitr, latest), failed, lag = reading
-    replication: Replication = (
-        "measured" if lag is not None else "unknown" if config.get("rule") else "unavailable"
-    )
     row, _ = BackupHealth.objects.update_or_create(
         pk=1,
         defaults={
@@ -230,7 +227,6 @@ def collect() -> BackupHealth:
             "pitr": pitr,
             "latest_restorable_at": latest,
             "failed_backups": failed,
-            "file_replication": replication,
             "file_replication_lag_seconds": lag,
         },
     )

@@ -76,7 +76,9 @@ override_resource {
 override_resource {
   target = module.access.google_service_account.backup_health[0]
   values = {
-    email = "iki-test-backup-health@iki-test-project.iam.gserviceaccount.com"
+    name   = "projects/iki-test-project/serviceAccounts/iki-test-backup-health@iki-test-project.iam.gserviceaccount.com"
+    email  = "iki-test-backup-health@iki-test-project.iam.gserviceaccount.com"
+    member = "serviceAccount:iki-test-backup-health@iki-test-project.iam.gserviceaccount.com"
   }
 }
 

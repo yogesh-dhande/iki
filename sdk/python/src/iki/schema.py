@@ -543,7 +543,7 @@ class BackupAlertOut(TypedDict):
 
 class BackupHealthOut(TypedDict):
     alerts: list[BackupAlertOut]
-    #: Failed backups in the last 24 hours.
+    #: Provider-reported backup failures in the last 24 hours.
     failed_backups: int | None
     file_replication: Literal['measured', 'unavailable', 'unknown']
     file_replication_lag_seconds: int | None
