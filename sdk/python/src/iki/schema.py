@@ -9973,7 +9973,7 @@ class TriggerFiredOut(TypedDict):
     #: The visible entity it ran on: the one whose change fired it, or one naming it (`source`).
     entity: str | None
     #: What fired it (ADR 0311).
-    event: Literal['created', 'registered', 'changed', 'received', 'schedule']
+    event: Literal['created', 'registered', 'changed', 'received', 'schedule', 'file_added']
     #: Its label, or its name once it's no longer installed.
     label: str
     #: The trigger's qualified name, such as `iki/protein.weigh_new`: its plugin may not be the run's action's (ADR 0298).

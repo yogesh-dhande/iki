@@ -30755,7 +30755,7 @@
             "title": "Next Run At"
           },
           "on": {
-            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).",
+            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).",
             "items": {
               "enum": [
                 "created",
@@ -46862,7 +46862,8 @@
               "registered",
               "changed",
               "received",
-              "schedule"
+              "schedule",
+              "file_added"
             ],
             "title": "Event",
             "type": "string"
@@ -47025,7 +47026,7 @@
             "type": "string"
           },
           "on": {
-            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).",
+            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).",
             "items": {
               "enum": [
                 "created",

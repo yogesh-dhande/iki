@@ -20906,7 +20906,7 @@ export interface components {
             next_run_at: string | null;
             /**
              * On
-             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).
+             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
              */
             on: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
             /** Params */
@@ -27997,7 +27997,7 @@ export interface components {
              * @description What fired it (ADR 0311).
              * @enum {string}
              */
-            event: "created" | "registered" | "changed" | "received" | "schedule";
+            event: "created" | "registered" | "changed" | "received" | "schedule" | "file_added";
             /**
              * Label
              * @description Its label, or its name once it's no longer installed.
@@ -28076,7 +28076,7 @@ export interface components {
             name: string;
             /**
              * On
-             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).
+             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
              */
             on: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
             /** Params */

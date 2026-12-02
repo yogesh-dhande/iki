@@ -1062,6 +1062,18 @@ function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trig
       </>
     );
   }
+  if (trigger.event === "file_added") {
+    return (
+      <>
+        <dt>Trigger</dt>
+        <dd>
+          {trigger.label}
+          {of}, when a project file was added. It runs as {run.requested_by.name}, who turned the
+          trigger on.
+        </dd>
+      </>
+    );
+  }
   const fired = run.inputs.find((i) => i.entity === trigger.entity);
   return (
     <>

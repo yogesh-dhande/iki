@@ -28,6 +28,7 @@ from iki_server.api.schemas import (
     PersonRef,
     ProjectRef,
     StatusWording,
+    TriggerEvent,
     agent_out,
 )
 from iki_server.audit.models import Via
@@ -597,9 +598,7 @@ class FiredSourceOut(Schema):
 
 
 class TriggerFiredOut(TriggerRefOut):
-    event: Literal["created", "registered", "changed", "received", "schedule"] = Field(
-        description="What fired it (ADR 0311)."
-    )
+    event: TriggerEvent = Field(description="What fired it (ADR 0311).")
     entity: UUID | None = Field(
         description="The visible entity it ran on: the one whose change fired it, or one "
         "naming it (`source`)."

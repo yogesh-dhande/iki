@@ -12,6 +12,7 @@ from org_world import World
 from structlog.testing import capture_logs
 from test_api_entities import api_as, create, patch
 from test_oauth import bearer, signed_in_token
+from test_project_files import add
 from test_runs import COMPUTE, launch, protein
 from test_workers import WorkerClient, keep_connection, worker, world
 
@@ -259,6 +260,32 @@ def test_a_new_entity_fires_a_run_as_the_admin(world: World) -> None:
     # A person's own runs say nothing of triggers.
     own = launch(api_as(world, "editor"), world.project, {"protein": kit["id"]})
     assert own.json()["trigger"] is None
+
+
+def test_a_run_page_reports_a_file_trigger(world: World) -> None:
+    kit = protein(api_as(world, "editor"), world.project, "kit")
+    csv = add(world.project, "plate.csv", "text/csv")
+    run_id = launch(api_as(world, "editor"), world.project, {"protein": kit["id"]}).json()["id"]
+    ActionRun.objects.filter(pk=run_id).update(via=Via.TRIGGER)
+    trigger = ProjectTrigger.objects.create(
+        project=world.project,
+        trigger="acme/protein.read_collected_csv",
+        enabled_by=world.users["admin"],
+        enabled_at=timezone.now(),
+    )
+    TriggerFiring.objects.create(
+        trigger=trigger,
+        event="file_added",
+        file=csv,
+        run_id=run_id,
+        state=FiringState.LAUNCHED,
+        fired_at=timezone.now(),
+    )
+
+    shown = api_as(world, "viewer").get(f"/runs/{run_id}")
+    assert shown.status_code == 200, shown.content
+    assert shown.json()["trigger"]["event"] == "file_added"
+    assert shown.json()["trigger"]["entity"] is None
 
 
 def test_trigger_history_names_the_firing_record_according_to_current_access(world: World) -> None:

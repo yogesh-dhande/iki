@@ -7887,7 +7887,9 @@ def instrument_collection(
             firings = every(alice, f"{base}/trigger-firings?trigger={quote(trigger, safe='')}")
             found = [f for f in firings if f["file_id"] == file_id and f["run"] is not None]
             if found:
-                run = api_call(alice, "GET", f"/runs/{found[0]['run']['id']}").json()
+                response = api_call(alice, "GET", f"/runs/{found[0]['run']['id']}")
+                response.raise_for_status()
+                run = response.json()
                 if run["status"] == "succeeded":
                     break
                 if run["status"] in {"failed", "cancelled"}:
