@@ -12,6 +12,7 @@ import tomllib
 from pathlib import Path, PurePosixPath
 
 import hcl2
+from packaging.version import Version
 
 MODULE_ROOTS = ("deploy/aws/modules", "deploy/gcp/modules")
 ANCHOR_TABLE = "spec/src/iki_spec/migration_api.json"
@@ -233,7 +234,8 @@ def generate(
     path = f"server/src/iki_server/anchors/migrations/{name}.py"
     digest = hashlib.sha256(checkout_file(root, path)).hexdigest()
     identity = {"app_label": ANCHOR_APP, "migration_name": name, "sha256": digest}
-    if built_anchor != {**identity, "version": version, "after": anchor["after"]}:
+    # The image installs Python wheel metadata, which normalizes prerelease spellings.
+    if built_anchor != {**identity, "version": str(Version(version)), "after": anchor["after"]}:
         raise ValueError(f"Built server migration anchor does not match {path} and {ANCHOR_TABLE}.")
 
     manifest = {

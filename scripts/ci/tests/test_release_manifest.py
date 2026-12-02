@@ -191,6 +191,17 @@ def test_rejects_a_modified_checkout_even_with_an_unchanged_index(repo: Path) ->
         generate(repo, REPORT, TAG, DIGEST)
 
 
+def test_prerelease_uses_the_tag_spelling_and_accepts_normalized_image_metadata(repo: Path) -> None:
+    version = "0.2.0-rc.1"
+    tag = f"v{version}"
+    write(repo, SERVER_PROJECT, f'[project]\nversion = "{version}"\n')
+    commit(repo)
+    git(repo, "tag", tag)
+    manifest = json.loads(generate(repo, {**REPORT, "version": "0.2.0rc1"}, tag, DIGEST))
+    assert manifest["version"] == version
+    assert manifest["tag"] == tag
+
+
 def test_rejects_a_tag_pointing_at_another_commit(repo: Path) -> None:
     write(repo, "README.md", "New commit")
     commit(repo)

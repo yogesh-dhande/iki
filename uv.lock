@@ -1482,6 +1482,7 @@ dev = [
     { name = "iki-spec" },
     { name = "ikisci", extra = ["pandas"] },
     { name = "mypy" },
+    { name = "packaging" },
     { name = "pandas-stubs" },
     { name = "playwright" },
     { name = "psycopg", extra = ["binary"] },
@@ -1511,6 +1512,7 @@ lab-tests = [
     { name = "pytest" },
 ]
 release-manifest = [
+    { name = "packaging" },
     { name = "python-hcl2" },
 ]
 server-image = [
@@ -1532,6 +1534,7 @@ dev = [
     { name = "iki-spec", editable = "spec" },
     { name = "ikisci", extras = ["pandas"], editable = "sdk/python" },
     { name = "mypy", specifier = ">=2.4.1" },
+    { name = "packaging", specifier = ">=26.3" },
     { name = "pandas-stubs", specifier = ">=2.3.2" },
     { name = "playwright", specifier = ">=1.65.2" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
@@ -1560,7 +1563,10 @@ lab-tests = [
     { name = "ikisci", extras = ["pandas"], editable = "sdk/python" },
     { name = "pytest", specifier = ">=9.2.0" },
 ]
-release-manifest = [{ name = "python-hcl2", specifier = "==8.2.0" }]
+release-manifest = [
+    { name = "packaging", specifier = ">=26.3" },
+    { name = "python-hcl2", specifier = "==8.2.0" },
+]
 server-image = [{ name = "iki-server", extras = ["c"], marker = "python_full_version >= '3.14'", editable = "server" }]
 
 [[package]]
