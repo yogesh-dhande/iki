@@ -133,7 +133,9 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 page.add_init_script(WATCH_RUN_READS)
             asked = measured(page, path, contents[name], project_link)
             if name == "record":
-                main.get_by_role("link", name="Assays", exact=True).wait_for()
+                page.get_by_role("list", name="In folder", exact=True).get_by_role(
+                    "link", name="Assays"
+                ).wait_for()
             catch_up = run_catch_up(page, asked, run.hrid) if name == "run" else 0
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
