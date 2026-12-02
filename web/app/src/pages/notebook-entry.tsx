@@ -257,7 +257,9 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
   const refs = entity.refs as Record<string, { hrid: string; title: string } | undefined>;
   const parentRef = parent ? refs[parent] : undefined;
   const originRef = origin ? refs[origin.record_id] : undefined;
-  const template = (entity.values["started_from_template"] as Schemas["NotebookOriginPin"][])?.[0];
+  const template = (
+    entity.values["started_from_template"] as Schemas["NotebookOriginPin"][] | undefined
+  )?.[0];
   return (
     <section className="card nb-place" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`}>
