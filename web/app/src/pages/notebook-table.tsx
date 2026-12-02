@@ -722,6 +722,7 @@ export function ResultTableInput({
             <>
               <Button
                 variant="quiet"
+                label={`Edit columns: ${label}`}
                 onClick={() => {
                   setEditing(true);
                 }}
@@ -730,7 +731,7 @@ export function ResultTableInput({
               </Button>
               <Button
                 variant="quiet"
-                label={`Remove the ${label} table`}
+                label={`Remove table: ${label}`}
                 onClick={() => {
                   if (table.rows.some((r) => !blankRow(r))) setRemoving(true);
                   else onRemove();

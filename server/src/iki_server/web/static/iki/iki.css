@@ -3395,6 +3395,11 @@ a.lineage-node:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Beside its "via" text, a link is underlined: colour alone doesn't set it apart. */
+.rail-links li:has(> .rail-via) > a {
+  text-decoration: underline;
+}
+
 /* Which of its fields links them: "via Sequence". */
 .rail-via {
   color: var(--muted);

@@ -263,7 +263,7 @@ describe("a result table in an entry", () => {
     expect(within(table).queryByRole("textbox", { name: "Name, row 1" })).not.toBeInTheDocument();
     const failed = within(table).getByRole("textbox", { name: "Molecular weight, row 2" });
     expect(failed).toHaveAttribute("aria-invalid", "true");
-    expect(within(table).queryByRole("button", { name: /Remove the .* table/ })).toBeNull();
+    expect(within(table).queryByRole("button", { name: /^Remove table/ })).toBeNull();
 
     // Corrected and sent again, under the same submission.
     await user.clear(failed);
