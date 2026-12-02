@@ -19,6 +19,7 @@ from test_browser import (  # noqa: F401 - fixtures
     session_cookie,
     world,
 )
+from test_browser_notebook import entry, notebook
 
 from iki_server.entities import folders
 from iki_server.entities import services as entities
@@ -73,10 +74,24 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     record = Entity.objects.get(pk=protein.pk)
     folder = folders.create(user, world.project, "Assays", None, 0)
     folders.change_placements(user, world.project, [record.pk], None, folder.pk)
+    # An entry that mentions the protein in its text and shows it as a record block.
+    notebook(world)
+    written = entry(
+        world,
+        "ABL1 thermal shift",
+        [
+            {
+                "kind": "prose",
+                "prose": [{"text": "Melted "}, {"text": "@", "mention": str(record.pk)}],
+            },
+            {"kind": "record", "record_id": str(record.pk)},
+        ],
+    )
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
     for name, path, heading, budget in (
         ("record", f"/entities/{record.hrid}/?project={world.project.slug}", "ABL1", 8),
+        ("entry", f"/entities/{written.hrid}/", written.title, 99),
         ("project", project, world.project.name, 8),
         ("records list", project + "entities/", world.project.name, 8),
         ("run", f"/runs/{run.hrid}/", run.hrid, 7),

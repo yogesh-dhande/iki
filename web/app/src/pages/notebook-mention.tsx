@@ -453,8 +453,10 @@ export function RecordBlockView({
   const files = target.files ?? [];
   const values = target.values ?? [];
   return (
-    <div className="nb-record" aria-labelledby={`${id}-title`}>
-      <p className="nb-record-kind">{kindLabel(target, types)}</p>
+    <div className="nb-record" role="group" aria-labelledby={`${id}-kind ${id}-title`}>
+      <p className="nb-record-kind" id={`${id}-kind`}>
+        {kindLabel(target, types)}
+      </p>
       <p className="nb-record-title" id={`${id}-title`}>
         <Link {...targetLink(target)}>
           {target.title}
