@@ -112,33 +112,23 @@ impl Api {
         Ok(())
     }
 
-    pub fn preview(
+    pub fn preview_batch(
         &self,
         rule: &WorkerRule,
         preview_id: &str,
         files: Vec<PreviewFile>,
+        reset: bool,
+        finished: bool,
     ) -> Result<(), Error> {
         let path = fill(paths::COLLECTION_RULES_PREVIEW, &[&rule.id]);
-        for (index, batch) in files.chunks(16).enumerate() {
-            self.server.post::<_, serde_json::Value>(
-                &path,
-                &PreviewIn {
-                    version: rule.version,
-                    preview_id: preview_id.to_owned(),
-                    files: Some(batch.to_vec()),
-                    finished: Some(false),
-                    reset: Some(index == 0),
-                },
-            )?;
-        }
         self.server.post::<_, serde_json::Value>(
             &path,
             &PreviewIn {
                 version: rule.version,
                 preview_id: preview_id.to_owned(),
-                files: None,
-                finished: Some(true),
-                reset: Some(files.is_empty()),
+                files: Some(files),
+                finished: Some(finished),
+                reset: Some(reset),
             },
         )?;
         Ok(())

@@ -374,8 +374,11 @@ fn walk(
     Ok(())
 }
 
-pub(crate) fn preview(root: &Dir, rule: &WorkerRule) -> io::Result<Vec<PreviewFile>> {
-    let mut files = Vec::new();
+pub(crate) fn preview(
+    root: &Dir,
+    rule: &WorkerRule,
+    mut report: impl FnMut(PreviewFile) -> io::Result<()>,
+) -> io::Result<()> {
     let content_linking = rule
         .config
         .linking
@@ -399,16 +402,14 @@ pub(crate) fn preview(root: &Dir, rule: &WorkerRule) -> io::Result<Vec<PreviewFi
         } else {
             None
         };
-        files.push(PreviewFile {
+        report(PreviewFile {
             relative_path: relative.to_owned(),
             size: i64::try_from(times.size).map_err(io::Error::other)?,
             complete,
             modified_at: timestamp(times.modified)?,
             csv_prefix,
-        });
-        Ok(())
-    })?;
-    Ok(files)
+        })
+    })
 }
 
 #[cfg(test)]

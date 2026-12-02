@@ -7,10 +7,10 @@ mod scan;
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::time::Duration;
 
 use cap_std::{ambient_authority, fs::Dir};
@@ -214,7 +214,8 @@ fn rule_health(journal: &Journal, rule: &WorkerRule) -> (usize, String) {
     {
         backlog += 1;
         if event.observation.version != rule.version {
-            error = "This worker has pending observations for an earlier rule version.".to_owned();
+            "This worker has pending observations for an earlier rule version."
+                .clone_into(&mut error);
         } else if !event.failed.is_empty() {
             error.clone_from(&event.failed);
         }
@@ -286,6 +287,80 @@ fn adopt_rules(journal: &mut Journal, rules: Vec<WorkerRule>) {
     journal.state.rules = rules;
 }
 
+#[derive(Default)]
+struct RuleProgress {
+    edition: Option<i64>,
+    reconciled: bool,
+    scanner: Scanner,
+    health: Health,
+}
+
+fn send_preview(api: &Api, rule: &WorkerRule, root: &Dir, id: &str) -> Result<(), Error> {
+    let mut files = Vec::with_capacity(16);
+    api.preview_batch(rule, id, Vec::new(), true, false)?;
+    scan::preview(root, rule, |file| {
+        files.push(file);
+        if files.len() == 16 {
+            api.preview_batch(rule, id, std::mem::take(&mut files), false, false)
+                .map_err(|err| io::Error::other(err.to_string()))?;
+        }
+        Ok(())
+    })
+    .map_err(Error::local)?;
+    api.preview_batch(rule, id, files, false, true)
+}
+
+fn process_rule(
+    api: &Api,
+    rule: &WorkerRule,
+    root: &Dir,
+    leased: bool,
+    journal: &mut Journal,
+    progress: &mut RuleProgress,
+) -> Result<Health, String> {
+    if let Some(preview_id) = &rule.preview_id {
+        let error = if leased {
+            send_preview(api, rule, root, preview_id)
+                .err()
+                .map_or_else(String::new, |error| error.to_string())
+        } else {
+            String::new()
+        };
+        return Ok(Health {
+            error,
+            ..Health::default()
+        });
+    }
+    if rule.started_at.is_none() {
+        return Ok(Health::default());
+    }
+    if progress.edition != Some(rule.version) {
+        progress.edition = Some(rule.version);
+        progress.scanner = Scanner::default();
+        progress.reconciled = false;
+    }
+    if leased && !progress.reconciled {
+        progress.reconciled = reconcile(api, rule, journal).is_ok();
+    }
+    let (waiting, mut error) = match progress.scanner.scan(root, rule, journal) {
+        Ok(report) => (report.waiting, report.error),
+        Err(error) => (0, error.to_string()),
+    };
+    journal.save().map_err(|err| err.to_string())?;
+    if leased && let Err(failure) = send_events(api, rule, journal, &mut error) {
+        error = failure.to_string();
+    }
+    let (backlog, queued_error) = rule_health(journal, rule);
+    if error.is_empty() {
+        error = queued_error;
+    }
+    Ok(Health {
+        backlog: backlog + waiting,
+        error,
+        folder_missing: false,
+    })
+}
+
 fn run(state: &Path) -> Result<(), String> {
     let registration =
         token::load_any(state).ok_or("The collector's worker registration could not be read.")?;
@@ -301,9 +376,7 @@ fn run(state: &Path) -> Result<(), String> {
     let (event, changes) = sync_channel(1);
     let mut watch = watcher(event).ok();
     let mut watching = HashSet::new();
-    let mut scanners: HashMap<String, Scanner> = HashMap::new();
-    let mut reconciled = HashSet::new();
-    let mut health = HashMap::<String, Health>::new();
+    let mut progress = HashMap::<String, RuleProgress>::new();
     loop {
         let online = match api.rules() {
             Ok(rules) => {
@@ -321,9 +394,9 @@ fn run(state: &Path) -> Result<(), String> {
         };
         let mut active_watches = HashSet::new();
         for rule in journal.state.rules.clone() {
-            let last = health.entry(rule.id.clone()).or_default();
+            let state = progress.entry(rule.id.clone()).or_default();
             let Some(leased) =
-                claim(&api, &rule, last, online).map_err(|error| error.to_string())?
+                claim(&api, &rule, &state.health, online).map_err(|error| error.to_string())?
             else {
                 continue;
             };
@@ -338,7 +411,7 @@ fn run(state: &Path) -> Result<(), String> {
                         ),
                         error: error.to_string(),
                     };
-                    report_health(last, &rule, new);
+                    report_health(&mut state.health, &rule, new);
                     continue;
                 }
             };
@@ -350,57 +423,8 @@ fn run(state: &Path) -> Result<(), String> {
                 }
                 active_watches.insert(path);
             }
-            if let Some(preview_id) = &rule.preview_id {
-                if leased {
-                    let error = scan::preview(&root, &rule)
-                        .map_err(Error::local)
-                        .and_then(|files| api.preview(&rule, preview_id, files))
-                        .err()
-                        .map_or_else(String::new, |error| error.to_string());
-                    report_health(
-                        last,
-                        &rule,
-                        Health {
-                            error,
-                            ..Health::default()
-                        },
-                    );
-                }
-                continue;
-            }
-            if rule.started_at.is_none() {
-                continue;
-            }
-            let key = edition_key(&rule);
-            if leased && !reconciled.contains(&key) && reconcile(&api, &rule, &mut journal).is_ok()
-            {
-                reconciled.insert(key.clone());
-            }
-            let scan = scanners
-                .entry(key)
-                .or_default()
-                .scan(&root, &rule, &mut journal);
-            let (waiting, mut error) = match scan {
-                Ok(report) => (report.waiting, report.error),
-                Err(error) => (0, error.to_string()),
-            };
-            journal.save().map_err(|err| err.to_string())?;
-            if leased && let Err(failure) = send_events(&api, &rule, &mut journal, &mut error) {
-                error = failure.to_string();
-            }
-            let (backlog, queued_error) = rule_health(&journal, &rule);
-            if error.is_empty() {
-                error = queued_error;
-            }
-            report_health(
-                last,
-                &rule,
-                Health {
-                    backlog: backlog + waiting,
-                    error,
-                    folder_missing: false,
-                },
-            );
+            let new = process_rule(&api, &rule, &root, leased, &mut journal, state)?;
+            report_health(&mut state.health, &rule, new);
         }
         if let Some(watch) = &mut watch {
             watching.retain(|path| {
@@ -413,9 +437,13 @@ fn run(state: &Path) -> Result<(), String> {
             });
         }
         journal.save().map_err(|err| err.to_string())?;
-        if changes.recv_timeout(RESCAN).is_ok() {
-            std::thread::sleep(DEBOUNCE);
-            let _ = changes.try_recv();
+        match changes.recv_timeout(RESCAN) {
+            Ok(()) => {
+                std::thread::sleep(DEBOUNCE);
+                let _ = changes.try_recv();
+            }
+            Err(RecvTimeoutError::Disconnected) => std::thread::sleep(RESCAN),
+            Err(RecvTimeoutError::Timeout) => {}
         }
     }
 }
@@ -425,8 +453,8 @@ fn execute(args: &[String]) -> Result<(), String> {
         [command, url, name] if command == "register" => register(&state_file()?, url, name),
         [command] if command == "start" => run(&state_file()?),
         [flag] if flag == "--version" => {
-            println!("iki-collector {}", env!("CARGO_PKG_VERSION")); // CLI output.
-            Ok(())
+            writeln!(io::stdout().lock(), "iki-collector {}", env!("CARGO_PKG_VERSION"))
+                .map_err(|error| error.to_string())
         }
         _ => Err("Usage: iki-collector register <server-url> <name> (token on stdin) | start | --version".to_owned()),
     }

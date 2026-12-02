@@ -533,7 +533,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned toolchain
-        run: rustup show active-toolchain
+        run: rustup show active-toolchain || rustup toolchain install
       - name: Test the collection worker
         run: cargo test --locked -p iki-collector
 
