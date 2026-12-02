@@ -766,6 +766,11 @@ def _template_manager(w: World) -> None:
 
 
 def new_notebook_template(w: World) -> tuple[str, Any]:
+    from test_notebook_templates import choose_template
+    from test_signatures import ready
+
+    ready(w)
+    choose_template(w)
     _template_manager(w)
     return "/notebook-templates", {"project": str(w.project.pk), "title": "Outline"}
 
@@ -773,9 +778,13 @@ def new_notebook_template(w: World) -> tuple[str, Any]:
 def notebook_template(suffix: str = "", body: Any = None) -> Build:
     def build(w: World) -> tuple[Any, ...]:
         from test_notebook_entries import choose
+        from test_notebook_templates import choose_template, publish_template
+        from test_signatures import ready
 
         from iki_server.entities import notebook_templates, services
 
+        ready(w)
+        choose_template(w)
         _template_manager(w)
         made = services.create(
             w.users["editor"], notebook_templates.TYPE, w.project, {"title": "Outline"}
@@ -788,7 +797,12 @@ def notebook_template(suffix: str = "", body: Any = None) -> Build:
                 "title": "From outline",
                 "section_date": "2026-12-01",
             }
-        return f"/notebook-templates/{made.entity.pk}{suffix}", given, {"If-Match": '"1"'}
+        number = (
+            publish_template(w, str(made.entity.pk))
+            if suffix in ("/start-from", "/editions")
+            else 1
+        )
+        return f"/notebook-templates/{made.entity.pk}{suffix}", given, {"If-Match": f'"{number}"'}
 
     return build
 
@@ -3104,24 +3118,30 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(200, org_admin=403),
     ),
     ("POST", "/notebook-templates", new_notebook_template, visible(403, editor=201)),
-    ("GET", "/notebook-templates/{ref}", notebook_template(), readers(200)),
+    ("GET", "/notebook-templates/{ref}", notebook_template(), readers(404, editor=200)),
     (
         "PATCH",
         "/notebook-templates/{ref}",
         notebook_template(body={"title": "New outline"}),
-        readers(403, editor=200),
+        readers(404, editor=200),
+    ),
+    (
+        "POST",
+        "/notebook-templates/{ref}/editions",
+        notebook_template("/editions", {"title": "New outline"}),
+        readers(403, editor=201),
     ),
     (
         "GET",
         "/notebook-templates/{ref}/revisions",
         notebook_template("/revisions"),
-        readers(200),
+        readers(404, editor=200),
     ),
     (
         "GET",
         "/notebook-templates/{ref}/revisions/{number}",
         notebook_template("/revisions/1"),
-        readers(200),
+        readers(404, editor=200),
     ),
     (
         "POST",

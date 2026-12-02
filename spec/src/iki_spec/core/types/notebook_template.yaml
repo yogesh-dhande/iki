@@ -3,9 +3,14 @@ kind: EntityType
 name: NotebookTemplate
 label: Notebook entry template
 label_plural: Notebook entry templates
-schema_version: 3
-description: A reusable notebook document marked as a template, with ordinary revision history and no signing.
+schema_version: 4
+description: A controlled blank notebook form with its own review and edition history.
 hrid: { prefix: NBT }
+review:
+  needs:
+    final: [approved, signed]
+    locks: signed
+    signed_final: true
 includes: [NotebookDocument, NotebookLibrarySharing]
 fields:
   title: { type: string, required: true, max_length: 200 }
@@ -21,4 +26,22 @@ fields:
     max_length: 36
     pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     description: The protocol library ID. A new entry pins its current effective version.
+  original_template:
+    type: ref
+    to: NotebookTemplate
+    immutable: true
+    indexed: true
+    description: The first edition in the family. Empty on the first edition itself.
+  availability:
+    type: state
+    initial: active
+    states:
+      active:
+        label: Active
+        description: This edition can start entries once approved and while current.
+      retired:
+        label: Retired
+        description: This edition is closed to new entries. Existing entries keep their revision.
+        set_by: [iki/core.template_manager]
+        reason: required
 display: { title: "{{ title }}" }

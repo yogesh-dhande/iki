@@ -3708,7 +3708,7 @@ export interface paths {
         };
         /**
          * List notebook templates
-         * @description List active templates owned by or shared with the project. Archived lists are local.
+         * @description List the current publication of each available template and local drafts visible to you.
          */
         get: operations["iki_server_api_notebook_templates_list_notebook_templates"];
         put?: never;
@@ -3742,9 +3742,29 @@ export interface paths {
         head?: never;
         /**
          * Edit a notebook template
-         * @description Save an ordinary revision, including a change to sharing or an archive or restore.
+         * @description Change a working edition or archive or restore a draft.
          */
         patch: operations["iki_server_api_notebook_templates_edit_notebook_template"];
+        trace?: never;
+    };
+    "/api/v1/notebook-templates/{ref}/editions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft a successor template edition
+         * @description Copy the latest publication or a legacy template into a separately reviewed draft.
+         */
+        post: operations["iki_server_api_notebook_templates_create_notebook_template_edition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/notebook-templates/{ref}/revisions": {
@@ -3771,7 +3791,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a template revision in its owning project */
+        /**
+         * Read a template revision in its owning project
+         * @description A receiving project can also read the exact edition it used for an existing entry.
+         */
         get: operations["iki_server_api_notebook_templates_get_notebook_template_revision"];
         put?: never;
         post?: never;
@@ -3792,8 +3815,7 @@ export interface paths {
         put?: never;
         /**
          * Start an entry using a notebook template
-         * @description Use the current template and, when it specifies a protocol, the current effective
-         *     publication available in the destination. The resulting entry has its own review.
+         * @description Use the current approved edition and, if specified, the protocol's effective version.
          */
         post: operations["iki_server_api_notebook_templates_start_notebook_from_template"];
         delete?: never;
@@ -16494,6 +16516,25 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** NotebookTemplateChanges */
+        NotebookTemplateChanges: {
+            /**
+             * Body
+             * @description Replace the ordered body. Preserve kept block IDs.
+             */
+            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[] | null;
+            /** Entry Kind */
+            entry_kind?: ("note" | "experiment") | null;
+            /**
+             * Protocol
+             * @description Replace or clear the optional protocol.
+             */
+            protocol?: string | null;
+            /** @description Null makes the template private. */
+            sharing?: components["schemas"]["NotebookSharing"] | null;
+            /** Title */
+            title?: string | null;
+        };
         /** NotebookTemplateEdition */
         NotebookTemplateEdition: {
             /** Body */
@@ -16512,7 +16553,7 @@ export interface components {
             protocol: string | null;
             /** Revision */
             revision: number;
-            sharing: components["schemas"]["NotebookSharing"];
+            sharing: components["schemas"]["NotebookSharing"] | null;
             /** Title */
             title: string;
         };
@@ -16545,17 +16586,38 @@ export interface components {
         };
         /** NotebookTemplateOut */
         NotebookTemplateOut: {
+            /**
+             * Approved Revision
+             * @description Revision carrying the final signature.
+             */
+            approved_revision: number | null;
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "active" | "retired";
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[];
             /** Can Manage */
             can_manage: boolean;
             /**
+             * Can Start
+             * @description This edition is current and meets the project's approval requirements.
+             */
+            can_start: boolean;
+            /**
              * Entry Kind
              * @enum {string}
              */
             entry_kind: "note" | "experiment";
+            /**
+             * Family Id
+             * Format: uuid
+             * @description Stable ID shared by all editions of this template.
+             */
+            family_id: string;
             /** Hrid */
             hrid: string;
             /**
@@ -16570,6 +16632,10 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** Review */
+            review: string | null;
+            /** Review Flow */
+            review_flow: string | null;
             /** Revision */
             revision: number;
             /** @description Visible through the owning project. */
@@ -16581,7 +16647,7 @@ export interface components {
         NotebookTemplatePatch: {
             /**
              * Archived
-             * @description Archive or restore in a separate change.
+             * @description Archive or restore a draft separately.
              */
             archived?: boolean | null;
             /**
@@ -16596,6 +16662,12 @@ export interface components {
              * @description Replace or clear the optional protocol.
              */
             protocol?: string | null;
+            /**
+             * Reason
+             * @description Required when correcting a returned draft.
+             * @default
+             */
+            reason: string;
             /** @description Null makes the template private. */
             sharing?: components["schemas"]["NotebookSharing"] | null;
             /** Title */
@@ -16616,21 +16688,42 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "archived" | "restored" | "migrated";
+            kind: "created" | "edited" | "archived" | "restored" | "migrated" | "state_changed";
             /** Number */
             number: number;
         };
         /** NotebookTemplateSummary */
         NotebookTemplateSummary: {
+            /**
+             * Approved Revision
+             * @description Revision carrying the final signature.
+             */
+            approved_revision: number | null;
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "active" | "retired";
             /** Can Manage */
             can_manage: boolean;
+            /**
+             * Can Start
+             * @description This edition is current and meets the project's approval requirements.
+             */
+            can_start: boolean;
             /**
              * Entry Kind
              * @enum {string}
              */
             entry_kind: "note" | "experiment";
+            /**
+             * Family Id
+             * Format: uuid
+             * @description Stable ID shared by all editions of this template.
+             */
+            family_id: string;
             /** Hrid */
             hrid: string;
             /**
@@ -16645,6 +16738,10 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** Review */
+            review: string | null;
+            /** Review Flow */
+            review_flow: string | null;
             /** Revision */
             revision: number;
             /** Title */
@@ -45028,6 +45125,124 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_notebook_templates_create_notebook_template_edition: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NotebookTemplateChanges"] | null;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookTemplateOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_notebook_templates_list_notebook_template_revisions: {
         parameters: {
             query?: {
@@ -45107,7 +45322,9 @@ export interface operations {
     };
     iki_server_api_notebook_templates_get_notebook_template_revision: {
         parameters: {
-            query?: never;
+            query?: {
+                project_id?: string | null;
+            };
             header?: never;
             path: {
                 ref: string;

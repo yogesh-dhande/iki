@@ -5,6 +5,7 @@
     "iki/core.notebook_reviewer": "Notebook reviewer",
     "iki/core.protocol_approver": "Protocol approver",
     "iki/core.protocol_publisher": "Protocol publisher",
+    "iki/core.template_approver": "Template approver",
     "iki/core.template_manager": "Template manager",
     "iki/lab_roles.analyst": "Analyst",
     "iki/lab_roles.coordinator": "Coordinator",

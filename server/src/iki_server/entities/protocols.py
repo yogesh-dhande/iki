@@ -206,7 +206,7 @@ def publication_field(publication: Field, review: Field, procedure: str, flow: s
 
 
 def approval_revision(entity: Entity, values: Mapping[str, Any]) -> int | None:
-    """Find the revision carrying the method's final signature."""
+    """Find the revision carrying the controlled document's final signature."""
     final = values[REVIEW]
     if final not in (APPROVED, SIGNED):
         return None
@@ -285,8 +285,6 @@ def _publication_problem(
 def state_problem(
     user: User, entity: Entity, field: str, state: State, values: Mapping[str, Any]
 ) -> str | None:
-    if (state.signatures or state.locks) and registry.is_a(entity.type, notebook_library.TEMPLATE):
-        return "A notebook template has plain revisions and cannot be signed or locked."
     steps = values.get(STEPS)
     if (
         (state.signatures or state.locks)

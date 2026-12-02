@@ -1137,6 +1137,28 @@ export function entriesQuery(projectId: string, filter: EntryFilter, limit = 50)
 export type StepOutcome = Schemas["ProtocolStepOut"];
 export type ProtocolRun = Schemas["ProtocolRunOut"];
 
+export function templateEditionQuery(project: string, edition: Schemas["NotebookOriginPin"]) {
+  return queryOptions({
+    queryKey: [
+      ...ENTITIES,
+      "template-edition",
+      project,
+      edition.record_id,
+      edition.record_revision,
+    ],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/notebook-templates/{ref}/revisions/{number}", {
+          params: {
+            path: { ref: edition.record_id, number: edition.record_revision },
+            query: { project_id: project },
+          },
+          signal,
+        }),
+      ),
+  });
+}
+
 /** The protocol version an entry started from and each step's outcome (ADR 0335): kept
  * under ENTITIES, as recording an outcome makes a revision of the entry. */
 export function protocolRunQuery(id: string) {

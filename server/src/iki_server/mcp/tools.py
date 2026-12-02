@@ -31,7 +31,11 @@ from iki_server.api.folders import (
 )
 from iki_server.api.graph import FollowedName
 from iki_server.api.inspection import InspectionPickIn
-from iki_server.api.notebook_templates import NotebookTemplateIn, NotebookTemplatePatch
+from iki_server.api.notebook_templates import (
+    NotebookTemplateChanges,
+    NotebookTemplateIn,
+    NotebookTemplatePatch,
+)
 from iki_server.api.notebooks import (
     NotebookAutosaveIn,
     NotebookCaptureCheckIn,
@@ -1719,7 +1723,7 @@ def build() -> MCPServer:
         q: str = "",
         archived: bool = False,
     ) -> CallToolResult:
-        """List the project's own and shared templates. Query archived templates in the owner."""
+        """List current publications and drafts you can see. Use can_start to select an edition."""
         return answer(
             await call(
                 "GET",
@@ -1736,7 +1740,7 @@ def build() -> MCPServer:
 
     @server.tool(annotations=ADD, title="Create a notebook entry template")
     async def create_notebook_template(template: NotebookTemplateIn) -> CallToolResult:
-        """Save a reusable template as a Template manager in its owning project."""
+        """Draft a blank form as a Template manager. Publish it through notebook template review."""
         return answer(
             await call("POST", "/notebook-templates", body=template.model_dump(mode="json"))
         )
@@ -1766,11 +1770,25 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=ADD, title="Draft a successor notebook template edition")
+    async def create_notebook_template_edition(
+        ref: Ref, revision: Revision, changes: NotebookTemplateChanges | None = None
+    ) -> CallToolResult:
+        """Copy a published edition or legacy template into a separately reviewed draft."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-templates/{ref}/editions", ref=ref),
+                body=changes.model_dump(mode="json", exclude_unset=True) if changes else {},
+                if_match=f'"{revision}"',
+            )
+        )
+
     @server.tool(annotations=READ, title="List notebook template revisions")
     async def list_notebook_template_revisions(
         ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
     ) -> CallToolResult:
-        """List the owning project's saved editions of a template."""
+        """List saved revisions and review changes of a template edition in its owning project."""
         return answer(
             await call(
                 "GET",
@@ -1780,18 +1798,21 @@ def build() -> MCPServer:
         )
 
     @server.tool(annotations=READ, title="Read a notebook template revision")
-    async def get_notebook_template_revision(ref: Ref, revision: Revision) -> CallToolResult:
-        """Read a saved edition of a template in its owning project."""
+    async def get_notebook_template_revision(
+        ref: Ref, revision: Revision, project: UUID | None = None
+    ) -> CallToolResult:
+        """Read a template revision. A receiving project can read an edition it used."""
         return answer(
             await call(
                 "GET",
                 path("/notebook-templates/{ref}/revisions/{number}", ref=ref, number=revision),
+                query={"project_id": str(project) if project else None},
             )
         )
 
     @server.tool(annotations=ADD, title="Start a notebook entry using a template")
     async def start_notebook_from_template(ref: Ref, into: NotebookStartFromIn) -> CallToolResult:
-        """Start an entry from the template and its protocol's current effective version."""
+        """Start an entry from a current approved edition and its protocol's effective version."""
         return answer(
             await call(
                 "POST",
