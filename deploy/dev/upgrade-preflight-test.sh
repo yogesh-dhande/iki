@@ -188,8 +188,6 @@ refuses "No verified recovery point was supplied" apply candidate "$candidate_im
   <"$work/report-1.json"
 refuses "Deployment preflight drift (candidate)" apply bootstrap "$source_image" \
   <"$work/report-1.json"
-snapshot >"$work/after.sql"
-diff -u "$work/before.sql" "$work/after.sql"
 diff -u "$work/report-1.json" "$work/report-2.json"
 web_is_ready
 jq -e --arg candidate_revision "$candidate_revision" '
@@ -201,24 +199,32 @@ jq -e --arg candidate_revision "$candidate_revision" '
   and (.migration_plan | last.phase == "plugin_sync")
 ' "$work/report-1.json" >/dev/null
 
-# Watch an actual additional Django plugin app load under the regular deployment lock.
+# Add a minimal compiled plugin and its deployment lock to the same candidate image.
 printf 'APPS = ["iki_plugin_example__note"]\nIKI_VERSION = %s\n' \
   "$(python3 -c 'import sys; print(repr(sys.argv[1]))' "$candidate_version")" >"$work/__init__.py"
-printf '' >"$work/empty.py"
-jq -n '{
-  lockfile_sha256: ("e" * 64),
-  lock: {apiVersion: "iki/v1", kind: "PluginLock", plugins: [{name: "example/note"}]},
-  plugins: [{name: "example/note"}]
+: >"$work/empty.py"
+kc exec candidate -- python -c '
+import json
+from iki_spec.model import Plugin, plugin_to_dict
+print(json.dumps({"plugin": plugin_to_dict(Plugin(name="example/note", version="1.0"))}))
+' >"$work/manifest.json"
+jq -n '{apiVersion: "iki/v1", kind: "PluginLock", plugins: [{name: "example/note"}]}' \
+  >"$work/external-lock.yaml"
+external_lock=$(shasum -a 256 "$work/external-lock.yaml" | cut -d' ' -f1)
+jq -n --arg hash "$external_lock" --slurpfile lock "$work/external-lock.yaml" '{
+  lockfile_sha256: $hash, lock: $lock[0], plugins: [{name: "example/note", version: "1.0"}]
 }' >"$work/lock.json"
 kc create configmap external --from-file="$work/__init__.py" --from-file="$work/lock.json" >&2
-kc create configmap external-app --from-file="__init__.py=$work/empty.py" >&2
+kc create configmap external-app --from-file="__init__.py=$work/empty.py" --from-file="$work/manifest.json" >&2
 pod changed-lock "$candidate_image" "$owner_url" '["sleep", "3600"]' external
 kc exec changed-lock -- iki-server shell -c '
-from django.apps import apps
-assert apps.is_installed("iki_plugin_example__note")
+from iki_server.entities import registry
+assert registry.plugins()["example/note"].version == "1.0"
 '
 refuses 'Deployment preflight drift (candidate)' apply changed-lock "$candidate_image" \
   <"$work/report-1.json"
+snapshot >"$work/after.sql"
+diff -u "$work/before.sql" "$work/after.sql"
 
 # Create a restorable point the same way the runbook does. Keep the artifact and run
 # the real verification command in a source-build pod connected to the restored copy.
@@ -229,7 +235,9 @@ verified_point() {
     --operator 'Kind preflight check' --image "$source_image" | tail -1)
   point=$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())')
   kc exec pg -- pg_dump -U postgres -Fc "$database" >"$work/$database.dump"
-  psql_db postgres -c "CREATE DATABASE $copy"
+  psql_db postgres -v "restored_database=$copy" <<'SQL'
+CREATE DATABASE :"restored_database";
+SQL
   kc exec -i pg -- pg_restore --exit-on-error -U postgres -d "$copy" <"$work/$database.dump"
   pod "$copy" "$source_image" "${owner_url%/*}/$copy" '["sleep", "3600"]' "$plugins"
   kc exec "$copy" -- iki-server verify_recovery_point --image "$source_image" \
