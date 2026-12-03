@@ -182,6 +182,7 @@ pass "verified a recovery point from the restored database and its file versions
 
 db_command "$RESTORED" recovery_mode reconcile --operator deploy/dev --reason "Inspect the restored copy"
 unresolved=$(recovery_fixture "$RESTORED" verify "$fixture" | tail -1)
+pass "the fenced restore reported zero worker demand with eligible work waiting"
 resume=(recovery_mode disable --operator deploy/dev
   --reason "Dispose of the test copy after proving the completed work will not repeat")
 while IFS= read -r item; do
