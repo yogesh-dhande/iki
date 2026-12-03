@@ -158,6 +158,9 @@ the old deployment fenced after a regional cutover.
 
 ## Prepare a recovery point for an upgrade
 
+Before scheduling an upgrade, [preflight the exact hop](upgrade-preflight.md) and
+save its approved JSON for the migration Job.
+
 Every Helm upgrade or rollback that runs migrations against an initialized
 database requires verified recovery evidence. The migration Job records
 the attempt before changing the database. It consumes one point per
@@ -203,7 +206,8 @@ attempt. Use a fresh point if the Job began migrating and failed.
 
 5. After archiving the manifest, make a one-use Secret in Iki's namespace.
    Pass its name in `migrate.recovery.evidenceSecret` for the deployment.
-   Use a candidate pinned by `image.digest`.
+   Use a candidate pinned by `image.digest`. Set `migrate.preflightSecret`
+   to the Secret containing the approved `report.json` for an upgrade.
 
    ```console
    kubectl -n iki create secret generic "$POINT_SECRET" --from-file=evidence.json      --dry-run=client -o json |

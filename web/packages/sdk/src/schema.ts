@@ -918,6 +918,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deployment/preflight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a deployment upgrade using this candidate image */
+        post: operations["iki_server_api_deployment_deployment_preflight"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities": {
         parameters: {
             query?: never;
@@ -9327,6 +9344,34 @@ export interface components {
              */
             reason: string;
         };
+        /** CapacityAssessment */
+        CapacityAssessment: {
+            /** Available Bytes */
+            available_bytes?: number | null;
+            /** Database Bytes */
+            database_bytes?: number | null;
+            /** Evidence */
+            evidence?: string | null;
+            /** Extra Required Bytes */
+            extra_required_bytes?: number | null;
+            /** Required Bytes */
+            required_bytes?: number | null;
+            /**
+             * Status
+             * @default not_checked
+             * @enum {string}
+             */
+            status: "sufficient" | "insufficient" | "unavailable" | "not_checked";
+        };
+        /** CapacityMeasurement */
+        CapacityMeasurement: {
+            /** Available Bytes */
+            available_bytes: number;
+            /** Evidence */
+            evidence: string;
+            /** Extra Required Bytes */
+            extra_required_bytes?: number | null;
+        };
         /** CarriedSignatureOut */
         CarriedSignatureOut: {
             /**
@@ -10968,6 +11013,51 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "succeeded" | "failed";
+        };
+        /** DeploymentPreflightReport */
+        DeploymentPreflightReport: {
+            /** Approval */
+            approval?: string | null;
+            candidate?: components["schemas"]["UpgradeBuild"] | null;
+            /** Candidate Anchor */
+            candidate_anchor?: string | null;
+            capacity?: components["schemas"]["CapacityAssessment"];
+            /** Migration Plan */
+            migration_plan?: components["schemas"]["UpgradeStep"][];
+            /** Plugins */
+            plugins?: components["schemas"]["UpgradePluginOutcome"][];
+            /** Reasons */
+            reasons?: components["schemas"]["UpgradeReason"][];
+            request: components["schemas"]["DeploymentPreflightRequest"];
+            /**
+             * Schema Version
+             * @default iki.deployment-preflight/v1
+             * @constant
+             */
+            schema_version: "iki.deployment-preflight/v1";
+            source?: components["schemas"]["UpgradeBuild"] | null;
+            /** Source Anchor */
+            source_anchor?: string | null;
+            /** Source Deployment Revision */
+            source_deployment_revision?: string | null;
+            /** Source Migration Revision */
+            source_migration_revision?: string | null;
+            /**
+             * Verdict
+             * @default incomplete
+             * @enum {string}
+             */
+            verdict: "approved" | "intermediates_required" | "refused" | "incomplete";
+            version_path?: components["schemas"]["UpgradeVersionPath"];
+        };
+        /** DeploymentPreflightRequest */
+        DeploymentPreflightRequest: {
+            /** Candidate Image Digest */
+            candidate_image_digest: string;
+            /** Candidate Plugin Lockfile Sha256 */
+            candidate_plugin_lockfile_sha256: string;
+            capacity?: components["schemas"]["CapacityMeasurement"] | null;
+            source: components["schemas"]["UpgradeBuild"];
         };
         /** DifferenceOut */
         DifferenceOut: {
@@ -12888,6 +12978,26 @@ export interface components {
             hex: string;
             /** Offset */
             offset: number;
+        };
+        /** Finding */
+        Finding: {
+            /** Blocking */
+            blocking: boolean;
+            /** Count */
+            count: number;
+            /** Examples */
+            examples: string[];
+            /** Kind */
+            kind: string;
+            /** Message */
+            message: string;
+            /**
+             * Sampled
+             * @default false
+             */
+            sampled: boolean;
+            /** Subject */
+            subject: string;
         };
         /** FinishProtocolStepsIn */
         FinishProtocolStepsIn: {
@@ -23080,6 +23190,19 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** Report */
+        Report: {
+            /** Candidate Revision */
+            candidate_revision: string;
+            /** Configuration Revision */
+            configuration_revision: string;
+            /** Plugin */
+            plugin: string;
+            /** Types */
+            types: components["schemas"]["TypeReport"][];
+            /** Version */
+            version: string;
+        };
         /** ReproduceIn */
         ReproduceIn: {
             /**
@@ -28705,6 +28828,21 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** TypeReport */
+        TypeReport: {
+            /** Checked */
+            checked: number;
+            /** Findings */
+            findings: components["schemas"]["Finding"][];
+            /** Sampled */
+            sampled: boolean;
+            /** Sampled Checks */
+            sampled_checks: string[];
+            /** Total */
+            total: number;
+            /** Type */
+            type: string;
+        };
         /** TypeReviewOut */
         TypeReviewOut: {
             /**
@@ -28824,6 +28962,68 @@ export interface components {
             fields: string[];
             /** Input */
             input: string;
+        };
+        /** UpgradeBuild */
+        UpgradeBuild: {
+            /** Build Revision */
+            build_revision: string;
+            /** Image Digest */
+            image_digest: string;
+            /** Plugin Lockfile Sha256 */
+            plugin_lockfile_sha256: string;
+            /** Version */
+            version: string;
+        };
+        /** UpgradePluginOutcome */
+        UpgradePluginOutcome: {
+            report: components["schemas"]["Report"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "compatible" | "incompatible" | "incomplete";
+        };
+        /** UpgradeReason */
+        UpgradeReason: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** UpgradeStep */
+        UpgradeStep: {
+            /** App */
+            app: string;
+            /**
+             * Atomic
+             * @default true
+             */
+            atomic: boolean;
+            /**
+             * Can Block
+             * @default true
+             */
+            can_block: boolean;
+            /** Migration */
+            migration?: string | null;
+            /** Operator Actions */
+            operator_actions?: string[];
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "core" | "purge" | "plugin_reverse" | "plugin_forward" | "plugin_sync";
+        };
+        /** UpgradeVersionPath */
+        UpgradeVersionPath: {
+            /** Intermediates */
+            intermediates?: string[];
+            /**
+             * Status
+             * @default indeterminate
+             * @enum {string}
+             */
+            status: "direct" | "intermediates_required" | "unsupported" | "indeterminate";
         };
         /** UploadIn */
         UploadIn: {
@@ -34049,6 +34249,82 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_deployment_deployment_preflight: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentPreflightRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentPreflightReport"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
             /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */

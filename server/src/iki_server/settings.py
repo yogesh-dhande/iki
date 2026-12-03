@@ -41,6 +41,8 @@ IKI_ENVIRONMENT: str = env.str("IKI_ENVIRONMENT")
 IKI_RECOVERY_KEY_VERSIONS: dict[str, str] = env.json("IKI_RECOVERY_KEY_VERSIONS", default={})
 IKI_BACKUP_HEALTH: dict[str, str] = env.json("IKI_BACKUP_HEALTH", default={})
 IKI_VERSION: str = __version__
+IKI_BUILD_REVISION: str = env.str("IKI_BUILD_REVISION", default="")
+IKI_DEPLOYMENT_IMAGE: str = env.str("IKI_DEPLOYMENT_IMAGE", default="")
 
 #: Public base URL of this deployment, e.g. ``https://iki.example.com``. Used
 #: in links Iki prints or sends (setup links, emails).

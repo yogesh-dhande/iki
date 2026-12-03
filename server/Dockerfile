@@ -203,6 +203,7 @@ RUN key() { /opt/iki/venv/bin/python -c "import base64,os; print(base64.urlsafe_
 
 # --- Runtime ------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
+ARG IKI_BUILD_REVISION=""
 ARG APT_RETRY="-o Acquire::Retries=8 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
 RUN apt-get $APT_RETRY update \
  && apt-get $APT_RETRY upgrade -y --no-install-recommends \
@@ -218,7 +219,8 @@ ENV PATH=/opt/iki/venv/bin:$PATH \
     IKI_STATIC_ROOT=/opt/iki/static \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PSYCOPG_IMPL=c
+    PSYCOPG_IMPL=c \
+    IKI_BUILD_REVISION=${IKI_BUILD_REVISION}
 LABEL org.opencontainers.image.title="iki-server" \
       org.opencontainers.image.source="https://github.com/yogesh-dhande/iki" \
       org.opencontainers.image.licenses="Apache-2.0"

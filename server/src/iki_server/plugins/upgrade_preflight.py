@@ -1,0 +1,546 @@
+"""Check one deployment hop using the candidate's code and the live source database."""
+
+from __future__ import annotations
+
+import hmac
+import json
+from collections.abc import Callable
+from pathlib import Path
+from time import monotonic
+from typing import Annotated, Final, Literal
+
+from django.conf import settings
+from django.db import DatabaseError, connection
+from django.db.migrations import Migration
+from django.db.migrations.exceptions import (
+    BadMigrationError,
+    InconsistentMigrationHistory,
+    NodeNotFoundError,
+)
+from django.db.migrations.recorder import MigrationRecorder
+from packaging.version import InvalidVersion, Version
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from iki_server import __version__
+from iki_server.audit.models import AuditEvent
+from iki_server.core import recovery
+from iki_server.core.snapshots import snapshot
+from iki_server.entities import registry
+from iki_server.plugins import deploy, preflight
+from iki_server.plugins.models import PluginBaseline
+from iki_server.plugins.preflight_types import Report as PluginReport
+from iki_spec import migration_api
+
+SCHEMA: Final = "iki.deployment-preflight/v1"
+CHECK_SECONDS = 60
+MAX_REPORT_BYTES = 16 * 1024 * 1024
+REVISION = r"^[a-f0-9]{40}$"
+Digest = Annotated[str, Field(pattern=recovery.DIGEST)]
+Hash = Annotated[str, Field(pattern=recovery.SHA256)]
+Bytes = Annotated[int, Field(ge=0, le=2**63 - 1, strict=True)]
+Verdict = Literal["approved", "intermediates_required", "refused", "incomplete"]
+PathStatus = Literal["direct", "intermediates_required", "unsupported", "indeterminate"]
+Phase = Literal["core", "purge", "plugin_reverse", "plugin_forward", "plugin_sync"]
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class UpgradeBuild(Contract):
+    image_digest: Digest
+    version: Annotated[str, Field(min_length=1, max_length=80)]
+    build_revision: Annotated[str, Field(pattern=REVISION)]
+    plugin_lockfile_sha256: Hash
+
+
+class CapacityMeasurement(Contract):
+    available_bytes: Bytes
+    evidence: Annotated[str, Field(min_length=1, max_length=500, pattern=r"\S")]
+    extra_required_bytes: Bytes | None = None
+
+
+class DeploymentPreflightRequest(Contract):
+    source: UpgradeBuild
+    candidate_image_digest: Digest
+    candidate_plugin_lockfile_sha256: Hash
+    capacity: CapacityMeasurement | None = None
+
+
+class UpgradeVersionPath(Contract):
+    status: PathStatus = "indeterminate"
+    intermediates: list[str] = Field(default_factory=list)
+
+
+class UpgradeReason(Contract):
+    code: str
+    message: str
+
+
+class UpgradeStep(Contract):
+    phase: Phase
+    app: str
+    migration: str | None = None
+    atomic: bool = True
+    operator_actions: list[str] = Field(default_factory=list)
+    can_block: bool = True
+
+
+class CapacityAssessment(Contract):
+    status: Literal["sufficient", "insufficient", "unavailable", "not_checked"] = "not_checked"
+    database_bytes: int | None = None
+    required_bytes: int | None = None
+    available_bytes: int | None = None
+    extra_required_bytes: int | None = None
+    evidence: str | None = None
+
+
+class UpgradePluginOutcome(Contract):
+    status: Literal["compatible", "incompatible", "incomplete"]
+    report: PluginReport
+
+
+class DeploymentPreflightReport(Contract):
+    schema_version: Literal["iki.deployment-preflight/v1"] = SCHEMA
+    request: DeploymentPreflightRequest
+    verdict: Verdict = "incomplete"
+    reasons: list[UpgradeReason] = Field(default_factory=list)
+    source: UpgradeBuild | None = None
+    source_deployment_revision: str | None = None
+    source_migration_revision: Hash | None = None
+    source_anchor: str | None = None
+    candidate: UpgradeBuild | None = None
+    candidate_anchor: str | None = None
+    version_path: UpgradeVersionPath = Field(default_factory=UpgradeVersionPath)
+    plugins: list[UpgradePluginOutcome] = Field(default_factory=list)
+    migration_plan: list[UpgradeStep] = Field(default_factory=list)
+    capacity: CapacityAssessment = Field(default_factory=CapacityAssessment)
+    approval: Hash | None = None
+
+    def stopped(self, verdict: Verdict, code: str, message: str) -> DeploymentPreflightReport:
+        # Continue secondary checks after some refusals. A completed refusal takes
+        # precedence over an incomplete check.
+        if self.verdict != "refused":
+            self.verdict = verdict
+        self.reasons.append(UpgradeReason(code=code, message=message))
+        return self
+
+
+def version_path(
+    source: str | None, candidate: str | None, anchors: tuple[migration_api.Anchor, ...]
+) -> UpgradeVersionPath:
+    if source is None or candidate is None:
+        return UpgradeVersionPath()
+    try:
+        before, after = Version(source), Version(candidate)
+    except InvalidVersion:
+        return UpgradeVersionPath()
+    bands = [anchor.release for anchor in anchors]
+    start, end = (before.major, before.minor), (after.major, after.minor)
+    if before > after or start not in bands or end not in bands:
+        return UpgradeVersionPath(status="unsupported")
+    start_at = bands.index(start)
+    end_at = bands.index(end)
+    if start == end:
+        return UpgradeVersionPath(status="direct")
+    # A development image can establish its own band, but cannot stand in
+    # for a released checkpoint when advancing out of it.
+    if not before.is_prerelease:
+        start_at += 1
+    between = bands[start_at:end_at]
+    if between:
+        return UpgradeVersionPath(
+            status="intermediates_required",
+            intermediates=[f"{major}.{minor}.0" for major, minor in between],
+        )
+    return UpgradeVersionPath(status="direct")
+
+
+def _candidate(report: DeploymentPreflightReport, image: str) -> bool:
+    lock = (registry.installed() or {}).get("lockfile_sha256")
+    revision = settings.IKI_BUILD_REVISION
+    try:
+        digest = recovery.image_digest(image)
+        if not isinstance(lock, str):
+            raise recovery.RecoveryError("The build has no plugin lockfile digest.")
+        report.candidate = UpgradeBuild(
+            image_digest=digest,
+            version=__version__,
+            build_revision=revision,
+            plugin_lockfile_sha256=lock,
+        )
+    except (recovery.RecoveryError, ValidationError):
+        report.stopped(
+            "incomplete",
+            "candidate_identity_unavailable",
+            "Use the digest-pinned candidate with its built plugin lockfile and build revision.",
+        )
+        return False
+    if (digest, lock) != (
+        report.request.candidate_image_digest,
+        report.request.candidate_plugin_lockfile_sha256,
+    ):
+        report.stopped(
+            "refused",
+            "candidate_mismatch",
+            "The pinned image or its loaded plugin lockfile differs from the requested candidate.",
+        )
+        return False
+    return True
+
+
+def _last_deployment() -> AuditEvent | None:
+    return AuditEvent.objects.filter(action=recovery.FINISHED).first()
+
+
+def _source(
+    report: DeploymentPreflightReport, applied: set[deploy.Key], last: AuditEvent | None
+) -> bool:
+    report.source_migration_revision = recovery.migration_revision(applied)
+    anchors = sorted(key[1] for key in applied if key[0] == migration_api.ANCHORS_APP)
+    report.source_anchor = anchors[-1] if anchors else None
+    lock = (
+        PluginBaseline.objects.filter(pk=1).values_list("revision", flat=True).first()
+        if ("iki_plugins", "0007_preflight_baseline") in applied
+        else None
+    )
+    recorded = last.data.get("candidate", {}) if last is not None else {}
+    if not (recorded.get("image_digest") and recorded.get("plugin_lockfile_sha256") and lock):
+        report.stopped(
+            "incomplete",
+            "source_identity_unavailable",
+            "Iki needs a successful digest-pinned deployment record and its saved plugin baseline.",
+        )
+        return False
+    assert last is not None  # noqa: S101 - recorded comes from this event
+    report.source_deployment_revision = str(last.pk)
+    reported = report.request.source
+    if (
+        reported.image_digest != recorded["image_digest"]
+        or reported.plugin_lockfile_sha256 != recorded["plugin_lockfile_sha256"]
+        or reported.plugin_lockfile_sha256 != lock
+        or recorded.get("version", reported.version) != reported.version
+        or recorded.get("build_revision", reported.build_revision) != reported.build_revision
+    ):
+        report.stopped(
+            "refused",
+            "source_mismatch",
+            "The observed source build differs from the successful deployment or plugin baseline.",
+        )
+        return False
+    report.source = reported
+    recorded_revision = last.data.get("migration_revision")
+    if recorded_revision and report.source_migration_revision != recorded_revision:
+        report.stopped(
+            "refused",
+            "source_migration_drift",
+            "The recorded deployment and applied migrations disagree. Reconcile the source schema.",
+        )
+        return False
+    if AuditEvent.objects.filter(
+        action__in=(recovery.STARTED, recovery.BYPASSED),
+        occurred_at__gt=last.occurred_at,
+    ).exists():
+        report.stopped(
+            "incomplete",
+            "unfinished_deployment",
+            "An unfinished migration followed the source deployment. Reconcile or restore it.",
+        )
+        return False
+    return True
+
+
+def _path(report: DeploymentPreflightReport) -> bool:
+    assert report.source is not None and report.candidate is not None  # noqa: S101
+    anchors = migration_api.anchors()
+    report.version_path = path = version_path(
+        report.source.version, report.candidate.version, anchors
+    )
+    if path.status == "unsupported":
+        report.stopped(
+            "refused",
+            "unsupported_version_path",
+            "Use a forward hop between known anchors. Restore the database for a downgrade.",
+        )
+        return False
+    if path.status == "indeterminate" or report.source_anchor is None:
+        report.version_path = UpgradeVersionPath()
+        report.stopped(
+            "incomplete",
+            "source_anchor_unavailable",
+            "Verify the image versions and applied source anchor to establish the path.",
+        )
+        return False
+    source_anchor = migration_api.anchor_named(report.source_anchor)
+    candidate_anchor = migration_api.anchor_of(report.candidate.version)
+    assert candidate_anchor is not None  # noqa: S101 - a known path has a candidate anchor
+    report.candidate_anchor = candidate_anchor.migration
+    source_version = Version(report.source.version)
+    if source_anchor is None or source_anchor.release != (
+        source_version.major,
+        source_version.minor,
+    ):
+        report.version_path = UpgradeVersionPath(status="unsupported")
+        report.stopped(
+            "refused",
+            "source_anchor_mismatch",
+            "The applied anchor differs from the observed source release. Verify the source build.",
+        )
+        return False
+    if path.status == "intermediates_required":
+        report.stopped(
+            "intermediates_required",
+            "intermediate_release_required",
+            f"Preflight and apply {path.intermediates[0]} before checking later hops.",
+        )
+        return False
+    return True
+
+
+def _step(migration: Migration, phase: Phase) -> UpgradeStep:
+    actions = []
+    if migration.operations:
+        actions.append(
+            "Include storage growth and WAL from this migration in the capacity measurement."
+        )
+    if not migration.atomic:
+        actions.append("Review lock duration and allow the non-transactional migration to finish.")
+    return UpgradeStep(
+        phase=phase,
+        app=migration.app_label,
+        migration=migration.name,
+        atomic=migration.atomic,
+        operator_actions=actions,
+    )
+
+
+def _plan_and_plugins(report: DeploymentPreflightReport) -> None:
+    executor, applied, plugins, archive, purges, reversals = deploy.deployment_plan()
+    _, core = deploy.core_plan(executor, plugins)
+    report.migration_plan.extend(_step(migration, "core") for migration, _ in core)
+    if purges:
+        for label in purges:
+            report.migration_plan.append(
+                UpgradeStep(
+                    phase="purge",
+                    app=label,
+                    operator_actions=[
+                        "Detach and schedule the purge, then wait for tombstones before apply."
+                    ],
+                )
+            )
+        deploy.check_purges(purges, archive, applied)
+    if reversals:
+        _, _, backwards, retained = deploy.reversal_plan(reversals, archive, applied)
+        report.migration_plan.extend(
+            _step(migration, "plugin_reverse") for migration, _ in backwards
+        )
+        report.migration_plan.extend(
+            UpgradeStep(phase="plugin_reverse", app=app, migration=name)
+            for app, name in sorted(retained)
+        )
+    full = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    forwards = [migration for migration, _ in full if migration.app_label in plugins]
+    report.migration_plan.extend(_step(migration, "plugin_forward") for migration in forwards)
+    report.migration_plan.append(UpgradeStep(phase="plugin_sync", app="iki_plugins"))
+    for migration in forwards:
+        if problems := deploy.rename_problems(migration):
+            raise deploy.DeployError("\n".join(problems))
+    if conflicts := executor.loader.detect_conflicts():
+        raise deploy.DeployError(f"Conflicting migration tips: {conflicts}. Build a merged graph.")
+    for plugin in deploy.plugin_reports(applied, executor):
+        if any(finding.blocking for row in plugin.types for finding in row.findings):
+            report.plugins.append(UpgradePluginOutcome(status="incompatible", report=plugin))
+        elif any(row.sampled for row in plugin.types):
+            report.plugins.append(UpgradePluginOutcome(status="incomplete", report=plugin))
+        else:
+            report.plugins.append(UpgradePluginOutcome(status="compatible", report=plugin))
+    if any(plugin.status == "incompatible" for plugin in report.plugins):
+        report.stopped(
+            "refused",
+            "plugin_incompatible",
+            "Correct the affected records or change the proposed plugin configuration.",
+        )
+    if any(row.sampled for plugin in report.plugins for row in plugin.report.types):
+        report.stopped(
+            "incomplete",
+            "plugin_check_sampled",
+            "A plugin check sampled records. Resolve the finding and rerun for complete coverage.",
+        )
+
+
+def _space(report: DeploymentPreflightReport) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_database_size(current_database())")
+        database_bytes = int(cursor.fetchone()[0])
+    measured = report.request.capacity
+    extra = measured.extra_required_bytes if measured else None
+    available = measured.available_bytes if measured else None
+    needs_review = any(step.operator_actions for step in report.migration_plan)
+    required = None if needs_review and extra is None else 2 * database_bytes + (extra or 0)
+    report.capacity = CapacityAssessment(
+        database_bytes=database_bytes,
+        required_bytes=required,
+        available_bytes=available,
+        extra_required_bytes=extra,
+        evidence=measured.evidence if measured else None,
+    )
+    if available is None or required is None:
+        report.capacity.status = "unavailable"
+        report.stopped(
+            "incomplete",
+            "capacity_unavailable",
+            "Supply usable database headroom and space for migration-specific growth and WAL.",
+        )
+    elif available < required:
+        report.capacity.status = "insufficient"
+        report.stopped(
+            "refused",
+            "insufficient_capacity",
+            f"Free at least {required - available} more bytes of usable headroom and remeasure.",
+        )
+    else:
+        report.capacity.status = "sufficient"
+
+
+def _signature(report: DeploymentPreflightReport, key: str, database: list[str]) -> str:
+    payload = json.dumps(
+        [database, report.model_dump(mode="json", exclude={"approval"})],
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hmac.digest(
+        key.encode(), f"iki/deployment-preflight/v1\0{payload}".encode(), "sha256"
+    ).hex()
+
+
+def _database_identity() -> list[str]:
+    # Different app and migration connection strings can target the same primary.
+    return recovery.database_identity()[1:]
+
+
+def assess(
+    request: DeploymentPreflightRequest,
+    image: str,
+    *,
+    check_access: Callable[[], None] | None = None,
+) -> DeploymentPreflightReport:
+    """Assess once in a read-only, repeatable snapshot. Never prepare a recovery point."""
+    start = monotonic()
+    report = DeploymentPreflightReport(request=request)
+    try:
+        with snapshot(), connection.cursor() as cursor:
+            cursor.execute("SET LOCAL statement_timeout = '15s'")
+            cursor.execute(
+                "SELECT set_config('transaction_timeout', '60s', true) "
+                "WHERE current_setting('server_version_num')::integer >= 170000"
+            )
+            if check_access is not None:
+                check_access()
+            cursor.execute("SELECT pg_try_advisory_xact_lock_shared(%s)", [recovery.DEPLOY_LOCK])
+            if not cursor.fetchone()[0]:
+                return report.stopped(
+                    "incomplete",
+                    "deployment_busy",
+                    "Wait for the active deployment operation, then retry.",
+                )
+            applied = set(MigrationRecorder(connection).applied_migrations())
+            source_found = _source(report, applied, _last_deployment())
+            candidate_found = _candidate(report, image)
+            if not (source_found and candidate_found and _path(report)):
+                return report
+            try:
+                _plan_and_plugins(report)
+            except (
+                deploy.DeployError,
+                BadMigrationError,
+                InconsistentMigrationHistory,
+                NodeNotFoundError,
+            ) as error:
+                report.stopped("refused", "migration_or_plugin_blocked", str(error))
+            except preflight.PreflightError as error:
+                report.stopped("incomplete", "plugin_check_incomplete", str(error))
+            _space(report)
+            if monotonic() - start >= CHECK_SECONDS:
+                return report.stopped("incomplete", "check_timed_out", "Retry the preflight.")
+            if not report.reasons:
+                report.verdict = "approved"
+                report.approval = _signature(
+                    report, settings.IKI_ENCRYPTION_KEYS[0], _database_identity()
+                )
+    except DatabaseError as error:
+        report.verdict = "incomplete"
+        report.approval = None
+        timed_out = getattr(error.__cause__, "sqlstate", "") in {"57014", "25P04", "55P03"}
+        report.stopped(
+            "incomplete",
+            "check_timed_out" if timed_out else "database_check_failed",
+            "Retry preflight. If the problem recurs, check database access and connectivity.",
+        )
+    return report
+
+
+def guard_apply(filename: str, image: str, *, required: bool) -> None:
+    """Recheck an approved next hop under the session deploy lock, before recovery."""
+    if not MigrationRecorder(connection).applied_migrations():
+        return
+    if not filename:
+        if not required and not image:
+            return
+        last = _last_deployment()
+        if not required and last is None:
+            return
+        old = last.data.get("candidate", {}) if last is not None else {}
+        lock = (registry.installed() or {}).get("lockfile_sha256")
+        if (
+            image
+            and lock
+            and old.get("image_digest") == recovery.image_digest(image)
+            and (old.get("plugin_lockfile_sha256") == lock)
+        ):
+            executor, _, _, _, purges, reversals = deploy.deployment_plan()
+            if not (
+                purges or reversals or executor.migration_plan(executor.loader.graph.leaf_nodes())
+            ):
+                return  # Same image and lock. The separate recovery gate still runs.
+        raise deploy.DeployError(
+            "This deployment upgrade needs an approved deployment preflight report."
+        )
+    try:
+        with Path(filename).open("rb") as stream:
+            previous = DeploymentPreflightReport.model_validate_json(
+                stream.read(MAX_REPORT_BYTES + 1)
+            )
+    except (OSError, ValidationError) as error:
+        raise deploy.DeployError("Supply the JSON report from deployment preflight.") from error
+    database = _database_identity()
+    if (
+        previous.verdict != "approved"
+        or not previous.approval
+        or not any(
+            hmac.compare_digest(previous.approval, _signature(previous, key, database))
+            for key in settings.IKI_ENCRYPTION_KEYS
+        )
+    ):
+        raise deploy.DeployError("Invalid deployment preflight approval. Run preflight again.")
+    current = assess(previous.request, image)
+    for key in (
+        "source",
+        "source_deployment_revision",
+        "source_migration_revision",
+        "source_anchor",
+        "candidate",
+        "candidate_anchor",
+        "version_path",
+        "migration_plan",
+    ):
+        if getattr(current, key) != getattr(previous, key):
+            raise deploy.DeployError(
+                f"Deployment preflight drift ({key}). Run preflight again for this exact hop."
+            )
+    if current.verdict != "approved":
+        raise deploy.DeployError(
+            "Deployment preflight no longer approves this hop. "
+            + " ".join(reason.message for reason in current.reasons)
+        )

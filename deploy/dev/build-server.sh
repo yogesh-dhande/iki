@@ -5,7 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ref="$1"
-docker build -f server/Dockerfile -t iki-server-base:dev .
+docker build -f server/Dockerfile --build-arg "IKI_BUILD_REVISION=$(git rev-parse HEAD)" \
+  -t iki-server-base:dev .
 deploy/dev/build-wasm.sh
 rm -rf build/dev/server
 deploy/dev/build-plugins.sh server --output build/dev/server/plugins

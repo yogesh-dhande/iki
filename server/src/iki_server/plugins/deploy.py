@@ -51,7 +51,7 @@ import hashlib
 import re
 import sys
 import types
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -166,6 +166,63 @@ def migrate_deployment(
     """Migrates the database to this build, syncs the plugins and grants ``app_role`` its
     privileges (none if it's None). ``analyst_role`` is ``sync_plugins``'s."""
     report = Report()
+    _, applied, installed, archive, purging, to_reverse = deployment_plan()
+    try:
+        _check_preflight(applied, set(acknowledge_preflight))
+    except preflight.PreflightError as error:
+        raise DeployError(f"Plugin preflight could not finish. {error}") from error
+    _migrate_iki(stdout, installed)
+    try:
+        with audit.cli(), transaction.atomic():
+            rule_holds.lock_rule_deploy(shared=False)
+            if purging:
+                report.purged = _purge(purging, archive, applied)
+            migrated: list[Operation] = []
+            if to_reverse:
+                # A view stops a column it reads from being dropped. migrate drops them
+                # before it runs (its pre_migrate signal), but a rollback runs first; the
+                # sync makes them again, in this transaction.
+                with connection.cursor() as cursor:
+                    sync.drop_views(cursor)
+                report.reversed = _roll_back(to_reverse, archive, applied, migrated)
+            forwards = MigrationExecutor(connection)
+            plan = forwards.migration_plan(forwards.loader.graph.leaf_nodes())
+            for migration, _ in plan:
+                if problems := rename_problems(migration):
+                    raise DeployError("\n".join(problems))
+            _unguard(forwards, plan)
+            call_command(_Migrate(), interactive=False, verbosity=1, stdout=stdout)
+            migrated.extend(op for migration, _ in plan for op in migration.operations)
+            if problems := list(integrity.differences(migrated)):
+                raise DeployError(
+                    "Migrated records disagree with their history.\n" + "\n".join(problems)
+                )
+            report.archived = _keep_copies(installed)
+            # Again, under the deploy's lock: a record may have been made since preflight.
+            if (saved := baseline.current()) is not None and (moved := moved_prefixes(saved[1])):
+                raise DeployError("\n".join(moved))
+            if saved is not None and (
+                rehashed := changed_identities(saved[1], recomputed(migrated))
+            ):
+                raise DeployError("\n".join(rehashed))
+            report.synced = sync.sync(analyst_role)
+            if app_role:
+                report.granted = db_roles.grant(app_role)
+    except Exception as error:
+        error.add_note(KEPT_NOTHING)
+        raise
+    return report
+
+
+def deployment_plan() -> tuple[
+    MigrationExecutor,
+    set[Key],
+    set[str],
+    dict[str, dict[Key, PluginMigration]],
+    list[str],
+    list[Key],
+]:
+    """Check the installed graph and identify removals before running any migration."""
     _check_iki()
     executor = _executor()
     applied = set(executor.recorder.applied_migrations())
@@ -218,52 +275,7 @@ def migrate_deployment(
             "their tables (ADR 0134), so each must be: take out `atomic = False`."
         )
 
-    try:
-        _check_preflight(applied, set(acknowledge_preflight))
-    except preflight.PreflightError as error:
-        raise DeployError(f"Plugin preflight could not finish. {error}") from error
-    _migrate_iki(stdout, installed)
-    try:
-        with audit.cli(), transaction.atomic():
-            rule_holds.lock_rule_deploy(shared=False)
-            if purging:
-                report.purged = _purge(purging, archive, applied)
-            to_reverse = [k for k in unknown if k[0] in installed]
-            migrated: list[Operation] = []
-            if to_reverse:
-                # A view stops a column it reads from being dropped. migrate drops them
-                # before it runs (its pre_migrate signal), but a rollback runs first; the
-                # sync makes them again, in this transaction.
-                with connection.cursor() as cursor:
-                    sync.drop_views(cursor)
-                report.reversed = _roll_back(to_reverse, archive, applied, migrated)
-            forwards = MigrationExecutor(connection)
-            plan = forwards.migration_plan(forwards.loader.graph.leaf_nodes())
-            for migration, _ in plan:
-                if problems := _rename_problems(migration):
-                    raise DeployError("\n".join(problems))
-            _unguard(forwards, plan)
-            call_command(_Migrate(), interactive=False, verbosity=1, stdout=stdout)
-            migrated.extend(op for migration, _ in plan for op in migration.operations)
-            if problems := list(integrity.differences(migrated)):
-                raise DeployError(
-                    "Migrated records disagree with their history.\n" + "\n".join(problems)
-                )
-            report.archived = _keep_copies(installed)
-            # Again, under the deploy's lock: a record may have been made since preflight.
-            if (saved := baseline.current()) is not None and (moved := moved_prefixes(saved[1])):
-                raise DeployError("\n".join(moved))
-            if saved is not None and (
-                rehashed := changed_identities(saved[1], recomputed(migrated))
-            ):
-                raise DeployError("\n".join(rehashed))
-            report.synced = sync.sync(analyst_role)
-            if app_role:
-                report.granted = db_roles.grant(app_role)
-    except Exception as error:
-        error.add_note(KEPT_NOTHING)
-        raise
-    return report
+    return executor, applied, installed, archive, purging, [k for k in unknown if k[0] in installed]
 
 
 def _check_preflight(applied: set[Key], acknowledged: set[str]) -> None:
@@ -271,39 +283,43 @@ def _check_preflight(applied: set[Key], acknowledged: set[str]) -> None:
     if not any(_could_be_plugin(app) for app, _ in applied):
         return  # Fresh installation. Its sync will record the first baseline.
     with preflight.read_snapshot():
-        saved = (
-            baseline.current() if ("iki_plugins", "0007_preflight_baseline") in applied else None
-        )
-        if saved is None:
-            raise DeployError(
-                "Preflight needs the manifests for the deployed schema. Run sync_plugins "
-                "from the currently deployed build with the baseline migration applied."
-            )
-        revision, current = saved
-        if moved := moved_prefixes(current):
-            raise DeployError("\n".join(moved))
-        executor = MigrationExecutor(connection)
-        planned = [
-            op
-            for migration, _ in executor.migration_plan(executor.loader.graph.leaf_nodes())
-            for op in migration.operations
-        ]
-        if rehashed := changed_identities(current, recomputed(planned)):
-            raise DeployError("\n".join(rehashed))
-        proposed = registry.plugins()
-        if shadowed := list(integrity.shadowed_history(current, proposed)):
-            raise DeployError("\n".join(shadowed))
+        reports = plugin_reports(applied)
         refusals = []
-        for plugin in proposed.values():
-            report = preflight.compare(current, proposed, revision, plugin)
-            if not report.blocking or report.candidate_revision in acknowledged:
-                continue
-            refusals.extend(_preflight_refusal(report))
+        for report in reports:
+            if report.blocking and report.candidate_revision not in acknowledged:
+                refusals.extend(_preflight_refusal(report))
         if refusals:
             raise DeployError(
                 "Plugin preflight requires review before deploying. Correct the records or "
                 "acknowledge the reviewed candidate:\n" + "\n".join(refusals)
             )
+
+
+def plugin_reports(
+    applied: set[Key], executor: MigrationExecutor | None = None
+) -> list[PreflightReport]:
+    """Check the complete candidate configuration against one source snapshot."""
+    saved = baseline.current() if ("iki_plugins", "0007_preflight_baseline") in applied else None
+    if saved is None:
+        raise DeployError(
+            "Preflight needs the manifests for the deployed schema. Run sync_plugins "
+            "from the currently deployed build with the baseline migration applied."
+        )
+    revision, current = saved
+    if moved := moved_prefixes(current):
+        raise DeployError("\n".join(moved))
+    executor = executor or MigrationExecutor(connection)
+    plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    if rehashed := changed_identities(
+        current, recomputed(op for migration, _ in plan for op in migration.operations)
+    ):
+        raise DeployError("\n".join(rehashed))
+    proposed = registry.plugins()
+    if shadowed := list(integrity.shadowed_history(current, proposed)):
+        raise DeployError("\n".join(shadowed))
+    return [
+        preflight.compare(current, proposed, revision, proposed[name]) for name in sorted(proposed)
+    ]
 
 
 def moved_prefixes(deployed: Mapping[str, Plugin]) -> list[str]:
@@ -407,6 +423,23 @@ def _migrate_iki(stdout: Any, installed: Iterable[str]) -> None:  # noqa: ANN401
             out.write(f"  Applying {migration.app_label}.{migration.name}... OK")
 
     executor = MigrationExecutor(connection, progress)
+    targets, plan = core_plan(executor, plugins)
+    if not plan:
+        return
+    with _recorded_development_anchor(executor):
+        graph = executor.loader.graph
+        state = executor.loader.project_state(
+            [key for key in executor.loader.applied_migrations or () if key in graph.nodes]
+        )
+    out.write("Running Iki's own migrations:")
+    # Its receivers drop the analysts' views, which sync_plugins makes again.
+    emit_pre_migrate_signal(1, False, connection.alias, stdout=out, apps=state.apps, plan=plan)
+    executor.migrate(targets, plan=plan, state=state)
+
+
+def core_plan(
+    executor: MigrationExecutor, plugins: set[str]
+) -> tuple[list[Key], list[tuple[Migration, bool]]]:
     conflicts = {
         app: names
         for app, names in executor.loader.detect_conflicts().items()
@@ -417,20 +450,9 @@ def _migrate_iki(stdout: Any, installed: Iterable[str]) -> None:  # noqa: ANN401
             f"Conflicting migrations: {conflicts}. This build of Iki is broken: deploy another."
         )
     targets = [key for key in executor.loader.graph.leaf_nodes() if key[0] not in plugins]
-    plan = executor.migration_plan(targets)
     with _recorded_development_anchor(executor):
         executor.loader.check_consistent_history(connection)
-        if not plan:
-            return
-        # The schema the applied migrations made, as migrate gives its receivers.
-        graph = executor.loader.graph
-        state = executor.loader.project_state(
-            [key for key in executor.loader.applied_migrations or () if key in graph.nodes]
-        )
-    out.write("Running Iki's own migrations:")
-    # Its receivers drop the analysts' views, which sync_plugins makes again.
-    emit_pre_migrate_signal(1, False, connection.alias, stdout=out, apps=state.apps, plan=plan)
-    executor.migrate(targets, plan=plan, state=state)
+    return targets, executor.migration_plan(targets)
 
 
 @contextmanager
@@ -630,6 +652,20 @@ def _roll_back(
     applied: set[Key],
     migrated: list[Operation],
 ) -> list[Key]:
+    executor, targets, plan, retained = reversal_plan(to_reverse, archive, applied)
+    reversing = [(m.app_label, m.name) for m, backwards in plan if backwards]
+    _unguard(executor, plan)
+    executor.migrate(targets, plan=plan)
+    for marker in sorted(retained):
+        executor.recorder.record_unapplied(*marker)
+    migrated.extend(op for migration, _ in plan for op in migration.operations)
+    return reversing
+
+
+def reversal_plan(
+    to_reverse: list[Key], archive: dict[str, dict[Key, PluginMigration]], applied: set[Key]
+) -> tuple[MigrationExecutor, list[Key], list[tuple[Migration, bool]], dict[Key, Sequence[Key]]]:
+    """Plan a plugin reversal and check deployed rows for data loss."""
     missing = [k for k in to_reverse if k not in archive.get(k[0], {})]
     if missing:
         raise DeployError(
@@ -686,12 +722,7 @@ def _roll_back(
             + "Deploy a lockfile with these plugins at their newer versions, or restore the "
             "database from the backup taken before they were upgraded."
         )
-    _unguard(executor, plan)
-    executor.migrate(targets, plan=plan)
-    for marker in sorted(retained):
-        executor.recorder.record_unapplied(*marker)
-    migrated.extend(op for migration, _ in plan for op in migration.operations)
-    return reversing
+    return executor, targets, plan, retained
 
 
 def _last_applied(loader: MigrationLoader, app: str, applied: set[Key]) -> Key | None:
@@ -711,7 +742,7 @@ def _database_operations(operations: Iterable[Operation]) -> Iterable[Operation]
             yield operation
 
 
-def _rename_problems(migration: Migration) -> list[str]:
+def rename_problems(migration: Migration) -> list[str]:
     """Each signed rename must describe the columns this migration actually renames."""
     operations = list(_database_operations(migration.operations))
     renames = {
@@ -742,7 +773,7 @@ def _data_loss(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) 
         for migration, _ in plan:
             key = (migration.app_label, migration.name)
             state = executor.loader.project_state(key, at_end=False)
-            blockers.extend(_rename_problems(migration))
+            blockers.extend(rename_problems(migration))
             for operation in migration.operations:
                 before = state.clone()
                 operation.state_forwards(migration.app_label, state)
@@ -832,6 +863,14 @@ def _lost_by_reversing(
 # --- Purging -------------------------------------------------------------------------------------
 
 
+def check_purges(
+    labels: list[str], archive: dict[str, dict[Key, PluginMigration]], applied: set[Key]
+) -> None:
+    for label in labels:
+        _due(_plugin(label), lock=False)
+    _state_of(labels, archive, applied)
+
+
 def _purge(
     labels: list[str], archive: dict[str, dict[Key, PluginMigration]], applied: set[Key]
 ) -> list[str]:
@@ -913,14 +952,13 @@ def _purge(
     return out
 
 
-def _due(name: str) -> PluginPurge:
+def _due(name: str, *, lock: bool = True) -> PluginPurge:
     """The purge of ``name`` the deploy may carry out now, or why it can't."""
     keep = f"Deploy with {name} detached until then."
-    scheduled = (
-        PluginPurge.objects.select_for_update()
-        .filter(plugin=name, cancelled_at__isnull=True, done_at__isnull=True)
-        .first()
+    pending = PluginPurge.objects.filter(
+        plugin=name, cancelled_at__isnull=True, done_at__isnull=True
     )
+    scheduled = (pending.select_for_update() if lock else pending).first()
     if scheduled is None:
         raise DeployError(
             f"The lockfile purges {name}, but no purge of it was asked for. An Org Admin asks "

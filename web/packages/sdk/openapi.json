@@ -3176,6 +3176,116 @@
         "title": "CancelReconciliationIn",
         "type": "object"
       },
+      "CapacityAssessment": {
+        "additionalProperties": false,
+        "properties": {
+          "available_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Bytes"
+          },
+          "database_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Bytes"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "extra_required_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Required Bytes"
+          },
+          "required_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Bytes"
+          },
+          "status": {
+            "default": "not_checked",
+            "enum": [
+              "sufficient",
+              "insufficient",
+              "unavailable",
+              "not_checked"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "CapacityAssessment",
+        "type": "object"
+      },
+      "CapacityMeasurement": {
+        "additionalProperties": false,
+        "properties": {
+          "available_bytes": {
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Available Bytes",
+            "type": "integer"
+          },
+          "evidence": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Evidence",
+            "type": "string"
+          },
+          "extra_required_bytes": {
+            "anyOf": [
+              {
+                "maximum": 9223372036854775807,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Required Bytes"
+          }
+        },
+        "required": [
+          "available_bytes",
+          "evidence"
+        ],
+        "title": "CapacityMeasurement",
+        "type": "object"
+      },
       "CarriedSignatureOut": {
         "properties": {
           "id": {
@@ -7016,6 +7126,183 @@
           "finished_at"
         ],
         "title": "DeliverySummary",
+        "type": "object"
+      },
+      "DeploymentPreflightReport": {
+        "additionalProperties": false,
+        "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpgradeBuild"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidate_anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Anchor"
+          },
+          "capacity": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CapacityAssessment"
+              }
+            ]
+          },
+          "migration_plan": {
+            "items": {
+              "$ref": "#/components/schemas/UpgradeStep"
+            },
+            "title": "Migration Plan",
+            "type": "array"
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/UpgradePluginOutcome"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/UpgradeReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/DeploymentPreflightRequest"
+          },
+          "schema_version": {
+            "const": "iki.deployment-preflight/v1",
+            "default": "iki.deployment-preflight/v1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpgradeBuild"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Anchor"
+          },
+          "source_deployment_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Deployment Revision"
+          },
+          "source_migration_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Migration Revision"
+          },
+          "verdict": {
+            "default": "incomplete",
+            "enum": [
+              "approved",
+              "intermediates_required",
+              "refused",
+              "incomplete"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "version_path": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UpgradeVersionPath"
+              }
+            ]
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "DeploymentPreflightReport",
+        "type": "object"
+      },
+      "DeploymentPreflightRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_image_digest": {
+            "pattern": "^sha256:[a-f0-9]{64}$",
+            "title": "Candidate Image Digest",
+            "type": "string"
+          },
+          "candidate_plugin_lockfile_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Candidate Plugin Lockfile Sha256",
+            "type": "string"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapacityMeasurement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/UpgradeBuild"
+          }
+        },
+        "required": [
+          "source",
+          "candidate_image_digest",
+          "candidate_plugin_lockfile_sha256"
+        ],
+        "title": "DeploymentPreflightRequest",
         "type": "object"
       },
       "DifferenceOut": {
@@ -11294,6 +11581,53 @@
           "hex"
         ],
         "title": "FileSignatureOut",
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "blocking": {
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "sampled": {
+            "default": false,
+            "title": "Sampled",
+            "type": "boolean"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "subject",
+          "message",
+          "blocking",
+          "count",
+          "examples"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "FinishProtocolStepsIn": {
@@ -35810,6 +36144,43 @@
         "title": "ReplacedMappingIn",
         "type": "object"
       },
+      "Report": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_revision": {
+            "title": "Candidate Revision",
+            "type": "string"
+          },
+          "configuration_revision": {
+            "title": "Configuration Revision",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/TypeReport"
+            },
+            "title": "Types",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plugin",
+          "version",
+          "configuration_revision",
+          "candidate_revision",
+          "types"
+        ],
+        "title": "Report",
+        "type": "object"
+      },
       "ReproduceIn": {
         "properties": {
           "consent": {
@@ -48311,6 +48682,51 @@
         "title": "TypeNotificationOut",
         "type": "object"
       },
+      "TypeReport": {
+        "additionalProperties": false,
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "sampled": {
+            "title": "Sampled",
+            "type": "boolean"
+          },
+          "sampled_checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sampled Checks",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "total",
+          "checked",
+          "sampled",
+          "sampled_checks",
+          "findings"
+        ],
+        "title": "TypeReport",
+        "type": "object"
+      },
       "TypeReviewOut": {
         "properties": {
           "field": {
@@ -48570,6 +48986,161 @@
           "fields"
         ],
         "title": "UpdatesOut",
+        "type": "object"
+      },
+      "UpgradeBuild": {
+        "additionalProperties": false,
+        "properties": {
+          "build_revision": {
+            "pattern": "^[a-f0-9]{40}$",
+            "title": "Build Revision",
+            "type": "string"
+          },
+          "image_digest": {
+            "pattern": "^sha256:[a-f0-9]{64}$",
+            "title": "Image Digest",
+            "type": "string"
+          },
+          "plugin_lockfile_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Plugin Lockfile Sha256",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_digest",
+          "version",
+          "build_revision",
+          "plugin_lockfile_sha256"
+        ],
+        "title": "UpgradeBuild",
+        "type": "object"
+      },
+      "UpgradePluginOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/Report"
+          },
+          "status": {
+            "enum": [
+              "compatible",
+              "incompatible",
+              "incomplete"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "report"
+        ],
+        "title": "UpgradePluginOutcome",
+        "type": "object"
+      },
+      "UpgradeReason": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "UpgradeReason",
+        "type": "object"
+      },
+      "UpgradeStep": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "atomic": {
+            "default": true,
+            "title": "Atomic",
+            "type": "boolean"
+          },
+          "can_block": {
+            "default": true,
+            "title": "Can Block",
+            "type": "boolean"
+          },
+          "migration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Migration"
+          },
+          "operator_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operator Actions",
+            "type": "array"
+          },
+          "phase": {
+            "enum": [
+              "core",
+              "purge",
+              "plugin_reverse",
+              "plugin_forward",
+              "plugin_sync"
+            ],
+            "title": "Phase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase",
+          "app"
+        ],
+        "title": "UpgradeStep",
+        "type": "object"
+      },
+      "UpgradeVersionPath": {
+        "additionalProperties": false,
+        "properties": {
+          "intermediates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Intermediates",
+            "type": "array"
+          },
+          "status": {
+            "default": "indeterminate",
+            "enum": [
+              "direct",
+              "intermediates_required",
+              "unsupported",
+              "indeterminate"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "UpgradeVersionPath",
         "type": "object"
       },
       "UploadIn": {
@@ -58304,6 +58875,121 @@
         "summary": "Revoke a worker",
         "tags": [
           "compute"
+        ]
+      }
+    },
+    "/api/v1/deployment/preflight": {
+      "post": {
+        "operationId": "iki_server_api_deployment_deployment_preflight",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentPreflightRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentPreflightReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Check a deployment upgrade using this candidate image",
+        "tags": [
+          "deployment"
         ]
       }
     },

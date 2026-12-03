@@ -76,6 +76,10 @@ spec:
             - --deployment-image
             - {{ include "iki.image" . | quote }}
             {{- end }}
+            {{- if .Values.migrate.preflightSecret }}
+            - --deployment-preflight
+            - /etc/iki-preflight/report.json
+            {{- end }}
             {{- if $recovery.evidenceSecret }}
             - --recovery-evidence
             - /etc/iki-recovery/evidence.json
@@ -92,6 +96,10 @@ spec:
             {{- end }}
           env:
             {{- include "iki.migratorEnv" . | nindent 12 }}
+            {{- if .Values.image.digest }}
+            - name: IKI_DEPLOYMENT_IMAGE
+              value: {{ include "iki.image" . | quote }}
+            {{- end }}
             # One short-lived connection is enough for migrations.
             - name: IKI_DB_POOL
               value: "false"
@@ -105,12 +113,25 @@ spec:
             {{- include "iki.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "iki.volumeMounts" . | nindent 12 }}
+            {{- if .Values.migrate.preflightSecret }}
+            - name: deployment-preflight
+              mountPath: /etc/iki-preflight
+              readOnly: true
+            {{- end }}
             {{- if $recovery.evidenceSecret }}
             - name: recovery-evidence
               mountPath: /etc/iki-recovery
               readOnly: true
             {{- end }}
       volumes:
+        {{- if .Values.migrate.preflightSecret }}
+        - name: deployment-preflight
+          secret:
+            secretName: {{ .Values.migrate.preflightSecret | quote }}
+            items:
+              - key: report.json
+                path: report.json
+        {{- end }}
         {{- if $recovery.evidenceSecret }}
         - name: recovery-evidence
           secret:
