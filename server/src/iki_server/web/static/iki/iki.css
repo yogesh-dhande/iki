@@ -9183,7 +9183,15 @@ a.nb-mention:focus-visible {
   margin: 0;
 }
 
-/* Where an entry is in the notebook: its folder, parent, children and where it started. */
+/* Where an entry is in the notebook: its folder, parent, children and where it started.
+   Each fact is a link on a line of its own, not one in a sentence: at least 24px to press
+   (WCAG 2.5.8). */
+.nb-place .rail-facts dd a {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(24rem / 13);
+}
+
 .nb-children {
   margin-top: 1rem;
 }
