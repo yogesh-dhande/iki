@@ -472,7 +472,7 @@ const collectionRuleNewRoute = createRoute({
 
 const collectionRuleRoute = createRoute({
   getParentRoute: () => projectRoute,
-  path: "files/collection/$rule",
+  path: "files/collection/$ruleId",
   // ?show=unmatched: only the files nothing is linked to; ?acquisition=: one acquisition's.
   validateSearch: ({ show, acquisition }: Record<string, unknown>) => ({
     ...(show === "unmatched" ? { show: "unmatched" as const } : {}),
@@ -480,13 +480,15 @@ const collectionRuleRoute = createRoute({
   }),
   loaderDeps: ({ search }) => search,
   loader: ({ context, params, deps }) =>
-    collectionPages().then((m) => m.loadRule(context.queryClient, params.slug, params.rule, deps)),
+    collectionPages().then((m) =>
+      m.loadRule(context.queryClient, params.slug, params.ruleId, deps),
+    ),
   component: lazyRouteComponent(collectionPages, "CollectionRulePage"),
 });
 
 const collectionRuleEditRoute = createRoute({
   getParentRoute: () => projectRoute,
-  path: "files/collection/$rule/edit",
+  path: "files/collection/$ruleId/edit",
   component: lazyRouteComponent(collectionPages, "EditCollectionRule"),
 });
 

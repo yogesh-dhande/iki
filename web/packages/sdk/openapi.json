@@ -25179,6 +25179,35 @@
         "title": "Page[CollectionRuleVersionOut]",
         "type": "object"
       },
+      "Page_CollectionWorkerOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionWorkerOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[CollectionWorkerOut]",
+        "type": "object"
+      },
       "Page_ComponentOut_": {
         "properties": {
           "items": {
@@ -90491,7 +90520,7 @@
     },
     "/api/v1/projects/{project_id}/collection-workers": {
       "get": {
-        "description": "Approved instrument collectors whose teams and projects cover this project, by name:\na rule names one of them, or one of their labels.",
+        "description": "Approved instrument collectors whose teams and projects cover this project, by name:\na rule names one of them, or one of their labels. Covered as a self-hosted worker's runs\nare (workers.covered): one of its teams' projects, unless it lists some of that team's\nprojects and not this one.",
         "operationId": "iki_server_api_instrument_collection_list_collection_workers",
         "parameters": [
           {
@@ -90503,6 +90532,38 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -90510,11 +90571,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CollectionWorkerOut"
-                  },
-                  "title": "Response",
-                  "type": "array"
+                  "$ref": "#/components/schemas/Page_CollectionWorkerOut_"
                 }
               }
             },

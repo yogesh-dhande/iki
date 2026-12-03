@@ -75,7 +75,7 @@ export function NewCollectionRule() {
 
 export function EditCollectionRule() {
   const project = useProject();
-  const { rule: ruleId } = useParams({ from: "/projects/$slug/files/collection/$rule/edit" });
+  const { ruleId } = useParams({ from: "/projects/$slug/files/collection/$ruleId/edit" });
   const rule = useQuery(ruleQuery(project.id, ruleId));
   usePageTitle(
     rule.data
@@ -141,8 +141,8 @@ function RuleForm({
       onSuccess: (done) => {
         // Said on the rule's page, where it goes.
         void navigate({
-          to: "/projects/$slug/files/collection/$rule/",
-          params: { slug, rule: done.id },
+          to: "/projects/$slug/files/collection/$ruleId/",
+          params: { slug, ruleId: done.id },
           ignoreBlocker: true,
         }).then(() => {
           say(
@@ -169,7 +169,7 @@ function RuleForm({
     <section className="card card-wide" aria-labelledby="rule-form">
       <p>
         {rule ? (
-          <Link to="/projects/$slug/files/collection/$rule/" params={{ slug, rule: rule.id }}>
+          <Link to="/projects/$slug/files/collection/$ruleId/" params={{ slug, ruleId: rule.id }}>
             Back to {rule.config.instrument}
           </Link>
         ) : (
@@ -461,9 +461,11 @@ function RuleForm({
           </Button>
           <Link
             to={
-              rule ? "/projects/$slug/files/collection/$rule/" : "/projects/$slug/files/collection/"
+              rule
+                ? "/projects/$slug/files/collection/$ruleId/"
+                : "/projects/$slug/files/collection/"
             }
-            params={rule ? { slug, rule: rule.id } : { slug }}
+            params={rule ? { slug, ruleId: rule.id } : { slug }}
             className="button button-quiet"
           >
             Cancel

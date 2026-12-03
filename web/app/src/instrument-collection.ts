@@ -160,12 +160,14 @@ export function flagsQuery(projectId: string, ruleId: string) {
 export function collectorsQuery(projectId: string) {
   return queryOptions({
     queryKey: [...INSTRUMENT_COLLECTION, projectId, "collectors"],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/projects/{project_id}/collection-workers", {
-          params: { path: { project_id: projectId } },
-          signal,
-        }),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/projects/{project_id}/collection-workers", {
+            params: { path: { project_id: projectId }, query: page },
+            signal,
+          }),
+        ),
       ),
   });
 }

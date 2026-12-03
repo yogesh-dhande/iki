@@ -11,7 +11,7 @@ from django.utils import timezone
 from ninja import Field, Query, Router, Schema
 
 from iki_server.api.common import caller, project, require
-from iki_server.api.pagination import PageParams, page
+from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef, ProjectRef
 from iki_server.entities.models import Entity
@@ -316,26 +316,34 @@ COLLECTOR_OFFLINE_AFTER = timedelta(minutes=2)
 
 @router.get(
     "/projects/{project_id}/collection-workers",
-    response=list[CollectionWorkerOut],
+    response=Page[CollectionWorkerOut],
     summary="The collectors a rule can name",
 )
-def list_collection_workers(request: HttpRequest, project_id: UUID) -> list[dict[str, Any]]:
+def list_collection_workers(
+    request: HttpRequest, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
     """Approved instrument collectors whose teams and projects cover this project, by name:
-    a rule names one of them, or one of their labels."""
+    a rule names one of them, or one of their labels. Covered as a self-hosted worker's runs
+    are (workers.covered): one of its teams' projects, unless it lists some of that team's
+    projects and not this one."""
     target = project(caller(request), project_id, MANAGE)
-    candidates = (
+    listed = Worker.projects.through.objects
+    found = page_by(
         Worker.objects.filter(
             tier=workers.SELF_HOSTED,
             collection_only=True,
             admission=WorkerAdmission.APPROVED,
             revoked_at__isnull=True,
             teams=target.team_id,
-        )
-        .prefetch_related("projects")
-        .order_by("name", "pk")
+        ).filter(
+            Q(pk__in=listed.filter(project_id=target.pk).values("worker_id"))
+            | ~Q(pk__in=listed.filter(project__team_id=target.team_id).values("worker_id"))
+        ),
+        params,
+        by=("name", "pk"),
     )
     now = timezone.now()
-    return [
+    found["items"] = [
         {
             "id": w.pk,
             "name": w.name,
@@ -344,9 +352,9 @@ def list_collection_workers(request: HttpRequest, project_id: UUID) -> list[dict
             "online": now - w.last_seen_at < COLLECTOR_OFFLINE_AFTER,
             "last_seen_at": w.last_seen_at,
         }
-        for w in candidates
-        if workers.covers(w, target.pk)
-    ][:200]
+        for w in found["items"]
+    ]
+    return found
 
 
 @router.get(

@@ -461,17 +461,27 @@ def test_recovery_pauses_collection_dispatch_and_leaves_rules_readable(world: Wo
 
 def test_a_project_admin_picks_from_the_collectors_that_cover_the_project(world: World) -> None:
     reader = machine(world, labels=["plates", "lab-3"])
-    machine(world, labels=["elsewhere"], projects=[second_project(world)])
+    other = second_project(world)
+    machine(world, labels=["elsewhere"], projects=[other])
+    both = machine(world, labels=["both"], projects=[world.project, other])
     backend_worker(world)
     admin = api_as(world, "admin")
     path = f"/projects/{world.project.pk}/collection-workers"
-    [listed] = admin.get(path).json()
-    assert (listed["id"], listed["name"], listed["labels"], listed["online"]) == (
-        reader.credential,
+    # Its team's, unless it lists others of the team's projects and not this one; a page
+    # at a time, as every list is.
+    first = admin.get(f"{path}?limit=1").json()
+    assert first["next_cursor"]
+    rest = admin.get(f"{path}?limit=1&cursor={first['next_cursor']}").json()
+    assert rest["next_cursor"] is None
+    listed = {w["id"]: w for w in first["items"] + rest["items"]}
+    assert set(listed) == {reader.credential, both.credential}
+    found = listed[reader.credential]
+    assert (found["name"], found["labels"], found["online"]) == (
         "Fake reader",
         ["lab-3", "plates"],
         True,
     )
+    assert admin.every(path) == first["items"] + rest["items"]
     assert api_as(world, "editor").get(path).status_code == 403
     # A rule that names it reads back with its name.
     rule = create(world, label=None, worker_id=reader.credential)

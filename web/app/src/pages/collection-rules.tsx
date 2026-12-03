@@ -165,8 +165,8 @@ function RulesList({
                 <tr key={rule.id}>
                   <th scope="row">
                     <Link
-                      to="/projects/$slug/files/collection/$rule/"
-                      params={{ slug, rule: rule.id }}
+                      to="/projects/$slug/files/collection/$ruleId/"
+                      params={{ slug, ruleId: rule.id }}
                     >
                       {rule.config.instrument}
                     </Link>
@@ -219,7 +219,7 @@ function filesText(count: number): string {
 
 export function CollectionRulePage() {
   const project = useProject();
-  const { rule: ruleId } = useParams({ from: "/projects/$slug/files/collection/$rule" });
+  const { ruleId } = useParams({ from: "/projects/$slug/files/collection/$ruleId" });
   const rule = useQuery(ruleQuery(project.id, ruleId));
   usePageTitle(
     rule.data
@@ -339,8 +339,8 @@ function RuleSummary({
           {rule.started_at ? button("stop") : button("start", true)}
           {rule.started_at ? null : button("preview")}
           <Link
-            to="/projects/$slug/files/collection/$rule/edit/"
-            params={{ slug, rule: rule.id }}
+            to="/projects/$slug/files/collection/$ruleId/edit/"
+            params={{ slug, ruleId: rule.id }}
             className="button button-quiet"
           >
             Edit
@@ -634,8 +634,8 @@ function CollectedCard({
   projectId: string;
   slug: string;
 }) {
-  const search = useSearch({ from: "/projects/$slug/files/collection/$rule" });
-  const navigate = useNavigate({ from: "/projects/$slug/files/collection/$rule" });
+  const search = useSearch({ from: "/projects/$slug/files/collection/$ruleId" });
+  const navigate = useNavigate({ from: "/projects/$slug/files/collection/$ruleId" });
   const unmatched = search.show === "unmatched";
   const filter = { unmatched, acquisition: search.acquisition };
   const found = useInfiniteQuery(collectedQuery(projectId, rule.id, filter));
@@ -672,8 +672,8 @@ function CollectedCard({
           <p>
             Acquisition {acquisition ? <code>{acquisition}</code> : null} only.{" "}
             <Link
-              to="/projects/$slug/files/collection/$rule/"
-              params={{ slug, rule: rule.id }}
+              to="/projects/$slug/files/collection/$ruleId/"
+              params={{ slug, ruleId: rule.id }}
               search={search.show ? { show: search.show } : {}}
               replace
             >
@@ -718,8 +718,8 @@ function CollectedCard({
                     <td>
                       {item.acquisition_id ? (
                         <Link
-                          to="/projects/$slug/files/collection/$rule/"
-                          params={{ slug, rule: rule.id }}
+                          to="/projects/$slug/files/collection/$ruleId/"
+                          params={{ slug, ruleId: rule.id }}
                           search={{ ...search, acquisition: item.acquisition_id }}
                           aria-label={`Only acquisition ${item.acquisition_key ?? ""}`}
                         >

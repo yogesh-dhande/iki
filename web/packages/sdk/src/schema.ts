@@ -4688,7 +4688,9 @@ export interface paths {
         /**
          * The collectors a rule can name
          * @description Approved instrument collectors whose teams and projects cover this project, by name:
-         *     a rule names one of them, or one of their labels.
+         *     a rule names one of them, or one of their labels. Covered as a self-hosted worker's runs
+         *     are (workers.covered): one of its teams' projects, unless it lists some of that team's
+         *     projects and not this one.
          */
         get: operations["iki_server_api_instrument_collection_list_collection_workers"];
         put?: never;
@@ -19152,6 +19154,16 @@ export interface components {
         Page_CollectionRuleVersionOut_: {
             /** Items */
             items: components["schemas"]["CollectionRuleVersionOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[CollectionWorkerOut] */
+        Page_CollectionWorkerOut_: {
+            /** Items */
+            items: components["schemas"]["CollectionWorkerOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -51497,7 +51509,12 @@ export interface operations {
     };
     iki_server_api_instrument_collection_list_collection_workers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -51512,7 +51529,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CollectionWorkerOut"][];
+                    "application/json": components["schemas"]["Page_CollectionWorkerOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

@@ -153,16 +153,19 @@ function onRule(
     effective_from: "2026-11-01T08:00:00Z",
     completed_at: dryRun.length ? NOW : null,
   });
-  answer(`GET /api/v1/projects/${P.id}/collection-workers`, [
-    {
-      id: READER,
-      name: "Reader 12 PC",
-      hostname: "LAB3-PR12",
-      labels: ["plates"],
-      online: true,
-      last_seen_at: NOW,
-    },
-  ]);
+  answer(
+    `GET /api/v1/projects/${P.id}/collection-workers`,
+    page([
+      {
+        id: READER,
+        name: "Reader 12 PC",
+        hostname: "LAB3-PR12",
+        labels: ["plates"],
+        online: true,
+        last_seen_at: NOW,
+      },
+    ]),
+  );
 }
 
 function section(name: string) {
