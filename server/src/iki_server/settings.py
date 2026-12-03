@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import sys
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,11 @@ IKI_ENVIRONMENT: str = env.str("IKI_ENVIRONMENT")
 IKI_RECOVERY_KEY_VERSIONS: dict[str, str] = env.json("IKI_RECOVERY_KEY_VERSIONS", default={})
 IKI_BACKUP_HEALTH: dict[str, Any] = env.json("IKI_BACKUP_HEALTH", default={})
 IKI_VERSION: str = __version__
+try:
+    IKI_BUILD_REVISION = Path("/opt/iki/build-revision").read_text(encoding="ascii").strip()
+except FileNotFoundError:
+    IKI_BUILD_REVISION = ""  # An editable checkout has no image identity.
+IKI_DEPLOYMENT_IMAGE: str = env.str("IKI_DEPLOYMENT_IMAGE", default="")
 
 #: Public base URL of this deployment, e.g. ``https://iki.example.com``. Used
 #: in links Iki prints or sends (setup links, emails).
@@ -1036,4 +1042,5 @@ LOGGING_CONFIG = None  # configure_logging() owns the logging setup
 configure_logging(
     level=env.str("IKI_LOG_LEVEL", default="INFO"),
     fmt=env.str("IKI_LOG_FORMAT", default="json"),
+    stream=sys.stderr if env.bool("IKI_LOG_TO_STDERR", default=False) else None,
 )

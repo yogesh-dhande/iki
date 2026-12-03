@@ -71,6 +71,7 @@
             }
           }
         },
+        "preflightSecret": { "type": "string" },
         "acknowledgePreflight": {
           "type": "array",
           "uniqueItems": true,

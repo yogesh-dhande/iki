@@ -26,6 +26,7 @@ def migrate(monkeypatch: pytest.MonkeyPatch, settings: Any) -> Mock:
     settings.IKI_RECOVERY_KEY_VERSIONS = {"secret-key": "secrets/version/3"}
     stub = Mock(return_value=Report())
     monkeypatch.setattr(f"{COMMAND}.migrate_deployment", stub)
+    monkeypatch.setattr(f"{COMMAND}.upgrade_preflight.guard_apply", lambda *a, **kw: None)
     return stub
 
 
@@ -35,7 +36,9 @@ def evidence_file(
     marker = recovery.prepare(SOURCE, "Alice on call")
     output = StringIO()
     with monkeypatch.context() as patched:
-        patched.setattr(recovery, "_database", lambda: ["restore", "192.0.2.4", "iki_isolated"])
+        patched.setattr(
+            recovery, "database_identity", lambda: ["restore", "192.0.2.4", "iki_isolated"]
+        )
         evidence = recovery.verify(
             marker.pk, SOURCE, timezone.now().isoformat(), "backup-id", "archive/versions", output
         )
@@ -126,7 +129,9 @@ def test_verifying_the_live_database_is_refused(monkeypatch: pytest.MonkeyPatch)
 
 def test_mismatched_file_bytes_cannot_make_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
     marker = recovery.prepare(SOURCE, "Alice")
-    monkeypatch.setattr(recovery, "_database", lambda: ["restore", "192.0.2.4", "iki_isolated"])
+    monkeypatch.setattr(
+        recovery, "database_identity", lambda: ["restore", "192.0.2.4", "iki_isolated"]
+    )
     files = restore.Check("Files in storage")
     files.problem("missing pinned version")
     monkeypatch.setattr(restore, "files", lambda **_: files)

@@ -2719,6 +2719,21 @@ def test_migration_evidence_only_reaches_the_migrator() -> None:
                 assert "recovery-evidence" not in mounts
 
 
+def test_upgrade_approval_only_reaches_the_migrator() -> None:
+    docs = manifests({"migrate": {"preflightSecret": "upgrade-20261203"}})
+    for name, spec in pod_specs(docs):
+        for container in [*spec.get("initContainers", []), *spec["containers"]]:
+            mounts = {mount["name"]: mount for mount in container.get("volumeMounts", [])}
+            if name == "Job/iki-migrate" and container["name"] == "migrate":
+                assert "--deployment-preflight" in container["args"]
+                assert "/etc/iki-preflight/report.json" in container["args"]
+                assert mounts["deployment-preflight"]["readOnly"]
+                volume = next(v for v in spec["volumes"] if v["name"] == "deployment-preflight")
+                assert volume["secret"]["secretName"] == "upgrade-20261203"
+            else:
+                assert "deployment-preflight" not in mounts
+
+
 @pytest.mark.parametrize(
     "recovery",
     [

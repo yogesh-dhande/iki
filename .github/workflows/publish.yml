@@ -158,6 +158,7 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           platforms: ${{ matrix.platform }}
+          build-args: ${{ matrix.image == 'iki-server' && format('IKI_BUILD_REVISION={0}', github.sha) || '' }}
           build-contexts: ${{ matrix.image == 'iki-server' && format('server-wasm-artifacts={0}/server-wasm', runner.temp) || '' }}
           # Untagged until the scan below passes and the merge job tags it.
           outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
