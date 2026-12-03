@@ -86,7 +86,10 @@ def test_working_table_preview_remains_available_in_read_only_mode(world: World)
     initial = response(api.get(url + "/draft"))
     call_command("read_only_mode", "enable", "--reason", "Maintenance", "--operator", "Operator")
 
-    assert response(api.post(url + "/working-tables/preview", {"blocks": []})) == {"blocks": []}
+    assert response(api.post(url + "/working-tables/preview", {"blocks": []})) == {
+        "blocks": [],
+        "problems": [],
+    }
     problem(save(api, url, initial, []), 409, "deployment_read_only")
     assert response(api.get(url + "/draft")) == initial
 
