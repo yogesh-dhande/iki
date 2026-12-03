@@ -1,0 +1,60 @@
+{{- if and .Values.backendWorkers.activation.enabled (not .Values.recoveryMode) }}
+{{- $activation := .Values.backendWorkers.activation }}
+{{- if not .Values.backendWorkers.enabled }}
+{{- fail "backendWorkers.activation needs backendWorkers.enabled" }}
+{{- end }}
+{{- if or (not .Values.tasks.enabled) (lt (int .Values.tasks.replicas) 1) }}
+{{- fail "backendWorkers.activation requires a running task runner to publish work demand" }}
+{{- end }}
+{{- if not $activation.plugins }}
+{{- fail "backendWorkers.activation.plugins needs the worker image's plugin inventory" }}
+{{- end }}
+{{- range .Values.backendWorkers.env }}
+{{- if has .name (list "IKI_PLUGINS_DIR" "IKI_WORKER_ENVIRONMENT" "IKI_WORKER_IMAGE" "IKI_WORKER_CPU" "IKI_WORKER_MEMORY" "IKI_WORKER_SCRATCH_DISK" "IKI_WORKER_GPUS" "IKI_WORKER_GPU_MEMORY" "IKI_WORKER_DRAIN_ON_SIGTERM") }}
+{{- fail (printf "backendWorkers.activation uses the chart's worker capacity and inventory; remove %s from backendWorkers.env" .name) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "iki.fullname" . }}-worker-demand
+  labels:
+    {{- include "iki.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tasks
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "iki.selectorLabels" (dict "ctx" . "component" "tasks") | nindent 4 }}
+  ports:
+    - name: health
+      port: 8001
+      targetPort: health
+      protocol: TCP
+{{- if .Values.networkPolicy.enabled }}
+{{- if not $activation.from }}
+{{- fail "backendWorkers.activation.from must select the worker autoscaler's pods" }}
+{{- end }}
+{{- range $activation.from }}
+{{- if not (or .podSelector.matchLabels .podSelector.matchExpressions) }}
+{{- fail "backendWorkers.activation.from must select specific worker autoscaler pods" }}
+{{- end }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "iki.fullname" . }}-worker-demand
+  labels:
+    {{- include "iki.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "iki.selectorLabels" (dict "ctx" . "component" "tasks") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- toYaml $activation.from | nindent 8 }}
+      ports:
+        - { protocol: TCP, port: 8001 }
+{{- end }}
+{{- end }}

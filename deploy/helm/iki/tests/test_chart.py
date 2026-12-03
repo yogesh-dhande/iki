@@ -2810,3 +2810,117 @@ def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() 
     assert not any(
         doc["metadata"]["name"] == name for doc in manifests({**values, "recoveryMode": True})
     )
+
+
+def test_external_http_activation_owns_web_replicas_and_routing() -> None:
+    docs = manifests({"web": {"activation": {"enabled": True}}})
+    web = named(docs, "Deployment", "iki-web")
+    assert web["spec"]["replicas"] == 0
+    assert by_kind(docs, "HorizontalPodAutoscaler") == []
+    assert by_kind(docs, "Ingress") == []
+    service = named(docs, "Service", "iki-web")
+    assert not service["spec"].get("publishNotReadyAddresses")
+    assert service["spec"]["selector"] == web["spec"]["selector"]["matchLabels"]
+    web_pod = web["spec"]["template"]["spec"]
+    stable = named(manifests(), "Deployment", "iki-web")["spec"]["template"]["spec"]
+    assert web_pod == stable
+    assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
+    assert named(docs, "CronJob", "iki-maintenance")["spec"]["suspend"] is False
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"web": {"autoscaling": {"enabled": True}}}, "web.autoscaling"),
+        ({"ingress": {"enabled": True}}, "ingress.enabled"),
+        ({"tasks": {"enabled": False}}, "task runner"),
+        ({"tasks": {"replicas": 0}}, "task runner"),
+    ],
+)
+def test_http_activation_rejects_conflicting_configuration(
+    overrides: dict[str, Any], message: str
+) -> None:
+    values = merged({"web": {"activation": {"enabled": True}}}, overrides)
+    assert message in str(render(values, ok=False))
+
+
+def test_http_activation_defers_to_recovery_replica_controls() -> None:
+    values = {"web": {"activation": {"enabled": True}, "replicas": 1}, "recoveryMode": True}
+    assert named(manifests(values), "Deployment", "iki-web")["spec"]["replicas"] == 1
+    stopped = manifests({**values, "recoveryVerificationOnly": True})
+    assert named(stopped, "Deployment", "iki-web")["spec"]["replicas"] == 0
+
+
+AUTOSCALED_WORKERS = {
+    "activation": {
+        "enabled": True,
+        "plugins": [{"name": "acme/protein", "sha": "", "environments": ["protein-tools"]}],
+        "from": [
+            {
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "keda"}},
+                "podSelector": {"matchLabels": {"app": "keda-operator"}},
+            }
+        ],
+    }
+}
+
+
+def test_backend_activation_serves_demand_from_the_tasks_pods() -> None:
+    docs = manifests(with_workers(**AUTOSCALED_WORKERS))
+    assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
+    assert worker_env(docs)["IKI_WORKER_DRAIN_ON_SIGTERM"]["value"] == "1"
+    task = named(docs, "Deployment", "iki-tasks")
+    pod = task["spec"]["template"]["spec"]
+    assert pod["automountServiceAccountToken"] is False
+    assert not pod.get("initContainers")
+    env = {e["name"]: e["value"] for e in pod["containers"][0]["env"] if "value" in e}
+    assert (
+        json.loads(env["IKI_BACKEND_DEMAND_PLUGINS"]) == AUTOSCALED_WORKERS["activation"]["plugins"]
+    )
+    assert json.loads(env["IKI_BACKEND_DEMAND_CAPACITY"]) == {
+        "cpu": 1,
+        "memory": 2 * 1024**3,
+        "scratch_disk": 20 * 1024**3,
+    }
+    service = named(docs, "Service", "iki-worker-demand")
+    assert service["spec"]["selector"] == task["spec"]["selector"]["matchLabels"]
+    assert service["spec"]["ports"] == [
+        {"name": "health", "port": 8001, "targetPort": "health", "protocol": "TCP"}
+    ]
+    policy = named(docs, "NetworkPolicy", "iki-worker-demand")
+    assert policy["spec"]["podSelector"]["matchLabels"] == service["spec"]["selector"]
+    assert policy["spec"]["ingress"] == [
+        {
+            "from": AUTOSCALED_WORKERS["activation"]["from"],
+            "ports": [{"port": 8001, "protocol": "TCP"}],
+        }
+    ]
+    assert not by_kind(docs, "Role") and not by_kind(docs, "RoleBinding")
+
+
+def test_backend_activation_demand_is_disabled_by_helm_in_recovery() -> None:
+    docs = manifests({**with_workers(**AUTOSCALED_WORKERS), "recoveryMode": True})
+    assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
+    assert not any(d["metadata"]["name"] == "iki-worker-demand" for d in docs)
+    assert "IKI_WORKER_DRAIN_ON_SIGTERM" not in worker_env(docs)
+
+
+def test_idle_activation_keeps_backup_observation_and_alerts_running() -> None:
+    docs = manifests(
+        merged(
+            with_workers(**AUTOSCALED_WORKERS),
+            {
+                "web": {"activation": {"enabled": True}},
+                "backupHealth": {"provider": "aws", "database": "iki-test", "region": "eu-west-1"},
+                "monitoring": {"alerts": {"enabled": True}},
+            },
+        )
+    )
+    assert named(docs, "Deployment", "iki-web")["spec"]["replicas"] == 0
+    assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
+    assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
+    health = named(docs, "CronJob", "iki-backup-health")
+    assert health["spec"]["suspend"] is False
+    pod = health["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == "iki-backup-health"
+    assert named(docs, "PrometheusRule", "iki-alerts")["spec"]["groups"]

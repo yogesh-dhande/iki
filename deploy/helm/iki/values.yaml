@@ -317,6 +317,10 @@ recoveryVerificationOnly: false
 
 web:
   replicas: 2
+  # Start at zero and let an external HTTP activator own the scale subresource.
+  # Route the public URL to that activator with an operator-managed ingress.
+  activation:
+    enabled: false
   # Seconds an idle connection stays open. Must be longer than your load
   # balancer's idle timeout (AWS ALB and ingress-nginx: 60s; Google Cloud's
   # load balancers need more than 600s), or it answers 502 now and then.
@@ -512,6 +516,15 @@ backendWorkers:
     key: ca.crt
   # One job runs on each worker at a time.
   replicas: 2
+  activation:
+    # An external autoscaler controls replicas using /worker-demand/v1/backend
+    # on the private <release>-worker-demand Service.
+    enabled: false
+    # From the worker image's /opt/iki/plugins/plugins.json. Each entry has
+    # name, sha, and a list of the names of its built environments.
+    plugins: []
+    # NetworkPolicy peers identifying the autoscaler pods.
+    from: []
   # What one job may use. Workers report their limits to the server, which
   # gives them only jobs that fit. Size the scratch volume for the largest
   # job's input and output files.
@@ -523,7 +536,8 @@ backendWorkers:
   # Seconds a stopping worker gets: it stops its job's command (SIGTERM, then
   # SIGKILL after 10 seconds), saves a checkpointable run's progress (ADR 0069),
   # reports it interrupted so it is retried elsewhere, and deregisters. A
-  # worker with no job stops at once.
+  # worker with no job stops at once. With activation enabled, a stopping
+  # worker finishes its current lease within this grace period.
   terminationGracePeriodSeconds: 300
   # Extra environment variables, e.g. HTTPS_PROXY and NO_PROXY.
   env: []

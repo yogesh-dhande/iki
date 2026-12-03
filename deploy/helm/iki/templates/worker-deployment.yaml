@@ -7,7 +7,7 @@
 {{- if not (or (hasPrefix "https://" $url) $plain) }}
 {{- fail "backendWorkers.serverUrl (or publicUrl) must be an https:// address: workers send their token to it (http:// needs backendWorkers.allowHttp and https: false, for development only)" }}
 {{- end }}
-{{- $cpu := toString ($w.resources.limits.cpu | default $w.resources.requests.cpu | default "") }}
+{{- $cpu := include "iki.backendWorkerCPU" . }}
 # Backend-tier workers (ADR 0043): each leases one job at a time from the
 # server over HTTPS and runs its command. Without a state file, a worker
 # registers when it starts and deregisters when it stops, so a pod is a
@@ -20,7 +20,7 @@ metadata:
     {{- include "iki.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker
 spec:
-  replicas: {{ ternary 0 $w.replicas .Values.recoveryMode }}
+  replicas: {{ ternary 0 $w.replicas (or .Values.recoveryMode $w.activation.enabled) }}
   revisionHistoryLimit: 5
   selector:
     matchLabels:
@@ -83,13 +83,13 @@ spec:
             # what a run left running is stopped, so the next starts clean (ADR 0062).
             - name: IKI_WORKER_CLEAN_DIR
               value: /tmp
+            {{- if and $w.activation.enabled (not .Values.recoveryMode) }}
+            - name: IKI_WORKER_DRAIN_ON_SIGTERM
+              value: "1"
+            {{- end }}
             {{- if $cpu }}
             - name: IKI_WORKER_CPU
-              {{- if hasSuffix "m" $cpu }}
-              value: {{ divf (trimSuffix "m" $cpu | float64) 1000 | toString | quote }}
-              {{- else }}
               value: {{ $cpu | quote }}
-              {{- end }}
             {{- end }}
             - name: IKI_WORKER_MEMORY
               valueFrom:

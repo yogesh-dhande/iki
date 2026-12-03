@@ -191,3 +191,7 @@ the effective window and newest snapshot age in Backup Health once the
 compliance lock's cooling-off period has passed. Follow
 [account-loss recovery](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials)
 to restore a snapshot and the corresponding object versions.
+
+## Idle activation
+
+See [Wake idle web and managed workers](../../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.
