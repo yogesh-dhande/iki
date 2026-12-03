@@ -1353,7 +1353,12 @@ def stand_up(d: Deployment) -> None:
     # Backend workers: a registration token a Compute admin makes, kept in Secret Manager
     # and copied in by External Secrets; they trust the test's CA and the public ones.
     token = gcp.server(
-        "create_registration_token", "--tier", "backend", "--label", "GCP live test"
+        "create_registration_token",
+        "--tier",
+        "backend",
+        "--auto-approve",
+        "--label",
+        "GCP live test",
     ).strip()
     gcp.gcloud(
         "secrets", "versions", "add", f"{s.name}-backend-worker-token", "--data-file=-", input=token

@@ -24,6 +24,7 @@ from iki_server.api import (
     components,
     compute,
     costs,
+    deployment,
     entities,
     everything,
     files,
@@ -116,6 +117,7 @@ for module in (
     record_exports,
     record_pages,
     recovery,
+    deployment,
     usage,
     # Before entities: its `/entities/assign` would otherwise be read as `/entities/{ref}`.
     work,

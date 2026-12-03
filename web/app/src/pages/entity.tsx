@@ -58,7 +58,7 @@ import { LIBRARY_FIELDS, libraryType } from "../notebook-library";
 import { AppPanel, AppSpec } from "./app";
 import { COLLECTION_FIELDS, CollectionMembers, isCollection } from "./collections";
 import { DetachedNote } from "./detached-note";
-import { MentionedInCard } from "./mentioned-in";
+import { MentionedInCard, UsedByCard } from "./mentioned-in";
 import { SavedViewPanel } from "./view";
 import { EntityHold } from "./entity-hold";
 import { EntityHolds } from "./entity-holds";
@@ -1301,6 +1301,7 @@ export function EntityOverview() {
           {overview.error ? <ProblemAlert problem={problemOf(overview.error)} /> : null}
           <Details key={entity.id} page={page} overview={overview.data} />
           <LineageCard entity={entity} graph={page.lineage_preview} types={types} />
+          <UsedByCard entryId={entity.id} first={overview.data?.used_by} />
           <MentionedInCard recordId={entity.id} first={overview.data?.mentioned_in} />
         </aside>
       </div>

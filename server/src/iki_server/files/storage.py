@@ -25,10 +25,12 @@ from uuid import UUID
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 from django.conf import settings
 
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
+    from types_boto3_s3.type_defs import CopySourceTypeDef
 
 #: How long a signed URL works. Uploads ask for more as they go.
 UPLOAD_URL_SECONDS = 3600
@@ -480,7 +482,40 @@ def head(bucket_name: str, key: str, version: str = "") -> dict[str, Any] | None
         "size": found["ContentLength"],
         "version": found.get("VersionId") or "",
         "media_type": found.get("ContentType", ""),
+        "etag": found.get("ETag", ""),
     }
+
+
+@_backend
+def locked_until(bucket_name: str, key: str, version: str) -> datetime | None:
+    """When the exact version stops being protected against deletion by its owner."""
+    try:
+        retention = (
+            client_for(bucket_name)
+            .get_object_retention(Bucket=bucket_name, Key=key, VersionId=version)
+            .get("Retention", {})
+        )
+    except ClientError as error:
+        if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") in (400, 403, 404, 501):
+            return None
+        raise
+    return retention.get("RetainUntilDate") if retention.get("Mode") == "COMPLIANCE" else None
+
+
+@_backend
+def stage_registration(storage_uri: str, version: str, etag: str, target: str) -> None:
+    """Copy the named input into Iki's upload staging area, including large objects."""
+    source_bucket, key = split_uri(storage_uri)
+    source: CopySourceTypeDef = {"Bucket": source_bucket, "Key": key}
+    if version:
+        source["VersionId"] = version
+    client().copy(
+        source,
+        bucket(),
+        target,
+        ExtraArgs={"CopySourceIfMatch": etag} if etag else None,
+        SourceClient=client_for(source_bucket),
+    )
 
 
 @_backend

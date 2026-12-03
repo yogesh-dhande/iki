@@ -232,11 +232,17 @@ class RunRef(Schema):
 class FileOriginOut(Schema):
     kind: Literal["upload", "run", "registration", "import"] = Field(
         description="How it was added: uploaded, uploaded by a run's worker for its results, "
-        "registered where it already was, or imported with a bundle from another deployment."
+        "registered from a bucket, or imported with a bundle from another deployment."
     )
     run: RunRef | None = Field(description="The run that made it, if you can read the run.")
-    uri: str | None = Field(description="Where a registered file is, such as s3://lab/x.csv.")
-    version: str | None = Field(description="The object version a registered file is pinned to.")
+    uri: str | None = Field(
+        description="The source URI of a registered file, such as s3://lab/x.csv."
+    )
+    version: str | None = Field(description="The source object version, if it has one.")
+    recovery: Literal["locked", "warned", "copied"] | None = Field(
+        None, exclude_if=lambda value: value is None
+    )
+    recovery_warning: str | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class SampleOut(Schema):
@@ -433,8 +439,12 @@ class RegistrationOut(RegistrationStatusOut):
     name: str
     media_type: str
     uri: str
-    version: str = Field(description="The object version the file is pinned to.")
+    version: str = Field(description="The original object version, if it has one.")
     size: int
+    recovery: Literal["locked", "warned", "copied"] | None = Field(
+        None, exclude_if=lambda value: value is None
+    )
+    recovery_warning: str | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class Page_RegistrationOut_(Page[RegistrationOut | RegistrationStatusOut]):  # noqa: N801
@@ -598,7 +608,12 @@ def _job_statuses(
                     part_count=storage.part_count(job.size, job.part_size),
                 )
             else:
-                row.update(uri=job.storage_uri, version=job.object_version)
+                row.update(
+                    uri=job.storage_uri,
+                    version=job.object_version,
+                    recovery=job.recovery or None,
+                    recovery_warning=job.recovery_warning or None,
+                )
         rows.append(row)
     return rows
 
@@ -910,12 +925,12 @@ def registration_locations(request: HttpRequest, params: Query[PageParams]) -> d
 @router.post(
     "/registrations",
     response={202: RegistrationOut, 201: RegistrationOut},
-    summary="Register a file where it is",
+    summary="Register a file from an approved bucket",
 )
 def register_file(request: HttpRequest, payload: RegistrationIn) -> Status[dict[str, Any]]:
-    """Pins one version of an object in an approved, versioned bucket. Iki reads it to learn
-    its SHA-256 and scan it (202). A version with a completed registration can be reused
-    immediately (201). Its file says whether it is usable."""
+    """Pins or copies an object from an approved bucket according to the operator's
+    recovery policy. Iki reads it to learn its SHA-256 and scan it (202). A version with
+    a completed in-place registration can be reused immediately (201)."""
     me = caller(request)
     target = project(me, payload.project, Action.PROJECT_EDIT)
     _storage()
@@ -1157,12 +1172,15 @@ def _origin(me: User, f: File) -> dict[str, Any]:
             return {**out, "kind": "upload"}
         run = visible_runs(me).filter(pk=made).first()
         return {**out, "kind": "run", "run": _run_ref(run) if run is not None else None}
-    if Registration.objects.filter(file=f).exists():
+    registration = Registration.objects.filter(file=f).first()
+    if registration is not None:
         return {
             **out,
             "kind": "registration",
-            "uri": f.blob.storage_uri,
-            "version": f.blob.object_version,
+            "uri": registration.storage_uri,
+            "version": registration.object_version,
+            "recovery": registration.recovery or None,
+            "recovery_warning": registration.recovery_warning or None,
         }
     return out
 

@@ -1,0 +1,430 @@
+"""Read-only deployment reports and the gate that requires them."""
+
+import json
+import os
+import subprocess
+import sys
+from dataclasses import replace
+from io import StringIO
+from pathlib import Path
+from typing import Any, ClassVar
+from unittest.mock import Mock
+
+import pytest
+from django.core.management import CommandError, call_command
+from django.db import DatabaseError, connection, migrations
+from django.db.migrations.executor import MigrationExecutor
+from django.db.migrations.operations.base import Operation
+from django.db.migrations.recorder import MigrationRecorder
+from django.utils import timezone
+from org_world import build_world
+from psycopg.errors import QueryCanceled
+from test_oauth import bearer, signed_in_token
+
+from iki_server import __version__
+from iki_server.audit.models import AuditEvent
+from iki_server.core import recovery
+from iki_server.core.models import DeploymentMode
+from iki_server.entities import registry, services
+from iki_server.entities.models import Entity
+from iki_server.org.models import ProjectMembership, ProjectRole
+from iki_server.plugins import baseline, deploy
+from iki_server.plugins import upgrade_preflight as upgrade
+from iki_server.plugins.deploy import Report as DeployReport
+from iki_spec import migration_api
+from iki_spec.migration_api import Anchor
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+SOURCE = "sha256:" + "a" * 64
+TARGET = "sha256:" + "b" * 64
+SOURCE_LOCK = "c" * 64
+TARGET_LOCK = "d" * 64
+OLD_BUILD = "e" * 40
+NEW_BUILD = "f" * 40
+COMMAND = "iki_server.plugins.management.commands.migrate_deployment"
+
+
+@pytest.fixture
+def proposal(monkeypatch: pytest.MonkeyPatch, settings: Any) -> upgrade.DeploymentPreflightRequest:
+    settings.IKI_DEPLOYMENT_IMAGE = TARGET
+    settings.IKI_BUILD_REVISION = OLD_BUILD
+    settings.IKI_ENVIRONMENT = "production"
+    settings.IKI_RECOVERY_KEY_VERSIONS = {"secret-key": "secrets/version/3"}
+
+    def use_lock(digest: str) -> None:
+        monkeypatch.setattr(
+            registry, "installed", lambda: {"lock": "test-lock", "lockfile_sha256": digest}
+        )
+
+    use_lock(SOURCE_LOCK)
+    baseline.keep()
+    recovery.finish(None, SOURCE)
+    use_lock(TARGET_LOCK)
+    settings.IKI_BUILD_REVISION = NEW_BUILD
+    return upgrade.DeploymentPreflightRequest(
+        source=upgrade.UpgradeBuild(
+            image_digest=SOURCE,
+            version=__version__,
+            build_revision=OLD_BUILD,
+            plugin_lockfile_sha256=SOURCE_LOCK,
+        ),
+        candidate_image_digest=TARGET,
+        candidate_plugin_lockfile_sha256=TARGET_LOCK,
+        capacity=upgrade.CapacityMeasurement(
+            available_bytes=100_000_000_000, evidence="test meter"
+        ),
+    )
+
+
+def test_management_entry_point_keeps_startup_logs_off_stdout(tmp_path: Path) -> None:
+    settings = tmp_path / "preflight_command_settings.py"
+    settings.write_text(
+        "from iki_server.settings import *\n"
+        "import logging\n"
+        "logging.getLogger('test.preflight').warning('starting the preflight test')\n"
+    )
+    proposal = upgrade.DeploymentPreflightRequest(
+        source=upgrade.UpgradeBuild(
+            image_digest=SOURCE,
+            version=__version__,
+            build_revision=OLD_BUILD,
+            plugin_lockfile_sha256=SOURCE_LOCK,
+        ),
+        candidate_image_digest=TARGET,
+        candidate_plugin_lockfile_sha256=TARGET_LOCK,
+    )
+    request = tmp_path / "request.json"
+    request.write_text(proposal.model_dump_json())
+    command = subprocess.run(  # noqa: S603 - run the installed management entry point
+        [
+            sys.executable,
+            "-m",
+            "iki_server.manage",
+            "deployment_preflight",
+            "--request",
+            str(request),
+        ],
+        env={
+            **os.environ,
+            "DJANGO_SETTINGS_MODULE": settings.stem,
+            "PYTHONPATH": str(tmp_path),
+            "IKI_SECRET_KEY": "test-only-settings",
+            "IKI_ENCRYPTION_KEYS": "0000000000000000000000000000000000000000000=",
+            "IKI_ALLOWED_HOSTS": "localhost",
+            "IKI_ENVIRONMENT": "test",
+            "IKI_DATABASE_URL": "postgresql://unused@127.0.0.1:1/unused",
+            "IKI_DB_POOL": "false",
+            "IKI_LOG_LEVEL": "INFO",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert command.returncode == 2, command.stderr
+    assert json.loads(command.stdout)["verdict"] == "incomplete"
+    assert "starting the preflight test" in command.stderr
+
+
+def test_version_path_requires_each_intermediate_release() -> None:
+    anchors = tuple(Anchor((0, minor), f"000{minor}_iki_0_{minor}", {}) for minor in range(1, 5))
+    assert upgrade.version_path("0.1.0", "0.4.0.dev1", anchors).intermediates == [
+        "0.2.0",
+        "0.3.0",
+    ]
+    assert upgrade.version_path("0.3.0", "0.4.0.dev1", anchors).status == "direct"
+    assert upgrade.version_path("0.3.1", "0.3.0", anchors).status == "unsupported"
+    assert upgrade.version_path("0.0.1", "0.4.0.dev1", anchors).status == "unsupported"
+    assert upgrade.version_path(None, "0.4.0.dev1", anchors).status == "indeterminate"
+    assert upgrade.version_path("0.4.0.dev1", "0.4.0.dev1", anchors).status == "direct"
+
+
+def test_management_report_repeats_without_database_changes(
+    proposal: upgrade.DeploymentPreflightRequest,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = build_world()
+    services.create(
+        world.users["editor"], "acme/protein.Sample", world.project, {"label": "preflight"}
+    )
+    with monkeypatch.context() as source:
+        source.setattr(
+            registry, "installed", lambda: {"lock": "test-lock", "lockfile_sha256": SOURCE_LOCK}
+        )
+        recovery.prepare(SOURCE, "test operator")
+    marker_before = list(AuditEvent.objects.values())
+    entities_before = list(Entity.objects.values())
+    revisions_before = MigrationRecorder(connection).applied_migrations()
+    baseline_before = baseline.current()
+    check = deploy.plugin_reports
+
+    def read_only(*args: Any, **kwargs: Any) -> Any:
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW transaction_read_only")
+            assert cursor.fetchone()[0] == "on"
+        return check(*args, **kwargs)
+
+    monkeypatch.setattr(deploy, "plugin_reports", read_only)
+    request = tmp_path / "request.json"
+    request.write_text(proposal.model_dump_json())
+
+    def run() -> upgrade.DeploymentPreflightReport:
+        output = StringIO()
+        call_command("deployment_preflight", "--request", str(request), stdout=output)
+        return upgrade.DeploymentPreflightReport.model_validate_json(output.getvalue())
+
+    report = run()
+    assert report == run()
+    assert report.verdict == "approved", report
+    assert report.source and report.source.build_revision == OLD_BUILD
+    assert report.candidate and report.candidate.build_revision == NEW_BUILD
+    assert report.source.version == report.candidate.version
+    assert report.source_migration_revision and report.source_anchor
+    assert report.capacity.status == "sufficient" and report.capacity.database_bytes
+    assert report.plugins and all(item.status == "compatible" for item in report.plugins)
+    assert [step.phase for step in report.migration_plan] == ["plugin_sync"]
+    assert report.approval
+    assert list(AuditEvent.objects.values()) == marker_before
+    assert list(Entity.objects.values()) == entities_before
+    assert MigrationRecorder(connection).applied_migrations() == revisions_before
+    assert baseline.current() == baseline_before
+
+
+@pytest.mark.parametrize(
+    ("candidate_version", "verdict", "reasons"),
+    [
+        ("0.3.0.dev1", "intermediates_required", ["intermediate_release_required"]),
+        ("0.0.1", "refused", ["unsupported_version_path"]),
+        ("non-release", "incomplete", ["source_anchor_unavailable"]),
+    ],
+)
+def test_version_path_outcomes(
+    proposal: upgrade.DeploymentPreflightRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    candidate_version: str,
+    verdict: str,
+    reasons: list[str],
+) -> None:
+    anchors = (
+        *migration_api.anchors(),
+        Anchor((0, 2), "0002_iki_0_2", {}),
+        Anchor((0, 3), "0003_iki_0_3", {}),
+    )
+    monkeypatch.setattr(migration_api, "anchors", lambda: anchors)
+    monkeypatch.setattr(upgrade, "__version__", candidate_version)
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == verdict, report
+    assert [reason.code for reason in report.reasons] == reasons
+    assert not report.approval
+    if verdict == "intermediates_required":
+        assert report.version_path.intermediates == ["0.1.0", "0.2.0"]
+
+
+def test_plan_orders_core_before_plugins_and_needs_migration_space(
+    proposal: upgrade.DeploymentPreflightRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    executor = MigrationExecutor(connection)
+    graph = executor.loader.graph
+    core = ("iki_core", "9999_core_change")
+    plugin = ("acme__protein", "9999_plugin_change")
+
+    # Insert pending steps after the real migrations already applied by the fixture.
+    class Pending(migrations.Migration):
+        operations: ClassVar[list[Operation]] = [migrations.RunSQL(migrations.RunSQL.noop)]
+
+    class CorePending(Pending):
+        atomic = False
+
+    for key, migration_type in ((core, CorePending), (plugin, Pending)):
+        (tip,) = graph.leaf_nodes(key[0])
+        migration = migration_type(key[1], key[0])
+        graph.add_node(key, migration)
+        graph.add_dependency(migration, key, tip)
+        executor.loader.disk_migrations[key] = migration
+    graph.add_dependency(graph.nodes[plugin], plugin, core)
+    monkeypatch.setattr(deploy, "_executor", lambda: executor)
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == "incomplete", report
+    assert report.capacity.required_bytes is None
+    assert [(step.phase, step.migration) for step in report.migration_plan] == [
+        ("core", core[1]),
+        ("plugin_forward", plugin[1]),
+        ("plugin_sync", None),
+    ]
+    assert not report.migration_plan[0].atomic
+    assert report.migration_plan[0].operator_actions
+    assert report.migration_plan[1].can_block
+    assert proposal.capacity is not None
+    measured = proposal.capacity.model_copy(update={"extra_required_bytes": 500})
+    approved = upgrade.assess(proposal.model_copy(update={"capacity": measured}), TARGET)
+    assert approved.verdict == "approved", approved
+    assert approved.capacity.database_bytes is not None
+    assert approved.capacity.required_bytes == 2 * approved.capacity.database_bytes + 500
+
+
+def test_missing_and_inadequate_capacity(proposal: upgrade.DeploymentPreflightRequest) -> None:
+    missing = upgrade.assess(proposal.model_copy(update={"capacity": None}), TARGET)
+    assert missing.verdict == "incomplete"
+    assert missing.capacity.status == "unavailable" and missing.capacity.required_bytes
+    assert missing.capacity.available_bytes is None
+    measured = upgrade.CapacityMeasurement(available_bytes=0, evidence="full data volume")
+    refused = upgrade.assess(proposal.model_copy(update={"capacity": measured}), TARGET)
+    assert refused.verdict == "refused"
+    assert refused.capacity.status == "insufficient" and refused.capacity.available_bytes == 0
+
+
+def test_timed_out_check(
+    proposal: upgrade.DeploymentPreflightRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def canceled(*args: object) -> None:
+        raise DatabaseError("query canceled") from QueryCanceled()
+
+    monkeypatch.setattr(deploy, "plugin_reports", canceled)
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == "incomplete"
+    assert [reason.code for reason in report.reasons] == ["check_timed_out"]
+    assert not report.approval
+
+
+def test_incompatible_plugin_reports_deployed_records(
+    proposal: upgrade.DeploymentPreflightRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = build_world()
+    made = services.create(
+        world.users["editor"], "acme/protein.Sample", world.project, {"label": "preflight"}
+    )
+    deployed = registry.plugins()
+    plugin = deployed["acme/protein"]
+    sample = plugin.types["acme/protein.Sample"]
+    fields = {**sample.fields, "purity": replace(sample.fields["purity"], required=True)}
+    changed = replace(
+        plugin, types={**plugin.types, sample.qualified_name: replace(sample, fields=fields)}
+    )
+    monkeypatch.setattr(registry, "plugins", lambda: {**deployed, plugin.name: changed})
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == "refused", report
+    outcome = next(p for p in report.plugins if p.report.plugin == plugin.name)
+    assert outcome.status == "incompatible"
+    findings = {f.subject: f for row in outcome.report.types for f in row.findings}
+    assert findings["purity"].count == 1
+    assert isinstance(made.entity, Entity)
+    assert made.entity.hrid in findings["purity"].examples
+
+
+@pytest.mark.parametrize("drift", ["revision", "candidate_image", "candidate_lock", "source_lock"])
+def test_apply_refuses_drift_before_recovery(
+    proposal: upgrade.DeploymentPreflightRequest,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+    drift: str,
+    request: pytest.FixtureRequest,
+) -> None:
+    previous = upgrade.assess(proposal, TARGET)
+    assert previous.approval, previous
+    report = tmp_path / "preflight.json"
+    report.write_text(previous.model_dump_json())
+    if drift == "revision":
+        recorder = MigrationRecorder(connection)
+        recorder.record_applied("iki_anchors", "0219_unknown")
+        request.addfinalizer(lambda: recorder.record_unapplied("iki_anchors", "0219_unknown"))
+    elif drift == "candidate_image":
+        settings.IKI_DEPLOYMENT_IMAGE = "sha256:" + "1" * 64
+    elif drift == "candidate_lock":
+        monkeypatch.setattr(registry, "installed", lambda: {"lockfile_sha256": "1" * 64})
+    elif drift == "source_lock":
+        baseline.keep()
+    authorize = Mock(side_effect=AssertionError("guard reached recovery after drift"))
+    monkeypatch.setattr(recovery, "authorize", authorize)
+    with pytest.raises(CommandError, match="Deployment preflight drift"):
+        call_command(
+            "migrate_deployment",
+            "--no-grant",
+            "--deployment-image",
+            settings.IKI_DEPLOYMENT_IMAGE,
+            "--deployment-preflight",
+            str(report),
+        )
+    authorize.assert_not_called()
+
+
+def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
+    proposal: upgrade.DeploymentPreflightRequest,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+) -> None:
+    output = tmp_path / "preflight.json"
+    with monkeypatch.context() as source:
+        source.setattr(
+            registry, "installed", lambda: {"lock": "test-lock", "lockfile_sha256": SOURCE_LOCK}
+        )
+        settings.IKI_BUILD_REVISION = OLD_BUILD
+        marker = recovery.prepare(SOURCE, "test operator")
+        source.setattr(
+            recovery, "database_identity", lambda: ["restore", "192.0.2.4", "iki_isolated"]
+        )
+        evidence = recovery.verify(
+            marker.pk, SOURCE, timezone.now().isoformat(), "backup", "archive", StringIO()
+        )
+    settings.IKI_BUILD_REVISION = NEW_BUILD
+    evidence_path = tmp_path / "evidence.json"
+    evidence_path.write_text(evidence.model_dump_json())
+    previous = upgrade.assess(proposal, TARGET)
+    assert previous.approval, previous
+    output.write_text(previous.model_dump_json())
+    migrate = Mock(return_value=DeployReport())
+    monkeypatch.setattr(f"{COMMAND}.migrate_deployment", migrate)
+    args = ("--no-grant", "--deployment-image", TARGET, "--deployment-preflight", str(output))
+    with pytest.raises(CommandError, match="needs an approved deployment preflight"):
+        call_command(
+            "migrate_deployment",
+            "--no-grant",
+            "--deployment-image",
+            TARGET,
+            "--recovery-evidence",
+            str(evidence_path),
+        )
+
+    with pytest.raises(CommandError, match="No verified recovery point"):
+        call_command("migrate_deployment", *args)
+    migrate.assert_not_called()
+    assert not AuditEvent.objects.filter(action=recovery.STARTED).exists()
+    call_command("migrate_deployment", *args, "--recovery-evidence", str(evidence_path))
+    migrate.assert_called_once()
+    assert AuditEvent.objects.filter(action=recovery.STARTED).count() == 1
+    with pytest.raises(CommandError, match="preflight drift"):
+        call_command("migrate_deployment", *args, "--recovery-evidence", str(evidence_path))
+    migrate.assert_called_once()
+
+
+def test_rest_is_operator_scoped_and_read_only(
+    proposal: upgrade.DeploymentPreflightRequest,
+) -> None:
+    world = build_world()
+    path = "/deployment/preflight"
+    data = proposal.model_dump(mode="json")
+    for who, scope in (("editor", "read admin"), ("org_admin", "read"), ("org_admin", "admin")):
+        _, tokens = signed_in_token(world, who, scope=scope)
+        assert bearer(tokens["access_token"], "POST", path, data).status_code == 403
+    _, tokens = signed_in_token(world, "org_admin", scope="read admin")
+    access_token = tokens["access_token"]
+    assert bearer(access_token, "POST", path, data).status_code == 403
+    for project in (world.project, world.archived):
+        ProjectMembership.objects.create(
+            project=project,
+            user=world.users["org_admin"],
+            role=ProjectRole.VIEWER,
+        )
+    DeploymentMode.objects.update_or_create(pk=1, defaults={"reason": "scheduled maintenance"})
+    before = list(AuditEvent.objects.values())
+    result = bearer(access_token, "POST", path, data)
+    assert result.status_code == 200, result.content
+    assert result["Cache-Control"] == "private, no-store"
+    assert (
+        upgrade.DeploymentPreflightReport.model_validate_json(result.content).verdict == "approved"
+    )
+    assert list(AuditEvent.objects.values()) == before

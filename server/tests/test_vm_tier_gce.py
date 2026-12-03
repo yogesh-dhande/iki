@@ -389,7 +389,7 @@ def test_its_worker_runs_one_vm_job_and_the_machine_ends_itself(world: World) ->
     made = register(gce.token(instance))
     assert made.status_code == 201, made.content
     assert Worker.objects.get(pk=made.json()["id"]).tier == "vm"
-    machine = WorkerClient(made.json()["token"])
+    machine = WorkerClient(made.json()["id"])
     leased = machine.lease()
     assert leased.status_code == 200, leased.content
     # Labelled with whose run it is, for billing reports.
@@ -412,7 +412,7 @@ def test_a_spot_vm_compute_engine_takes_back_retries_its_run(world: World) -> No
     gce = FakeGce()
     provisioner.tick(fleet(gce))
     instance = gce.only()
-    machine = WorkerClient(register(gce.token(instance)).json()["token"])
+    machine = WorkerClient(register(gce.token(instance)).json()["id"])
     assert machine.lease().status_code == 200
     # The host saw the preemption notice and stopped the worker (which saved the run's
     # checkpoint); then Compute Engine deleted the instance, as its termination action says.
@@ -506,7 +506,7 @@ def test_an_instance_stopped_outside_iki_ends_its_launch(world: World) -> None:
     gce = FakeGce()
     provisioner.tick(fleet(gce))
     instance = gce.only()
-    machine = WorkerClient(register(gce.token(instance)).json()["token"])
+    machine = WorkerClient(register(gce.token(instance)).json()["id"])
     assert machine.lease().status_code == 200
     gce.operations[instance["name"]] = ["stop"]
     instance["status"] = "TERMINATED"

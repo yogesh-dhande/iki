@@ -11,6 +11,8 @@ backendWorkers:
       operator: Equal
       value: runs
 backupHealth:
+  recoveryCopy: null
+  recoveryWindowDays: 0
   provider: gcp
   project: iki-test-project
   database: iki-test

@@ -90,6 +90,12 @@ variable "backup_retention_days" {
   }
 }
 
+variable "recovery_account_id" {
+  description = "Recovery account allowed to decrypt source snapshots through RDS for re-encryption."
+  type        = string
+  default     = null
+}
+
 variable "deletion_protection" {
   description = "Refuse to delete the database. Turn it off only to tear the deployment down (deploy/aws/scripts/teardown.sh does)."
   type        = bool

@@ -42,9 +42,9 @@ It builds the worker image the same way: Iki's worker image, then the same
 plugins with their environments built in (`iki deploy build --workers`,
 [`deploy/worker.Dockerfile`](../worker.Dockerfile)). Once the web pod is up,
 [`worker-registration.sh`](worker-registration.sh) makes the workers'
-registration token with `iki-server create_registration_token` and stores
-it in the `iki-worker-registration` Secret. Delete that Secret to make a new
-one. [`compute.yaml`](compute.yaml) binds the plugins' environments to the
+registration token with `iki-server create_registration_token --auto-approve`
+and stores it in the `iki-worker-registration` Secret. Delete that Secret
+and rerun the script to replace an older token without auto-approval. [`compute.yaml`](compute.yaml) binds the plugins' environments to the
 worker pod, so their backend actions run there.
 
 ## Which cluster to run
@@ -268,6 +268,18 @@ The dev cluster is deliberately close to production:
 
 Keycloak runs with a writable root filesystem, because its dev mode
 builds itself on start.
+
+### Preflight two published builds
+
+Use the disposable kind check with two development images pinned to their
+published digests. The candidate must include the deployment preflight
+command. The script starts the source, checks the hop twice with a read-only
+database role, and compares the reports and source database before cleaning up
+the cell.
+
+```sh
+deploy/dev/upgrade-preflight-test.sh "$SOURCE_IMAGE" "$CANDIDATE_IMAGE"
+```
 
 ## Idle activation
 

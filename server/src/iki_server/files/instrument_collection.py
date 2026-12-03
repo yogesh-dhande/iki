@@ -44,7 +44,7 @@ from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectRole
 from iki_server.org.services import Refused
 from iki_server.runs import workers
-from iki_server.runs.models import ActionRun, Worker
+from iki_server.runs.models import ActionRun, Worker, WorkerAdmission
 from iki_spec.globs import matches
 
 LEASE = dt.timedelta(seconds=120)
@@ -87,6 +87,7 @@ def configure(
     if config.worker_id is not None and not any(
         workers.covers(worker, project.pk)
         for worker in Worker.objects.filter(
+            admission=WorkerAdmission.APPROVED,
             pk=config.worker_id,
             tier=workers.SELF_HOSTED,
             revoked_at__isnull=True,

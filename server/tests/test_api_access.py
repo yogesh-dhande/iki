@@ -678,7 +678,7 @@ def notebook_file(operation: str) -> Build:
             payload = {"edit": 1, "file": str(attached.pk), "caption": "Second view"}
             return url + "/file-blocks", payload, headers
         saved = NotebookEdit.objects.get(entity_id=url.rsplit("/", 1)[-1], sequence=1)
-        return f"{url}/file-blocks/{saved.body[0]['block_id']}/records", None
+        return f"{url}/file-blocks/{saved.body[0]['block_id']}/{operation}", None
 
     return build
 
@@ -1053,7 +1053,7 @@ def _registration(w: World) -> Any:
     from iki_server.runs import workers
 
     token, _ = workers.create_registration(
-        label="Pods", tier="backend", by=w.users["compute_admin"]
+        label="Pods", tier="backend", by=w.users["compute_admin"], auto_approve=True
     )
     return token
 
@@ -1066,11 +1066,36 @@ def _self_hosted(w: World) -> Any:
         tier="self_hosted",
         by=w.users["compute_admin"],
         scope=workers.make_scope([w.team.pk], []),
+        auto_approve=True,
     )
-    worker, _ = workers.register(
+    return workers.register(
         token, name="hplc-pc-1", version="0.1.0", capacity={"cpu": 2}, plugins=[]
     )
+
+
+def _pending_worker(w: World) -> Any:
+    from iki_server.runs.models import WorkerAdmission
+
+    worker = _self_hosted(w)
+    worker.admission = WorkerAdmission.PENDING
+    worker.save(update_fields=["admission"])
     return worker
+
+
+def _federation_fields(w: World) -> dict[str, str]:
+    return {
+        "registration_id": str(_registration(w).pk),
+        "issuer": "https://issuer.example.test",
+        "keys_url": "https://issuer.example.test/jwks",
+        "audience": "iki",
+        "subject": "instrument-room",
+    }
+
+
+def _federation(w: World) -> Any:
+    from iki_server.runs.models import WorkerFederation
+
+    return WorkerFederation.objects.create(**_federation_fields(w))
 
 
 def _budget(w: World) -> Any:
@@ -1111,14 +1136,13 @@ def _quota(w: World) -> Any:
 def _worker(w: World) -> Any:
     from iki_server.runs import workers
 
-    worker, _ = workers.register(
+    return workers.register(
         _registration(w),
         name="pod-1",
         version="0.1.0",
         capacity={"cpu": 2, "memory": 2**31},
         plugins=[],
     )
-    return worker
 
 
 # --- Storage (ADR 0180) -------------------------------------------------------------------------
@@ -1616,7 +1640,25 @@ PROJECT_MEMBERS = visible(403, org_admin=200, admin=200)
 CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/me", fixed("/me"), row(200)),
     ("GET", "/backup-health", fixed("/backup-health"), ORG_ADMIN_ONLY),
-    # This matrix uses browser sessions. test_usage_export exercises the bearer roles.
+    # This matrix uses browser sessions. The dedicated tests exercise the bearer roles.
+    (
+        "POST",
+        "/deployment/preflight",
+        fixed(
+            "/deployment/preflight",
+            {
+                "source": {
+                    "image_digest": "sha256:" + "a" * 64,
+                    "version": "0.1.0",
+                    "build_revision": "b" * 40,
+                    "plugin_lockfile_sha256": "c" * 64,
+                },
+                "candidate_image_digest": "sha256:" + "d" * 64,
+                "candidate_plugin_lockfile_sha256": "e" * 64,
+            },
+        ),
+        row(401),
+    ),
     ("GET", "/usage", fixed("/usage"), row(401)),
     ("GET", "/users", fixed("/users"), ORG_ADMIN_ONLY),
     ("GET", "/users", fixed("/users?email=editor@example.com"), row(200)),
@@ -1823,6 +1865,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         readers(403, editor=200),
     ),
     ("GET", "/entity-types", fixed("/entity-types"), row(200)),
+    ("GET", "/notebook-working-units", fixed("/notebook-working-units"), row(200)),
     ("GET", "/entity-types/{name}", fixed("/entity-types/acme/dna.DNASequence"), row(200)),
     (
         "GET",
@@ -2311,6 +2354,54 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/compute/registration-tokens/{token_id}/revoke",
         lambda w: (f"/compute/registration-tokens/{_registration(w).pk}/revoke", {}),
         COMPUTE_ONLY,
+    ),
+    (
+        "GET",
+        "/compute/worker-fleet",
+        fixed("/compute/worker-fleet"),
+        row(403, compute_admin=200, org_admin=200),
+    ),
+    (
+        "PUT",
+        "/compute/worker-fleet",
+        fixed("/compute/worker-fleet", {"max_self_hosted": 1}),
+        row(403, org_admin=200),
+    ),
+    (
+        "POST",
+        "/compute/registration-tokens/{token_id}/approve-workers",
+        lambda w: (f"/compute/registration-tokens/{_registration(w).pk}/approve-workers", {}),
+        COMPUTE_ONLY,
+    ),
+    (
+        "POST",
+        "/compute/workers/{worker_id}/approve",
+        lambda w: (f"/compute/workers/{_pending_worker(w).pk}/approve", {}),
+        COMPUTE_ONLY,
+    ),
+    (
+        "POST",
+        "/compute/workers/{worker_id}/reject",
+        lambda w: (f"/compute/workers/{_pending_worker(w).pk}/reject", {}),
+        COMPUTE_ONLY,
+    ),
+    (
+        "GET",
+        "/compute/worker-federations",
+        fixed("/compute/worker-federations"),
+        row(403, compute_admin=200, org_admin=200),
+    ),
+    (
+        "POST",
+        "/compute/worker-federations",
+        lambda w: ("/compute/worker-federations", _federation_fields(w)),
+        row(403, org_admin=201),
+    ),
+    (
+        "POST",
+        "/compute/worker-federations/{federation_id}/revoke",
+        lambda w: (f"/compute/worker-federations/{_federation(w).pk}/revoke", {}),
+        row(403, org_admin=200),
     ),
     ("GET", "/compute/overview", fixed("/compute/overview"), COMPUTE_ONLY),
     ("GET", "/compute/image-bindings", fixed("/compute/image-bindings"), COMPUTE_ONLY),
@@ -3105,6 +3196,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # Project notebook drafts and edit snapshots are private to the owning project.
     ("GET", "/notebook-entries/{ref}/references", notebook("/references"), readers(200)),
     ("GET", "/notebook-references/{record_id}/mentioned-in", notebook_mentions, readers(200)),
+    ("GET", "/notebook-entries/{ref}/used-by", notebook("/used-by"), readers(200)),
     ("GET", "/notebook-entries/{ref}/draft", notebook("/draft"), readers(200)),
     (
         "PUT",
@@ -3134,6 +3226,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "GET",
         "/notebook-entries/{ref}/file-blocks/{block_id}/records",
         notebook_file("records"),
+        readers(200),
+    ),
+    (
+        "GET",
+        "/notebook-entries/{ref}/file-blocks/{block_id}/versions",
+        notebook_file("versions"),
         readers(200),
     ),
     (

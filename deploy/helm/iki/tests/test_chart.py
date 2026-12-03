@@ -870,6 +870,18 @@ def test_register_locations_reach_every_container_and_are_checked() -> None:
     assert "registerLocations" in str(error)
 
 
+def test_registration_policy_uses_the_recovery_window() -> None:
+    files = {"bucket": "iki", "registrationPolicy": "refuse"}
+    assert "positive backupHealth.recoveryWindowDays" in str(render({"files": files}, ok=False))
+    values = {"files": files, "backupHealth": {"recoveryWindowDays": 30}}
+    for name, spec in file_server_pods(manifests(values)):
+        env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
+        assert env["IKI_RECOVERY_WINDOW_DAYS"] == "30", name
+        assert env["IKI_FILES_REGISTRATION_POLICY"] == "refuse", name
+    files["registrationPolicy"] = "anything"
+    assert "registrationPolicy" in str(render(values, ok=False))
+
+
 WORKER_IMAGE = "ghcr.io/acme/iki-prod-worker"
 #: Where workers and run pods reach the server: the load balancer's own address.
 SERVER_PEERS = [{"ipBlock": {"cidr": "203.0.113.10/32"}}]
@@ -2697,6 +2709,21 @@ def test_migration_evidence_only_reaches_the_migrator() -> None:
                 assert "recovery-evidence" not in mounts
 
 
+def test_upgrade_approval_only_reaches_the_migrator() -> None:
+    docs = manifests({"migrate": {"preflightSecret": "upgrade-20261203"}})
+    for name, spec in pod_specs(docs):
+        for container in [*spec.get("initContainers", []), *spec["containers"]]:
+            mounts = {mount["name"]: mount for mount in container.get("volumeMounts", [])}
+            if name == "Job/iki-migrate" and container["name"] == "migrate":
+                assert "--deployment-preflight" in container["args"]
+                assert "/etc/iki-preflight/report.json" in container["args"]
+                assert mounts["deployment-preflight"]["readOnly"]
+                volume = next(v for v in spec["volumes"] if v["name"] == "deployment-preflight")
+                assert volume["secret"]["secretName"] == "upgrade-20261203"
+            else:
+                assert "deployment-preflight" not in mounts
+
+
 @pytest.mark.parametrize(
     "recovery",
     [
@@ -2732,6 +2759,27 @@ def test_provider_access_is_exclusive_to_the_backup_collector() -> None:
     assert policy["egress"] == [
         {"to": [{"ipBlock": {"cidr": "10.0.0.0/24"}}], "ports": [{"protocol": "TCP", "port": 443}]}
     ]
+
+
+def test_locked_copy_requires_a_matched_window_and_provider_identifiers() -> None:
+    backup: dict[str, Any] = {
+        "provider": "aws",
+        "database": "iki-test",
+        "region": "eu-west-1",
+        "replicaRegion": "eu-west-2",
+        "recoveryCopy": {"bucket": "recovery", "vault": "vault", "intervalSeconds": 3600},
+    }
+    values = {"backupHealth": backup}
+    assert "at least 7" in render(values, ok=False)
+    backup["recoveryWindowDays"] = 35
+    assert "needs an observer role" in render(values, ok=False)
+    backup["recoveryCopy"].update(observer="observer", databaseArn="database")
+    job = named(manifests(values), "CronJob", "iki-backup-health")
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
+    observed = json.loads(env["IKI_BACKUP_HEALTH"])
+    assert observed["recoveryCopy"] == backup["recoveryCopy"]
+    assert observed["recoveryWindowDays"] == 35
 
 
 def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() -> None:

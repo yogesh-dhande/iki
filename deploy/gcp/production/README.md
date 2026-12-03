@@ -216,6 +216,29 @@ fails there. OpenTofu's tests can't import, so a recovery's imports are
 checked only for the names they expect; the database and storage modules'
 tests check adopting what they import.
 
+## Independently administered recovery copies
+
+Have a separate recovery administrator use [the recovery-copies root](../recovery-copies)
+in a separate project. Supply its `source_configuration` output as
+`recovery_copies`. The plan, vault and instance key must be in the instance's
+region. The plan's log window must match `database_backup_retention_days` and
+the source bucket's soft-delete window must cover it.
+
+Cloud SQL enhanced backups use the instance's key. On an existing deployment
+with a workload-owned key, use a planned cutover into an instance encrypted
+under the recovery administrator's key. Follow the
+[verified recovery point procedure](../../../docs/disaster-recovery.md#prepare-a-recovery-point-for-an-upgrade).
+Do the cutover with deletion protection in place and verify the restored data
+before changing traffic. When the instance and reader IAM are ready, have the
+recovery administrator attach the backup plan and start the copy job using the
+root's `association_enabled` setting. Set `vaulted_backups = true` in
+production so the Backup and DR plan controls log retention and Backup Health
+reads the independent copy. Verify the configured file prefix and the first
+locked copy before qualifying the deployment.
+
+Use [the account-loss runbook](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials)
+to recover from the vault and materialize the corresponding object versions.
+
 ## Idle activation
 
 See [Wake idle web and managed workers](../../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.

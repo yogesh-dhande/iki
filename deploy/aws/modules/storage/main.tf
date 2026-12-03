@@ -452,6 +452,27 @@ data "aws_iam_policy_document" "replication" {
       values   = ["s3.${data.aws_region.dr.region}.amazonaws.com"]
     }
   }
+  dynamic "statement" {
+    for_each = var.recovery_copy == null ? [] : [var.recovery_copy]
+    content {
+      sid       = "WriteLockedVersions"
+      actions   = ["s3:ReplicateObject"]
+      resources = ["${statement.value.bucket_arn}/*"]
+    }
+  }
+  dynamic "statement" {
+    for_each = var.recovery_copy == null ? [] : [var.recovery_copy]
+    content {
+      sid       = "EncryptLockedVersions"
+      actions   = ["kms:Encrypt", "kms:GenerateDataKey"]
+      resources = [statement.value.key_arn]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["s3.${statement.value.region}.${data.aws_partition.here.dns_suffix}"]
+      }
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "replication" {
@@ -509,6 +530,42 @@ resource "aws_s3_bucket_replication_configuration" "files" {
     }
   }
 
+  dynamic "rule" {
+    for_each = var.recovery_copy == null ? [] : [var.recovery_copy]
+    content {
+      id       = "locked-recovery"
+      status   = "Enabled"
+      priority = 2
+      filter {}
+      delete_marker_replication {
+        status = "Disabled"
+      }
+      source_selection_criteria {
+        sse_kms_encrypted_objects {
+          status = "Enabled"
+        }
+      }
+      destination {
+        bucket = rule.value.bucket_arn
+        encryption_configuration {
+          replica_kms_key_id = rule.value.key_arn
+        }
+        replication_time {
+          status = "Enabled"
+          time {
+            minutes = 15
+          }
+        }
+        metrics {
+          status = "Enabled"
+          event_threshold {
+            minutes = 15
+          }
+        }
+      }
+    }
+  }
+
   # Replication needs versioning on both sides first.
-  depends_on = [aws_s3_bucket_versioning.files, aws_s3_bucket_versioning.dr]
+  depends_on = [aws_s3_bucket_versioning.files, aws_s3_bucket_versioning.dr, aws_iam_role_policy.replication]
 }

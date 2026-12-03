@@ -45,6 +45,9 @@ class BackupHealth(models.Model):
     latest_restorable_at = models.DateTimeField(null=True)
     failed_backups = models.PositiveIntegerField(null=True)
     file_replication_lag_seconds = models.PositiveIntegerField(null=True)
+    recovery_window_days = models.PositiveIntegerField(null=True)
+    locked_backup_at = models.DateTimeField(null=True)
+    locked_files_lag_seconds = models.PositiveIntegerField(null=True)
 
     class Meta:
         db_table = "iki_backup_health"

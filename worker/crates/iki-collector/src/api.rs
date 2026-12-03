@@ -2,13 +2,14 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use iki_protocol::{
     CollectionHealthIn, CollectionObservation, CollectionPartOut, CollectionPartsIn,
     CollectionPreviewFile, CollectionPreviewIn, CollectionTrackedSource,
     CollectionTrackedSourcePage, CollectionTransferIn, CollectionTransferOut, CollectionWorkerRule,
-    RegisterIn, RegisteredOut, fill, paths,
+    fill, paths,
 };
 use iki_worker_client::{Api as WorkerApi, Error as WorkerError, agent_config};
 use ureq::Agent;
@@ -76,18 +77,17 @@ pub(crate) fn safe_url(raw: &str) -> Result<String, String> {
 }
 
 impl Api {
-    pub fn new(base: &str, token: &str) -> Self {
-        Self {
-            server: WorkerApi::new(base, token),
+    pub fn registered(
+        saved: iki_worker_client::token::Saved,
+        file: PathBuf,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            server: WorkerApi::registered(saved, Some(file))?,
             storage: agent_config()
                 .timeout_global(Some(Duration::from_secs(90)))
                 .build()
                 .new_agent(),
-        }
-    }
-
-    pub fn register(&self, registration: &RegisterIn) -> Result<RegisteredOut, Error> {
-        content(self.server.post(paths::REGISTER, registration)?)
+        })
     }
 
     pub fn rules(&self) -> Result<Vec<CollectionWorkerRule>, Error> {

@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import sys
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -42,8 +43,13 @@ ALLOWED_HOSTS: list[str] = env.list("IKI_ALLOWED_HOSTS")
 #: Name of this deployment (for example ``prod`` or ``dev``). Attached to logs and traces.
 IKI_ENVIRONMENT: str = env.str("IKI_ENVIRONMENT")
 IKI_RECOVERY_KEY_VERSIONS: dict[str, str] = env.json("IKI_RECOVERY_KEY_VERSIONS", default={})
-IKI_BACKUP_HEALTH: dict[str, str] = env.json("IKI_BACKUP_HEALTH", default={})
+IKI_BACKUP_HEALTH: dict[str, Any] = env.json("IKI_BACKUP_HEALTH", default={})
 IKI_VERSION: str = __version__
+try:
+    IKI_BUILD_REVISION = Path("/opt/iki/build-revision").read_text(encoding="ascii").strip()
+except FileNotFoundError:
+    IKI_BUILD_REVISION = ""  # An editable checkout has no image identity.
+IKI_DEPLOYMENT_IMAGE: str = env.str("IKI_DEPLOYMENT_IMAGE", default="")
 
 #: Public base URL of this deployment, e.g. ``https://iki.example.com``. Used
 #: in links Iki prints or sends (setup links, emails).
@@ -157,6 +163,17 @@ IKI_PLUGIN_MIRRORS: list[str] = env.list("IKI_PLUGIN_MIRRORS", default=[])
 # release older than IKI_WORKER_VERSION are refused until they update.
 IKI_WORKER_VERSION: str = env.str("IKI_WORKER_VERSION", default=__version__)
 IKI_WORKER_UPDATES: bool = env.bool("IKI_WORKER_UPDATES", default=True)
+IKI_WORKER_QUARANTINE_DAYS: int = env.int("IKI_WORKER_QUARANTINE_DAYS", default=30)
+if IKI_WORKER_QUARANTINE_DAYS < 0:
+    raise environ.ImproperlyConfigured("IKI_WORKER_QUARANTINE_DAYS cannot be negative.")
+IKI_WORKER_REQUIRE_CLIENT_CERT: bool = env.bool("IKI_WORKER_REQUIRE_CLIENT_CERT", default=False)
+IKI_WORKER_CERT_PROXY_SECRET: str = env.str("IKI_WORKER_CERT_PROXY_SECRET", default="")
+
+if IKI_WORKER_REQUIRE_CLIENT_CERT and not IKI_WORKER_CERT_PROXY_SECRET:
+    raise environ.ImproperlyConfigured(
+        "IKI_WORKER_REQUIRE_CLIENT_CERT requires IKI_WORKER_CERT_PROXY_SECRET."
+    )
+
 IKI_WORKER_DOWNLOADS: str = env.str(
     "IKI_WORKER_DOWNLOADS", default="https://github.com/yogesh-dhande/iki/releases/download"
 ).rstrip("/")
@@ -918,9 +935,21 @@ for _alias in env.list("IKI_FILES_BUCKET_ALIASES", default=[]):
             "iki-files-use1=iki-files-usw2"
         )
     IKI_FILES_BUCKET_ALIASES[_pair.group(1)] = _pair.group(2)
-#: Where files may be registered in place, rather than uploaded: ``s3://bucket/prefix/``
-#: entries (``gs://`` on Cloud Storage). Each bucket must keep versions; Iki pins each
-#: file to its version.
+#: The window external registrations must cover, and what to do when they cannot.
+IKI_RECOVERY_WINDOW_DAYS = env.int("IKI_RECOVERY_WINDOW_DAYS", default=0)
+IKI_FILES_REGISTRATION_POLICY = env.str("IKI_FILES_REGISTRATION_POLICY", default="warn")
+if not 0 <= IKI_RECOVERY_WINDOW_DAYS <= 35:
+    raise environ.ImproperlyConfigured("IKI_RECOVERY_WINDOW_DAYS must be between 0 and 35.")
+if IKI_FILES_REGISTRATION_POLICY not in ("warn", "refuse", "copy"):
+    raise environ.ImproperlyConfigured(
+        "IKI_FILES_REGISTRATION_POLICY must be warn, refuse or copy."
+    )
+if IKI_FILES_REGISTRATION_POLICY == "refuse" and IKI_RECOVERY_WINDOW_DAYS == 0:
+    raise environ.ImproperlyConfigured(
+        "The refuse policy needs a positive IKI_RECOVERY_WINDOW_DAYS."
+    )
+
+#: Where files may be registered: ``s3://bucket/prefix/`` entries (``gs://`` on Cloud Storage).
 IKI_FILES_REGISTER_LOCATIONS: list[str] = []
 for _location in env.list("IKI_FILES_REGISTER_LOCATIONS", default=[]):
     import re as _re
@@ -1013,4 +1042,5 @@ LOGGING_CONFIG = None  # configure_logging() owns the logging setup
 configure_logging(
     level=env.str("IKI_LOG_LEVEL", default="INFO"),
     fmt=env.str("IKI_LOG_FORMAT", default="json"),
+    stream=sys.stderr if env.bool("IKI_LOG_TO_STDERR", default=False) else None,
 )

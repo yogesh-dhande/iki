@@ -13,7 +13,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from iki_server.core import recovery
 from iki_server.core.management.commands.grant_app_privileges import app_role, wait_for
 from iki_server.entities import constraints, narrowings
-from iki_server.plugins import sync
+from iki_server.plugins import sync, upgrade_preflight
 from iki_server.plugins.deploy import KEPT_NOTHING, DeployError, Report, migrate_deployment
 from iki_spec import naming
 
@@ -28,6 +28,9 @@ class Command(BaseCommand):
         parser.add_argument("--require-recovery", action="store_true")
         parser.add_argument("--recovery-evidence", default="")
         parser.add_argument("--deployment-image", default="")
+        parser.add_argument(
+            "--deployment-preflight", default="", help="Approved JSON for this exact hop."
+        )
         parser.add_argument("--recovery-override-reason", default="")
         parser.add_argument("--recovery-override-operator", default="")
         parser.add_argument(
@@ -70,14 +73,27 @@ class Command(BaseCommand):
         if analyst and (problem := sync.check_analyst(analyst)):
             raise CommandError(problem)
         try:
+            require_preflight = settings.IKI_ENVIRONMENT not in {"dev", "test", "build"}
             if (
-                settings.IKI_ENVIRONMENT not in {"dev", "test", "build"}
+                require_preflight
+                or options["deployment_image"]
+                or options["deployment_preflight"]
                 or options["require_recovery"]
                 or options["recovery_evidence"]
                 or options["recovery_override_reason"]
                 or options["recovery_override_operator"]
             ):
                 with recovery.deploy_lock():
+                    image = options["deployment_image"]
+                    if settings.IKI_DEPLOYMENT_IMAGE and image != settings.IKI_DEPLOYMENT_IMAGE:
+                        raise DeployError(
+                            "The migration image differs from the configured deployment image."
+                        )
+                    upgrade_preflight.guard_apply(
+                        options["deployment_preflight"],
+                        image,
+                        required=require_preflight,
+                    )
                     attempt = recovery.authorize(
                         filename=options["recovery_evidence"],
                         image=options["deployment_image"],

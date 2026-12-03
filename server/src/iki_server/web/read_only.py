@@ -19,7 +19,7 @@ _READ_POST = re.compile(
     r"/api/v1/(?:entities/search|components/.+/entities|helm/read|apps/check|"
     r"entity-exports|projects/[^/]+/(?:bundles|inspection-exports|sheet-edits/check)|"
     r"notebook-entries/[^/]+/(?:result-tables/check|working-tables/preview)|"
-    r"storage/scan/resolve|storage/labels|"
+    r"storage/scan/resolve|storage/labels|deployment/preflight|"
     r"starters/.+/preview|plugins/.+/preflight|teams/[^/]+/members/[^/]+/preview|"
     r"receipts/[^/]+/put-away/(?:preview|placeable))"
     r"|/worker/v1/(?:watch|jobs/[^/]+/(?:watch|files/[^/]+|checkpoints/[^/]+/download))"
@@ -27,7 +27,7 @@ _READ_POST = re.compile(
 # Sign-in and token refresh make it possible to carry on reading. The MCP
 # transport dispatches each tool back through this middleware as an API request.
 _TRANSPORT_POST = re.compile(
-    r"/(?:mcp|csp-report/|logout/|oauth/(?:token|revoke)/|"
+    r"/(?:mcp|csp-report/|logout/|worker/v1/token|oauth/(?:token|revoke)/|"
     r"accounts/(?:oidc/[^/]+/login/|saml/sso/(?:login|acs)/))"
 )
 # A lease is checked each time a long poll actually tries to claim work.

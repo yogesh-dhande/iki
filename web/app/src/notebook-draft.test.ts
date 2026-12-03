@@ -356,6 +356,91 @@ describe("checkpoints", () => {
   });
 });
 
+describe("working tables at a signature", () => {
+  const CHECKPOINTS = `/api/v1/notebook-entries/${ID}/checkpoints`;
+  const ROW = "00000000-0000-4000-8000-0000000000d1";
+  const SAMPLE = "00000000-0000-7000-8000-00000000a001";
+  const table: ServerBlock = {
+    block_id: "t1",
+    kind: "working_table",
+    working_table: {
+      columns: [
+        { name: "sample", label: "Sample" },
+        { name: "mg", label: "Mass", unit: "mg", formula: "sample.concentration * 2" },
+      ],
+      rows: [{ id: ROW, cells: { sample: { record_id: SAMPLE }, mg: 3 } }],
+    },
+  };
+
+  it("shows the record revisions it recalculated from, without counting them as a change", async () => {
+    answer(`GET ${DRAFT}`, draft({ pending: true, body: [table] }));
+    const pins = { sample: { record_id: SAMPLE, record_revision: 4, entry_revision: null } };
+    answer(`POST ${CHECKPOINTS}`, () =>
+      draft({
+        revision: 4,
+        body: [
+          {
+            ...table,
+            working_table: {
+              ...table.working_table,
+              rows: [{ id: ROW, cells: { sample: { record_id: SAMPLE }, mg: 3 }, pins }],
+            },
+          },
+        ],
+      }),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(await controller.checkpoint("sign")).toBe(true);
+    const [shown] = controller.getSnapshot().blocks;
+    expect(shown?.kind === "working_table" && shown.working_table.rows[0]?.pins).toEqual(pins);
+    expect(controller.getSnapshot()).toMatchObject({ dirty: false, checkpointProblem: null });
+  });
+
+  it("says where it found other values, and keeps saving", async () => {
+    answer(`GET ${DRAFT}`, draft({ pending: true, body: [prose("b1", "Diluted"), table] }));
+    answer(`PUT ${DRAFT}`, saves());
+    const detail = "The calculated value is 3.2. Refresh the table before signing.";
+    answer(`POST ${CHECKPOINTS}`, () =>
+      problem(422, "validation_failed", "Some values are invalid.", [
+        { pointer: `#/values/body/1/working_table/rows/${ROW}/mg`, detail },
+      ]),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(await controller.checkpoint("sign")).toBe(false);
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.error).toBeNull();
+    expect(snapshot.checkpointProblem).toEqual({
+      message: "Some values are invalid.",
+      errors: [{ pointer: `#/values/body/1/working_table/rows/${ROW}/mg`, detail }],
+      keys: snapshot.blocks.map((b) => b.key),
+    });
+    // Writing goes on, and puts the problem away until the next checkpoint says.
+    typed(controller, "Diluted 1:10");
+    expect(controller.getSnapshot().checkpointProblem).toBeNull();
+    await vi.waitFor(() => {
+      expect(calls("PUT", DRAFT)).toHaveLength(1);
+    });
+  });
+
+  it("refuses as before for a problem outside its working tables", async () => {
+    answer(`GET ${DRAFT}`, draft({ pending: true, body: [table] }));
+    answer(`POST ${CHECKPOINTS}`, () =>
+      problem(422, "validation_failed", "Some values are invalid.", [
+        { pointer: "#/kind", detail: "Sign from the entry’s Signatures." },
+      ]),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(await controller.checkpoint("sign")).toBe(false);
+    expect(controller.getSnapshot()).toMatchObject({
+      checkpointProblem: null,
+      error: { kind: "refused", message: "Sign from the entry’s Signatures." },
+    });
+  });
+});
+
 describe("after the entry's lock was lifted", () => {
   const CHECKPOINTS = `/api/v1/notebook-entries/${ID}/checkpoints`;
   const REVIEWER = {

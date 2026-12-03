@@ -71,6 +71,7 @@
             }
           }
         },
+        "preflightSecret": { "type": "string" },
         "acknowledgePreflight": {
           "type": "array",
           "uniqueItems": true,
@@ -100,6 +101,20 @@
         "destination": { "type": "string" },
         "replicaRegion": { "type": "string" },
         "rule": { "type": "string" },
+        "recoveryWindowDays": { "type": "integer", "minimum": 0, "maximum": 35 },
+        "recoveryCopy": {
+          "type": ["object", "null"],
+          "required": ["bucket", "vault", "intervalSeconds"],
+          "properties": {
+            "bucket": { "type": "string", "minLength": 1 },
+            "vault": { "type": "string", "minLength": 1 },
+            "intervalSeconds": { "type": "integer", "minimum": 3600 },
+            "observer": { "type": "string", "minLength": 1 },
+            "databaseArn": { "type": "string", "minLength": 1 },
+            "plan": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
         "schedule": { "type": "string", "minLength": 1 },
         "serviceAccountAnnotations": {
           "type": "object",
@@ -402,6 +417,7 @@
             "pattern": "^(s3|gs)://[a-z0-9][a-z0-9._-]{1,61}[a-z0-9](/[^,]*)?$"
           }
         },
+        "registrationPolicy": { "enum": ["warn", "refuse", "copy"] },
         "workerEndpoint": {
           "type": "string",
           "pattern": "^(https?://.+)?$"

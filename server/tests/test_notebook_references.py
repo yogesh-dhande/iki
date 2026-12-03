@@ -1,6 +1,7 @@
 """A notebook's record blocks keep the evidence a signature reviewed."""
 
 import json
+from uuid import uuid4
 
 import pytest
 from api_client import Api, problem, seen
@@ -18,6 +19,7 @@ from test_notebook_entries import (
     save,
 )
 from test_signatures import begin, ready, signed
+from test_spreadsheet_imports import proteins
 from test_states import roles
 
 from iki_server.files.models import UploadKind
@@ -434,3 +436,34 @@ def test_copying_an_entry_keeps_only_the_mentions_its_new_writer_can_open(world:
         {"text": " in "},
         {"text": "@", "mention": shared["id"]},
     ]
+
+
+def test_a_working_tables_records_resolve_as_its_mentions(world: World) -> None:
+    author = Api(world.browser("editor"))
+    made = proteins(world)
+    first, second = made["ABL1"], made["EGFR"]
+    rows = [
+        {"id": str(uuid4()), "cells": {"stock": {"record_id": second["id"]}, "volume": 10}},
+        {"id": str(uuid4()), "cells": {"stock": {"record_id": first["id"]}, "volume": 20}},
+        {"id": str(uuid4()), "cells": {"stock": {"record_id": second["id"]}, "volume": 30}},
+    ]
+    table = {
+        "kind": "working_table",
+        "working_table": {
+            "columns": [
+                {"name": "stock", "label": "Stock"},
+                {"name": "volume", "label": "Volume", "unit": "uL"},
+            ],
+            "rows": rows,
+        },
+    }
+    entry = make(world, title="Dilutions", body=[ref("record", first["id"]), table])
+    body = response(author.get(draft_path(entry) + "/draft"))["body"]
+    found = author.every(draft_path(entry) + "/references", draft=True)
+    # The record block, then the table's records, once each, in the order its rows name them.
+    assert [(item["kind"], item["block_id"], item["record_id"]) for item in found] == [
+        ("record", body[0]["block_id"], first["id"]),
+        ("mention", body[1]["block_id"], second["id"]),
+        ("mention", body[1]["block_id"], first["id"]),
+    ]
+    assert found[1]["target"]["title"] == second["title"]

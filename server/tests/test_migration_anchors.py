@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from django.apps import apps
 from django.core.management import call_command
-from django.db import connection, migrations
+from django.db import connection, migrations, models
 from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.migration import Migration
 from django.db.migrations.recorder import MigrationRecorder
@@ -21,6 +21,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from iki_server import __version__
 from iki_server.anchors import release as release_anchor
 from iki_server.core.models import (
+    BackupHealth,
     DeploymentMode,
     RecoveryItem,
     RecoverySession,
@@ -106,14 +107,20 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
     mode = ("iki_core", "0005_deployment_mode")
     recovery = ("iki_core", "0006_recovery_session")
     reconciliation = ("iki_core", "0007_recovery_reconciliation")
+    locked_backups = ("iki_core", "0008_locked_backup_health")
     recorder = MigrationRecorder(connection)
     anchor = migration_api.anchors()[-1].key
     with connection.schema_editor() as editor:
+        for field in ("locked_backup_at", "locked_files_lag_seconds", "recovery_window_days"):
+            database_field = BackupHealth._meta.get_field(field)
+            assert isinstance(database_field, models.Field)
+            editor.remove_field(BackupHealth, database_field)
         editor.delete_model(RecoveryItem)
         editor.delete_model(RecoverySession)
         editor.delete_model(DeploymentMode)
         editor.remove_field(UsageJournal, UsageJournal._meta.get_field("storage_through"))
         editor.delete_model(UsageStorageOpening)
+    recorder.record_unapplied(*locked_backups)
     recorder.record_unapplied(*reconciliation)
     recorder.record_unapplied(*recovery)
     recorder.record_unapplied(*mode)
@@ -122,9 +129,12 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
 
     call_command("migrate_deployment", "--no-grant")
 
-    assert {usage, mode, recovery, reconciliation, anchor}.issubset(recorder.applied_migrations())
+    assert {usage, mode, recovery, reconciliation, locked_backups, anchor}.issubset(
+        recorder.applied_migrations()
+    )
     assert DeploymentMode.objects.count() == 0
     assert UsageStorageOpening.objects.count() == 0
+    assert list(BackupHealth.objects.values_list("locked_backup_at", flat=True)) == []
 
 
 def test_every_anchor_is_a_migration_after_the_one_before(loader: MigrationLoader) -> None:

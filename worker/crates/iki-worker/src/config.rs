@@ -13,6 +13,8 @@ pub struct Config {
     pub url: String,
     /// `iki_wreg_…`, to register with. Not needed once `state_file` holds a token.
     pub registration_token: Option<String>,
+    /// An Iki federation trusting this workload identity.
+    pub federation: Option<String>,
     /// Where to keep the worker's own token, so a restart doesn't register again.
     /// Without one, the worker registers each time it starts and deregisters on exit.
     pub state_file: Option<PathBuf>,
@@ -118,7 +120,7 @@ fn in_image(environment: Option<String>, image: Option<String>) -> Result<Option
 /// What to do when the worker isn't registered and has no way to.
 const NOT_REGISTERED: &str = "This machine's worker isn't registered. Ask a Compute admin \
     for a registration token (Compute → Workers), then run iki-worker register --url \
-    https://iki.example.com --token iki_wreg_…. A deployment's workers set IKI_URL and \
+    https://iki.example.com --token-file registration.txt. A deployment's workers set IKI_URL and \
     IKI_REGISTRATION_TOKEN instead.";
 
 /// What `IKI_URL` must look like, in words for whoever set it.
@@ -229,6 +231,20 @@ pub fn capacity(var: &dyn Fn(&str) -> Option<String>) -> Result<Capacity, String
     })
 }
 
+fn check_bootstrap(token: Option<&str>, federation: Option<&str>) -> Result<(), String> {
+    if token.is_some() && federation.is_some() {
+        return Err("Choose either a registration token or a workload federation.".to_owned());
+    }
+    if token.is_some_and(|token| !token.bytes().all(|b| b.is_ascii_graphic())) {
+        return Err(
+            "IKI_REGISTRATION_TOKEN must be the token alone, such as iki_wreg_…, \
+             with no spaces or other lines."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
 impl Config {
     /// Reads the configuration through `var`, which is `std::env::var` outside tests.
     pub fn from_env(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
@@ -239,23 +255,27 @@ impl Config {
         };
         let flag = |name: &str| get(name).is_some_and(|v| v == "1" || v == "true");
         let allow_http = flag("IKI_ALLOW_HTTP");
-        let registration_token = get("IKI_REGISTRATION_TOKEN");
-        // It goes in a header: anything else in the value (a log line that was captured
-        // with it, say) would fail every call, so say so now.
-        if registration_token
+        let specified_state = get("IKI_WORKER_STATE").map(PathBuf::from);
+        let saved_path = specified_state
+            .clone()
+            .or_else(|| crate::register::default_state_file(var));
+        let registered = saved_path
             .as_deref()
-            .is_some_and(|t| !t.bytes().all(|b| b.is_ascii_graphic()))
-        {
-            return Err(
-                "IKI_REGISTRATION_TOKEN must be the token alone, such as iki_wreg_…, \
-                 with no spaces or other lines."
-                    .to_owned(),
-            );
-        }
-        // A self-hosted worker keeps its token where `register` put it.
-        let state_file = get("IKI_WORKER_STATE").map(PathBuf::from).or_else(|| {
-            registration_token
-                .is_none()
+            .and_then(crate::worker::load_any)
+            .is_some_and(|saved| {
+                !saved.id.is_empty()
+                    && get("IKI_URL").is_none_or(|url| url.trim_end_matches('/') == saved.url)
+            });
+        let registration_token = if registered {
+            None
+        } else {
+            iki_worker_client::token::registration_token(None, &get)?
+        };
+        let federation = get("IKI_WORKER_FEDERATION_ID");
+        check_bootstrap(registration_token.as_deref(), federation.as_deref())?;
+        // An enrolled worker reopens the state saved by register.
+        let state_file = specified_state.or_else(|| {
+            (registration_token.is_none() && federation.is_none())
                 .then(|| crate::register::default_state_file(var))
                 .flatten()
         });
@@ -263,7 +283,7 @@ impl Config {
             .as_deref()
             .and_then(crate::worker::load_any)
             .map(|saved| saved.url);
-        if registration_token.is_none() && signed_in.is_none() {
+        if registration_token.is_none() && signed_in.is_none() && federation.is_none() {
             return Err(NOT_REGISTERED.to_owned());
         }
         let url = match get("IKI_URL") {
@@ -303,6 +323,7 @@ impl Config {
         Ok(Self {
             url,
             registration_token,
+            federation,
             state_file,
             name: name(var),
             work_dir,

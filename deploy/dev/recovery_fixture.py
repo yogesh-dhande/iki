@@ -13,6 +13,8 @@ from django.utils import timezone
 
 from iki_server.core import crypto, recovery_mode
 from iki_server.core.models import RecoveryKind, RecoveryOutcome
+from iki_server.core.recovery_files import restore_s3
+from iki_server.files import storage
 from iki_server.runs import catalog, demand, queue, services
 from iki_server.runs.models import ActionRun, Job, JobState, RunStatus, Worker
 from iki_server.tasks.models import TaskRecord
@@ -137,9 +139,46 @@ def resumed(fixture: dict[str, str]) -> None:
         raise RuntimeError("The restored delivery tried to send again.")
 
 
+def verify_file_cutoff() -> None:
+    client = storage.client()
+    tag = uuid4().hex
+    archive, restored = f"archive-{tag}", f"restore-{tag}"
+    client.create_bucket(Bucket=archive)
+    client.create_bucket(Bucket=restored)
+    try:
+        client.put_bucket_versioning(Bucket=archive, VersioningConfiguration={"Status": "Enabled"})
+        key = "blobs/retained-file"
+        receipt = "recovery-receipts/job/ack"
+        client.put_object(Bucket=archive, Key=key, Body=b"at the database cutoff")
+        point = client.head_object(Bucket=archive, Key=key)["LastModified"]
+        time.sleep(1.1)  # S3's LastModified timestamps have second resolution.
+        client.put_object(Bucket=archive, Key=key, Body=b"later")
+        client.put_object(Bucket=archive, Key=receipt, Body=b"later outside effect")
+        restore_s3(client, archive, restored, point, "")
+        for object_key, expected in [
+            (key, b"at the database cutoff"),
+            (receipt, b"later outside effect"),
+        ]:
+            if client.get_object(Bucket=restored, Key=object_key)["Body"].read() != expected:
+                raise RuntimeError(f"The recovered bytes at {object_key} differ.")
+    finally:
+        for bucket in (restored, archive):
+            versions = client.list_object_versions(Bucket=bucket).get("Versions", [])
+            for version in versions:
+                client.delete_object(
+                    Bucket=bucket, Key=version["Key"], VersionId=version["VersionId"]
+                )
+            # SeaweedFS can omit unversioned objects from list-object-versions.
+            for item in client.list_objects_v2(Bucket=bucket).get("Contents", []):
+                client.delete_object(Bucket=bucket, Key=item["Key"])
+            client.delete_bucket(Bucket=bucket)
+
+
 step = os.environ["IKI_DEV_RECOVERY_STEP"]
 if step == "stage":
     stage()
+elif step == "file-cutoff":
+    verify_file_cutoff()
 else:
     fixture = json.loads(os.environ["IKI_DEV_RECOVERY_FIXTURE"])
     {"release": release, "verify": verify, "resumed": resumed}[step](fixture)

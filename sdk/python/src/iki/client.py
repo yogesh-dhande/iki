@@ -101,6 +101,7 @@ if TYPE_CHECKING:
         NotebookTemplatePatch,
         NotebookTemplateRevision,
         NotebookTemplateSummary,
+        NotebookUsedByOut,
         NotificationOut,
         OriginOut,
         PreviewRowOut,
@@ -139,6 +140,7 @@ if TYPE_CHECKING:
         UsagePageOut,
         WalkItemOut,  # noqa: F401 - Walk's items, named in its base as a string
         WatchOut,
+        WorkerFleetOut,
         WorkItemOut,
     )
 
@@ -413,6 +415,17 @@ class Client:
     def backup_health(self) -> BackupHealthOut:
         """The deployment's latest backup observations and alerts, for organization admins."""
         return cast("BackupHealthOut", self.request("GET", "/backup-health"))
+
+    def worker_fleet(self) -> WorkerFleetOut:
+        """The cap and current count of approved self-hosted workers."""
+        return cast("WorkerFleetOut", self.request("GET", "/compute/worker-fleet"))
+
+    def set_worker_fleet_limit(self, max_self_hosted: int | None) -> WorkerFleetOut:
+        """Set the worker cap as an Organization Admin. None lifts it."""
+        return cast(
+            "WorkerFleetOut",
+            self.request("PUT", "/compute/worker-fleet", json={"max_self_hosted": max_self_hosted}),
+        )
 
     # --- Refs ------------------------------------------------------------------------
 
@@ -1141,6 +1154,15 @@ class Notebooks(_Part):
         return _pages(
             self._client,
             _path("/notebook-references/{record_id}/mentioned-in", record_id=record_id),
+            limit=limit,
+        )
+
+    def used_by(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[NotebookUsedByOut]:
+        """Find readable later entries that used the records this entry made, or records
+        made from them, with the records each used."""
+        return _pages(
+            self._client,
+            _path("/notebook-entries/{ref}/used-by", ref=ref),
             limit=limit,
         )
 

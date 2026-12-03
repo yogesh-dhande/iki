@@ -133,7 +133,7 @@ def run_script(ec2: FakeEc2, machines: Ec2Fleet, data_version: str = "2026-10") 
     launch = setup_launch()
     instance = live(ec2, launch)
     instance["State"] = {"Name": "running"}
-    worker = WorkerClient(register(ec2.token(instance)).json()["token"])
+    worker = WorkerClient(register(ec2.token(instance)).json()["id"])
     provisioner.tick(machines)  # its disks are recorded now
     given = worker.lease().json()
     done = worker.post(
@@ -216,7 +216,7 @@ def test_its_worker_leases_the_build_once_its_disks_are_known(world: World) -> N
     launch = setup_launch()
     instance = live(ec2, launch)
     instance["State"] = {"Name": "running"}
-    worker = WorkerClient(register(ec2.token(instance)).json()["token"])
+    worker = WorkerClient(register(ec2.token(instance)).json()["id"])
     # The provisioner hasn't seen which disk is af-db's yet: it couldn't snapshot it.
     assert worker.lease().status_code == 204
     provisioner.tick(machines)
@@ -420,7 +420,7 @@ def test_runs_machines_get_a_read_only_copy_of_the_newest_version(world: World) 
         }
     }
     assert launch.volumes == provenance
-    worker = WorkerClient(register(ec2.token(instance)).json()["token"])
+    worker = WorkerClient(register(ec2.token(instance)).json()["id"])
     given = worker.lease().json()
     assert given["volumes"] == provenance
     assert Job.objects.get(run_id=run["id"]).volumes == provenance
@@ -645,7 +645,7 @@ def test_a_failed_builds_directory_is_removed_and_a_failed_removal_tried_again(
     launch = setup_launch()
     instance = live(ec2, launch)
     instance["State"] = {"Name": "running"}
-    worker = WorkerClient(register(ec2.token(instance)).json()["token"])
+    worker = WorkerClient(register(ec2.token(instance)).json()["id"])
     provisioner.tick(machines)
     given = worker.lease().json()
     worker.post(
@@ -700,7 +700,7 @@ def copy_into_bucket(
     launch = setup_launch()
     instance = live(ec2, launch)
     instance["State"] = {"Name": "running"}
-    worker = WorkerClient(register(ec2.token(instance)).json()["token"])
+    worker = WorkerClient(register(ec2.token(instance)).json()["id"])
     provisioner.tick(machines)  # its disk is recorded now
     given = worker.lease().json()
     done = worker.post(

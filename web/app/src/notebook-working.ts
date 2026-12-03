@@ -1,0 +1,948 @@
+/**
+ * Working tables and named values in a notebook entry (ADR 0335, 62v): the bench arithmetic
+ * an entry records but that isn't data, such as a dilution series or a master mix. Named
+ * columns with units, rows kept by their own IDs, cells that hold a number or a record, a
+ * column calculated by a formula from its row and from values named in the entry, and an
+ * actual amount beside its planned one, with the difference.
+ *
+ * Iki calculates: the editor sends its tables to the server's preview, which runs the same
+ * arithmetic a signature checks, and copies what it calculated into the document. What's
+ * here checks only what a save would be refused for (names, the formula language, units of
+ * one kind), so a table is never sent as Iki wouldn't take it, and offers what a formula can
+ * name as it's typed.
+ */
+
+import type { Schemas } from "@ikisci/sdk";
+
+export type WorkingTable = Schemas["WorkingTable"];
+export type WorkingColumn = Schemas["WorkingColumn"];
+export type WorkingRow = Schemas["WorkingRow"];
+export type WorkingCell = WorkingRow["cells"][string];
+export type UnitKind = Schemas["WorkingUnitKindOut"];
+export type WorkingRecordPin = Schemas["NotebookRecordPin"];
+
+/** As many columns, rows and named values as Iki keeps in one table or block. */
+export const MAX_COLUMNS = 50;
+export const MAX_ROWS = 100;
+export const MAX_VALUES = 50;
+export const MAX_FORMULA = 240;
+
+/** A named value as the editor holds it: its name and number as typed. */
+export interface NamedValue {
+  key: string;
+  name: string;
+  value: string;
+  unit: string | null;
+}
+
+let counter = 0;
+function newKey(): string {
+  counter += 1;
+  return `value-${Date.now().toString(36)}-${String(counter)}`;
+}
+
+/** A row's ID: a UUID the row keeps however it moves, made here. */
+export function newRowId(): string {
+  return crypto.randomUUID();
+}
+
+// --- Names ---------------------------------------------------------------------------------
+
+const NAME = /^[A-Za-z_][A-Za-z_0-9]{0,63}$/;
+/** Python's keywords, which a formula can't name (Iki reads formulas as its expressions). */
+const KEYWORDS = new Set([
+  "False",
+  "None",
+  "True",
+  "and",
+  "as",
+  "assert",
+  "async",
+  "await",
+  "break",
+  "class",
+  "continue",
+  "def",
+  "del",
+  "elif",
+  "else",
+  "except",
+  "finally",
+  "for",
+  "from",
+  "global",
+  "if",
+  "import",
+  "in",
+  "is",
+  "lambda",
+  "nonlocal",
+  "not",
+  "or",
+  "pass",
+  "raise",
+  "return",
+  "try",
+  "while",
+  "with",
+  "yield",
+]);
+
+/** Why a name can't be a column's or a named value's in a formula, or null. */
+export function nameProblem(name: string): string | null {
+  if (!name) return "Give it a name.";
+  if (!NAME.test(name)) {
+    return name.length > 64
+      ? "Shorten the name to 64 characters."
+      : "Use letters, digits and underscores in the name, starting with a letter.";
+  }
+  if (KEYWORDS.has(name)) return `“${name}” is a word formulas keep: choose another name.`;
+  return null;
+}
+
+/** A name a formula can use, made from a label: “Final volume (µL)” → final_volume. */
+export function nameFrom(label: string, taken: ReadonlySet<string> = new Set()): string {
+  const words = label
+    .normalize("NFKD")
+    .replace(/[^\x20-\x7e]/g, "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  let base = words.join("_").slice(0, 56) || "column";
+  if (/^\d/.test(base)) base = `c_${base}`;
+  if (KEYWORDS.has(base)) base = `${base}_`;
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base}_${String(n)}`;
+  return name;
+}
+
+// --- Cells ---------------------------------------------------------------------------------
+
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/** A cell's number from what's typed: null for nothing, undefined for what isn't one. A
+ * comma for the decimal point, as many labs write it, reads as one. */
+export function numberOf(text: string): number | null | undefined {
+  const t = text.trim().replace(/−/g, "-");
+  if (!t) return null;
+  const plain = /^[+-]?\d+,\d+$/.test(t) ? t.replace(",", ".") : t.replace(/[\s_]/g, "");
+  if (!DECIMAL.test(plain)) return undefined;
+  const value = Number(plain);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+export function isRecord(cell: WorkingCell | undefined): cell is { record_id: string } {
+  return typeof cell === "object" && cell !== null;
+}
+
+/** A number as a working table shows it: up to 6 significant digits, as typed otherwise. */
+export function shownNumber(value: number): string {
+  if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value);
+  const short = Number(value.toPrecision(6));
+  return Math.abs(short) >= 1e-4 && Math.abs(short) < 1e15
+    ? String(short)
+    : short.toExponential().replace("e+", "e");
+}
+
+/** A difference, signed: +5, −0.2. */
+export function shownDifference(value: number): string {
+  const text = shownNumber(Math.abs(value));
+  return value > 0 ? `+${text}` : value < 0 ? `−${text}` : "0";
+}
+
+/** A cell as text, to copy or edit: a number as it's kept, a record as its name. */
+export function cellText(cell: WorkingCell | undefined, recordName?: (id: string) => string) {
+  if (cell == null) return "";
+  if (typeof cell === "number") return String(cell);
+  return recordName ? recordName(cell.record_id) : "";
+}
+
+// --- Columns ---------------------------------------------------------------------------------
+
+/** What a column holds: what's typed, a formula's result, or an actual amount beside the
+ * planned one in another column. */
+export type ColumnKind = "typed" | "formula" | "actual";
+
+export function columnKind(column: WorkingColumn): ColumnKind {
+  return column.formula ? "formula" : column.planned ? "actual" : "typed";
+}
+
+/** Whether a column's cells can hold a record: typed, with no unit. */
+export function takesRecords(column: WorkingColumn): boolean {
+  return columnKind(column) === "typed" && !column.unit;
+}
+
+/** A new table: a column for what's measured out and one for how much, and three rows. */
+export function newWorkingTable(): WorkingTable {
+  return {
+    columns: [
+      { name: "item", label: "Item" },
+      { name: "amount", label: "Amount" },
+    ],
+    rows: [0, 1, 2].map(() => ({ id: newRowId(), cells: {} })),
+  };
+}
+
+export function newValue(): NamedValue {
+  return { key: newKey(), name: "", value: "", unit: null };
+}
+
+export function valuesFrom(values: Schemas["WorkingValuesBlock"]["working_values"]): NamedValue[] {
+  return Object.entries(values).map(([name, v]) => ({
+    key: newKey(),
+    name,
+    value: v.value == null ? "" : String(v.value),
+    unit: v.unit ?? null,
+  }));
+}
+
+export function valuesOf(
+  values: readonly NamedValue[],
+): Schemas["WorkingValuesBlock"]["working_values"] {
+  return Object.fromEntries(
+    values
+      .filter((v) => v.name.trim())
+      .map((v) => [
+        v.name.trim(),
+        { value: numberOf(v.value) ?? null, ...(v.unit ? { unit: v.unit } : {}) },
+      ]),
+  );
+}
+
+/** The table without what Iki works out on each save: pins and differences. */
+export function withoutDerived(table: WorkingTable): WorkingTable {
+  return { ...table, rows: table.rows.map((r) => ({ id: r.id, cells: r.cells })) };
+}
+
+// --- Units ----------------------------------------------------------------------------------
+
+export interface UnitInfo {
+  symbol: string;
+  /** What it measures, such as Volume: units of a kind convert to each other. */
+  kind: string;
+}
+
+export function unitIndex(kinds: readonly UnitKind[] | undefined): ReadonlyMap<string, UnitInfo> {
+  const index = new Map<string, UnitInfo>();
+  for (const kind of kinds ?? []) {
+    for (const unit of kind.units) index.set(unit.code, { symbol: unit.symbol, kind: kind.label });
+  }
+  return index;
+}
+
+/** A unit as people write it, μL for uL; the code itself for one Iki doesn't list. */
+export function unitText(code: string | null | undefined, units: ReadonlyMap<string, UnitInfo>) {
+  if (!code) return "";
+  return units.get(code)?.symbol ?? code;
+}
+
+/** Whether two units convert to each other: false only when both are known and differ. */
+export function sameKind(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  units: ReadonlyMap<string, UnitInfo>,
+): boolean {
+  if (!a || !b) return !a && !b;
+  const x = units.get(a);
+  const y = units.get(b);
+  return !x || !y || x.kind === y.kind;
+}
+
+// --- Formulas -------------------------------------------------------------------------------
+
+/** The functions a formula can call. */
+export const FUNCTIONS: readonly { name: string; detail: string; min: number; max: number }[] = [
+  { name: "sum", detail: "Adds its values", min: 1, max: Infinity },
+  { name: "mean", detail: "The mean of its values", min: 1, max: Infinity },
+  { name: "sd", detail: "Sample standard deviation of two or more values", min: 2, max: Infinity },
+  { name: "round", detail: "Rounds half to even, to a number of places", min: 1, max: 2 },
+];
+const CALLS = new Map(FUNCTIONS.map((f) => [f.name, f]));
+
+type Token =
+  | { kind: "number"; text: string; at: number }
+  | { kind: "name"; text: string; at: number }
+  | { kind: "op"; text: string; at: number }
+  | { kind: "end"; text: ""; at: number };
+
+export type Formula =
+  | { kind: "number"; value: string }
+  | { kind: "name"; name: string }
+  | { kind: "field"; name: string; field: string }
+  | { kind: "unary"; op: "+" | "-"; of: Formula }
+  | { kind: "binary"; op: "+" | "-" | "*" | "/"; left: Formula; right: Formula }
+  | { kind: "call"; name: string; args: Formula[] };
+
+export class FormulaError extends Error {
+  constructor(
+    message: string,
+    /** Where in the formula, from 0. */
+    readonly at: number,
+  ) {
+    super(message);
+  }
+}
+
+const UNSUPPORTED = "Use numbers, names, record fields, + − × ÷, sum, mean, sd or round.";
+
+function tokens(text: string): Token[] {
+  const out: Token[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const c = text.charAt(i);
+    if (c === " " || c === "\t") {
+      i++;
+      continue;
+    }
+    const number = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(text.slice(i));
+    if (number) {
+      const after = text.charAt(i + number[0].length);
+      if (/[A-Za-z0-9_.]/.test(after)) throw new FormulaError("Use a decimal number.", i);
+      const exponent = /[eE]([+-]?\d+)$/.exec(number[0]);
+      if (exponent && Math.abs(Number(exponent[1])) > 308) {
+        throw new FormulaError("The number is too large.", i);
+      }
+      out.push({ kind: "number", text: number[0], at: i });
+      i += number[0].length;
+      continue;
+    }
+    const name = /^[A-Za-z_][A-Za-z_0-9]*/.exec(text.slice(i));
+    if (name) {
+      const word = name[0];
+      if (word === "True" || word === "False" || word === "None") {
+        throw new FormulaError("Use a decimal number.", i);
+      }
+      if (KEYWORDS.has(word)) throw new FormulaError(`“${word}” can’t be used in a formula.`, i);
+      if (word.length > 64) throw new FormulaError("A name is at most 64 characters.", i);
+      out.push({ kind: "name", text: word, at: i });
+      i += word.length;
+      continue;
+    }
+    if ("+-*/(),.".includes(c)) {
+      const two = text.slice(i, i + 2);
+      if (two === "**" || two === "//") throw new FormulaError(UNSUPPORTED, i);
+      out.push({ kind: "op", text: c, at: i });
+      i++;
+      continue;
+    }
+    throw new FormulaError(UNSUPPORTED, i);
+  }
+  out.push({ kind: "end", text: "", at: text.length });
+  return out;
+}
+
+/** A formula read as Iki reads it, or why it can't be. */
+export function parseFormula(text: string): Formula {
+  const trimmed = text.trim();
+  if (!trimmed) throw new FormulaError("Write a formula.", 0);
+  if (trimmed.length > MAX_FORMULA) {
+    throw new FormulaError("Shorten the formula to 240 characters.", MAX_FORMULA);
+  }
+  // eslint-disable-next-line no-control-regex -- what Iki refuses, named
+  const bad = /[^\x00-\x7f]|[\n\r#\\]/.exec(text);
+  if (bad) {
+    const c = bad[0];
+    throw new FormulaError(
+      c === "×" || c === "÷" || c === "−"
+        ? `Type ${c === "×" ? "*" : c === "÷" ? "/" : "-"} for ${c}.`
+        : "Use one line of plain arithmetic.",
+      bad.index,
+    );
+  }
+  const list = tokens(text);
+  const last: Token = { kind: "end", text: "", at: text.length };
+  let i = 0;
+  const peek = () => list[i] ?? last;
+  const next = () => list[i++] ?? last;
+  const is = (op: string) => peek().kind === "op" && peek().text === op;
+
+  const expression = (): Formula => {
+    let left = term();
+    while (is("+") || is("-")) {
+      const op = next().text as "+" | "-";
+      left = { kind: "binary", op, left, right: term() };
+    }
+    return left;
+  };
+  const term = (): Formula => {
+    let left = unary();
+    while (is("*") || is("/")) {
+      const op = next().text as "*" | "/";
+      left = { kind: "binary", op, left, right: unary() };
+    }
+    return left;
+  };
+  const unary = (): Formula => {
+    if (is("+") || is("-")) {
+      const op = next().text as "+" | "-";
+      return { kind: "unary", op, of: unary() };
+    }
+    return primary();
+  };
+  const primary = (): Formula => {
+    const token = next();
+    if (token.kind === "number") return { kind: "number", value: token.text };
+    if (token.kind === "op" && token.text === "(") {
+      const inner = expression();
+      const close = next();
+      if (close.kind !== "op" || close.text !== ")") {
+        throw new FormulaError("Close the bracket.", close.at);
+      }
+      return inner;
+    }
+    if (token.kind === "name") {
+      if (is("(")) {
+        const fn = CALLS.get(token.text);
+        if (!fn)
+          throw new FormulaError(`There’s no function “${token.text}”. ${UNSUPPORTED}`, token.at);
+        next();
+        const args: Formula[] = [];
+        if (!is(")")) {
+          args.push(expression());
+          while (is(",")) {
+            next();
+            args.push(expression());
+          }
+        }
+        const close = next();
+        if (close.kind !== "op" || close.text !== ")") {
+          throw new FormulaError(
+            close.kind === "end" ? "Close the bracket." : "Separate values with commas.",
+            close.at,
+          );
+        }
+        if (args.length < fn.min || args.length > fn.max) {
+          throw new FormulaError(
+            fn.name === "round"
+              ? "round takes a value, and the number of places if not 0."
+              : fn.name === "sd"
+                ? "sd takes two or more values."
+                : `${fn.name} takes one or more values.`,
+            token.at,
+          );
+        }
+        return { kind: "call", name: token.text, args };
+      }
+      if (is(".")) {
+        next();
+        const field = next();
+        if (field.kind !== "name") {
+          throw new FormulaError("Name the record’s field after the dot.", field.at);
+        }
+        if (is(".") || is("(")) throw new FormulaError(UNSUPPORTED, peek().at);
+        return { kind: "field", name: token.text, field: field.text };
+      }
+      return { kind: "name", name: token.text };
+    }
+    if (token.kind === "end") throw new FormulaError("The formula ends too soon.", token.at);
+    throw new FormulaError(
+      token.text === ")" ? "There’s a closing bracket without an opening one." : UNSUPPORTED,
+      token.at,
+    );
+  };
+
+  const formula = expression();
+  const end = peek();
+  if (end.kind !== "end") {
+    throw new FormulaError(
+      end.kind === "op" && end.text === ")"
+        ? "There’s a closing bracket without an opening one."
+        : end.kind === "op" && end.text === ","
+          ? "Commas separate a function’s values: sum(a, b)."
+          : "Join the values with + − * or /.",
+      end.at,
+    );
+  }
+  return formula;
+}
+
+/** What a formula names: row and entry names, and record fields. */
+export function namesIn(formula: Formula): { names: Set<string>; fields: [string, string][] } {
+  const names = new Set<string>();
+  const fields: [string, string][] = [];
+  const walk = (f: Formula) => {
+    switch (f.kind) {
+      case "name":
+        names.add(f.name);
+        return;
+      case "field":
+        fields.push([f.name, f.field]);
+        return;
+      case "unary":
+        walk(f.of);
+        return;
+      case "binary":
+        walk(f.left);
+        walk(f.right);
+        return;
+      case "call":
+        f.args.forEach(walk);
+        return;
+      case "number":
+        return;
+    }
+  };
+  walk(formula);
+  return { names, fields };
+}
+
+/** Why a formula can't be saved, or null. */
+export function formulaProblem(text: string): { message: string; at: number } | null {
+  try {
+    parseFormula(text);
+    return null;
+  } catch (error) {
+    if (error instanceof FormulaError) return { message: error.message, at: error.at };
+    throw error;
+  }
+}
+
+/** What a formula names that its table and entry don't have: said before Iki calculates. */
+export function unknownNames(
+  formula: string,
+  table: WorkingTable,
+  entryNames: ReadonlySet<string>,
+): string | null {
+  let parsed: Formula;
+  try {
+    parsed = parseFormula(formula);
+  } catch {
+    return null;
+  }
+  const columns = new Map(table.columns.map((c) => [c.name, c]));
+  const { names, fields } = namesIn(parsed);
+  for (const name of names) {
+    if (!columns.has(name) && !entryNames.has(name)) {
+      return `Nothing in the table or the entry is named ${name}.`;
+    }
+  }
+  for (const [name] of fields) {
+    const column = columns.get(name);
+    if (!column) return `No column is named ${name}.`;
+    if (!takesRecords(column)) return `${column.label} holds numbers, not records.`;
+  }
+  return null;
+}
+
+// --- Suggestions while typing a formula ------------------------------------------------------
+
+export interface Suggestion {
+  /** What it puts in the formula. */
+  insert: string;
+  label: string;
+  detail: string;
+  kind: "column" | "value" | "field" | "function";
+}
+
+/** The name being typed where the caret is: where it starts, and the record column it's a
+ * field of, after a dot. */
+export function typedName(
+  text: string,
+  caret: number,
+): { start: number; prefix: string; of: string | null } | null {
+  const before = text.slice(0, caret);
+  const match = /(?:([A-Za-z_][A-Za-z_0-9]*)\.)?([A-Za-z_][A-Za-z_0-9]*)?$/.exec(before);
+  if (!match || (!match[1] && !match[2])) return null;
+  const prefix = match[2] ?? "";
+  const start = caret - prefix.length;
+  // A number's digits aren't a name: 1e5, 2.5.
+  if (/[0-9.]$/.test(text.slice(0, start - (match[1] ? match[1].length + 1 : 0)))) {
+    if (!match[1]) return null;
+  }
+  return { start, prefix, of: match[1] ?? null };
+}
+
+export interface SuggestContext {
+  table: WorkingTable;
+  /** The column whose formula it is, which can't name itself. */
+  self: string | null;
+  values: readonly { name: string; unit: string | null }[];
+  /** A record column's numeric fields, from the types of the records in it. */
+  fields: (column: string) => readonly { name: string; label: string; unit: string }[];
+  units: ReadonlyMap<string, UnitInfo>;
+}
+
+/** What could be typed where the caret is, best first, and what it replaces. */
+export function suggest(
+  text: string,
+  caret: number,
+  context: SuggestContext,
+): { start: number; end: number; items: Suggestion[] } | null {
+  const typed = typedName(text, caret);
+  if (!typed) return null;
+  const lower = typed.prefix.toLowerCase();
+  const fits = (name: string, label = "") =>
+    name.toLowerCase().startsWith(lower) || (lower && label.toLowerCase().includes(lower));
+  const rest = /^[A-Za-z_0-9]*/.exec(text.slice(caret))?.[0] ?? "";
+  const end = caret + rest.length;
+  if (typed.of) {
+    const items = context
+      .fields(typed.of)
+      .filter((f) => fits(f.name, f.label))
+      .map((f): Suggestion => ({
+        insert: f.name,
+        label: f.name,
+        detail: `${f.label}${f.unit ? ` (${unitText(f.unit, context.units)})` : ""}`,
+        kind: "field",
+      }));
+    return items.length ? { start: typed.start, end, items } : null;
+  }
+  if (!typed.prefix) return null;
+  const columns = context.table.columns
+    .filter((c) => c.name !== context.self && fits(c.name, c.label))
+    .map((c): Suggestion => ({
+      insert: c.name,
+      label: c.name,
+      detail: `Column: ${c.label}${c.unit ? ` (${unitText(c.unit, context.units)})` : ""}`,
+      kind: "column",
+    }));
+  const values = context.values
+    .filter((v) => v.name && fits(v.name))
+    .map((v): Suggestion => ({
+      insert: v.name,
+      label: v.name,
+      detail: `Named value${v.unit ? ` (${unitText(v.unit, context.units)})` : ""}`,
+      kind: "value",
+    }));
+  const functions = FUNCTIONS.filter((f) => f.name.startsWith(lower)).map((f): Suggestion => ({
+    insert: `${f.name}(`,
+    label: `${f.name}( )`,
+    detail: f.detail,
+    kind: "function",
+  }));
+  // Names that start as typed before those found by their label: "reac" offers reactions
+  // before per_rxn, labelled Per reaction.
+  const items = [...columns, ...values, ...functions]
+    .filter((s) => s.insert !== typed.prefix)
+    .sort(
+      (a, b) =>
+        Number(!a.insert.toLowerCase().startsWith(lower)) -
+        Number(!b.insert.toLowerCase().startsWith(lower)),
+    );
+  return items.length ? { start: typed.start, end, items: items.slice(0, 12) } : null;
+}
+
+// --- Checking a block before it's saved -------------------------------------------------------
+
+/** The working blocks of a document, as the editor holds them. */
+export type WorkingBlock =
+  | {
+      key: string;
+      kind: "working_table";
+      working_table: WorkingTable;
+      typed?: Record<string, string>;
+    }
+  | { key: string; kind: "working_values"; values: NamedValue[] };
+
+/** The names an entry's named values give, each with the blocks that name it. */
+function namedIn(blocks: readonly { kind: string }[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const block of blocks as readonly WorkingBlock[]) {
+    if (block.kind !== "working_values") continue;
+    for (const v of block.values) {
+      const name = v.name.trim();
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** The named values an entry has, with their units. */
+export function entryValues(
+  blocks: readonly { kind: string }[],
+): { name: string; unit: string | null }[] {
+  return (blocks as readonly WorkingBlock[]).flatMap((b) =>
+    b.kind === "working_values"
+      ? b.values.filter((v) => v.name.trim()).map((v) => ({ name: v.name.trim(), unit: v.unit }))
+      : [],
+  );
+}
+
+/** Why a named values block can't be saved, or null. */
+export function valuesProblem(values: readonly NamedValue[], names: ReadonlyMap<string, number>) {
+  if (values.filter((v) => v.name.trim()).length > MAX_VALUES) {
+    return `A block holds at most ${String(MAX_VALUES)} named values.`;
+  }
+  for (const [i, v] of values.entries()) {
+    const name = v.name.trim();
+    const which = name ? `“${name}”` : `value ${String(i + 1)}`;
+    if (!name) {
+      if (v.value.trim()) return `Name value ${String(i + 1)}.`;
+      continue;
+    }
+    const problem = nameProblem(name);
+    if (problem) return `${which}: ${problem}`;
+    if ((names.get(name) ?? 0) > 1) return `Another named value in the entry is ${which}.`;
+    if (numberOf(v.value) === undefined) return `Enter a number for ${which}.`;
+  }
+  return null;
+}
+
+/** Why a table can't be saved, or null. */
+export function tableProblem(
+  table: WorkingTable,
+  typed: Readonly<Record<string, string>> | undefined,
+  names: ReadonlyMap<string, number>,
+  units: ReadonlyMap<string, UnitInfo> = new Map(),
+): string | null {
+  const { columns, rows } = table;
+  if (!columns.length) return "Keep at least one column.";
+  if (columns.length > MAX_COLUMNS) return `A table has at most ${String(MAX_COLUMNS)} columns.`;
+  if (rows.length > MAX_ROWS) return `A table has at most ${String(MAX_ROWS)} rows.`;
+  const seen = new Set<string>();
+  for (const column of columns) {
+    const label = column.label.trim();
+    if (!label) return "Give each column a label.";
+    if (label.length > 200) return "Shorten the column’s label to 200 characters.";
+    const problem = nameProblem(column.name);
+    if (problem) return `${label}: ${problem}`;
+    if (seen.has(column.name)) return `Two columns are named ${column.name}.`;
+    seen.add(column.name);
+    if (names.has(column.name)) return `${label}: a named value is ${column.name} too.`;
+    if ((column.unit ?? "").length > 80) return `${label}: the unit is too long.`;
+    if (column.formula) {
+      const wrong = formulaProblem(column.formula);
+      if (wrong) return `${label}’s formula: ${wrong.message}`;
+    }
+  }
+  for (const column of columns) {
+    if (!column.planned) continue;
+    const planned = columns.find((c) => c.name === column.planned);
+    if (!planned || planned.name === column.name) {
+      return `${column.label}: choose the column with its planned amount.`;
+    }
+    if (!sameKind(column.unit, planned.unit, units)) {
+      return `${column.label} and ${planned.label} need units of one kind to compare.`;
+    }
+  }
+  const byName = new Map(columns.map((c) => [c.name, c]));
+  for (const [r, row] of rows.entries()) {
+    for (const [name, cell] of Object.entries(row.cells)) {
+      const column = byName.get(name);
+      if (column && isRecord(cell) && !takesRecords(column)) {
+        return `${column.label}, row ${String(r + 1)}: enter a number, not a record.`;
+      }
+    }
+  }
+  for (const [key, text] of Object.entries(typed ?? {})) {
+    const [rowId, name] = key.split(":");
+    const r = rows.findIndex((row) => row.id === rowId);
+    const column = byName.get(name ?? "");
+    if (r < 0 || !column || !text.trim()) continue;
+    return `Enter a number in ${column.label}, row ${String(r + 1)}: “${text.trim()}” isn’t one.`;
+  }
+  return null;
+}
+
+/** Each working block that can't be saved as it is, by its key, and why: what Iki would
+ * refuse in it alone, or beside the entry's other blocks (two values of one name). */
+export function workingProblems(
+  blocks: readonly { key: string; kind: string }[],
+  units: ReadonlyMap<string, UnitInfo> = new Map(),
+): Map<string, string> {
+  const names = namedIn(blocks);
+  const out = new Map<string, string>();
+  for (const block of blocks) {
+    const working = block as WorkingBlock;
+    const problem =
+      block.kind === "working_values" && working.kind === "working_values"
+        ? valuesProblem(working.values, names)
+        : block.kind === "working_table" && working.kind === "working_table"
+          ? tableProblem(working.working_table, working.typed, names, units)
+          : null;
+    if (problem) out.set(block.key, problem);
+  }
+  return out;
+}
+
+// --- Calculating on the server -----------------------------------------------------------------
+
+export type PreviewBlock = Schemas["NotebookWorkingPreview"]["blocks"][number];
+
+/** What the preview is sent: each working block that can be, in the document's order, and
+ * the key of each. A block with a problem stays out: its problem is said where it is. */
+export function previewOf(
+  blocks: readonly { key: string; kind: string }[],
+  problems: ReadonlyMap<string, string>,
+): { blocks: PreviewBlock[]; keys: string[] } {
+  const sent: PreviewBlock[] = [];
+  const keys: string[] = [];
+  for (const each of blocks) {
+    if (problems.has(each.key) || !each.kind.startsWith("working_")) continue;
+    const block = each as WorkingBlock;
+    if (block.kind === "working_values") {
+      sent.push({ kind: "working_values", working_values: valuesOf(block.values) });
+      keys.push(block.key);
+    } else {
+      const table = withoutDerived(block.working_table);
+      const formulas = new Set(table.columns.filter((c) => c.formula).map((c) => c.name));
+      sent.push({
+        kind: "working_table",
+        working_table: {
+          ...table,
+          // A calculated cell is what Iki says it is: what it said before isn't sent.
+          rows: table.rows.map((r) => ({ id: r.id, cells: omit(r.cells, formulas) })),
+        },
+      });
+      keys.push(block.key);
+    }
+  }
+  return { blocks: sent, keys };
+}
+
+/** Problems the preview found, by block key: each cell's, by `rowId:column`, each row's,
+ * the columns', and each named value's. */
+export interface WorkingErrors {
+  block: string[];
+  columns: string[];
+  cells: Map<string, string[]>;
+  values: Map<string, string[]>;
+}
+
+export function noErrors(): WorkingErrors {
+  return { block: [], columns: [], cells: new Map(), values: new Map() };
+}
+
+/** Where a problem's pointer says it is: `#/blocks/3/working_table/rows/<id>/total` from
+ * the preview, `#/values/body/3/…` from a checkpoint. */
+export function errorsByBlock(
+  errors: readonly { pointer?: string | null; detail: string }[],
+  keyAt: (index: number) => string | undefined,
+): Map<string, WorkingErrors> {
+  const out = new Map<string, WorkingErrors>();
+  for (const error of errors) {
+    const match = /\/(?:blocks|body)\/(\d+)(?:\/(.*))?$/.exec(error.pointer ?? "");
+    if (!match) continue;
+    const key = keyAt(Number(match[1]));
+    if (!key) continue;
+    const found = out.get(key) ?? noErrors();
+    out.set(key, found);
+    const rest = (match[2] ?? "").split("/");
+    if (rest[0] === "working_table" && rest[1] === "rows" && rest[2]) {
+      const where = rest[3] ? `${rest[2]}:${rest[3]}` : `${rest[2]}:`;
+      found.cells.set(where, [...(found.cells.get(where) ?? []), error.detail]);
+    } else if (rest[0] === "working_table" && rest[1] === "columns") {
+      found.columns.push(error.detail);
+    } else if (rest[0] === "working_values" && rest[1]) {
+      found.values.set(rest[1], [...(found.values.get(rest[1]) ?? []), error.detail]);
+    } else {
+      found.block.push(error.detail);
+    }
+  }
+  return out;
+}
+
+/** The table with what Iki calculated put in: each formula's cells and each difference, for
+ * the rows it calculated. Rows it didn't keep what they had, with calculated cells cleared
+ * when `clear` names them. */
+export function withCalculated(
+  table: WorkingTable,
+  calculated: WorkingTable | undefined,
+  clear: ReadonlySet<string> = new Set(),
+): WorkingTable {
+  const formulas = table.columns.filter((c) => c.formula).map((c) => c.name);
+  const answers = new Map((calculated?.rows ?? []).map((r) => [r.id, r]));
+  return {
+    ...table,
+    rows: table.rows.map((row) => {
+      const answer = answers.get(row.id);
+      if (!answer) {
+        if (!clear.has(row.id)) return row;
+        return rowOf(row.id, omit(row.cells, formulas), { pins: row.pins });
+      }
+      const cells = omit(row.cells, formulas);
+      for (const name of formulas) {
+        const value = answer.cells[name];
+        if (typeof value === "number") cells[name] = value;
+      }
+      return rowOf(row.id, cells, { pins: row.pins, differences: answer.differences });
+    }),
+  };
+}
+
+/** Whether two tables hold the same, calculated cells and differences included. */
+export function sameTable(a: WorkingTable, b: WorkingTable): boolean {
+  return JSON.stringify(withoutPins(a)) === JSON.stringify(withoutPins(b));
+}
+
+/** The table without the record revisions a signature pinned. */
+export function withoutPins(table: WorkingTable): WorkingTable {
+  return {
+    ...table,
+    rows: table.rows.map((r) => rowOf(r.id, r.cells, { differences: r.differences })),
+  };
+}
+
+/** A row, with what Iki worked out for it where there's any. */
+export function rowOf(
+  id: string,
+  cells: WorkingRow["cells"],
+  worked: { pins?: WorkingRow["pins"]; differences?: WorkingRow["differences"] } = {},
+): WorkingRow {
+  return {
+    id,
+    cells,
+    ...(worked.differences && Object.keys(worked.differences).length
+      ? { differences: worked.differences }
+      : {}),
+    ...(worked.pins && Object.keys(worked.pins).length ? { pins: worked.pins } : {}),
+  };
+}
+
+/** A copy without the keys named. */
+export function omit<T>(
+  record: Readonly<Record<string, T>>,
+  keys: Iterable<string>,
+): Record<string, T> {
+  const gone = new Set(keys);
+  return Object.fromEntries(Object.entries(record).filter(([k]) => !gone.has(k)));
+}
+
+// --- Copy and paste ----------------------------------------------------------------------------
+
+/** Cells as a spreadsheet copies them: tab between columns, a line per row, and a value with
+ * a tab, a line break or a quote in quotes. */
+export function toTsv(grid: readonly (readonly string[])[]): string {
+  const cell = (v: string) => (/[\t\n\r"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return grid.map((row) => row.map(cell).join("\t")).join("\n");
+}
+
+/** What a spreadsheet copied, as rows of cells: quoted values may hold tabs and lines. */
+export function fromTsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const t = text.replace(/\r\n?/g, "\n");
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charAt(i);
+    if (quoted) {
+      if (c === '"' && t.charAt(i + 1) === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') {
+        quoted = false;
+      } else {
+        cell += c;
+      }
+    } else if (c === '"' && cell === "") {
+      quoted = true;
+    } else if (c === "\t") {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += c;
+    }
+  }
+  if (cell !== "" || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}

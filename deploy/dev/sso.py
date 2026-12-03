@@ -8075,11 +8075,18 @@ def instrument_collection(
             "--",
             "sh",
             "-c",
-            'exec iki-collector register "$IKI_URL" "$1"',
+            "umask 077; token=$(mktemp); trap 'rm -f \"$token\"' EXIT; "
+            'cat > "$token"; iki-collector register "$IKI_URL" "$1" --token-file "$token"',
             "sh",
             label,
             stdin=registration["token"],
         )
+        approved = api_call(
+            bob, "POST", f"/compute/registration-tokens/{registration_id}/approve-workers"
+        )
+        approved.raise_for_status()
+        if approved.json()["approved"] != 1:
+            fail("the Compute Admin did not approve the pending collector")
         kubectl(
             "exec",
             label,

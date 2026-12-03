@@ -11,6 +11,8 @@
       "operator": "Equal"
       "value": "runs"
 "backupHealth":
+  "recoveryCopy": null
+  "recoveryWindowDays": 0
   "provider": "aws"
   "database": "iki-test"
   "region": "eu-west-1"

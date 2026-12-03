@@ -400,3 +400,20 @@ run "refuses_a_file_recovery_window_shorter_than_the_database_window" {
   }
   expect_failures = [var.files_soft_delete_days]
 }
+
+run "refuses_shorter_vault_window" {
+  command = plan
+  variables {
+    region = "europe-west1"
+    recovery_copies = {
+      project_id   = "iki-recovery-test"
+      files_bucket = "iki-test-recovery-iki-recovery-test"
+      file_reader  = "serviceAccount:iki-test-recovery-copy@iki-recovery-test.iam.gserviceaccount.com"
+      database_key = "projects/iki-recovery-test/locations/europe-west1/keyRings/iki-test-recovery/cryptoKeys/database"
+      vault        = "projects/iki-recovery-test/locations/europe-west1/backupVaults/iki-test-recovery"
+      plan         = "projects/iki-recovery-test/locations/europe-west1/backupPlans/iki-test-recovery"
+      window_days  = 34
+    }
+  }
+  expect_failures = [var.recovery_copies]
+}

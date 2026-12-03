@@ -9895,9 +9895,301 @@ a.nb-mention:focus-visible {
   font-size: var(--text-sm);
 }
 
+/* A file block's file: a line for its name and one for its facts and actions, there from
+   the start so nothing under it moves as they load, then what came of it. */
+.nb-file-block {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.nb-file-block .nb-file-line {
+  min-height: calc(24rem / 13);
+}
+
+/* As tall as the buttons that arrive in them. */
+.nb-file-meta,
+.nb-file-uses {
+  min-height: var(--control-height);
+}
+
+.nb-file-meta,
+.nb-file-uses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.6rem;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.nb-file-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.nb-file-sum code {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.nb-file-summary {
+  color: var(--muted);
+}
+
+.nb-file-details .value-list {
+  margin: 0.25rem 0;
+}
+
+.nb-file-versions .row {
+  align-items: flex-start;
+}
+
+.nb-file-versions p {
+  margin: 0.15rem 0 0;
+  font-size: var(--text-sm);
+}
+
+/* Files held over the document, before they're dropped. */
+.nb-doc-dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+
+/* A working table: a grid, its formula bar above it, and what Iki calculated. */
+.nb-working {
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+/* Its actions go to a second line before they widen a phone's page. */
+.nb-working .nb-result-actions {
+  flex-wrap: wrap;
+}
+
+.nb-working-read {
+  padding: 0;
+  border: 0;
+}
+
+.nb-formula-bar {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) 1.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.nb-formula-where {
+  overflow: hidden;
+  max-width: 14rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nb-formula-fx {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  font-style: italic;
+  text-align: center;
+}
+
+.nb-formula-input {
+  position: relative;
+  min-width: 0;
+}
+
+.nb-formula-text {
+  width: 100%;
+  min-height: var(--control-height);
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+}
+
+.nb-formula-list {
+  max-width: min(28rem, 100%);
+}
+
+.nb-formula-list [role="option"] {
+  min-height: calc(24rem / 13);
+}
+
+/* Room for what's wrong with the formula, kept so the grid doesn't move as it's said. */
+.nb-formula-note {
+  min-height: 1.25rem;
+  margin: 0.15rem 0 0;
+  color: var(--error);
+  font-size: var(--text-xs);
+}
+
+.nb-working-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.nb-working-grid td.nb-working-cell {
+  position: relative;
+  min-width: 6rem;
+  min-height: 1.75rem;
+  cursor: cell;
+  font-variant-numeric: tabular-nums;
+}
+
+.nb-working-grid td.nb-working-cell:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.nb-working-grid td.nb-working-selected {
+  background: var(--accent-soft);
+}
+
+.nb-working-calculated {
+  background: var(--surface-2);
+}
+
+.nb-working-edit {
+  position: relative;
+}
+
+.nb-working-head {
+  min-width: 7rem;
+}
+
+.nb-working-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 0.25rem;
+}
+
+.nb-working-heading .nb-working-menu {
+  grid-row: 1 / span 3;
+  grid-column: 2;
+  min-width: calc(24rem / 13);
+  min-height: calc(24rem / 13);
+}
+
+.nb-working-name {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.nb-working-kind {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.nb-working-unit {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.nb-working-row {
+  min-width: calc(24rem / 13);
+  min-height: calc(24rem / 13);
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nb-working-record {
+  font-weight: 600;
+}
+
+.nb-working-pin {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.nb-working-held {
+  color: var(--error);
+}
+
+.nb-working-delta {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+/* Text a keyboard copy, cut or paste goes through: out of sight, but where focus can go. */
+.nb-working-clip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+}
+
+.nb-working-pinned {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.nb-working-refused {
+  margin-top: 0.5rem;
+}
+
+.nb-working-values-read {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.15rem 1rem;
+  margin: 0;
+}
+
+.nb-working-values-read > div {
+  display: contents;
+}
+
+.nb-working-values-read dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.nb-working-name-input {
+  font-family: var(--mono);
+}
+
+/* What a later entry used of what this one made. */
+.rail-link-note {
+  display: block;
+  font-size: var(--text-sm);
+}
+
 @media (max-width: 48rem) {
   .nb-difference {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nb-formula-bar {
+    grid-template-columns: minmax(0, 1fr) 1.5rem;
+  }
+
+  .nb-formula-bar .nb-formula-input {
+    grid-column: 1 / -1;
+  }
+
+  .nb-file-actions {
+    margin-left: 0;
   }
 
   .nb-result-actions {

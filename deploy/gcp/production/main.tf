@@ -99,9 +99,10 @@ module "database" {
   region                = var.region
   network_id            = module.network.network_id
   allocated_ip_range    = module.network.managed_services_range_name
-  kms_key               = module.kms.keys["database"]
+  kms_key               = var.recovery_copies == null ? module.kms.keys["database"] : var.recovery_copies.database_key
   tier                  = var.database_tier
   backup_retention_days = var.database_backup_retention_days
+  vaulted_backups       = var.vaulted_backups
   backup_location       = var.dr_region
   dr_region             = var.database_replica ? var.dr_region : null
   dr_kms_key            = module.kms.keys["database-dr"]

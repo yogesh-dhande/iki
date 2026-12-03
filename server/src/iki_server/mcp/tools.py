@@ -792,6 +792,20 @@ def build() -> MCPServer:
         runs = await call("GET", f"{where}/runs", query={"limit": limit, "cursor": runs_cursor})
         return answer({"file": file, "samples": samples, "records": records, "runs": runs})
 
+    @server.tool(annotations=READ, title="Read the worker fleet limit")
+    async def get_worker_fleet() -> CallToolResult:
+        """Read the limit and the current count of approved self-hosted workers."""
+        return answer(await call("GET", "/compute/worker-fleet"))
+
+    @server.tool(annotations=CHANGE, title="Set the worker fleet limit")
+    async def set_worker_fleet_limit(
+        max_self_hosted: Annotated[int, Field(ge=0, le=2**31 - 1)] | None,
+    ) -> CallToolResult:
+        """As Organization Admin, set the cap for new approvals. Null lifts the cap."""
+        return answer(
+            await call("PUT", "/compute/worker-fleet", body={"max_self_hosted": max_self_hosted})
+        )
+
     @server.tool(annotations=READ, title="List instrument collection rules")
     async def list_collection_rules(
         project: UUID,
@@ -1526,12 +1540,27 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="Find later entries that used an entry's records")
+    async def list_notebook_used_by(
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List the readable notebook entries that used records this entry's result tables
+        or file blocks made, or records made from them, with the records each used."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/used-by", ref=ref),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
     @server.tool(annotations=READ, title="Calculate notebook working tables")
     async def preview_notebook_working_tables(
         ref: Ref, document: NotebookWorkingPreview
     ) -> CallToolResult:
         """Calculate working table cells and differences without saving. Send the tables
-        and named values from this entry together. Save the returned cells before checkpointing."""
+        and named values from this entry together. Problems say which cells couldn't be
+        calculated and why. Save the returned cells before checkpointing."""
         return answer(
             await call(
                 "POST",
@@ -1592,6 +1621,24 @@ def build() -> MCPServer:
                     "limit": limit,
                     "cursor": cursor,
                 },
+            )
+        )
+
+    @server.tool(annotations=READ, title="List the files a notebook file block has held")
+    async def list_notebook_file_versions(
+        ref: Ref, block_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """Newest first: the block's file in the saved draft, then each it replaced, with the
+        draft edit and first numbered revision that kept it."""
+        return answer(
+            await call(
+                "GET",
+                path(
+                    "/notebook-entries/{ref}/file-blocks/{block_id}/versions",
+                    ref=ref,
+                    block_id=str(block_id),
+                ),
+                query={"limit": limit, "cursor": cursor},
             )
         )
 

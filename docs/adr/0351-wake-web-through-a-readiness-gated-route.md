@@ -1,4 +1,4 @@
-# 0348. Wake web through a readiness-gated route
+# 0351. Wake web through a readiness-gated route
 
 - Status: Proposed
 - Date: 2026-12-03

@@ -164,6 +164,8 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "list_lab_list_options",
         "find_files",
         "get_file",
+        "get_worker_fleet",
+        "set_worker_fleet_limit",
         "list_collection_rules",
         "get_collection_rule",
         "create_collection_rule",
@@ -206,10 +208,12 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "save_notebook_draft",
         "get_notebook_references",
         "list_notebook_mentions",
+        "list_notebook_used_by",
         "preview_notebook_working_tables",
         "attach_notebook_file",
         "list_file_actions",
         "list_notebook_file_records",
+        "list_notebook_file_versions",
         "list_notebook_file_sources",
         "list_notebook_template_starters",
         "get_notebook_result_columns",
@@ -340,6 +344,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "run_workflow",
         "cancel_workflow_run",
         "rerun_workflow_run",
+        "set_worker_fleet_limit",
         "create_collection_rule",
         "update_collection_rule",
         "link_collected_file",
@@ -415,6 +420,16 @@ async def test_a_token_for_the_mcp_server_works_its_tools(world: World) -> None:
 
 
 # --- Reading ------------------------------------------------------------------------------------
+
+
+async def test_the_worker_fleet_limit_is_an_operator_setting(world: World) -> None:
+    operator = await token_for(world, "org_admin", scope="read admin")
+    compute = await token_for(world, "compute_admin", scope="read admin")
+    assert data(await tool(compute, "get_worker_fleet"))["max_self_hosted"] is None
+    assert (await tool(compute, "set_worker_fleet_limit", max_self_hosted=2))["isError"]
+    changed = data(await tool(operator, "set_worker_fleet_limit", max_self_hosted=2))
+    assert changed["max_self_hosted"] == 2
+    assert data(await tool(compute, "get_worker_fleet")) == changed
 
 
 async def test_team_tools_preview_and_apply_as_the_signed_in_person(world: World) -> None:
@@ -633,6 +648,16 @@ async def test_notebook_working_and_file_tools_share_the_draft_contract(world: W
         )
     )
     assert sources["items"] == []
+    held = data(
+        await tool(
+            token,
+            "list_notebook_file_versions",
+            ref=ref,
+            block_id=attached["body"][0]["block_id"],
+        )
+    )
+    assert [version["file_id"] for version in held["items"]] == [attached["body"][0]["file"]]
+    assert data(await tool(token, "list_notebook_used_by", ref=ref))["items"] == []
 
 
 async def test_notebook_protocol_tools_use_the_published_method_and_pinned_step(

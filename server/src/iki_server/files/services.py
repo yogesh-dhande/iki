@@ -24,8 +24,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any, NamedTuple
+from uuid import uuid4
 
 import structlog
+from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
 from django.db.models import QuerySet
@@ -689,10 +691,11 @@ def registration_location(uri: str) -> tuple[str, str]:
     return bucket_name, key
 
 
-def registration_object(uri: str, version: str) -> dict[str, Any]:
+def registration_object(uri: str, version: str, *, for_copy: bool = False) -> dict[str, Any]:
     """Resolve an approved object to an immutable version and its storage metadata."""
     bucket_name, key = registration_location(uri)
-    if not storage.versioned(bucket_name):
+    versioned = storage.versioned(bucket_name)
+    if not versioned and not for_copy:
         raise Refused(
             f"Bucket {bucket_name} doesn't keep versions, so this file could change after "
             "it's registered. Turn on versioning for the bucket, or upload the file instead.",
@@ -703,7 +706,7 @@ def registration_object(uri: str, version: str) -> dict[str, Any]:
         what = f"version {version} of {uri}" if version else uri
         raise Refused(f"There's no object at {what}.", field="version" if version else "uri")
     pinned = found["version"]
-    if pinned in ("", "null"):
+    if pinned in ("", "null") and not for_copy:
         raise Refused(
             "This object was stored before the bucket kept versions, so it could still be "
             "overwritten. Copy it onto itself to give it a version, then register it.",
@@ -713,7 +716,27 @@ def registration_object(uri: str, version: str) -> dict[str, Any]:
         raise Refused(
             "The object store returned a different version from the one requested.", field="version"
         )
+    if for_copy and pinned in ("", "null") and not found.get("etag"):
+        raise Refused(
+            "The object store didn't return a version or ETag for this copy.", field="uri"
+        )
     return found
+
+
+def _registration_recovery(uri: str, version: str, *, for_copy: bool) -> tuple[str, str]:
+    if for_copy:
+        return "copied", ""
+    days = settings.IKI_RECOVERY_WINDOW_DAYS
+    if days == 0:
+        return "", ""
+    bucket_name, key = storage.split_uri(uri)
+    until = storage.locked_until(bucket_name, key, version)
+    if until is not None and until >= timezone.now() + timedelta(days=days):
+        return "locked", ""
+    warning = f"The object version has no verified lock covering the next {days} days."
+    if settings.IKI_FILES_REGISTRATION_POLICY == "refuse":
+        raise Refused(warning + " Upload a copy into Iki instead.", field="uri")
+    return "warned", warning
 
 
 def register(
@@ -734,8 +757,10 @@ def register(
     """
     uri = uri.strip()
     acquired_at = clean_acquired(acquired_at)
-    found = registration_object(uri, version.strip())
+    for_copy = settings.IKI_FILES_REGISTRATION_POLICY == "copy"
+    found = registration_object(uri, version.strip(), for_copy=for_copy)
     pinned = found["version"]
+    recovery, warning = _registration_recovery(uri, pinned, for_copy=for_copy)
     if expected_size is not None and expected_size != found["size"]:
         raise Refused("The pinned object has a different size from the instrument file.")
     _, key = storage.split_uri(uri)
@@ -757,13 +782,20 @@ def register(
             acquired_at=acquired_at,
             storage_uri=uri,
             object_version=pinned,
+            source_etag=found.get("etag", "") if for_copy else "",
+            recovery=recovery,
+            recovery_warning=warning,
             expected_sha256=expected_sha256,
             size=found["size"],
             expires_at=timezone.now() + REGISTRATION_LIFETIME,
         )
-        blob = Blob.objects.filter(
-            registered_external=True, storage_uri=uri, object_version=pinned
-        ).first()
+        blob = (
+            None
+            if for_copy
+            else Blob.objects.filter(
+                registered_external=True, storage_uri=uri, object_version=pinned
+            ).first()
+        )
         if blob is not None:
             if expected_sha256 and blob.sha256 != expected_sha256:
                 raise Refused("The pinned object has a different SHA-256 from the instrument file.")
@@ -794,34 +826,25 @@ def check_registration(registration_id: str) -> str:
         "object_version": registration.object_version,
     }
     if registration.state == RegistrationState.CHECKING:
-        bucket_name, key = storage.split_uri(registration.storage_uri)
-        sha256, size = storage.digest_object(bucket_name, key, registration.object_version)
-        reason = ""
-        if registration.expected_sha256 and sha256 != registration.expected_sha256:
-            reason = "The pinned object has a different SHA-256 from the instrument file."
-        elif size != registration.size:
-            reason = "The object's size changed while Iki read it, so it wasn't registered."
-        else:
-            try:
-                registration.media_type = _registration_media_type(registration)
-            except Refused as error:
-                reason = str(error)
+        try:
+            blob = _verify_registration(registration, identity)
+        except Refused as error:
+            with transaction.atomic():
+                locked = Registration.objects.select_for_update().get(pk=registration.pk)
+                if locked.state == RegistrationState.CHECKING:
+                    locked.error = str(error)
+                    _end_registration(locked, RegistrationState.FAILED)
+            return "mismatch"
         with transaction.atomic():
             locked = Registration.objects.select_for_update().get(pk=registration.pk)
             if locked.state != RegistrationState.CHECKING:
                 return str(locked.state)
-            if reason:
-                locked.error = reason
-                _end_registration(locked, RegistrationState.FAILED)
-                return "mismatch"
-            blob, _ = Blob.objects.get_or_create(
-                registered_external=True, **identity, defaults={"sha256": sha256, "size": size}
-            )
+            locked.checked_blob = blob
             locked.media_type = registration.media_type
             locked.state = RegistrationState.SCANNING
-            locked.save(update_fields=["state", "media_type"])
+            locked.save(update_fields=["state", "media_type", "checked_blob"])
     else:
-        blob = Blob.objects.get(registered_external=True, **identity)
+        blob = registration.checked_blob or Blob.objects.get(registered_external=True, **identity)
     status = scan_source(blob)
     facts = _file_facts(registration, blob, status)
     with transaction.atomic():
@@ -830,6 +853,55 @@ def check_registration(registration_id: str) -> str:
             return str(locked.state)
         _registered(locked, blob, facts)
     return "ready"
+
+
+def _verify_registration(registration: Registration, identity: dict[str, str]) -> Blob:
+    """Use the same staged, content-addressed storage and scanner as ordinary uploads."""
+    if registration.recovery != "copied":
+        bucket_name, key = storage.split_uri(registration.storage_uri)
+        sha256, size = storage.digest_object(bucket_name, key, registration.object_version)
+        _check_registration_digest(registration, sha256, size)
+        registration.media_type = _registration_media_type(registration)
+        blob, _ = Blob.objects.get_or_create(
+            registered_external=True, **identity, defaults={"sha256": sha256, "size": size}
+        )
+        return blob
+
+    staged = storage.staging_key(uuid4())
+    try:
+        storage.stage_registration(
+            registration.storage_uri, registration.object_version, registration.source_etag, staged
+        )
+    except (ClientError, storage.StorageError) as error:
+        code = (
+            error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if isinstance(error, ClientError)
+            else error.status
+        )
+        if code in (404, 412):
+            raise Refused(
+                "The original object changed or disappeared before Iki could copy it."
+            ) from error
+        raise
+    try:
+        sha256, size = storage.digest(staged)
+        _check_registration_digest(registration, sha256, size)
+        registration.media_type = _recognize(
+            registration.name, registration.media_type, _Stored(storage.uri(staged), "", size)
+        )
+        key = storage.blob_key(sha256)
+        if not storage.exists(key):
+            storage.copy(staged, key)
+        return _blob(sha256, size, storage.uri(key))
+    finally:
+        storage.delete(staged)
+
+
+def _check_registration_digest(registration: Registration, sha256: str, size: int) -> None:
+    if registration.expected_sha256 and sha256 != registration.expected_sha256:
+        raise Refused("The pinned object has a different SHA-256 from the instrument file.")
+    if size != registration.size:
+        raise Refused("The object's size changed while Iki read it, so it wasn't registered.")
 
 
 def _registered(registration: Registration, blob: Blob, read: _FileFacts) -> None:
@@ -861,11 +933,13 @@ def _registered(registration: Registration, blob: Blob, read: _FileFacts) -> Non
         target=file,
         project=registration.project,
         data={
-            "uri": blob.storage_uri,
-            "version": blob.object_version,
+            "uri": registration.storage_uri,
+            "version": registration.object_version,
             "sha256": blob.sha256,
             "size": blob.size,
             "media_type": file.media_type,
+            "recovery": registration.recovery,
+            "recovery_warning": registration.recovery_warning,
         },
     )
 

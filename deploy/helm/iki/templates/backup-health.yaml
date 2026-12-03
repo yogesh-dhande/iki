@@ -1,6 +1,18 @@
 {{- if has .Values.backupHealth.provider (list "aws" "gcp") }}
 {{- $backup := .Values.backupHealth }}
 {{- $database := required "backupHealth.database is required for provider observations" $backup.database }}
+{{- if $backup.recoveryCopy }}
+{{- if lt (int $backup.recoveryWindowDays) 7 }}
+{{- fail "backupHealth.recoveryCopy needs a recoveryWindowDays value of at least 7" }}
+{{- end }}
+{{- if eq $backup.provider "aws" }}
+{{- $observer := required "AWS recoveryCopy needs an observer role" $backup.recoveryCopy.observer }}
+{{- $databaseArn := required "AWS recoveryCopy needs a databaseArn" $backup.recoveryCopy.databaseArn }}
+{{- $replicaRegion := required "AWS recoveryCopy needs a replicaRegion" $backup.replicaRegion }}
+{{- else }}
+{{- $plan := required "Google Cloud recoveryCopy needs a backup plan" $backup.recoveryCopy.plan }}
+{{- end }}
+{{- end }}
 {{- if eq $backup.provider "aws" }}
 {{- $region := required "backupHealth.region is required for AWS" $backup.region }}
 {{- else }}

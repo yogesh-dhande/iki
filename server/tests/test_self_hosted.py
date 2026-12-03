@@ -42,12 +42,14 @@ def token(
     teams: list[Team] | None = None,
     projects: list[Project] | None = None,
     labels: list[str] | None = None,
+    auto_approve: bool = True,
 ) -> dict[str, Any]:
     """A self-hosted registration token, as a Compute admin makes it."""
     made = api_as(world, "compute_admin").post(
         "/compute/registration-tokens",
         {
             "label": "Lab 3 instruments",
+            "auto_approve": auto_approve,
             "tier": "self_hosted",
             "teams": [str(t.pk) for t in (teams or [world.team])],
             "projects": [str(p.pk) for p in projects or []],
@@ -66,7 +68,7 @@ def machine(world: World, name: str = "hplc-pc-1", **scope: Any) -> WorkerClient
     )
     assert made.status_code == 201, made.content
     assert made.json()["tier"] == "self_hosted"
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def on_self_hosted(run: dict[str, Any]) -> dict[str, Any]:
@@ -111,6 +113,7 @@ def test_compute_admins_make_tokens_for_teams_machines(world: World) -> None:
     assert made["labels"] == ["chromeleon", "lab-3"]
     event = AuditEvent.objects.get(action="worker_registration.created")
     assert event.data == {
+        "auto_approve": True,
         "tier": "self_hosted",
         "teams": [str(world.team.pk)],
         "projects": [str(screens.pk)],

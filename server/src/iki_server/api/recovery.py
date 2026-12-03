@@ -31,6 +31,14 @@ class BackupHealthOut(Schema):
     file_replication_lag_seconds: int | None
     last_restore_drill_at: datetime | None
     restore_drill_age_seconds: int | None
+    recovery_window_days: int | None = Field(
+        description="Shortest observed protection window across the locked files and database."
+    )
+    expected_recovery_window_days: int | None
+    locked_backup_at: datetime | None
+    locked_backup_age_seconds: int | None
+    locked_backup_interval_seconds: int | None
+    locked_files_lag_seconds: int | None
     alerts: list[BackupAlertOut]
 
 

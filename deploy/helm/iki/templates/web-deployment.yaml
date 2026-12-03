@@ -63,6 +63,10 @@ spec:
           args: ["serve"]
           env:
             {{- include "iki.env" . | nindent 12 }}
+            {{- if .Values.image.digest }}
+            - name: IKI_DEPLOYMENT_IMAGE
+              value: {{ include "iki.image" . | quote }}
+            {{- end }}
             - name: IKI_FORWARDED_ALLOW_IPS
               value: {{ .Values.forwardedAllowIps | quote }}
             {{- if .Values.runSecrets.existingSecret }}

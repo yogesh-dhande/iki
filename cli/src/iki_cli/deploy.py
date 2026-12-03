@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from iki_cli import fetch as fetching
-from iki_cli import server_tools, workers
+from iki_cli import server_tools, upgrade_preflight, workers
 from iki_cli.fetch import FetchError, fetch
 from iki_cli.plugin import _missing_dependencies, write_problems
 from iki_codegen import REGISTRY
@@ -118,6 +118,7 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         help="Where to keep fetched repositories (default: ~/.cache/iki/git).",
     )
     build.set_defaults(handler=run_build)
+    upgrade_preflight.add_command(commands)
     deploy.set_defaults(handler=lambda _args: _help(deploy))
 
 

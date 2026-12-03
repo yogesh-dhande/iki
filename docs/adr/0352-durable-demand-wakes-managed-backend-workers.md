@@ -1,4 +1,4 @@
-# 0349. Durable demand wakes managed backend workers
+# 0352. Durable demand wakes managed backend workers
 
 - Status: Proposed
 - Date: 2026-12-03

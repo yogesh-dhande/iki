@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 import requests
 from api_client import Api, problem
+from django.utils import timezone
 from org_world import World, build_world
 from test_oauth import bearer, signed_in_token
 
@@ -84,6 +85,76 @@ def test_a_registered_file_is_pinned_to_its_version(world: World, lab: dict[str,
     event = AuditEvent.objects.get(action="file.registered")
     assert event.data["uri"] == uri and event.data["version"] == first
     assert event.data["sha256"] == file["sha256"]
+
+
+@pytest.mark.parametrize("policy, status", [("warn", 202), ("refuse", 422)])
+def test_registration_checks_the_pinned_versions_remaining_retention(
+    world: World,
+    lab: dict[str, Any],
+    settings: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    policy: str,
+    status: int,
+) -> None:
+    settings.IKI_RECOVERY_WINDOW_DAYS = 30
+    settings.IKI_FILES_REGISTRATION_POLICY = policy
+    api = api_as(world)
+    uri, pinned = put(lab, "plate.csv", CSV)
+    bucket, key = storage.split_uri(uri)
+
+    def remaining(found_bucket: str, found_key: str, found_version: str) -> Any:
+        assert (found_bucket, found_key, found_version) == (bucket, key, pinned)
+        return timezone.now() + timedelta(days=29)
+
+    monkeypatch.setattr(storage, "locked_until", remaining)
+    response = register(api, world, uri)
+    assert response.status_code == status, response.content
+    if policy == "warn":
+        job = response.json()
+        assert job["recovery"] == "warned" and "30 days" in job["recovery_warning"]
+        run_tasks()
+        file_id = api.get(f"/registrations/{job['id']}").json()["file"]["id"]
+        assert api.get(f"/files/{file_id}").json()["origin"]["recovery"] == "warned"
+    else:
+        assert not Registration.objects.exists()
+    monkeypatch.setattr(storage, "locked_until", lambda *_: timezone.now() + timedelta(days=31))
+    assert register(api, world, uri).json()["recovery"] == "locked"
+
+
+@pytest.mark.parametrize("bucket", [LAB, PLAIN])
+def test_copy_keeps_its_own_bytes_and_original_provenance(
+    world: World, lab: dict[str, Any], settings: Any, bucket: str
+) -> None:
+    settings.IKI_FILES_REGISTRATION_POLICY = "copy"
+    settings.IKI_RECOVERY_WINDOW_DAYS = 30
+    api = api_as(world)
+    uri, pinned = put(lab, "plate.csv", CSV, bucket=bucket)
+    job = register(api, world, uri).json()
+    assert job["recovery"] == "copied"
+    run_tasks()
+    file = api.get(f"/registrations/{job['id']}").json()["file"]
+    assert file["external"] is False
+    assert file["sha256"] == hashlib.sha256(CSV).hexdigest()
+    origin = api.get(f"/files/{file['id']}").json()["origin"]
+    assert (origin["recovery"], origin["uri"], origin["version"]) == ("copied", uri, pinned)
+    put(lab, "plate.csv", b"replaced\n", bucket=bucket)
+    response = api.get(f"/files/{file['id']}/content")
+    assert requests.get(response["Location"], timeout=30).content == CSV
+
+
+def test_copy_refuses_an_unversioned_object_replaced_before_the_task(
+    world: World, lab: dict[str, Any], settings: Any
+) -> None:
+    settings.IKI_FILES_REGISTRATION_POLICY = "copy"
+    api = api_as(world)
+    uri, _ = put(lab, "plate.csv", CSV, bucket=PLAIN)
+    job = register(api, world, uri).json()
+    put(lab, "plate.csv", b"x" * len(CSV), bucket=PLAIN)
+    run_tasks()
+    failed = api.get(f"/registrations/{job['id']}").json()
+    assert failed["state"] == "failed"
+    assert "changed or disappeared" in failed["error"]
+    assert not Blob.objects.exists()
 
 
 def test_a_version_can_be_named_and_registering_it_again_is_immediate(

@@ -286,7 +286,9 @@ class LoginNode:
     ) -> None:
         self.cluster = cluster
         self.url = url or f"http://{HOST}:{urlsplit(server.url).port}"
+        state_dir = cluster.run("mktemp", "-d").strip()
         self.env = {
+            "IKI_WORKER_STATE": f"{state_dir}/worker.json",
             "IKI_URL": self.url,
             "IKI_ALLOW_HTTP": "1",
             "IKI_SLURM_WORK_DIR": "/scratch/iki",
@@ -299,21 +301,28 @@ class LoginNode:
         os.close(handle)
         self.said_path = Path(path)
         flags = [f"--env={k}={v}" for k, v in self.env.items()]
+        registration = """
+        set -eu
+        umask 077
+        credential=$(mktemp)
+        trap 'rm -f "$credential"' EXIT
+        cat > "$credential"
+        /opt/iki/bin/iki-worker register --token-file "$credential" --name hpc1-login1
+        """
         done = subprocess.run(  # noqa: S603 - docker, with our arguments
             [  # noqa: S607
                 "docker",
                 "exec",
+                "-i",
                 "-u",
                 "iki",
                 *flags,
                 cluster.name,
-                "/opt/iki/bin/iki-worker",
-                "register",
-                "--token",
-                token,
-                "--name",
-                "hpc1-login1",
+                "sh",
+                "-c",
+                registration,
             ],
+            input=token,
             capture_output=True,
             text=True,
             check=False,
@@ -387,6 +396,7 @@ def login_node(
             tier="container",
             by=world.users["compute_admin"],
             slurm_cluster="hpc1",
+            auto_approve=True,
         )
         node = LoginNode(cluster, server, token, url)
         made.append(node)

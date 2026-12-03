@@ -81,7 +81,7 @@ run "registered_locations_are_read_only" {
     register_locations = [{ bucket_arn = "arn:aws:s3:::lab-data", prefix = "runs/", kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/lab" }]
   }
   assert {
-    condition     = one([for s in data.aws_iam_policy_document.server.statement : s.actions if s.sid == "ReadRegisteredFiles"]) == toset(["s3:GetObject", "s3:GetObjectVersion"])
+    condition     = one([for s in data.aws_iam_policy_document.server.statement : s.actions if s.sid == "ReadRegisteredFiles"]) == toset(["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectRetention"])
     error_message = "Iki should only read registered locations."
   }
   assert {

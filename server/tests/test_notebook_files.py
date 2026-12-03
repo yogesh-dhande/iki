@@ -3,7 +3,7 @@
 import json
 from typing import Any
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from api_client import Api, problem, seen
@@ -221,3 +221,35 @@ def test_file_search_history_backlink_and_signature_keep_the_original(world: Wor
     assert content["files"] == {str(original.pk): original.sha256}
     assert content["values"]["body"][0]["file_records"][0]["record_id"] == record["id"]
     assert all(check.ok for check in signing.verify(signature))
+
+
+def test_a_replaced_files_earlier_files_stay_listed_with_the_block(world: World) -> None:
+    api = Api(world.browser("editor"))
+    first = fixture_file(world, "text/plain", "c")
+    second = fixture_file(world, "text/plain", "d")
+    url = draft_path(make(world, title="Plate reader export"))
+    initial = response(api.get(url + "/draft"))
+    held = response(attach(api, url, initial, str(first.pk), caption="Absorbance at 280 nm"))
+    block_id = held["body"][0]["block_id"]
+    versions = url + f"/file-blocks/{block_id}/versions"
+    (only,) = api.every(versions)
+    assert only["file_id"] == str(first.pk) and only["revision"] is None
+    assert only["file"] == {
+        "id": str(first.pk),
+        "name": first.name,
+        "media_type": "text/plain",
+        "size": first.blob.size,
+        "sha256": first.blob.sha256,
+    }
+
+    kept = checkpoint(api, url, held)
+    replaced = response(attach(api, url, kept, str(second.pk), block_id=block_id))
+    assert replaced["body"][0]["caption"] == "Absorbance at 280 nm"
+    newest, earlier = api.every(versions)
+    assert newest["file_id"] == str(second.pk) and newest["revision"] is None
+    assert earlier["file_id"] == str(first.pk) and earlier["revision"] == kept["revision"]
+    assert newest["edit"] > earlier["edit"]
+
+    # Only readers of the entry's project, and only a file block's.
+    problem(Api(build_world("Foreign ").browser("editor")).get(versions), 404, "not_found")
+    problem(api.get(url + f"/file-blocks/{uuid4()}/versions"), 404, "not_found")
