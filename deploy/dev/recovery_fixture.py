@@ -1,0 +1,135 @@
+"""Run in a dev server pod by restore-test.sh; never installed as an operator command."""
+
+import json
+import os
+import sys
+import time
+from collections import defaultdict
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+from django.db import transaction
+from django.utils import timezone
+
+from iki_server.core import crypto, recovery_mode
+from iki_server.core.models import RecoveryKind, RecoveryOutcome
+from iki_server.runs import catalog, services
+from iki_server.runs.models import ActionRun, Job, JobState, RunStatus
+from iki_server.tasks.models import TaskRecord
+from iki_server.tasks.runner import Runner
+from iki_server.webhooks.models import Delivery, DeliveryStatus, Webhook
+from iki_server.webhooks.signing import new_secret
+from iki_server.webhooks.tasks import deliver
+
+
+def stage() -> None:
+    source = ActionRun.objects.filter(
+        action="iki/protein.compute_properties", status=RunStatus.SUCCEEDED
+    ).latest("created_at")
+    inputs: dict[str, list[UUID]] = defaultdict(list)
+    for given in source.inputs.order_by("name", "position"):
+        inputs[given.name].append(given.entity_id)
+    held_until = timezone.now() + timedelta(days=1)
+    with transaction.atomic():
+        run = services.launch(
+            source.requested_by,
+            catalog.actions()[source.action],
+            source.project,
+            inputs,
+            source.params,
+            reason="Dev restore verification",
+            reuse_results=False,
+        )
+        job = run.jobs.get()
+        job.queued_at = held_until
+        job.save(update_fields=["queued_at"])
+        hook = Webhook.objects.create(
+            url="http://webhook-receiver.iki.svc:8080/restore-drill",
+            events=["project.updated"],
+            secret=crypto.encrypt(new_secret()),
+        )
+        delivery = Delivery.objects.create(
+            webhook=hook,
+            message_id=f"restore_{uuid4().hex}",
+            event="ping",
+            payload={"type": "ping", "data": {}},
+        )
+        task = deliver.using(run_after=held_until).enqueue(str(delivery.pk))
+    sys.stdout.write(
+        json.dumps(
+            {
+                "job": str(job.pk),
+                "delivery": str(delivery.pk),
+                "task": str(task.id),
+            }
+        )
+        + "\n"
+    )
+
+
+def release(fixture: dict[str, str]) -> None:
+    with transaction.atomic():
+        Job.objects.filter(pk=fixture["job"]).update(queued_at=timezone.now())
+        TaskRecord.objects.filter(pk=fixture["task"]).update(run_after=timezone.now())
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        job = Job.objects.get(pk=fixture["job"])
+        delivery = Delivery.objects.get(pk=fixture["delivery"])
+        if job.state == JobState.SUCCEEDED and delivery.status == DeliveryStatus.SUCCEEDED:
+            return
+        time.sleep(2)
+    raise RuntimeError(
+        f"Post-backup fixture did not finish: job {job.state}, delivery {delivery.status}."
+    )
+
+
+def verify(fixture: dict[str, str]) -> None:
+    session = recovery_mode.active()
+    if session is None or not session.restored:
+        raise RuntimeError("The database copy did not enter recovery mode.")
+    job = session.items.get(kind=RecoveryKind.JOB, object_id=fixture["job"])
+    delivery = session.items.get(kind=RecoveryKind.WEBHOOK, object_id=fixture["delivery"])
+    if job.outcome != RecoveryOutcome.DONE or delivery.outcome != RecoveryOutcome.DONE:
+        raise RuntimeError("The worker and receiver acknowledgements did not survive the restore.")
+    Runner(queues=["default"]).run_ready()
+    if TaskRecord.objects.get(pk=fixture["task"]).attempts:
+        raise RuntimeError("The restored copy tried to run the paused delivery.")
+    sys.stdout.write(
+        json.dumps(
+            [
+                str(pk)
+                for pk in session.items.filter(outcome=RecoveryOutcome.UNRESOLVED).values_list(
+                    "pk", flat=True
+                )
+            ]
+        )
+        + "\n"
+    )
+
+
+def resumed(fixture: dict[str, str]) -> None:
+    if recovery_mode.reason():
+        raise RuntimeError("Recovery mode stayed on after resolving its items.")
+    job = Job.objects.get(pk=fixture["job"])
+    delivery = Delivery.objects.get(pk=fixture["delivery"])
+    if job.state != JobState.REJECTED or delivery.status != DeliveryStatus.SUCCEEDED:
+        raise RuntimeError("The restored copy did not suppress replay of acknowledged work.")
+    # Release the restored task as well. The delivery already has a positive
+    # acknowledgement and the actual delivery task must leave its attempts alone.
+    TaskRecord.objects.filter(pk=fixture["task"]).update(run_after=timezone.now(), priority=32767)
+    runner = Runner(queues=["default"])
+    task = runner.claim()
+    if task is None or str(task.pk) != fixture["task"]:
+        raise RuntimeError("The task queue did not resume after recovery.")
+    runner.run(task)
+    delivery.refresh_from_db()
+    if delivery.attempts:
+        raise RuntimeError("The restored delivery tried to send again.")
+
+
+step = os.environ["IKI_DEV_RECOVERY_STEP"]
+if step == "stage":
+    stage()
+else:
+    fixture = json.loads(os.environ["IKI_DEV_RECOVERY_FIXTURE"])
+    {"release": release, "verify": verify, "resumed": resumed}[step](fixture)

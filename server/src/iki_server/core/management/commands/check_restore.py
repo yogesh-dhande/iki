@@ -7,11 +7,12 @@ with the deployment the backup came from.
 
 import json
 from argparse import ArgumentParser
+from datetime import datetime
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
-from iki_server.core import restore
+from iki_server.core import recovery_mode, restore
 
 
 class Command(BaseCommand):
@@ -37,13 +38,32 @@ class Command(BaseCommand):
         parser.add_argument(
             "--json", action="store_true", help="Print the report as JSON, on one line."
         )
+        parser.add_argument(
+            "--restored-at",
+            type=datetime.fromisoformat,
+            help="Enter recovery mode for a copy restored to this timezone-aware point.",
+        )
+        parser.add_argument("--operator", default="", help="Who is verifying the restored copy.")
+        parser.add_argument("--reason", default="Verify restored data before resuming work.")
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature
         sample = options["sample"]
         if sample is not None and sample < 1:
             raise CommandError("--sample takes a number of files, 1 or more.")
+        if options["restored_at"] is not None:
+            try:
+                recovery_mode.enable(
+                    restored_at=options["restored_at"],
+                    operator=options["operator"],
+                    explanation=options["reason"],
+                )
+            except ValueError as error:
+                raise CommandError(str(error)) from None
         report = restore.check(
-            sample=sample, hashes=options["hashes"], external=options["external"]
+            sample=sample,
+            hashes=options["hashes"],
+            external=options["external"],
+            restored_at=options["restored_at"],
         )
         if options["json"]:
             # One line: logs go to stdout too, and a script picks this out by its keys.

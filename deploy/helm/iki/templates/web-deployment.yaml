@@ -6,9 +6,9 @@ metadata:
     {{- include "iki.labels" . | nindent 4 }}
     app.kubernetes.io/component: web
 spec:
-  {{- if .Values.recoveryMode }}
+  {{- if and .Values.recoveryMode .Values.recoveryVerificationOnly }}
   replicas: 0
-  {{- else if not .Values.web.autoscaling.enabled }}
+  {{- else if or .Values.recoveryMode (not .Values.web.autoscaling.enabled) }}
   replicas: {{ .Values.web.replicas }}
   {{- end }}
   revisionHistoryLimit: 5
@@ -42,6 +42,7 @@ spec:
       # Readiness drops first, then preStop gives load balancers time to stop
       # sending traffic, then uvicorn drains in-flight requests (30s).
       terminationGracePeriodSeconds: 45
+      {{- include "iki.recoveryInit" . | nindent 6 }}
       containers:
         - name: web
           image: {{ include "iki.image" . }}

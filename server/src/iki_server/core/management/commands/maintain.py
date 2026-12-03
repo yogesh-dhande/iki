@@ -31,7 +31,7 @@ from django.utils import timezone
 from iki_server.accounts.models import UserSession
 from iki_server.amounts import stock_alerts
 from iki_server.bundles import exports as bundle_exports
-from iki_server.core import read_only
+from iki_server.core import read_only, recovery_mode
 from iki_server.entities import app_drafts, record_exports
 from iki_server.files import drafts, scan_recovery
 from iki_server.files import services as files
@@ -53,6 +53,13 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature
+        with recovery_mode.window() as paused:
+            if paused:
+                self.stdout.write("Maintenance is paused during recovery.")
+                return
+            self._maintain()
+
+    def _maintain(self) -> None:
         sessions, _ = UserSession.objects.filter(expire_date__lt=timezone.now()).delete()
         counters = ratelimit.prune()
         tasks = task_maintenance.prune()

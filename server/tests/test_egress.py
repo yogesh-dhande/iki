@@ -376,3 +376,21 @@ def test_reads_the_host_a_tls_client_hello_names() -> None:
     assert egress_proxy.server_name(hello[5:]) == "eutils.ncbi.nlm.nih.gov"
     assert egress_proxy.server_name(b"\x01\x00") is None
     assert egress_proxy.server_name(b"GET / HTTP/1.1") is None
+
+
+@pytest.mark.django_db(transaction=True)
+@override_settings(IKI_EGRESS_PROXY_URL=PROXY)
+def test_recovery_refuses_new_tunnels_from_existing_leases(
+    world: World, serving: Callable[..., int]
+) -> None:
+    from iki_server.core import recovery_mode
+
+    job = fetching(world)
+    remote = Remote()
+    port = serving(networks=LOOPBACK, resolve=to(remote))
+    recovery_mode.enable(operator="Operator", explanation="Checking provider receipts")
+    conversation, answer = tunnel_to(port, job)
+    conversation.close()
+    assert answer.startswith(b"HTTP/1.1 409 ")
+    assert b"deployment_recovery_mode" in answer
+    assert remote.got == []

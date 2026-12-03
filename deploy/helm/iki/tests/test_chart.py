@@ -2664,8 +2664,19 @@ def test_recovery_mode_keeps_writers_stopped_until_the_operator_resumes() -> Non
         if d["metadata"]["name"] in expected_writers
     }
     assert set(writers) == expected_writers
-    assert all(spec["replicas"] == 0 for spec in writers.values())
+    for name in ("iki-worker", "iki-provisioner"):
+        assert writers[name]["replicas"] == 0
+    for name in ("iki-web", "iki-tasks"):
+        assert writers[name]["replicas"] > 0
+        assert env_names(recovering, "Deployment", name)["IKI_RECOVERY_MODE_REASON"]
+        pod = writers[name]["template"]["spec"]
+        assert pod["initContainers"][0]["args"][:2] == ["recovery_mode", "enable"]
     assert writers["iki-web"]["template"]["spec"]["serviceAccountName"] == "iki-web"
+
+    verifying = manifests({**values, "recoveryMode": True, "recoveryVerificationOnly": True})
+    assert all(
+        named(verifying, "Deployment", name)["spec"]["replicas"] == 0 for name in expected_writers
+    )
     assert named(recovering, "CronJob", "iki-maintenance")["spec"]["suspend"] is True
     assert not by_kind(recovering, "HorizontalPodAutoscaler")
     assert not by_kind(recovering, "Job")

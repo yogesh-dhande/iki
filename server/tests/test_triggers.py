@@ -1036,3 +1036,38 @@ def test_scheduled_trigger_keeps_its_due_time_until_writes_resume(world: World) 
     read_only.set_mode(enabled=False, explanation="Validated", operator="Operators")
     assert triggers.tick(at) == 1
     assert TriggerFiring.objects.get().scheduled_for == at
+
+
+def test_schedules_wait_during_recovery(world: World) -> None:
+    from iki_server.core import recovery_mode
+
+    scheduled_on(world, robot(world))
+    at = due(world).next_run_at
+    assert at is not None
+    recovery_mode.enable(explanation="Recovery checks", operator="Operators")
+    assert triggers.tick(at) == 0
+    assert due(world).next_run_at == at
+    assert not TriggerFiring.objects.exists()
+    recovery_mode.disable(explanation="Checked", operator="Operators")
+    assert triggers.tick(at) == 1
+
+
+def test_an_accepted_missed_schedule_cannot_generate_a_duplicate(world: World) -> None:
+    from iki_server.core import recovery_mode, recovery_reconcile
+
+    scheduled_on(world, robot(world))
+    row = due(world)
+    row.next_run_at = timezone.now() - timedelta(minutes=1)
+    row.save(update_fields=["next_run_at"])
+    session = recovery_mode.enable(
+        restored_at=timezone.now(), explanation="Reviewing the schedule", operator="Operators"
+    )
+    recovery_reconcile.reconcile(operator="Operators", explanation="Checking the scheduler logs")
+    item = session.items.get(object_id=row.pk)
+    recovery_mode.disable(
+        operator="Operators", explanation="Skip the unverified interval", accept={item.pk}
+    )
+    assert triggers.tick() == 0
+    assert not TriggerFiring.objects.exists()
+    following = due(world).next_run_at
+    assert following is not None and following > timezone.now()

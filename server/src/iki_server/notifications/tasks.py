@@ -2,6 +2,7 @@
 
 import smtplib
 from typing import Any
+from urllib.parse import urlsplit
 
 import structlog
 from django.conf import settings
@@ -11,6 +12,8 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from iki_server.audit import log as audit
+from iki_server.core import recovery_receipts
+from iki_server.core.models import RecoveryItem, RecoveryKind, RecoveryOutcome
 from iki_server.notifications import kinds
 from iki_server.notifications.kinds import Kind
 from iki_server.notifications.models import Delivery, Notification
@@ -84,10 +87,16 @@ def message(notification: Notification) -> EmailMultiAlternatives:
             # Exchange and Outlook's equivalent.
             "X-Auto-Response-Suppress": "All",
             "List-Unsubscribe": f"<{context['preferences_url']}>",
+            "Message-ID": _message_id(notification),
         },
     )
     email.attach_alternative(render_to_string("notifications/email.html", context), "text/html")
     return email
+
+
+def _message_id(notification: Notification) -> str:
+    host = urlsplit(settings.IKI_PUBLIC_URL).hostname or "localhost"
+    return f"<iki-{notification.pk}@{host}>"
 
 
 @task(max_attempts=6)
@@ -107,6 +116,10 @@ def send_email(notification_id: str) -> str:
             return "deleted"
         if notification.emailed_at is not None:
             return "already sent"
+        if RecoveryItem.objects.filter(
+            kind=RecoveryKind.EMAIL, object_id=notification.pk, outcome=RecoveryOutcome.ACCEPTED
+        ).exists():
+            return "unresolved during recovery; held from replay"
         recipient = notification.recipient
         if not email_enabled():
             return "email is off"
@@ -121,7 +134,10 @@ def send_email(notification_id: str) -> str:
             # They can no longer read what it's about (or see its project) since it was sent.
             return "no longer theirs to see"
         try:
-            message(notification).send()
+            if message(notification).send():
+                recovery_receipts.remember(
+                    RecoveryKind.EMAIL, notification.pk, reference=_message_id(notification)
+                )
         except smtplib.SMTPRecipientsRefused as error:
             raise GiveUp("The mail server refused the recipient.") from error
         except smtplib.SMTPResponseException as error:

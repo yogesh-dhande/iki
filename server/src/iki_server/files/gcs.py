@@ -36,10 +36,10 @@ import base64
 import contextlib
 import hashlib
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import cache
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlsplit
@@ -368,6 +368,21 @@ def abort_multipart(key: str, multipart_id: str) -> None:
             raise
 
 
+def put_recovery_receipt(key: str, document: bytes) -> None:
+    with contextlib.suppress(google_errors.PreconditionFailed):
+        _ours().blob(key).upload_from_string(
+            document, content_type="application/json", if_generation_match=0
+        )
+
+
+def recovery_receipts() -> Iterator[tuple[str, datetime]]:
+    from iki_server.files import storage
+
+    for blob in _ours().list_blobs(prefix=storage.recovery_receipt_prefix()):
+        if blob.updated is not None:
+            yield blob.name, blob.updated
+
+
 def put_empty(key: str) -> None:
     _ours().blob(key).upload_from_string(b"", content_type="application/octet-stream")
 
@@ -530,6 +545,8 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
         complete_multipart,
         abort_multipart,
         put_empty,
+        put_recovery_receipt,
+        recovery_receipts,
         digest_object,
         open_object,
         read_range,

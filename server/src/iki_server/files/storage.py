@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import functools
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from datetime import datetime
 from functools import cache
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlsplit
+from uuid import UUID
 
 import boto3
 from botocore.config import Config
@@ -86,6 +88,45 @@ def bucket() -> str:
 def _key(*parts: str) -> str:
     prefix = settings.IKI_FILES_PREFIX
     return "/".join([prefix, *parts] if prefix else parts)
+
+
+def recovery_receipt_prefix() -> str:
+    return _key("recovery-receipts") + "/"
+
+
+def recovery_receipt_key(
+    kind: str, object_id: UUID, result: str, job_id: UUID | None = None
+) -> str:
+    job = (str(job_id),) if job_id is not None else ()
+    return _key("recovery-receipts", kind, *job, str(object_id), result)
+
+
+@_backend
+def put_recovery_receipt(key: str, document: bytes) -> None:
+    s3 = client()
+    try:
+        s3.put_object(
+            Bucket=bucket(),
+            Key=key,
+            Body=document,
+            ContentType="application/json",
+            IfNoneMatch="*",
+        )
+    except s3.exceptions.ClientError as error:
+        if error.response.get("Error", {}).get("Code") != "PreconditionFailed":
+            raise
+
+
+@_backend
+def recovery_receipts() -> Iterator[tuple[str, datetime]]:
+    pages = (
+        client()
+        .get_paginator("list_objects_v2")
+        .paginate(Bucket=bucket(), Prefix=recovery_receipt_prefix())
+    )
+    for page in pages:
+        for item in page.get("Contents", []):
+            yield item["Key"], item["LastModified"]
 
 
 def staging_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID

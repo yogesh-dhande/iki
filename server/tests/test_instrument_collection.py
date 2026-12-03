@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 import requests
+from api_client import problem
 from django.utils import timezone
 from org_world import World, build_world
 from test_files import api_as, run_tasks
@@ -405,3 +406,24 @@ def test_in_place_checks_the_worker_digest_against_a_pinned_version(
     assert (
         observe(collector, path, CSV.replace(b"1.25", b"9.25"), after=1).json()["state"] == "failed"
     )
+
+
+def test_recovery_pauses_collection_dispatch_and_leaves_rules_readable(world: World) -> None:
+    from iki_server.core import recovery_mode
+
+    rule = create(world)
+    assert approve(world, rule).status_code == 200
+    assert start(world, rule).status_code == 200
+    collector = machine(world, labels=["plates"])
+    worker_path = f"/collection/rules/{rule['id']}"
+    assert collector.call("GET", "/collection/rules").json()[0]["id"] == rule["id"]
+
+    recovery_mode.enable(operator="Operator", explanation="Checking recovered file collection")
+    problem(collector.call("GET", "/collection/rules"), 409, "deployment_recovery_mode")
+    problem(
+        collector.post(f"{worker_path}/health", {"version": 1}), 409, "deployment_recovery_mode"
+    )
+    assert api_as(world, "admin").get(f"{rules(world)}/{rule['id']}").status_code == 200
+
+    recovery_mode.disable(operator="Operator", explanation="File collection verified")
+    assert collector.call("GET", "/collection/rules").json()[0]["id"] == rule["id"]
