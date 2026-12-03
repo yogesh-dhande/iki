@@ -2762,3 +2762,42 @@ def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() 
     assert not any(
         doc["metadata"]["name"] == name for doc in manifests({**values, "recoveryMode": True})
     )
+
+
+def test_external_http_activation_owns_web_replicas_and_routing() -> None:
+    docs = manifests({"web": {"activation": {"enabled": True}}})
+    web = named(docs, "Deployment", "iki-web")
+    assert web["spec"]["replicas"] == 0
+    assert by_kind(docs, "HorizontalPodAutoscaler") == []
+    assert by_kind(docs, "Ingress") == []
+    service = named(docs, "Service", "iki-web")
+    assert not service["spec"].get("publishNotReadyAddresses")
+    assert service["spec"]["selector"] == web["spec"]["selector"]["matchLabels"]
+    web_pod = web["spec"]["template"]["spec"]
+    stable = named(manifests(), "Deployment", "iki-web")["spec"]["template"]["spec"]
+    assert web_pod == stable
+    assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
+    assert named(docs, "CronJob", "iki-maintenance")["spec"]["suspend"] is False
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"web": {"autoscaling": {"enabled": True}}}, "web.autoscaling"),
+        ({"ingress": {"enabled": True}}, "ingress.enabled"),
+        ({"tasks": {"enabled": False}}, "task runner"),
+        ({"tasks": {"replicas": 0}}, "task runner"),
+    ],
+)
+def test_http_activation_rejects_conflicting_configuration(
+    overrides: dict[str, Any], message: str
+) -> None:
+    values = merged({"web": {"activation": {"enabled": True}}}, overrides)
+    assert message in str(render(values, ok=False))
+
+
+def test_http_activation_defers_to_recovery_replica_controls() -> None:
+    values = {"web": {"activation": {"enabled": True}, "replicas": 1}, "recoveryMode": True}
+    assert named(manifests(values), "Deployment", "iki-web")["spec"]["replicas"] == 1
+    stopped = manifests({**values, "recoveryVerificationOnly": True})
+    assert named(stopped, "Deployment", "iki-web")["spec"]["replicas"] == 0

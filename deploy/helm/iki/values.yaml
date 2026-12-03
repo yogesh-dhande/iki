@@ -315,6 +315,10 @@ recoveryVerificationOnly: false
 
 web:
   replicas: 2
+  # Start at zero and let an external HTTP activator own the scale subresource.
+  # Route the public URL to that activator with an operator-managed ingress.
+  activation:
+    enabled: false
   # Seconds an idle connection stays open. Must be longer than your load
   # balancer's idle timeout (AWS ALB and ingress-nginx: 60s; Google Cloud's
   # load balancers need more than 600s), or it answers 502 now and then.
