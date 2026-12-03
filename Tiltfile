@@ -38,6 +38,7 @@ k8s_yaml([
     'deploy/dev/manifests/postgres.yaml',
     'deploy/dev/manifests/seaweedfs.yaml',
     'deploy/dev/manifests/keycloak.yaml',
+    'deploy/dev/manifests/shibboleth.yaml',
     'deploy/dev/manifests/otel-lgtm.yaml',
     'deploy/dev/manifests/mailpit.yaml',
     'deploy/dev/manifests/webhook-receiver.yaml',
@@ -63,6 +64,13 @@ k8s_resource(
     port_forwards=['8080:8080'],
     labels=['deps'],
     links=[link('http://keycloak.iki.localhost:8080/admin/', 'Keycloak admin')],
+)
+docker_build('iki-shibboleth', 'deploy/dev/shibboleth')
+k8s_resource(
+    'shibboleth',
+    port_forwards=['8081:8081'],
+    labels=['deps'],
+    links=[link('http://shibboleth.iki.localhost:8081/idp/shibboleth', 'Shibboleth IdP metadata')],
 )
 k8s_resource(
     'mailpit',

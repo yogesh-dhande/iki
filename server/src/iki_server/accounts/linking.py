@@ -89,6 +89,8 @@ def from_saml(
     """``data`` is the response's attributes as :data:`~iki_server.accounts.saml.ATTRIBUTE_MAPPING`
     maps them."""
     ids = {subject} if subject else set()
+    if provider.saml_scopes:
+        return Vouched(ids=frozenset(ids), email_verified=truthy(data.get("email_verified")))
     tenant = entra_tenant(provider.issuer)
     in_tenant = tenant is not None and str(data.get("tenant_id") or "").lower() == tenant
     if in_tenant and data.get("object_id"):

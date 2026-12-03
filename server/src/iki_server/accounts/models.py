@@ -242,6 +242,8 @@ class IdentityProvider(models.Model):
     saml_certificate_expires_at = models.DateTimeField(null=True, blank=True)
     #: Where the metadata was read from, if it came from a URL. Informational.
     saml_metadata_url = models.URLField(max_length=1000, blank=True)
+    #: Literal shibmd:Scope domains pinned from the IdP's metadata during setup.
+    saml_scopes = models.JSONField(default=list, blank=True)
     signing_assurance = models.CharField(
         max_length=16, choices=SigningAssurance.choices, default=SigningAssurance.RE_SIGN_IN
     )
@@ -309,6 +311,8 @@ class IdentityProvider(models.Model):
         """
         from allauth.socialaccount.models import SocialApp
 
+        from iki_server.accounts.oidc import discovery_url, scopes
+
         if self.is_saml:
             from iki_server.accounts import saml
 
@@ -326,7 +330,8 @@ class IdentityProvider(models.Model):
             client_id=self.client_id,
             secret=self.client_secret,
             settings={
-                "server_url": self.issuer,
+                "server_url": discovery_url(self.issuer),
+                "scope": scopes(self.issuer),
                 "oauth_pkce_enabled": True,
                 "token_auth_method": self.token_auth_method,
                 "fetch_userinfo": not self.is_google_workspace_oidc,

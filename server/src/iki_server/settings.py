@@ -624,6 +624,10 @@ SOCIALACCOUNT_AUTO_SIGNUP = True
 SOCIALACCOUNT_LOGIN_ON_GET = False  # starting a sign-in takes a POST with a CSRF token
 SOCIALACCOUNT_EMAIL_AUTHENTICATION = False  # never link accounts by email
 SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
+SOCIALACCOUNT_PROVIDERS = {
+    "saml": {"provider_class": "iki_server.accounts.saml.SamlProvider"},
+    "openid_connect": {"provider_class": "iki_server.accounts.oidc.IkiOIDCProvider"},
+}
 SOCIALACCOUNT_STORE_TOKENS = False
 SOCIALACCOUNT_REQUESTS_TIMEOUT = 10
 SOCIALACCOUNT_OPENID_CONNECT_URL_PREFIX = "oidc"

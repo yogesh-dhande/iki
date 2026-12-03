@@ -76,8 +76,11 @@ def _provider(config: dict[str, str]) -> IdentityProvider:
             url = data["metadata_url"]
             if url:
                 check_url(url, allow_http=not settings.HTTPS, what="metadata URL")
-            saml_metadata = (
-                saml.fetch_metadata(url) if url else saml.parse_metadata(data["metadata_xml"])
+            read = saml.fetch_metadata if url else saml.parse_metadata
+            saml_metadata = read(
+                url or data["metadata_xml"],
+                aggregate_entity_id=data["aggregate_entity_id"],
+                federation_certificate=data["federation_certificate"],
             )
             check_url(
                 saml_metadata.sso_url, allow_http=not settings.HTTPS, what="single sign-on URL"
@@ -87,6 +90,7 @@ def _provider(config: dict[str, str]) -> IdentityProvider:
             provider.saml_certificate = saml_metadata.certificate
             provider.saml_certificate_expires_at = saml_metadata.certificate_expires_at
             provider.saml_metadata_url = url
+            provider.saml_scopes = list(saml_metadata.scopes)
     except forms.ValidationError:
         raise CommandError(
             "Set provider_id to the OIDC callback slug, up to 32 characters."

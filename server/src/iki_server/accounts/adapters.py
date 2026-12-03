@@ -34,7 +34,7 @@ from iki_server.accounts.models import (
     User,
     claim_placeholder,
 )
-from iki_server.accounts.oidc import is_shared_entra_issuer
+from iki_server.accounts.oidc import CILOGON_ISSUER, is_shared_entra_issuer
 from iki_server.audit import log as audit
 from iki_server.http import same_origin_redirects
 from iki_server.web.read_only import refused as read_only_refused
@@ -118,6 +118,13 @@ def _identity(sociallogin: SocialLogin, data: dict[str, Any] | None = None) -> I
         vouched = linking.from_saml(str(sociallogin.account.uid or ""), data, email, provider)
     else:
         claims = _claims(sociallogin)
+        if provider is not None and provider.issuer == CILOGON_ISSUER:
+            # Check ownership of the selected address only against the broker's ID token.
+            token = (sociallogin.account.extra_data or {}).get("id_token") or {}
+            claims["sub"] = sociallogin.account.uid
+            claims["email_verified"] = token.get("email_verified") is True and claims.get(
+                "email"
+            ) == token.get("email")
         email = User.objects.normalize_email(str(claims.get("email") or "")).strip()
         vouched = linking.from_oidc(claims, provider) if provider is not None else linking.Vouched()
     identity = Identity(email=email, name=display_name(claims), vouched=vouched)
@@ -215,7 +222,8 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             )
         email, name = identity.email, identity.name
         if not email:
-            raise sign_in_error(request, "no_email")
+            academic = provider.saml_scopes or provider.issuer == CILOGON_ISSUER
+            raise sign_in_error(request, "academic_no_email" if academic else "no_email")
         invitation = bootstrap.pending(request) if not provider.is_enabled else None
         if invitation is not None and invitation.provider_id == provider.pk:
             refusal = bootstrap.claim(request, invitation, sociallogin, email=email, name=name)

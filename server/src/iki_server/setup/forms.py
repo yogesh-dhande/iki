@@ -153,10 +153,29 @@ class SamlProviderForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 5, "spellcheck": "false"}),
     )
 
+    aggregate_entity_id = forms.CharField(
+        label="Campus IdP entity ID",
+        max_length=500,
+        required=False,
+        widget=forms.TextInput(attrs={"spellcheck": "false"}),
+        help_text="The exact entity ID in the federation metadata.",
+    )
+    federation_certificate = forms.CharField(
+        label="Federation signing certificate",
+        max_length=16_000,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 5, "spellcheck": "false"}),
+        help_text="Paste the PEM certificate from the federation’s trusted distribution channel.",
+    )
+
     def clean(self) -> dict[str, Any]:
         data = super().clean() or {}
         if not data.get("metadata_url") and not data.get("metadata_xml"):
             self.add_error("metadata_url", "Enter the metadata URL, or paste the metadata XML.")
         elif data.get("metadata_url") and data.get("metadata_xml"):
             self.add_error("metadata_xml", "Give either the URL or the XML, not both.")
+        if data.get("aggregate_entity_id") and not data.get("federation_certificate"):
+            self.add_error("federation_certificate", "Enter the federation’s signing certificate.")
+        elif data.get("federation_certificate") and not data.get("aggregate_entity_id"):
+            self.add_error("aggregate_entity_id", "Enter the campus IdP entity ID.")
         return data

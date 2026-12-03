@@ -19,10 +19,10 @@
   </dl>
   <ul>
     <li>Sign the <strong>assertion</strong> with SHA-256. Iki refuses unsigned assertions.</li>
-    <li>Send the person’s email address as an attribute (<code>email</code>, or the standard email claim), or as an email-format NameID. A persistent NameID is best, so renaming someone keeps their account.</li>
+    <li>For a campus IdP, release <code>subject-id</code> or <code>pairwise-id</code>, <code>mail</code>, and the person’s name. For other SAML providers, send an email attribute or an email-format NameID and use a persistent subject where possible.</li>
     <li>Start sign-ins from Iki. For a tile in your provider’s app launcher, point it at Iki’s sign-in page; Iki refuses sign-ins it didn’t start, so a captured response can’t be replayed.</li>
   </ul>
-  <p class="muted">Providers that import service provider metadata can read it from <code>{{ metadata_url }}</code>.</p>
+  <p class="muted">Providers that import service provider metadata can read it from <a href="{{ metadata_url }}">{{ metadata_url }}</a>.</p>
 </div>
 <h2 class="section-title">2. Give Iki the provider’s metadata</h2>
 <p class="muted">Iki reads it once and keeps the signing certificate. When the certificate is renewed, run the setup link again.</p>
@@ -33,6 +33,11 @@
   {% include "web/_field.html" with field=form.display_name %}
   {% include "web/_field.html" with field=form.metadata_url %}
   {% include "web/_field.html" with field=form.metadata_xml %}
+  <details{% if form.aggregate_entity_id.value or form.federation_certificate.value or form.aggregate_entity_id.errors or form.federation_certificate.errors %} open{% endif %}>
+    <summary>Use signed federation metadata</summary>
+    {% include "web/_field.html" with field=form.aggregate_entity_id %}
+    {% include "web/_field.html" with field=form.federation_certificate %}
+  </details>
   {% include "accounts/_signing_assurance.html" %}
   <div class="actions">
     <button class="button button-primary" type="submit" data-busy-text="Reading the metadata…">Check and continue</button>
@@ -47,7 +52,11 @@
     <code class="copy-value" id="redirect-uri">{{ redirect_uri }}</code>
     <button class="button button-quiet" type="button" data-copy="redirect-uri">Copy</button>
   </div>
-  <p class="muted">Iki asks for the <code>openid</code>, <code>profile</code> and <code>email</code> scopes and uses PKCE.</p>
+  {% if cilogon %}
+    <p class="muted">Register a confidential client with <code>openid</code>, <code>email</code>, <code>profile</code> and <code>org.cilogon.userinfo</code>.</p>
+  {% else %}
+    <p class="muted">Iki asks for <code>openid</code>, <code>profile</code> and <code>email</code> and uses PKCE. <a href="?protocol=oidc&amp;provider=cilogon">Connect CILogon</a> for academic federation sign-in.</p>
+  {% endif %}
 </div>
 <h2 class="section-title">2. Enter its details</h2>
 {% include "web/_errors.html" %}

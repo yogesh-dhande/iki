@@ -6,6 +6,12 @@
   <div class="alert alert-error" role="alert">
     {% if reason == "no_email" %}
       <p>Your identity provider didn’t share your email address with Iki. Ask your administrator to release your email address to Iki (the <code>email</code> claim, or an email attribute or NameID for SAML).</p>
+    {% elif reason == "academic_no_email" %}
+      <p>Your institution didn’t share your email address. Ask campus IT to release the <code>mail</code> attribute for Iki or for CILogon if you used it to sign in.</p>
+    {% elif reason == "saml_scope" %}
+      <p>Your institution sent a sign-in attribute outside its registered domains. Ask campus IT to check the attribute release and the scopes in its SAML metadata.</p>
+    {% elif reason == "saml_subject" %}
+      <p>Your institution didn’t send a usable permanent identifier. Ask campus IT to release SAML <code>subject-id</code> or <code>pairwise-id</code> for Iki.</p>
     {% elif reason == "google_workspace_domain" %}
       <p>Sign in with your organization’s Google Workspace account. If Google already has the right account selected, ask an Iki administrator to check which Workspace domains can sign in.</p>
     {% elif reason == "entra_tenant_required" %}
