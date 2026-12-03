@@ -283,7 +283,13 @@ def test_make_token_holds_still_as_the_workers_come(open_as: Any, world: World) 
         )
 
     def listing(request: Request) -> bool:
-        return request.method == "GET" and urlsplit(request.url).path == "/api/v1/compute/workers"
+        url = urlsplit(request.url)
+        # Not the read of those waiting for approval, which the tokens' rows show.
+        return (
+            request.method == "GET"
+            and url.path == "/api/v1/compute/workers"
+            and "admission=" not in url.query
+        )
 
     page: Page = open_as("compute_admin", "/admin/compute/workers/")
     # Tall enough that Make token is in the window unscrolled: a browser's scroll anchoring

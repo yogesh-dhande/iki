@@ -1,3 +1,14 @@
+{{- if and .Values.web.activation.enabled (not .Values.recoveryMode) }}
+{{- if .Values.web.autoscaling.enabled }}
+{{- fail "web.autoscaling.enabled must be false with web.activation: the activator owns web scaling" }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+{{- fail "ingress.enabled must be false with web.activation: route the public URL to your activator" }}
+{{- end }}
+{{- if or (not .Values.tasks.enabled) (lt (int .Values.tasks.replicas) 1) }}
+{{- fail "web.activation requires a running task runner for schedules and housekeeping" }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,6 +18,8 @@ metadata:
     app.kubernetes.io/component: web
 spec:
   {{- if and .Values.recoveryMode .Values.recoveryVerificationOnly }}
+  replicas: 0
+  {{- else if and .Values.web.activation.enabled (not .Values.recoveryMode) }}
   replicas: 0
   {{- else if or .Values.recoveryMode (not .Values.web.autoscaling.enabled) }}
   replicas: {{ .Values.web.replicas }}

@@ -1,5 +1,6 @@
 """``iki-server tasks``: runs background tasks until stopped (SIGTERM or Ctrl-C)."""
 
+import json
 from typing import Any
 
 import environ
@@ -52,5 +53,10 @@ class Command(BaseCommand):
             service_version=settings.IKI_VERSION, environment=settings.IKI_ENVIRONMENT
         )
         queues = options["queues"] or sorted(settings.TASKS["default"]["QUEUES"])
-        runner = Runner(queues=queues, concurrency=options["concurrency"])
+        capacity = env.str("IKI_BACKEND_DEMAND_CAPACITY", default="")
+        plugins = env.str("IKI_BACKEND_DEMAND_PLUGINS", default="")
+        backend_pool = (json.loads(capacity), json.loads(plugins)) if capacity and plugins else None
+        runner = Runner(
+            queues=queues, concurrency=options["concurrency"], backend_pool=backend_pool
+        )
         runner.serve(grace=options["grace"], health_port=options["health_port"] or None)

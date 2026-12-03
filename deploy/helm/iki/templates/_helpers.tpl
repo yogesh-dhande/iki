@@ -556,3 +556,33 @@ initContainers:
       {{- include "iki.volumeMounts" . | nindent 6 }}
 {{- end }}
 {{- end -}}
+
+{{- define "iki.backendWorkerCPU" -}}
+{{- $resources := .Values.backendWorkers.resources -}}
+{{- $cpu := toString ($resources.limits.cpu | default $resources.requests.cpu | default "") -}}
+{{- if hasSuffix "m" $cpu -}}
+{{- divf (trimSuffix "m" $cpu | float64) 1000 -}}
+{{- else -}}
+{{- $cpu -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "iki.backendWorkerBytes" -}}
+{{- $size := toString . -}}
+{{- if not (regexMatch "^[1-9][0-9]*(Ki|Mi|Gi|Ti)?$" $size) -}}
+{{- fail "backendWorkers.activation needs worker memory and scratch specified in bytes, Ki, Mi, Gi or Ti" -}}
+{{- end -}}
+{{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- mul (regexFind "^[0-9]+" $size | int64) (get $units (regexFind "[A-Za-z]+$" $size)) -}}
+{{- end -}}
+
+{{- define "iki.backendWorkerDemandCapacity" -}}
+{{- $w := .Values.backendWorkers -}}
+{{- $cpu := include "iki.backendWorkerCPU" . | float64 -}}
+{{- if le $cpu 0.0 -}}
+{{- fail "backendWorkers.activation needs a worker CPU limit or request" -}}
+{{- end -}}
+{{- $memory := include "iki.backendWorkerBytes" (required "backendWorkers.activation needs a worker memory limit" $w.resources.limits.memory) | int64 -}}
+{{- $disk := include "iki.backendWorkerBytes" $w.scratch.sizeLimit | int64 -}}
+{{- dict "cpu" $cpu "memory" $memory "scratch_disk" $disk | toJson -}}
+{{- end -}}

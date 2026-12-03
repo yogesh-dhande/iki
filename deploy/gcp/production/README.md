@@ -238,3 +238,7 @@ locked copy before qualifying the deployment.
 
 Use [the account-loss runbook](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials)
 to recover from the vault and materialize the corresponding object versions.
+
+## Idle activation
+
+See [Wake idle web and managed workers](../../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.
