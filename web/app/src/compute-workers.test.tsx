@@ -170,7 +170,7 @@ describe("Compute → Workers", () => {
         .map((c) => c.textContent),
     ).toEqual([
       "Backend",
-      "Online",
+      expect.stringContaining("Online"),
       "Any project",
       "2 jobs",
       "8 CPUs, 32 GiB, 1 GPU (80 GiB)",
@@ -338,7 +338,7 @@ describe("Compute → Workers", () => {
     expect(await card.findByText("Copy the token now.")).toBeVisible();
     expect(
       card.getByText(
-        `iki-worker register --url ${window.location.origin} --token iki_wreg_secret-value`,
+        `iki-worker register --url ${window.location.origin} --token-file registration.txt`,
       ),
     ).toBeVisible();
     const [made] = calls("POST", "/api/v1/compute/registration-tokens");
@@ -348,6 +348,7 @@ describe("Compute → Workers", () => {
       teams: [CHEM.id],
       projects: [ASSAYS.id],
       labels: ["chromeleon", "lab-3"],
+      auto_approve: false,
     });
   });
 
@@ -372,7 +373,9 @@ describe("Compute → Workers", () => {
     await user.click(await card.findByRole("checkbox", { name: "Chemistry" }));
     await user.click(card.getByRole("button", { name: "Make token" }));
     expect(
-      await card.findByText(`iki-collector register ${window.location.origin} "<worker name>"`),
+      await card.findByText(
+        `iki-collector register ${window.location.origin} "<worker name>" --token-file registration.txt`,
+      ),
     ).toBeVisible();
     expect(calls("POST", "/api/v1/compute/registration-tokens")[0]?.body).toMatchObject({
       label: "Plate reader",
@@ -473,14 +476,16 @@ describe("Compute → Workers", () => {
     const cluster = await card.findByRole("combobox", { name: /Slurm cluster/ });
     expect(cluster).toHaveAccessibleDescription(/submits the runs of the cluster’s templates/);
     await user.selectOptions(cluster, "hpc");
+    await user.click(card.getByRole("checkbox", { name: /Automatically approve workers/ }));
     await user.click(card.getByRole("button", { name: "Make token" }));
-    expect(await card.findByText(/On a login node of hpc/)).toBeVisible();
+    expect(await card.findByText(/on a login node of hpc/)).toBeVisible();
     expect(
       card.getByText(
-        `iki-worker register --url ${window.location.origin} --token iki_wreg_slurm-value`,
+        `iki-worker register --url ${window.location.origin} --token-file registration.txt`,
       ),
     ).toBeVisible();
     expect(calls("POST", "/api/v1/compute/registration-tokens")[0]?.body).toMatchObject({
+      auto_approve: true,
       tier: "container",
       slurm_cluster: "hpc",
       teams: [],

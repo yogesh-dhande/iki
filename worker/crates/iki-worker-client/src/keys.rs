@@ -150,24 +150,25 @@ impl Key {
 
     pub(crate) fn generate(persistent: bool) -> Result<(KeyLocation, Self), KeyError> {
         #[cfg(target_os = "linux")]
-        if persistent && tpm::available() {
-            if let Ok(child) = tpm::create() {
-                let jwk = coordinates(&child.point)?;
-                return Ok((
-                    KeyLocation::LinuxTpm {
-                        public: child.public.clone(),
-                        private: child.private.clone(),
-                        point: URL_SAFE_NO_PAD.encode(child.point),
+        if persistent
+            && tpm::available()
+            && let Ok(child) = tpm::create()
+        {
+            let jwk = coordinates(&child.point)?;
+            return Ok((
+                KeyLocation::LinuxTpm {
+                    public: child.public.clone(),
+                    private: child.private.clone(),
+                    point: URL_SAFE_NO_PAD.encode(child.point),
+                },
+                Self {
+                    signer: Signer::LinuxTpm {
+                        public: child.public,
+                        private: child.private,
                     },
-                    Self {
-                        signer: Signer::LinuxTpm {
-                            public: child.public,
-                            private: child.private,
-                        },
-                        jwk,
-                    },
-                ));
-            }
+                    jwk,
+                },
+            ));
         }
         #[cfg(windows)]
         if persistent {

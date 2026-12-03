@@ -467,8 +467,8 @@ Compute → Workers already shows pending, rejected, and quarantined states,
 key fingerprints, key age, last contact, version, and duplicate-key reports.
 Pending rows expose hostname, operating system, source IP, and labels.
 Add **Approve** and **Reject** actions using the worker endpoints. An approval confirmation should
-show the exact public fingerprint. On a registration token, expose the
-audited auto-approve setting and **Approve pending workers** using
+show the exact public fingerprint. On a registration token, add
+**Approve pending workers** using
 `POST /api/v1/compute/registration-tokens/{token_id}/approve-workers`.
 The entire batch fits the cap or stays pending. A quarantined worker
 can be approved individually.

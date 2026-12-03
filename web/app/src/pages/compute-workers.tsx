@@ -615,11 +615,10 @@ function Registrations() {
         Registration tokens
       </h2>
       <p className="muted">
-        A worker registers once with a token, and gets one of its own. Give a token to your backend
-        workers as a secret (the chart’s <code>backendWorkers.registrationToken</code>). A
-        self-hosted token is for some teams’ machines: each registers with{" "}
-        <code>iki-worker register</code>. So does a Slurm cluster’s login node, with a Container
-        token for the cluster. Machines Iki starts get theirs without one.
+        A registration token lets a worker enroll its machine key. Compare the fingerprint before
+        approving the worker. Give managed backend pools a token through the chart’s{" "}
+        <code>backendWorkers.registrationToken</code>. Use a self-hosted token for your teams’
+        machines, or a Container token for a Slurm cluster’s login node.
       </p>
       {made ? (
         <MadeToken
@@ -671,6 +670,7 @@ function Registrations() {
                       ? "Instrument collection"
                       : (TIER_NAME[token.tier] ?? token.tier)}
                     <SlurmCluster cluster={token.slurm_cluster} />
+                    {token.auto_approve ? <span className="cell-meta">Auto-approval</span> : null}
                   </td>
                   <td>{token.workers}</td>
                   <td>
@@ -740,6 +740,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
   const [labels, setLabels] = useState("");
   const [cluster, setCluster] = useState("");
   const [collectionOnly, setCollectionOnly] = useState(false);
+  const [autoApprove, setAutoApprove] = useState(false);
   const selfHosted = tier === "self_hosted";
   const container = tier === "container";
   // Drawn as it was while a press is on: Make token is below it.
@@ -754,6 +755,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
       labels: string[];
       slurm_cluster: string;
       collection_only: boolean;
+      auto_approve: boolean;
     }) => unwrap(await iki.POST("/api/v1/compute/registration-tokens", { body })),
   );
   const form = useForm(make.error, make.isPending);
@@ -777,6 +779,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
         labels: selfHosted ? parseLabels(labels) : [],
         slurm_cluster: container ? cluster : "",
         collection_only: selfHosted && collectionOnly,
+        auto_approve: autoApprove,
       },
       {
         onSuccess: (token) => {
@@ -786,6 +789,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
           setLabels("");
           setCluster("");
           setCollectionOnly(false);
+          setAutoApprove(false);
           onMade(token);
           say(`Made the registration token “${token.label}”. Copy it now.`);
         },
@@ -849,6 +853,12 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
             />
           </>
         ) : null}
+        <CheckboxField
+          label="Automatically approve workers"
+          checked={autoApprove}
+          onChange={setAutoApprove}
+          help="Use for managed pools that add and replace workers unattended."
+        />
         <SelectField
           label="Expires"
           value={expiry}
@@ -874,9 +884,9 @@ function MadeToken({ token, onDone }: { token: RegistrationCreated; onDone: () =
       <CopyValue value={token.token} label="registration token" />
       {token.collection_only ? (
         <>
-          <p>On the instrument computer, name the worker and pass the token on standard input.</p>
+          <p>Save the token to a private file on the instrument computer, then register:</p>
           <CopyValue
-            value={`iki-collector register ${window.location.origin} "<worker name>"`}
+            value={`iki-collector register ${window.location.origin} "<worker name>" --token-file registration.txt`}
             label="collector registration command"
           />
         </>
@@ -884,11 +894,11 @@ function MadeToken({ token, onDone }: { token: RegistrationCreated; onDone: () =
         <>
           <p>
             {token.slurm_cluster
-              ? `On a login node of ${token.slurm_cluster}, as the user its jobs run as, register it with:`
-              : "On each machine, register it with:"}
+              ? `Save the token to a private file on a login node of ${token.slurm_cluster}. Register as the service account:`
+              : "Save the token to a private file on the machine, then register:"}
           </p>
           <CopyValue
-            value={`iki-worker register --url ${window.location.origin} --token ${token.token}`}
+            value={`iki-worker register --url ${window.location.origin} --token-file registration.txt`}
             label="register command"
           />
         </>
