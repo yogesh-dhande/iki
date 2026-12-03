@@ -208,7 +208,7 @@ describe("a result table in an entry", () => {
     const { user } = await renderApp("/entities/NBK-000001/");
     const table = await screen.findByRole("group", { name: "Result table · Protein" });
     // The draft renders before the result-table column metadata arrives.
-    await within(table).findByRole("columnheader", { name: "Name *" });
+    await within(table).findByRole("columnheader", { name: "Name" });
     // Its columns as chosen, the weight read in kilodaltons.
     expect(
       within(table)
