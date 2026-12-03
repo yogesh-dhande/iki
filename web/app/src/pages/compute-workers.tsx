@@ -1,8 +1,11 @@
 /**
- * Compute → Workers (ADR 0043, 0112): every registered worker, what it can run and whether
- * it's online, and the tokens workers register with. Compute admins revoke a worker (its
- * jobs are retried elsewhere), change a self-hosted one's labels and teams, make a token
- * (shown once), and revoke one, with its workers if it leaked.
+ * Compute → Workers (ADR 0043, 0112, 0348): every registered worker, what it can run, how it
+ * proves who it is and whether it's online, and the tokens workers register with. Compute
+ * admins approve a new machine once its key fingerprint matches the one it printed, or
+ * reject it; release a quarantined one; revoke one (its jobs are retried elsewhere); change
+ * a self-hosted one's labels and teams; make a token (shown once), and revoke one, with its
+ * workers if it leaked. Each decision says why, for the audit log, which Auditors open from
+ * the worker's row. Organization admins cap the approved self-hosted workers.
  *
  * Make token, the page's one primary action, comes first: the workers list answers late,
  * and below it would push the button down under a press. What the token form reads as its
@@ -10,8 +13,15 @@
  * (steady.ts), so nothing above Make token moves under one either.
  */
 
-import { unwrap } from "@ikisci/sdk";
-import { useInfiniteQuery, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { unwrap, type Schemas } from "@ikisci/sdk";
+import {
+  queryOptions,
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useSuspenseQuery,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
@@ -19,6 +29,8 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { iki, meQuery, problemOf, useApiMutation } from "../api";
 import {
   capacityText,
+  COMPUTE,
+  OVERVIEW_POLL_MS,
   parseLabels,
   quotaScopesQuery,
   registrationsQuery,
@@ -39,17 +51,78 @@ import {
   CheckboxesField,
   CheckboxField,
   ConfirmDialog,
+  CopyButton,
   CopyValue,
   Loading,
   ProblemAlert,
   RelativeTime,
   SelectField,
   TextField,
+  Time,
   useMessages,
 } from "../ui";
 import { ComputeHeader } from "./compute-header";
 import { NotFound } from "./errors";
 import { WORKER_STATUS } from "../status-words";
+
+// --- What the page reads -------------------------------------------------------------
+
+/** The most a page of workers holds: the machines waiting for approval are read in one. */
+export const PENDING_LIMIT = 100;
+
+/** The machines waiting for a Compute admin, newest first: what the page asks them to
+ * decide, and which tokens have any. */
+export const pendingWorkersQuery = queryOptions({
+  queryKey: [...COMPUTE, "workers", "pending"],
+  queryFn: async ({ signal }) =>
+    unwrap(
+      await iki.GET("/api/v1/compute/workers", {
+        params: { query: { limit: PENDING_LIMIT, admission: "pending" } },
+        signal,
+      }),
+    ),
+  refetchInterval: OVERVIEW_POLL_MS,
+});
+
+export type WorkerFleet = Schemas["WorkerFleetOut"];
+
+/** The cap on approved self-hosted workers, and how many there are (ADR 0348). */
+export const fleetQuery = queryOptions({
+  queryKey: [...COMPUTE, "worker-fleet"],
+  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/compute/worker-fleet", { signal })),
+});
+
+/** "7 of at most 10", or "7, no cap". */
+export function fleetText(fleet: WorkerFleet): string {
+  const now = fleet.approved_self_hosted.toLocaleString();
+  return fleet.max_self_hosted === null
+    ? `${now}, no cap`
+    : `${now} of at most ${fleet.max_self_hosted.toLocaleString()}`;
+}
+
+/** A key fingerprint in groups of four characters, as people read one out to compare. */
+export function fingerprintGroups(fingerprint: string): string[] {
+  return fingerprint.match(/.{1,4}/g) ?? [];
+}
+
+/** The audit log's entries about one worker (Auditors read it). */
+export function workerAuditHref(worker: { id: string }): string {
+  return `/admin/audit/?${new URLSearchParams({ record_type: "worker", target: worker.id }).toString()}`;
+}
+
+/** Waits only for the tokens, drawn with the form to make one; starts every other read the
+ * page makes, so each is asked once, but draws without them: they're all below the form, and
+ * a slow list of workers mustn't keep anyone from making a token. */
+export async function loadWorkers(
+  queryClient: QueryClient,
+  filter: Omit<WorkerFilter, "revoked">,
+): Promise<void> {
+  const noop = () => undefined;
+  void queryClient.infiniteQuery(workersQuery({ ...filter, revoked: false })).catch(noop);
+  void queryClient.query(pendingWorkersQuery).catch(noop);
+  void queryClient.query(fleetQuery).catch(noop);
+  await queryClient.infiniteQuery(registrationsQuery).catch(noop);
+}
 
 export function ComputeWorkersPage() {
   usePageTitle("Workers");
@@ -76,101 +149,177 @@ const TIER_FILTER = [
   { value: "vm", label: "VM" },
 ] as const;
 
+const STATE_FILTER = [
+  { value: "all", label: "Every state" },
+  { value: "pending", label: "Waiting for approval" },
+  { value: "approved", label: "Approved" },
+  { value: "quarantined", label: "Quarantined" },
+  { value: "rejected", label: "Rejected" },
+] as const;
+
 const STATUS = {
   online: { label: WORKER_STATUS.online, tone: "badge-good" },
   offline: { label: WORKER_STATUS.offline, tone: "badge-bad" },
   revoked: { label: WORKER_STATUS.revoked, tone: "badge-muted" },
   rejected: { label: WORKER_STATUS.rejected, tone: "badge-bad" },
-  pending: { label: WORKER_STATUS.pending, tone: "badge-muted" },
+  pending: { label: WORKER_STATUS.pending, tone: "badge-busy" },
   quarantined: { label: WORKER_STATUS.quarantined, tone: "badge-bad" },
 } as const;
 
+/** How a worker proves who it is (ADR 0348), as its row names it. */
+export const ENROLLMENT: Record<Worker["enrollment"], string> = {
+  machine_key: "Machine key",
+  federation: "Workload identity",
+  device_certificate: "Device certificate",
+};
+
+/** A decision about a worker, made in a dialog. */
+type Decision = "approve" | "reject" | "release" | "revoke";
+
 function Workers() {
-  // The tier is in the address, so the overview's "Manage" links open it filtered.
-  const tier: WorkerFilter["tier"] = useSearch({ from: "/admin/compute/workers" }).tier ?? "all";
+  // The tier and state are in the address, so the overview's "Manage" links open it
+  // filtered, and a link to the machines waiting for approval opens them.
+  const search = useSearch({ from: "/admin/compute/workers" });
+  const tier: WorkerFilter["tier"] = search.tier ?? "all";
+  const state: WorkerFilter["state"] = search.state ?? "all";
   const navigate = useNavigate({ from: "/admin/compute/workers" });
-  const setTier = (next: WorkerFilter["tier"]) => {
-    void navigate({ search: next === "all" ? {} : { tier: next }, replace: true });
+  const filter = (next: { tier: WorkerFilter["tier"]; state: WorkerFilter["state"] }) => {
+    void navigate({
+      search: {
+        ...(next.tier === "all" ? {} : { tier: next.tier }),
+        ...(next.state === "all" ? {} : { state: next.state }),
+      },
+      replace: true,
+    });
   };
+  const me = useSuspenseQuery(meQuery).data;
   const [revoked, setRevoked] = useState(false);
-  const found = useInfiniteQuery(workersQuery({ tier, revoked }));
-  const [revoking, setRevoking] = useState<Worker | undefined>();
+  // A new filter keeps the list it had until the filtered one comes, so it isn't swapped
+  // for "Loading workers…" and back under the pointer.
+  const found = useInfiniteQuery({
+    ...workersQuery({ tier, state, revoked }),
+    placeholderData: keepPreviousData,
+  });
+  const pending = useQuery(pendingWorkersQuery);
+  const [deciding, setDeciding] = useState<{ worker: Worker; decision: Decision } | undefined>();
   const [changing, setChanging] = useState<Worker | undefined>();
+  const waiting = pending.data?.items.length ?? 0;
 
   return (
-    <section className="card card-wide" aria-labelledby="workers">
+    <section
+      className="card card-wide"
+      aria-labelledby="workers"
+      aria-busy={found.isPlaceholderData}
+    >
       <h2 className="section-title" id="workers">
         Workers
       </h2>
       <p className="muted">
         Each runs the jobs of its tier it has the code and room for. A self-hosted one runs only its
         teams’ runs, in the projects it’s for. One on a Slurm cluster’s login node submits its
-        cluster’s runs as Slurm jobs, many at once. Revoking one stops its token at once; the jobs
-        it holds are retried on other workers if their action allows.
+        cluster’s runs as Slurm jobs, many at once. A new machine waits until a Compute admin
+        compares its key fingerprint and approves it. Revoking one stops it at once; the jobs it
+        holds are retried on other workers if their action allows.
       </p>
+      <FleetCap manageOrg={me.can.manage_org} readAudit={me.can.read_audit} />
       <div className="toolbar">
-        <SelectField label="Tier" value={tier} onChange={setTier} options={TIER_FILTER} compact />
+        <SelectField
+          label="Tier"
+          value={tier}
+          onChange={(next) => {
+            filter({ tier: next, state });
+          }}
+          options={TIER_FILTER}
+          compact
+        />
+        <SelectField
+          label="State"
+          value={state}
+          onChange={(next) => {
+            filter({ tier, state: next });
+          }}
+          options={STATE_FILTER}
+          compact
+        />
         <CheckboxField label="Show revoked ones" checked={revoked} onChange={setRevoked} />
       </div>
-      {found.isPending ? (
+      {/* Read with the list: the page is shown with both, so neither moves the other. */}
+      {found.isPending || pending.isPending ? (
         <Loading label="Loading workers…" />
       ) : found.isError ? (
         <ProblemAlert problem={problemOf(found.error)} />
-      ) : found.data.pages[0]?.items.length ? (
-        <>
-          <div className="table-scroll">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th scope="col">Worker</th>
-                  <th scope="col">Tier</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">For</th>
-                  <th scope="col">Running</th>
-                  <th scope="col">Room for one job</th>
-                  <th scope="col">Last seen</th>
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {found.data.pages.flatMap((p) =>
-                  p.items.map((worker) => (
-                    <WorkerRow
-                      key={worker.id}
-                      worker={worker}
-                      onRevoke={setRevoking}
-                      onChange={setChanging}
-                    />
-                  )),
-                )}
-              </tbody>
-            </table>
-          </div>
-          {found.hasNextPage ? (
-            <Button
-              variant="quiet"
-              busy={found.isFetchingNextPage}
-              busyText="Loading…"
-              onClick={() => void found.fetchNextPage()}
-            >
-              Show more
-            </Button>
-          ) : null}
-        </>
       ) : (
-        <p className="muted">
-          {tier === "all"
-            ? "No workers have registered yet. Make a registration token above, and give it to them."
-            : `No ${TIER_NAME[tier] ?? tier} workers${revoked ? "" : " that aren’t revoked"}.`}
-        </p>
+        <>
+          {waiting && state !== "pending" ? (
+            <div className="alert alert-warning" role="status">
+              <p>
+                {waiting === 1
+                  ? "1 machine is waiting for approval."
+                  : `${pending.data?.next_cursor ? "More than " : ""}${waiting.toLocaleString()} machines are waiting for approval.`}{" "}
+                <Link to="/admin/compute/workers/" search={{ state: "pending" }} replace>
+                  Show {waiting === 1 ? "it" : "them"}
+                </Link>
+              </p>
+            </div>
+          ) : null}
+          {found.data.pages[0]?.items.length ? (
+            <>
+              <div className="table-scroll">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Worker</th>
+                      <th scope="col">Tier</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Identity</th>
+                      <th scope="col">For</th>
+                      <th scope="col">Running</th>
+                      <th scope="col">Room for one job</th>
+                      <th scope="col">Last seen</th>
+                      <th scope="col">
+                        <span className="visually-hidden">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {found.data.pages.flatMap((p) =>
+                      p.items.map((worker) => (
+                        <WorkerRow
+                          key={worker.id}
+                          worker={worker}
+                          readAudit={me.can.read_audit}
+                          onDecide={(decision) => {
+                            setDeciding({ worker, decision });
+                          }}
+                          onChange={setChanging}
+                        />
+                      )),
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {found.hasNextPage ? (
+                <Button
+                  variant="quiet"
+                  busy={found.isFetchingNextPage}
+                  busyText="Loading…"
+                  onClick={() => void found.fetchNextPage()}
+                >
+                  Show more
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <p className="muted">{emptyText(tier, state, revoked)}</p>
+          )}
+        </>
       )}
-      {revoking ? (
-        <RevokeWorker
-          worker={revoking}
+      {deciding ? (
+        <DecideWorker
+          worker={deciding.worker}
+          decision={deciding.decision}
           onDone={() => {
-            setRevoking(undefined);
+            setDeciding(undefined);
           }}
         />
       ) : null}
@@ -186,17 +335,49 @@ function Workers() {
   );
 }
 
+/** What an empty list says, for the filters that emptied it. */
+export function emptyText(
+  tier: WorkerFilter["tier"],
+  state: WorkerFilter["state"],
+  revoked: boolean,
+): string {
+  if (tier === "all" && state === "all")
+    return "No workers have registered yet. Make a registration token above, and give it to them.";
+  if (state === "pending") return "No machines are waiting for approval.";
+  const which = [
+    tier === "all" ? "" : (TIER_NAME[tier] ?? tier),
+    state === "all" ? "" : (STATE_FILTER.find((s) => s.value === state)?.label.toLowerCase() ?? ""),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return `No ${which ? `${which} ` : ""}workers${revoked ? "" : " that aren’t revoked"}.`;
+}
+
 function WorkerRow({
   worker,
-  onRevoke,
+  readAudit,
+  onDecide,
   onChange,
 }: {
   worker: Worker;
-  onRevoke: (w: Worker) => void;
+  readAudit: boolean;
+  onDecide: (decision: Decision) => void;
   onChange: (w: Worker) => void;
 }) {
   const status = STATUS[worker.status];
   const selfHosted = worker.tier === "self_hosted";
+  const approved = worker.status === "online" || worker.status === "offline";
+  const decide = (decision: Decision, label: string) => (
+    <Button
+      variant="quiet"
+      label={`${label} ${worker.name}`}
+      onClick={() => {
+        onDecide(decision);
+      }}
+    >
+      {label}
+    </Button>
+  );
   return (
     <tr>
       <th scope="row">
@@ -208,19 +389,39 @@ function WorkerRow({
         <span className="cell-meta">
           iki-worker {worker.version}
           {worker.operating_system ? ` · ${worker.operating_system}` : ""}
-          {worker.key_fingerprint ? ` · key ${worker.key_fingerprint}` : ""}
         </span>
       </th>
       <td>
-        {worker.collection_only ? "Instrument collection" : (TIER_NAME[worker.tier] ?? worker.tier)}
+        {worker.collection_only
+          ? "Instrument collection only"
+          : (TIER_NAME[worker.tier] ?? worker.tier)}
         <SlurmCluster cluster={worker.slurm_cluster} />
+        {worker.registration_label ? (
+          <span className="cell-meta">Token “{worker.registration_label}”</span>
+        ) : null}
       </td>
       <td>
         <span className={`badge ${status.tone}`}>{status.label}</span>
-        {worker.duplicate_key_at ? <span className="cell-meta">Key seen on two hosts</span> : null}
+        {worker.duplicate_key_at ? (
+          <>
+            {" "}
+            <span className="badge badge-bad">Key seen on two hosts</span>
+            <span className="cell-meta">
+              <RelativeTime value={worker.duplicate_key_at} />
+            </span>
+          </>
+        ) : null}
+      </td>
+      <td>
+        {ENROLLMENT[worker.enrollment]}
+        {worker.key_fingerprint ? (
+          <span className="cell-meta">
+            <code className="fingerprint-short">{worker.key_fingerprint}</code>
+          </span>
+        ) : null}
         {worker.key_created_at ? (
           <span className="cell-meta">
-            Key created <RelativeTime value={worker.key_created_at} />
+            Key made <RelativeTime value={worker.key_created_at} />
           </span>
         ) : null}
       </td>
@@ -256,32 +457,452 @@ function WorkerRow({
         <RelativeTime value={worker.last_seen_at} />
       </td>
       <td>
-        {worker.status === "revoked" ? null : (
-          <div className="row-actions">
-            {selfHosted ? (
-              <Button
-                variant="quiet"
-                label={`Change ${worker.name}`}
-                onClick={() => {
-                  onChange(worker);
-                }}
-              >
-                Change
-              </Button>
-            ) : null}
+        <div className="row-actions">
+          {worker.status === "pending" ? (
+            <>
+              {decide("approve", "Approve")}
+              {decide("reject", "Reject")}
+            </>
+          ) : worker.status === "quarantined" ? (
+            decide("release", "Release")
+          ) : null}
+          {approved && selfHosted ? (
             <Button
               variant="quiet"
-              label={`Revoke ${worker.name}`}
+              label={`Change ${worker.name}`}
               onClick={() => {
-                onRevoke(worker);
+                onChange(worker);
               }}
             >
-              Revoke
+              Change
             </Button>
-          </div>
-        )}
+          ) : null}
+          {worker.status === "revoked" ? null : decide("revoke", "Revoke")}
+          {readAudit ? (
+            <a
+              className="button button-quiet"
+              href={workerAuditHref(worker)}
+              aria-label={`Audit log for ${worker.name}`}
+            >
+              Audit log
+            </a>
+          ) : null}
+        </div>
       </td>
     </tr>
+  );
+}
+
+/** A key fingerprint as people compare one: in groups of four, copied whole. */
+export function Fingerprint({ value }: { value: string }) {
+  return (
+    <div className="copy-row">
+      <code className="copy-value fingerprint" translate="no">
+        {fingerprintGroups(value).map((group, index) => (
+          // Spaced by CSS, not characters: what's selected and copied is the fingerprint.
+          <span key={index}>{group}</span>
+        ))}
+      </code>
+      <CopyButton value={value} label="key fingerprint" />
+    </div>
+  );
+}
+
+/** What it says about the machine before an admin decides: what it told Iki of itself. */
+function MachineFacts({ worker }: { worker: Worker }) {
+  return (
+    <dl className="summary">
+      {worker.key_fingerprint ? (
+        <>
+          <dt>Key fingerprint in Iki</dt>
+          <dd>
+            <Fingerprint value={worker.key_fingerprint} />
+          </dd>
+        </>
+      ) : null}
+      {worker.hostname ? (
+        <>
+          <dt>Host name</dt>
+          <dd>{worker.hostname}</dd>
+        </>
+      ) : null}
+      {worker.operating_system ? (
+        <>
+          <dt>Operating system</dt>
+          <dd>{worker.operating_system}</dd>
+        </>
+      ) : null}
+      {worker.source_ip ? (
+        <>
+          <dt>Registered from</dt>
+          <dd>{worker.source_ip}</dd>
+        </>
+      ) : null}
+      <dt>Registered</dt>
+      <dd>
+        <Time value={worker.registered_at} />
+      </dd>
+      {worker.registration_label ? (
+        <>
+          <dt>Registration token</dt>
+          <dd>{worker.registration_label}</dd>
+        </>
+      ) : null}
+      <dt>Proves who it is with</dt>
+      <dd>{ENROLLMENT[worker.enrollment]}</dd>
+      <dt>Runs</dt>
+      <dd>
+        {worker.collection_only
+          ? "Instrument collection only"
+          : (TIER_NAME[worker.tier] ?? worker.tier)}
+      </dd>
+      {worker.labels.length ? (
+        <>
+          <dt>Labels</dt>
+          <dd>{worker.labels.join(", ")}</dd>
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
+/** The command that prints a machine's fingerprint on it. */
+function statusCommand(worker: Worker): string {
+  return worker.collection_only ? "iki-collector status" : "iki-worker status";
+}
+
+const DECISIONS: Record<
+  Decision,
+  {
+    title: (name: string) => string;
+    confirm: string;
+    busy: string;
+    variant: "primary" | "danger";
+    reason: string;
+    help: string;
+    done: (name: string) => string;
+  }
+> = {
+  approve: {
+    title: (name) => `Approve ${name}?`,
+    confirm: "Approve",
+    busy: "Approving…",
+    variant: "primary",
+    reason: "Why approve it?",
+    help: "Such as how you compared the fingerprint, and the change or ticket the machine is for.",
+    done: (name) => `Approved ${name}. It can take work now.`,
+  },
+  release: {
+    title: (name) => `Release ${name} from quarantine?`,
+    confirm: "Release",
+    busy: "Releasing…",
+    variant: "primary",
+    reason: "Why release it?",
+    help: "Such as why it was silent: the instrument PC was off for a move, say.",
+    done: (name) => `Released ${name}. It can take work again.`,
+  },
+  reject: {
+    title: (name) => `Reject ${name}?`,
+    confirm: "Reject",
+    busy: "Rejecting…",
+    variant: "danger",
+    reason: "Why reject it?",
+    help: "Such as the fingerprint didn’t match, or nobody expected this machine.",
+    done: (name) => `Rejected ${name}. It can’t take work.`,
+  },
+  revoke: {
+    title: (name) => `Revoke ${name}?`,
+    confirm: "Revoke worker",
+    busy: "Revoking…",
+    variant: "danger",
+    reason: "Why revoke it?",
+    help: "Such as the machine was retired, or its key may have been copied.",
+    done: (name) => `Revoked ${name}. It can’t lease or report on jobs any more.`,
+  },
+};
+
+/** Approving, releasing, rejecting or revoking a worker: each says why, for the audit log. */
+function DecideWorker({
+  worker,
+  decision,
+  onDone,
+}: {
+  worker: Worker;
+  decision: Decision;
+  onDone: () => void;
+}) {
+  const { say } = useMessages();
+  const words = DECISIONS[decision];
+  const [reason, setReason] = useState("");
+  const [shown, setShown] = useState("");
+  const decide = useApiMutation(async () => {
+    const options = {
+      params: { path: { worker_id: worker.id } },
+      body: { reason: reason.trim() },
+    };
+    // Releasing a quarantined worker is approving it again (ADR 0348).
+    return unwrap(
+      decision === "reject"
+        ? await iki.POST("/api/v1/compute/workers/{worker_id}/reject", options)
+        : decision === "revoke"
+          ? await iki.POST("/api/v1/compute/workers/{worker_id}/revoke", options)
+          : await iki.POST("/api/v1/compute/workers/{worker_id}/approve", options),
+    );
+  });
+  const form = useForm(decide.error, decide.isPending);
+  const comparing = decision === "approve" || decision === "release";
+  const typed = shown.replace(/\s+/g, "");
+  const matches = typed === "" ? undefined : typed === worker.key_fingerprint;
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const ok = form.validate({
+      shown:
+        comparing &&
+        matches === false &&
+        "This isn’t the fingerprint Iki has. Don’t approve the machine until they match.",
+      reason: required(reason, "Say why, for the audit log."),
+    });
+    if (!ok) return;
+    decide.mutate(undefined, {
+      onSuccess: () => {
+        say(words.done(worker.name));
+        onDone();
+      },
+    });
+  }
+
+  return (
+    <ModalOverlay
+      className="dialog-overlay"
+      isOpen
+      isDismissable={!decide.isPending}
+      onOpenChange={(open) => {
+        if (!open) onDone();
+      }}
+    >
+      <Modal className="dialog">
+        <Dialog className="dialog-body">
+          <Heading slot="title" className="section-title">
+            {words.title(worker.name)}
+          </Heading>
+          <form {...form.props} onSubmit={submit}>
+            {form.alert}
+            {decision === "approve" ? (
+              <p>
+                Compare the key fingerprint below with the one the machine printed when it
+                registered. To see it again, run <code>{statusCommand(worker)}</code> on the
+                machine. Approve it only if they match: anyone with the token could have registered.
+              </p>
+            ) : decision === "release" ? (
+              <p>
+                It was quarantined because Iki didn’t hear from it for a long time. Once released,
+                it can take work again with the same key. Compare the fingerprint with{" "}
+                <code>{statusCommand(worker)}</code> on the machine if you aren’t sure it’s the same
+                one.
+              </p>
+            ) : decision === "reject" ? (
+              <p>
+                It can’t take work or collect files. It stays listed as rejected, for the record.
+              </p>
+            ) : (
+              <p>
+                It stops working at once.
+                {worker.jobs
+                  ? ` The ${worker.jobs === 1 ? "job it holds is" : `${String(worker.jobs)} jobs it holds are`} interrupted, and retried on other workers if their action allows.`
+                  : " It holds no jobs now."}{" "}
+                To bring it back, register it again.
+              </p>
+            )}
+            {decision === "revoke" ? null : <MachineFacts worker={worker} />}
+            {comparing && worker.key_fingerprint ? (
+              <>
+                <TextField
+                  label="Fingerprint the machine shows"
+                  value={shown}
+                  onChange={setShown}
+                  maxLength={200}
+                  optional
+                  error={form.errors["shown"]}
+                  help="Paste it here, and Iki compares them for you. Or compare them by eye."
+                />
+                <p className="muted" role="status">
+                  {matches === undefined ? "" : matches ? "They match." : "They don’t match."}
+                </p>
+              </>
+            ) : null}
+            {worker.duplicate_key_at ? (
+              <div className="alert alert-warning">
+                <p>
+                  Its key was used from two hosts at once{" "}
+                  <RelativeTime value={worker.duplicate_key_at} />. Its key may have been copied to
+                  another machine.
+                </p>
+              </div>
+            ) : null}
+            <TextField
+              label={words.reason}
+              value={reason}
+              onChange={setReason}
+              maxLength={2000}
+              multiline
+              error={form.errors["reason"]}
+              help={`${words.help} It’s kept in the audit log.`}
+            />
+            <div className="actions">
+              <Button
+                type="submit"
+                variant={words.variant}
+                busy={decide.isPending}
+                busyText={words.busy}
+              >
+                {words.confirm}
+              </Button>
+              <Button variant="quiet" onClick={onDone} disabled={decide.isPending}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+// --- The cap on self-hosted workers -------------------------------------------------------
+
+/** How many self-hosted workers are approved, and the most there may be (ADR 0348). */
+function FleetCap({ manageOrg, readAudit }: { manageOrg: boolean; readAudit: boolean }) {
+  const fleet = useQuery(fleetQuery);
+  const [changing, setChanging] = useState(false);
+  return (
+    <div className="fleet-cap">
+      {fleet.isPending ? (
+        <Loading label="Loading the cap on self-hosted workers…" />
+      ) : fleet.isError ? (
+        <ProblemAlert problem={problemOf(fleet.error)} />
+      ) : (
+        <p>
+          Approved self-hosted workers: <strong>{fleetText(fleet.data)}</strong>.{" "}
+          {manageOrg ? (
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setChanging(true);
+              }}
+            >
+              Change cap
+            </Button>
+          ) : (
+            <span className="muted">An Organization admin sets the cap.</span>
+          )}
+          {readAudit ? (
+            <a className="button button-quiet" href={FLEET_AUDIT}>
+              Cap changes
+            </a>
+          ) : null}
+        </p>
+      )}
+      {changing && fleet.data ? (
+        <ChangeCap
+          fleet={fleet.data}
+          onDone={() => {
+            setChanging(false);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const FLEET_AUDIT = "/admin/audit/?action=worker_fleet.limit_changed";
+
+/** The cap as typed: blank for none, else a whole number in range. */
+export function capError(text: string): string | false {
+  const trimmed = text.trim();
+  if (trimmed === "") return false;
+  if (!/^\d+$/.test(trimmed) || Number(trimmed) > 2 ** 31 - 1)
+    return "Enter a whole number, or leave it blank for no cap.";
+  return false;
+}
+
+/** What lowering the cap does to the workers already approved, or nothing if it doesn't. */
+export function lowerCapText(approved: number, cap: number | null): string | undefined {
+  if (cap === null || approved <= cap) return undefined;
+  const now = approved.toLocaleString();
+  return `${now} self-hosted workers are approved now, more than ${cap.toLocaleString()}. They stay approved and keep running their jobs. No more are approved until fewer than ${cap.toLocaleString()} remain.`;
+}
+
+function ChangeCap({ fleet, onDone }: { fleet: WorkerFleet; onDone: () => void }) {
+  const { say } = useMessages();
+  const [text, setText] = useState(fleet.max_self_hosted?.toString() ?? "");
+  const cap = text.trim() === "" || capError(text) ? null : Number(text.trim());
+  const save = useApiMutation(async (max_self_hosted: number | null) =>
+    unwrap(await iki.PUT("/api/v1/compute/worker-fleet", { body: { max_self_hosted } })),
+  );
+  const form = useForm(save.error, save.isPending);
+  const lowering = capError(text) ? undefined : lowerCapText(fleet.approved_self_hosted, cap);
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form.validate({ max_self_hosted: capError(text) })) return;
+    save.mutate(cap, {
+      onSuccess: (saved) => {
+        say(
+          saved.max_self_hosted === null
+            ? "Removed the cap on self-hosted workers."
+            : `Capped self-hosted workers at ${saved.max_self_hosted.toLocaleString()}.`,
+        );
+        onDone();
+      },
+    });
+  }
+
+  return (
+    <ModalOverlay
+      className="dialog-overlay"
+      isOpen
+      isDismissable={!save.isPending}
+      onOpenChange={(open) => {
+        if (!open) onDone();
+      }}
+    >
+      <Modal className="dialog">
+        <Dialog className="dialog-body">
+          <Heading slot="title" className="section-title">
+            Cap self-hosted workers
+          </Heading>
+          <form {...form.props} onSubmit={submit}>
+            {form.alert}
+            <p>
+              The most self-hosted workers that can be approved at once, instrument collectors
+              included. A machine that would go over it waits, pending, until there’s room.{" "}
+              {fleet.approved_self_hosted.toLocaleString()} are approved now.
+            </p>
+            <TextField
+              label="Most approved self-hosted workers"
+              value={text}
+              onChange={setText}
+              maxLength={10}
+              optional
+              error={form.errors["max_self_hosted"]}
+              help="Leave it blank for no cap."
+            />
+            <p className="muted" role="status">
+              {lowering ?? ""}
+            </p>
+            <div className="actions">
+              <Button type="submit" variant="primary" busy={save.isPending} busyText="Saving…">
+                Save
+              </Button>
+              <Button variant="quiet" onClick={onDone} disabled={save.isPending}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }
 
@@ -550,43 +1171,6 @@ function ChangeWorker({ worker, onDone }: { worker: Worker; onDone: () => void }
   );
 }
 
-function RevokeWorker({ worker, onDone }: { worker: Worker; onDone: () => void }) {
-  const { say } = useMessages();
-  const revoke = useApiMutation(async () =>
-    unwrap(
-      await iki.POST("/api/v1/compute/workers/{worker_id}/revoke", {
-        params: { path: { worker_id: worker.id } },
-      }),
-    ),
-  );
-  return (
-    <ConfirmDialog
-      isOpen
-      title={`Revoke ${worker.name}?`}
-      confirmLabel="Revoke worker"
-      busy={revoke.isPending}
-      problem={revoke.error ? problemOf(revoke.error) : undefined}
-      onCancel={onDone}
-      onConfirm={() => {
-        revoke.mutate(undefined, {
-          onSuccess: () => {
-            say(`Revoked ${worker.name}. It can’t lease or report on jobs any more.`);
-            onDone();
-          },
-        });
-      }}
-    >
-      <p>
-        Its token stops working at once.
-        {worker.jobs
-          ? ` The ${worker.jobs === 1 ? "job it holds is" : `${String(worker.jobs)} jobs it holds are`} interrupted, and retried on other workers if their action allows.`
-          : " It holds no jobs now."}{" "}
-        To bring it back, register it again.
-      </p>
-    </ConfirmDialog>
-  );
-}
-
 // --- Registration tokens --------------------------------------------------------------
 
 const TOKEN_TIERS = [
@@ -609,6 +1193,9 @@ function Registrations() {
   const items = tokens.data?.pages.flatMap((p) => p.items) ?? [];
   const [made, setMade] = useState<RegistrationCreated | undefined>();
   const [revoking, setRevoking] = useState<Registration | undefined>();
+  const [approving, setApproving] = useState<Registration | undefined>();
+  const pending = useQuery(pendingWorkersQuery).data?.items ?? [];
+  const pendingOf = (token: Registration) => pending.filter((w) => w.registration === token.id);
   return (
     <section className="card card-wide" aria-labelledby="registration-tokens">
       <h2 className="section-title" id="registration-tokens">
@@ -686,17 +1273,30 @@ function Registrations() {
                     )}
                   </td>
                   <td>
-                    {token.revoked_at ? null : (
-                      <Button
-                        variant="quiet"
-                        label={`Revoke ${token.label}`}
-                        onClick={() => {
-                          setRevoking(token);
-                        }}
-                      >
-                        Revoke
-                      </Button>
-                    )}
+                    <div className="row-actions">
+                      {pendingOf(token).length ? (
+                        <Button
+                          variant="quiet"
+                          label={`Approve ${String(pendingOf(token).length)} waiting from ${token.label}`}
+                          onClick={() => {
+                            setApproving(token);
+                          }}
+                        >
+                          Approve {pendingOf(token).length} waiting
+                        </Button>
+                      ) : null}
+                      {token.revoked_at ? null : (
+                        <Button
+                          variant="quiet"
+                          label={`Revoke ${token.label}`}
+                          onClick={() => {
+                            setRevoking(token);
+                          }}
+                        >
+                          Revoke
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -717,6 +1317,15 @@ function Registrations() {
             Show older
           </Button>
         </div>
+      ) : null}
+      {approving ? (
+        <ApproveWaiting
+          token={approving}
+          waiting={pendingOf(approving)}
+          onDone={() => {
+            setApproving(undefined);
+          }}
+        />
       ) : null}
       {revoking ? (
         <RevokeToken
@@ -909,6 +1518,105 @@ function MadeToken({ token, onDone }: { token: RegistrationCreated; onDone: () =
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Approving every machine waiting from one token at once: all of them, or, if they'd go
+ * over the cap, none. */
+function ApproveWaiting({
+  token,
+  waiting,
+  onDone,
+}: {
+  token: Registration;
+  waiting: Worker[];
+  onDone: () => void;
+}) {
+  const { say } = useMessages();
+  const [reason, setReason] = useState("");
+  const approve = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/compute/registration-tokens/{token_id}/approve-workers", {
+        params: { path: { token_id: token.id } },
+        // Only these: one that registers meanwhile waits to be compared on its own.
+        body: { reason: reason.trim(), workers: waiting.map((w) => w.id) },
+      }),
+    ),
+  );
+  const form = useForm(approve.error, approve.isPending);
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form.validate({ reason: required(reason, "Say why, for the audit log.") })) return;
+    approve.mutate(undefined, {
+      onSuccess: (done) => {
+        say(
+          `Approved ${done.approved === 1 ? "1 machine" : `${done.approved.toLocaleString()} machines`} from “${token.label}”.`,
+        );
+        onDone();
+      },
+    });
+  }
+
+  return (
+    <ModalOverlay
+      className="dialog-overlay"
+      isOpen
+      isDismissable={!approve.isPending}
+      onOpenChange={(open) => {
+        if (!open) onDone();
+      }}
+    >
+      <Modal className="dialog">
+        <Dialog className="dialog-body">
+          <Heading slot="title" className="section-title">
+            Approve the machines waiting from “{token.label}”?
+          </Heading>
+          <form {...form.props} onSubmit={submit}>
+            {form.alert}
+            <p>
+              Compare each fingerprint with the one its machine printed. They’re approved together,
+              or, if that would go over the cap on self-hosted workers, none are. Machines that
+              register after you opened this wait for their own approval.
+            </p>
+            <ul className="plain-list" aria-label="Machines waiting">
+              {waiting.map((worker) => (
+                <li key={worker.id}>
+                  <strong>{worker.name}</strong>
+                  {worker.hostname && worker.hostname !== worker.name
+                    ? ` (${worker.hostname})`
+                    : ""}
+                  {worker.source_ip ? ` from ${worker.source_ip}` : ""}
+                  <Fingerprint value={worker.key_fingerprint} />
+                </li>
+              ))}
+            </ul>
+            <TextField
+              label="Why approve them?"
+              value={reason}
+              onChange={setReason}
+              maxLength={2000}
+              multiline
+              error={form.errors["reason"]}
+              help="Such as how you compared the fingerprints, and the change or ticket the machines are for. It’s kept in the audit log of each."
+            />
+            <div className="actions">
+              <Button
+                type="submit"
+                variant="primary"
+                busy={approve.isPending}
+                busyText="Approving…"
+              >
+                Approve {waiting.length}
+              </Button>
+              <Button variant="quiet" onClick={onDone} disabled={approve.isPending}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }
 

@@ -49,6 +49,13 @@ class FilterForm(forms.Form):
         max_length=255,
         help_text="An audit target such as project, or a qualified entity type.",
     )
+    target = forms.CharField(
+        label="Record ID",
+        required=False,
+        max_length=64,
+        help_text="Everything about one thing, such as a worker, by its ID.",
+        widget=forms.TextInput(attrs={"autocomplete": "off", "spellcheck": "false"}),
+    )
     project = forms.ModelChoiceField(
         label="Project", required=False, queryset=Project.objects.order_by("name")
     )
@@ -104,6 +111,8 @@ def _filtered(form: FilterForm) -> QuerySet[AuditEvent]:
     if kind := data["record_type"]:
         records = Entity.objects.filter(type=kind).values_list(Cast("pk", CharField()), flat=True)
         events = events.filter(Q(target_type=kind) | Q(target_type="entity", target_id__in=records))
+    if target := data["target"].strip():
+        events = events.filter(target_id=target)
     if data["person"]:
         events = events.filter(
             Q(actor_label__icontains=data["person"]) | Q(target_label__icontains=data["person"])

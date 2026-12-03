@@ -462,6 +462,39 @@ input:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* A worker's key fingerprint, to compare with what its machine prints (ADR 0348): in
+   groups of four, spaced by margins so what's selected and copied is the fingerprint. */
+.fingerprint {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.6ch;
+  font-size: 1.05em;
+  line-height: 1.6;
+}
+
+.fingerprint > span {
+  white-space: nowrap;
+}
+
+/* In a row of workers: whole, but wrapped to the cell. */
+.fingerprint-short {
+  overflow-wrap: anywhere;
+}
+
+/* Compute → Workers: the cap on self-hosted workers, a line tall while it's read. */
+.fleet-cap {
+  min-height: 2.5rem;
+  margin: 0 0 1rem;
+}
+
+.fleet-cap > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+}
+
 /* A value to copy, in a summary's line or a row (Compute → Images). */
 .summary .copy-row {
   margin: 0;
@@ -1020,6 +1053,12 @@ legend {
 .stack {
   display: grid;
   gap: 1.5rem;
+}
+
+/* A card in a stack is as wide as the page, never as wide as its widest table: that
+   scrolls in its own box (.table-scroll) rather than widening the page on a phone. */
+.stack > .card {
+  min-width: 0;
 }
 
 /* A card whose action deletes data for good, as a purge does. */

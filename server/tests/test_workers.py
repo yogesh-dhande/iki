@@ -449,7 +449,9 @@ def test_compute_admins_see_and_revoke_workers(world: World) -> None:
     assert listed[0]["plugins"] == LOCAL
     Worker.objects.update(last_seen_at=timezone.now() - timedelta(minutes=5))
     assert admin.get("/compute/workers").json()["items"][0]["status"] == "offline"
-    revoked = admin.post(f"/compute/workers/{listed[0]['id']}/revoke")
+    revoked = admin.post(
+        f"/compute/workers/{listed[0]['id']}/revoke", {"reason": "Pool scaled down"}
+    )
     assert revoked.status_code == 200, revoked.content
     assert revoked.json()["status"] == "revoked"
     assert admin.get("/compute/workers").json()["items"] == []
