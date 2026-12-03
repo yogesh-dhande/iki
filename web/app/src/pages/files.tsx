@@ -126,13 +126,16 @@ function Origin({ file }: { file: FileDetail }) {
     case "registration":
       return (
         <>
-          Registered where it is: <code className="file-uri">{origin.uri}</code>
+          {origin.recovery === "copied" ? "Copied from " : "Registered from "}
+          <code className="file-uri">{origin.uri}</code>
           {origin.version ? (
             <>
               {" "}
               at version <code>{origin.version}</code>
             </>
           ) : null}
+          {origin.recovery === "locked" ? <p>Retention lock verified at registration.</p> : null}
+          {origin.recovery_warning ? <p>{origin.recovery_warning}</p> : null}
         </>
       );
     case "import":

@@ -58,6 +58,7 @@ class Version:
     temporary_hold: bool = False
     event_based_hold: bool = False
     retention: dict[str, str] | None = None
+    metadata: dict[str, str] = field(default_factory=dict)
 
     def held(self) -> str | None:
         """Why it can't be deleted or replaced, if it can't."""
@@ -172,6 +173,8 @@ class FakeGcs:
             found["timeDeleted"] = version.updated
         if version.retention:
             found["retention"] = version.retention
+        if version.metadata:
+            found["metadata"] = version.metadata
         return found
 
     def bucket_resource(self, bucket: Bucket) -> dict[str, Any]:
@@ -366,10 +369,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             source = store.generation(found[1], unquote(found[2]), query.get("sourceGeneration"))
             if source is None:
                 raise Refused(404, "No such object.")
+            if query.get("ifSourceGenerationMatch", str(source.generation)) != str(
+                source.generation
+            ):
+                raise Refused(412, "The source generation has changed.")
             target_bucket, target_key = found[3], unquote(found[4])
             if query.get("ifGenerationMatch") == "0" and store.live(target_bucket, target_key):
                 raise Refused(412, "The destination already exists.")
             made = store.write(target_bucket, target_key, source.data, source.content_type)
+            made.metadata = json.loads(body or b"{}").get("metadata", source.metadata)
             resource = store.resource(target_bucket, target_key, made)
             size = str(len(source.data))
             if path.split("/")[-4] == "copyTo":

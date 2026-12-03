@@ -110,7 +110,7 @@ data "aws_iam_policy_document" "server" {
     for_each = length(var.register_locations) == 0 ? [] : [1]
     content {
       sid       = "ReadRegisteredFiles"
-      actions   = ["s3:GetObject", "s3:GetObjectVersion"]
+      actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectRetention"]
       resources = [for l in var.register_locations : "${l.bucket_arn}/${l.prefix}*"]
     }
   }

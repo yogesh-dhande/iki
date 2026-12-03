@@ -116,8 +116,13 @@ schema, and knows the app's role so it can grant it privileges.
 {{- end }}
 - name: IKI_RECOVERY_KEY_VERSIONS
   value: {{ $ctx.Values.migrate.recovery.keyVersions | toJson | quote }}
+{{- if and (eq $ctx.Values.files.registrationPolicy "refuse") (lt (int $ctx.Values.backupHealth.recoveryWindowDays) 1) }}
+{{- fail "files.registrationPolicy refuse needs a positive backupHealth.recoveryWindowDays" }}
+{{- end }}
+- name: IKI_RECOVERY_WINDOW_DAYS
+  value: {{ $ctx.Values.backupHealth.recoveryWindowDays | quote }}
 - name: IKI_BACKUP_HEALTH
-  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
+  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" "recoveryWindowDays" "recoveryCopy" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
 - name: IKI_PUBLIC_URL
   value: {{ $ctx.Values.publicUrl | quote }}
 - name: IKI_ALLOW_LOCAL_PLUGINS
@@ -268,6 +273,8 @@ volumes machines there get (ADR 0075). The rest is the provisioner's alone. */}}
   value: {{ .draftGrace | quote }}
 - name: IKI_FILES_REGISTER_LOCATIONS
   value: {{ join "," (.registerLocations | default list) | quote }}
+- name: IKI_FILES_REGISTRATION_POLICY
+  value: {{ .registrationPolicy | quote }}
 {{- $aliases := list }}
 {{- range $old, $new := (.bucketAliases | default dict) }}
 {{- $aliases = append $aliases (printf "%s=%s" $old $new) }}

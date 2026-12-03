@@ -168,3 +168,26 @@ region after losing this one, and the drills that prove both.
 chart's values it writes. The chart's own tests render the chart with
 those values (`tests/helm-values.yaml`) and `values-production.yaml`, so a
 change to either that the chart can't take fails there.
+
+## Independently administered recovery copies
+
+Have the recovery account's administrators run [the recovery-copies root](../recovery-copies)
+with their own state and credentials. The two accounts must be in the same AWS
+Organization with AWS Backup cross-account copying enabled. Administrators of
+the workload receive no recovery account role that can change retention, keys
+or access policies.
+
+Set `recovery_copies` to that root's `source_configuration` output. The
+recovery root must use the production `dr_region`. Its `window_days` must
+equal `database.backup_retention_days` (35 by default). The production root
+retains native RDS PITR, schedules hourly snapshot copies and adds a second
+S3 replication destination with deletion marker replication disabled. Allow the
+collector to reach regional STS, RDS, Backup, S3 and CloudWatch endpoints
+through the configured backup network policy.
+
+Use [S3 Batch Replication](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-batch-replication-batch.html)
+to seed applicable historical versions and verify the completion report. Check
+the effective window and newest snapshot age in Backup Health once the
+compliance lock's cooling-off period has passed. Follow
+[account-loss recovery](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials)
+to restore a snapshot and the corresponding object versions.
