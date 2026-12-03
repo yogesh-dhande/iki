@@ -40,7 +40,7 @@ from pydantic import field_validator
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem, from_validation, response
 from iki_server.api.security import ANONYMOUS_LIMIT, _limit
-from iki_server.core import read_only
+from iki_server.core import read_only, recovery_mode
 from iki_server.entities import registry
 from iki_server.files import instrument_collection as collection
 from iki_server.files import scan_state, storage
@@ -78,6 +78,7 @@ from iki_server.runs.models import Launch, RegistrationToken, Worker, WorkerFede
 from iki_server.usage import execution as usage_execution
 from iki_server.web.ratelimit import RateLimiter, client_key
 from iki_server.web.read_only import problem as read_only_problem
+from iki_server.web.read_only import recovery_problem
 
 #: The longest a lease request waits for a job.
 MAX_WAIT = 30.0
@@ -1229,9 +1230,11 @@ def _authenticate(request: HttpRequest) -> Worker:
 
 
 def _lease(worker: Worker) -> dict[str, Any] | None:
-    with read_only.background_window() as why:
+    with recovery_mode.window() as paused, read_only.background_window() as why:
         if why:
             raise read_only_problem(why)
+        if paused:
+            raise recovery_problem(paused)
         # A machine started for a setup build runs that, and nothing else (ADR 0075).
         if worker.launch_id is not None and worker.launch is not None and worker.launch.setup_id:
             setup = setups.lease(worker)

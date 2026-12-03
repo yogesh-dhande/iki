@@ -109,6 +109,7 @@ CODES: dict[str, Code] = {
     "web_only": Code(403, "Only a person in Iki's web app can do this; tokens can't."),
     "not_found": Code(404, "There's nothing here, or you can't see it."),
     "deployment_read_only": Code(409, "The deployment is in read-only mode."),
+    "deployment_recovery_mode": Code(409, "The deployment is in recovery mode."),
     "worker_fleet_full": Code(409, "The approved self-hosted worker limit has been reached."),
     "worker_admission_required": Code(403, "This worker needs Compute Admin approval."),
     "method_not_allowed": Code(405, "This method isn't supported here."),

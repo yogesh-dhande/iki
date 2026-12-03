@@ -2,7 +2,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_runs", "0063_collection_worker_capability")]
+    dependencies = [("iki_runs", "0064_recovery_reconciliation")]
 
     operations = [
         migrations.CreateModel(

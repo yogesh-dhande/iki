@@ -8,7 +8,7 @@ import iki_server.core.ids
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki_runs", "0065_worker_keys"),
+        ("iki_runs", "0066_worker_keys"),
     ]
 
     operations = [

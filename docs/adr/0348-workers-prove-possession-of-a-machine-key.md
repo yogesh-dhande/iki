@@ -1,4 +1,4 @@
-# 0347. Workers prove possession of a machine key
+# 0348. Workers prove possession of a machine key
 
 - Status: Accepted
 - Date: 2026-12-03

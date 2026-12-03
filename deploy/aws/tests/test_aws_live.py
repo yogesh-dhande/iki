@@ -1256,6 +1256,10 @@ def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment)
     iki_live.check_backup_health(deployment.aws, "aws", require_lag=True)
 
 
+def test_recovery_pauses_and_resumes_the_real_task_queue(deployment: Deployment) -> None:
+    iki_live.check_recovery_mode(deployment.aws)
+
+
 def test_tearing_down_leaves_only_what_aws_keeps(deployment: Deployment) -> None:
     """Last: everything goes, and nothing else in the account changed."""
     problems = deployment.tear_down()

@@ -15,7 +15,7 @@ def retire_bearer_registrations(apps: Apps, _schema_editor: BaseDatabaseSchemaEd
 class Migration(migrations.Migration):
     dependencies = [
         ("iki_org", "0009_team_membership_role"),
-        ("iki_runs", "0064_worker_fleet"),
+        ("iki_runs", "0065_worker_fleet"),
     ]
 
     operations = [

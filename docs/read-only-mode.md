@@ -27,7 +27,9 @@ evidence, export housekeeping, and data protection such as backup health
 collection and retention checks continue. The banner shows the reason on
 the next page load.
 
-For a database restore or storage cutover, use the fencing procedure in
+Recovery mode has its own switch and audit trail. During recovery you
+can enable read-only mode as well to refuse record changes. For a
+database restore or storage cutover, use the fencing procedure in
 [Disaster recovery](disaster-recovery.md). Direct database or bucket access
 and upload URLs already issued to clients are controlled outside Iki's
 write admission.

@@ -71,14 +71,20 @@ class Report:
         }
 
 
-def check(*, sample: int | None = None, hashes: bool = False, external: bool = False) -> Report:
+def check(
+    *,
+    sample: int | None = None,
+    hashes: bool = False,
+    external: bool = False,
+    restored_at: datetime | None = None,
+) -> Report:
     """Every check. `sample` checks that many files of each kind, chosen at random, rather
     than all; `hashes` reads each one to compare its SHA-256; `external` checks files
     registered where they already were, in buckets that aren't Iki's, too."""
     return Report(
         checks=[schema(), encryption(), files(sample=sample, hashes=hashes, external=external)],
-        data_until=data_until(),
-        counts=counts(),
+        data_until=data_until(restored_at),
+        counts=counts(restored_at),
     )
 
 
@@ -295,14 +301,17 @@ def _sampled(stored: Iterable[Stored], sample: int | None) -> Iterable[Stored]:
     return chosen
 
 
-def data_until() -> datetime | None:
+def data_until(restored_at: datetime | None = None) -> datetime | None:
     from iki_server.audit.models import AuditEvent
 
-    newest: datetime | None = AuditEvent.objects.aggregate(newest=Max("occurred_at"))["newest"]
+    events = AuditEvent.objects.all()
+    if restored_at is not None:
+        events = events.filter(occurred_at__lte=restored_at)
+    newest: datetime | None = events.aggregate(newest=Max("occurred_at"))["newest"]
     return newest
 
 
-def counts() -> dict[str, int]:
+def counts(restored_at: datetime | None = None) -> dict[str, int]:
     """What the database holds, to compare with the deployment it was backed up from."""
     from iki_server.accounts.models import User
     from iki_server.audit.models import AuditEvent
@@ -311,6 +320,9 @@ def counts() -> dict[str, int]:
     from iki_server.org.models import Project, Team
     from iki_server.runs.models import ActionRun
 
+    events = AuditEvent.objects.all()
+    if restored_at is not None:
+        events = events.filter(occurred_at__lte=restored_at)
     tables: dict[str, Callable[[], int]] = {
         "people": User.objects.count,
         "teams": Team.objects.count,
@@ -320,7 +332,7 @@ def counts() -> dict[str, int]:
         "files": File.objects.count,
         "file_contents": Blob.objects.count,
         "runs": ActionRun.objects.count,
-        "audit_events": AuditEvent.objects.count,
+        "audit_events": events.count,
     }
     return {name: count() for name, count in tables.items()}
 
