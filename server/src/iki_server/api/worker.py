@@ -60,6 +60,7 @@ from iki_server.runs import (
     workers,
 )
 from iki_server.runs.models import Launch, RegistrationToken, Worker
+from iki_server.usage import execution as usage_execution
 from iki_server.web.ratelimit import RateLimiter, client_key
 
 #: The longest a lease request waits for a job.
@@ -523,7 +524,30 @@ class LeaseIn(Schema):
     lease_token: UUID
 
 
-class HeartbeatIn(LeaseIn):
+class ExecutionIn(Schema):
+    start_us: int = Field(
+        ge=0, le=usage_execution.MAX_MICROS, description="Unix microseconds at process start."
+    )
+    end_us: int | None = Field(
+        None,
+        ge=0,
+        le=usage_execution.MAX_MICROS,
+        description="Unix microseconds when the process ended.",
+    )
+    exit_code: int | None = Field(None, ge=0, le=2**31 - 1)
+
+    def span(self) -> usage_execution.Span:
+        return usage_execution.Span(self.start_us, self.end_us, self.exit_code)
+
+
+class ExecutionLeaseIn(LeaseIn):
+    execution: ExecutionIn | None = None
+
+    def span(self) -> usage_execution.Span | None:
+        return self.execution.span() if self.execution is not None else None
+
+
+class HeartbeatIn(ExecutionLeaseIn):
     state: JobState | None = Field(
         None, description="What it's doing now: staging inputs, running, or uploading results."
     )
@@ -545,7 +569,9 @@ class HeartbeatOut(Schema):
 @api.post("/jobs/{job_id}/heartbeat", response=HeartbeatOut, summary="Keep a lease")
 def heartbeat(request: HttpRequest, job_id: UUID, payload: HeartbeatIn) -> dict[str, Any]:
     try:
-        beat = queue.heartbeat(_worker(request), job_id, payload.lease_token, payload.state)
+        beat = queue.heartbeat(
+            _worker(request), job_id, payload.lease_token, payload.state, span=payload.span()
+        )
     except ValueError as error:
         raise Problem(409, str(error), code="wrong_state") from None
     return {
@@ -652,7 +678,7 @@ def logs(request: HttpRequest, job_id: UUID, payload: LogIn) -> dict[str, int]:
     return {"next_offset": end}
 
 
-class FailIn(LeaseIn):
+class FailIn(ExecutionLeaseIn):
     reason: Literal["failed", "timed_out", "interrupted", "cancelled"] = Field(
         description="`failed`: the command's own error. `timed_out`: it ran past its timeout. "
         "`interrupted`: the machine was stopped. `cancelled`: it was asked to stop."
@@ -666,11 +692,18 @@ class FailOut(Schema):
 
 @api.post("/jobs/{job_id}/fail", response=FailOut, summary="End an attempt without results")
 def fail(request: HttpRequest, job_id: UUID, payload: FailIn) -> dict[str, str]:
-    run = queue.fail(_worker(request), job_id, payload.lease_token, payload.reason, payload.message)
+    run = queue.fail(
+        _worker(request),
+        job_id,
+        payload.lease_token,
+        payload.reason,
+        payload.message,
+        span=payload.span(),
+    )
     return {"run_status": run.status}
 
 
-class CompleteIn(LeaseIn):
+class CompleteIn(ExecutionLeaseIn):
     output: dict[str, Any] = Field(
         description="The command's output.json (`run-output/v1`). Up to 2.5 MB; files come "
         "separately."
@@ -699,7 +732,9 @@ class CompleteOut(Schema):
 def complete(request: HttpRequest, job_id: UUID, payload: CompleteIn) -> dict[str, Any]:
     """Writes the results in one transaction, all or none, after checking them against
     what the action declares. Whatever the answer, the attempt is over: don't retry it."""
-    run = queue.complete(_worker(request), job_id, payload.lease_token, payload.output)
+    run = queue.complete(
+        _worker(request), job_id, payload.lease_token, payload.output, span=payload.span()
+    )
     error = run.error or {}
     return {
         "run_status": run.status,

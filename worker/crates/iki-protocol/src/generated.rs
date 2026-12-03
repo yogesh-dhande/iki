@@ -726,6 +726,8 @@ pub struct CheckpointIn {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompleteIn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<ExecutionIn>,
     pub lease_token: String,
     /// The command's output.json (`run-output/v1`). Up to 2.5 MB; files come separately.
     pub output: serde_json::Map<String, serde_json::Value>,
@@ -792,7 +794,20 @@ pub enum EnvironmentBuildOutKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExecutionIn {
+    /// Unix microseconds when the process ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_us: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
+    /// Unix microseconds at process start.
+    pub start_us: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FailIn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<ExecutionIn>,
     pub lease_token: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -824,6 +839,8 @@ pub struct FailOut {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatIn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<ExecutionIn>,
     pub lease_token: String,
     /// What it's doing now: staging inputs, running, or uploading results.
     #[serde(default, skip_serializing_if = "Option::is_none")]

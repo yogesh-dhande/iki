@@ -88,6 +88,7 @@ SHARED = (
     "server/src/iki_server/settings.py",
     "server/src/iki_server/core/postgresql/",
     "server/src/iki_server/files/storage.py",
+    "server/src/iki_server/usage/",
     "server/src/iki_server/files/management/commands/setup_storage.py",
     "server/src/iki_server/core/management/commands/check_restore.py",
     "server/src/iki_server/core/restore.py",

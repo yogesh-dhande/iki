@@ -313,6 +313,7 @@ CODES: dict[str, Code] = {
         {"consent": _list(_ref("ConsentStatementOut"))},
         ("consent",),
     ),
+    "usage_cursor_unavailable": Code(410, "The deployment does not have that usage cursor."),
     "artifact_deleted": Code(410, "The artifact was deleted once its retention was over."),
     "artifact_not_kept": Code(409, "The artifact didn't finish uploading."),
     # --- Files -----------------------------------------------------------------------------

@@ -223,6 +223,7 @@ class GceFleet(Fleet):
     def launch(self, group: Group, place: str) -> bool:
         template = group.template
         launch, token = launches.create(
+            allocation=launches.capacity_of(template),
             template=template.name,
             provisioner=template.provisioner,
             environment=group.environment,
