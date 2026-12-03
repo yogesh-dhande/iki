@@ -39,11 +39,16 @@ trap cleanup EXIT
 kind create cluster --name "$cluster" --config deploy/dev/kind-config.yaml \
   --kubeconfig "$work/kubeconfig" --wait 120s >&2
 pg_image="postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
-kind load docker-image --name "$cluster" "$source_image" "$candidate_image" >&2
 kc run pg --image="$pg_image" --restart=Never --env=POSTGRES_PASSWORD=fixture-db \
   --env=POSTGRES_DB=iki --port=5432 --expose >&2
 kc wait --for=condition=ready pod/pg --timeout=180s >&2
-kc exec pg -- sh -c 'until pg_isready -h 127.0.0.1 -d iki; do sleep 1; done' >&2
+kc exec pg -- sh -c '
+  for attempt in $(seq 1 60); do
+    if pg_isready -h 127.0.0.1 -d iki; then exit 0; fi
+    sleep 1
+  done
+  exit 1
+' >&2
 
 # Use the shipped core plugin and an empty deployment lock, as build writes it. Mount
 # that metadata read-only so the published images themselves stay pinned and unchanged.
@@ -125,6 +130,16 @@ for run in 1 2; do
     exit 1
   fi
 done
+if kc exec -i candidate -- iki-server migrate_deployment --no-grant --require-recovery \
+  --deployment-image "$candidate_image" --deployment-preflight /dev/stdin \
+  <"$work/report-1.json" >"$work/migration.log" 2>&1; then
+  echo "Upgrade passed without recovery evidence" >&2
+  exit 1
+fi
+grep -q 'No verified recovery point was supplied' "$work/migration.log" || {
+  cat "$work/migration.log" >&2
+  exit 1
+}
 snapshot >"$work/after.sql"
 diff -u "$work/before.sql" "$work/after.sql"
 diff -u "$work/report-1.json" "$work/report-2.json"
