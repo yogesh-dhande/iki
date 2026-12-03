@@ -35,15 +35,19 @@ import {
   DEBOUNCE_MS,
   KIND_LABELS,
   MIN_TEXT,
+  ranOutOfTime,
   RESULT_LABELS,
   SEARCH_EVENT,
   searchQuery,
   shownTotal,
+  TOOK_TOO_LONG,
+  TOOK_TOO_LONG_PARTLY,
   type SearchAnswer,
   type SearchGroup,
   type SearchKind,
   type SearchResult,
 } from "./search";
+import { TookTooLong } from "./search-slow";
 import { TypeDot } from "./type-color";
 
 /** One row the arrows move through: a result, or a group's link to its full list. */
@@ -227,7 +231,9 @@ function Palette({ onOpen, onClose }: { onOpen: (href: string) => void; onClose:
   ].filter((p) => p.kind === null || p.n > 0 || p.kind === kind);
   const listbox = `${id}-results`;
   const short = q !== "" && current && !data.searched_records && q.length < MIN_TEXT;
-  const nothing = q !== "" && current && !answer.isFetching && rows.length === 0;
+  // A kind whose search ran out of time (ADR 0176) isn't one that matched nothing.
+  const ranOut = fresh && ranOutOfTime(data);
+  const nothing = q !== "" && current && !answer.isFetching && rows.length === 0 && !ranOut;
   const readable = data?.projects_readable;
 
   return (
@@ -333,13 +339,26 @@ function Palette({ onOpen, onClose }: { onOpen: (href: string) => void; onClose:
           </p>
         ) : null}
         {nothing && !short ? <p>Nothing you can read matches “{q}”.</p> : null}
+        {ranOut ? (
+          <p>
+            <TookTooLong
+              partly={rows.length > 0}
+              onRetry={() => {
+                void answer.refetch();
+                input.current?.focus();
+              }}
+            />
+          </p>
+        ) : null}
         {answer.isError ? <p>Search isn’t answering. Try again in a moment.</p> : null}
       </div>
       <div className="visually-hidden" role="status">
         {current && q !== "" && !answer.isFetching
           ? rows.length
-            ? `${plural(rows.filter((r) => r.result).length, "result", "results")} shown`
-            : `Nothing matches ${q}`
+            ? `${plural(rows.filter((r) => r.result).length, "result", "results")} shown${ranOut ? `. ${TOOK_TOO_LONG_PARTLY}` : ""}`
+            : ranOut
+              ? TOOK_TOO_LONG
+              : `Nothing matches ${q}`
           : ""}
       </div>
       <div className="palette-footer">

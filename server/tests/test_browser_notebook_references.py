@@ -16,8 +16,10 @@ from test_browser import (  # noqa: F401 - fixtures
     assert_clean,
     browser,
     browser_name,
+    found,
     open_as,
     playwright,
+    runs_out_of_time_once,
     server,
     world,
 )
@@ -56,7 +58,7 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     line = doc.get_by_role("textbox", name="Text").filter(has_text="Lysate from")
     # The list follows the combobox pattern: the text box points to the chosen option.
     choices = doc.get_by_role("listbox", name="Mention a record, run or file")
-    option = choices.get_by_role("option", name=re.compile(rf"^{lysate.hrid}"))
+    option = found(choices.get_by_role("option", name=re.compile(rf"^{lysate.hrid}")))
     expect(option).to_have_attribute("aria-selected", "true")
     expect(line).to_have_attribute("aria-activedescendant", option.get_attribute("id") or "")
     expect(doc.get_by_role("status").filter(has_text="Up and down to choose")).to_have_count(1)
@@ -127,6 +129,38 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     fits_a_phone(page)
 
 
+def test_a_mention_whose_search_ran_out_of_time_says_so_and_searches_again(
+    open_as: Any, world: World
+) -> None:
+    """A search that runs out of time (ADR 0176) under load never tells the author that
+    the sample they mean doesn't exist: it says the search took too long, and Enter or
+    its button searches again, with the caret left where it was."""
+    notebook(world)
+    made_sample = entities.create(
+        world.users["admin"], SAMPLE, world.project, {"label": "ABL1-C lysate"}
+    )
+    lysate = Entity.objects.get(pk=made_sample.entity.pk)
+    made = entry(world, "Pull-down of ABL1-C", [section("Pull-down")])
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    answered = runs_out_of_time_once(page, re.compile(r"[?&]q=SMP-(&|$)"))
+    doc: Locator = document(page, made.title)
+    doc.get_by_role("textbox", name="Text").last.click()
+    page.keyboard.type("Bait from @SMP-")
+    expect(doc).to_contain_text("The search took too long.")
+    expect(doc.get_by_role("button", name="Try again")).to_be_visible()
+    expect(doc).not_to_contain_text("No record, run or file you can open matches")
+    assert_clean(page)
+    page.keyboard.press("Enter")
+    choices = doc.get_by_role("listbox", name="Mention a record, run or file")
+    option = choices.get_by_role("option", name=re.compile(rf"^{lysate.hrid}"))
+    expect(option).to_have_attribute("aria-selected", "true")
+    assert "" in answered
+    page.keyboard.press("Enter")
+    page.keyboard.type("was the bait.")
+    line = doc.get_by_role("textbox", name="Text").filter(has_text="Bait from")
+    expect(line).to_contain_text(f"Bait from {lysate.hrid} was the bait.")
+
+
 def test_an_author_adds_a_record_block_from_the_slash_menu(open_as: Any, world: World) -> None:
     notebook(world)
     made_sample = entities.create(
@@ -143,7 +177,7 @@ def test_an_author_adds_a_record_block_from_the_slash_menu(open_as: Any, world: 
     page.keyboard.press("Enter")
     dialog = page.get_by_role("alertdialog", name="Show a record, run or file")
     dialog.get_by_role("combobox", name=re.compile("^Record, run or file")).fill(lysate.hrid)
-    page.get_by_role("option", name=re.compile(rf"^{lysate.hrid}")).click()
+    found(page.get_by_role("option", name=re.compile(rf"^{lysate.hrid}"))).click()
     assert_clean(page)
     dialog.get_by_role("button", name="Add it").click()
     block = doc.get_by_role("group", name="Record, run or file")

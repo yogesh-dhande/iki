@@ -93,6 +93,8 @@ import {
 import { Button, ConfirmDialog, RadioField, SelectField, TextField, useMessages } from "../ui";
 import { useEntryContext } from "./notebook-context";
 import { ChoiceText, useMentionSearch } from "./notebook-mention";
+import { TOOK_TOO_LONG, TOOK_TOO_LONG_PARTLY } from "../search";
+import { TookTooLong } from "../search-slow";
 
 export function workingUnitsQuery() {
   return queryOptions({
@@ -1505,6 +1507,13 @@ export function WorkingTableInput({
                                   return;
                                 }
                               }
+                              // Nothing listed because the search ran out of time: Enter
+                              // searches again, rather than putting what's typed in the cell.
+                              if (picking && search.ranOut && event.key === "Enter") {
+                                event.preventDefault();
+                                search.retry();
+                                return;
+                              }
                               if (event.key === "Enter") {
                                 event.preventDefault();
                                 commit(event.shiftKey ? "up" : "down");
@@ -1551,15 +1560,25 @@ export function WorkingTableInput({
                                   ))}
                                 </div>
                               ) : null}
-                              {!choices.length ? (
+                              {search.ranOut ? (
+                                <p className="nb-mention-empty muted">
+                                  <TookTooLong
+                                    partly={choices.length > 0}
+                                    onRetry={search.retry}
+                                    keepFocus
+                                  />
+                                </p>
+                              ) : !choices.length ? (
                                 <p className="nb-mention-empty muted">
                                   {search.empty ?? "No record you can open matches."}
                                 </p>
                               ) : null}
                               <p className="visually-hidden" role="status">
                                 {choices.length
-                                  ? `${String(choices.length)} ${choices.length === 1 ? "record" : "records"}. Up and down to choose, Enter to put it in the cell, Escape to close.`
-                                  : (search.empty ?? "")}
+                                  ? `${String(choices.length)} ${choices.length === 1 ? "record" : "records"}. Up and down to choose, Enter to put it in the cell, Escape to close.${search.ranOut ? ` ${TOOK_TOO_LONG_PARTLY}` : ""}`
+                                  : search.ranOut
+                                    ? `${TOOK_TOO_LONG} Enter to search again, Escape to close.`
+                                    : (search.empty ?? "")}
                               </p>
                             </Popover>
                           ) : null}

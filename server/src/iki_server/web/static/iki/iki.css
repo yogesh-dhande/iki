@@ -4002,6 +4002,19 @@ textarea:disabled {
   font-size: var(--text-sm);
 }
 
+/* A search that ran out of time (ADR 0176): it says so, and a button searches again. */
+.search-slow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.listbox-retry {
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+}
+
 /* File fields: upload one, or choose one already in the project. */
 .file-choice {
   display: grid;

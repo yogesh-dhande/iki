@@ -14,8 +14,10 @@ from test_browser import (  # noqa: F401 - fixtures
     assert_clean,
     browser,
     browser_name,
+    found,
     open_as,
     playwright,
+    runs_out_of_time_once,
     server,
     world,
 )
@@ -67,7 +69,7 @@ def search_for(page: Page, text: str) -> Any:
     box = dialog.get_by_role("combobox")
     expect(box).to_be_focused()
     box.fill(text)
-    dialog.get_by_role("group", name="Entities").wait_for()
+    found(dialog.get_by_role("group", name="Entities"))
     return dialog
 
 
@@ -81,11 +83,11 @@ def test_the_palette_finds_what_you_read_across_projects_and_opens_it(
     trigger = page.get_by_role("link", name="Projects").first
     trigger.focus()
     dialog = search_for(page, "lysozyme")
-    found = dialog.get_by_role("group", name="Entities").get_by_role("option")
-    expect(found).to_have_count(2)
-    expect(found.first).to_contain_text(made["b"].hrid)
-    expect(found.first).to_contain_text("Enzymes")
-    expect(found.nth(1)).to_contain_text("Kinase Atlas")
+    results = dialog.get_by_role("group", name="Entities").get_by_role("option")
+    expect(results).to_have_count(2)
+    expect(results.first).to_contain_text(made["b"].hrid)
+    expect(results.first).to_contain_text("Enzymes")
+    expect(results.nth(1)).to_contain_text("Kinase Atlas")
     expect(dialog).not_to_contain_text("Lysozyme hidden")
     expect(dialog.get_by_role("button", name="Entities 2")).to_be_visible()
     expect(dialog).to_contain_text("In all 3 projects you can read")
@@ -117,8 +119,8 @@ def test_enter_on_a_pasted_hrid_opens_that_record_not_what_the_text_before_found
     made = lysozymes(world)
     page = open_as("admin", "/projects/")
     dialog = search_for(page, "lysozyme")
-    found = dialog.get_by_role("group", name="Entities").get_by_role("option")
-    expect(found.first).to_contain_text(made["b"].hrid)
+    results = dialog.get_by_role("group", name="Entities").get_by_role("option")
+    expect(results.first).to_contain_text(made["b"].hrid)
     held: list[Route] = []
     asked = re.compile(r"/api/v1/search\?.*q=" + re.escape(made["c"].hrid))
     page.route(asked, lambda route: held.append(route))
@@ -127,8 +129,8 @@ def test_enter_on_a_pasted_hrid_opens_that_record_not_what_the_text_before_found
         page.keyboard.press("Enter")
     # Lysozyme B, which "lysozyme" found first, still shows, isn't active, and ↵ didn't
     # open it.
-    expect(found.first).to_contain_text(made["b"].hrid)
-    expect(found.first).to_have_attribute("aria-selected", "false")
+    expect(results.first).to_contain_text(made["b"].hrid)
+    expect(results.first).to_have_attribute("aria-selected", "false")
     expect(dialog).to_be_visible()
     assert "/entities/" not in page.url
     assert len(held) == 1
@@ -143,6 +145,26 @@ def test_enter_on_a_pasted_hrid_opens_that_record_not_what_the_text_before_found
     expect(dialog).to_contain_text("Nothing you can read matches “nothing like it”.")
     expect(dialog).to_be_visible()
     assert made["c"].hrid in page.url
+
+
+def test_a_search_that_ran_out_of_time_says_so_and_tries_again(open_as: Any, world: World) -> None:
+    """Run out of time (ADR 0176), the palette says the search took too long, never that
+    nothing matches, and Try again finds what was there."""
+    made = lysozymes(world)
+    page = open_as("admin", "/projects/")
+    runs_out_of_time_once(page, re.compile(r"[?&]q=lysozyme(&|$)"))
+    dialog = open_palette(page)
+    box = dialog.get_by_role("combobox")
+    box.fill("lysozyme")
+    expect(dialog).to_contain_text("The search took too long.")
+    expect(dialog).not_to_contain_text("Nothing you can read matches")
+    assert_clean(page)
+    dialog.get_by_role("button", name="Try again").click()
+    results = dialog.get_by_role("group", name="Entities").get_by_role("option")
+    expect(results).to_have_count(2)
+    expect(results.first).to_contain_text(made["b"].hrid)
+    expect(dialog.get_by_role("button", name="Try again")).to_have_count(0)
+    expect(box).to_be_focused()
 
 
 def test_a_saved_view_the_grid_cant_show_opens_on_its_own_page(open_as: Any, world: World) -> None:

@@ -22,6 +22,7 @@ from test_browser import (  # noqa: F401 - fixtures
     assert_clean,
     browser,
     browser_name,
+    found,
     open_as,
     playwright,
     server,
@@ -106,7 +107,7 @@ def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
     cell(grid, 1, 0).click()
     page.keyboard.type(f"@{lysate.hrid}")
     choices = page.get_by_role("listbox", name="Choose a record")
-    expect(choices.get_by_role("option", name=re.compile(lysate.hrid))).to_have_attribute(
+    expect(found(choices.get_by_role("option", name=re.compile(lysate.hrid)))).to_have_attribute(
         "aria-selected", "true"
     )
     page.keyboard.press("Enter")

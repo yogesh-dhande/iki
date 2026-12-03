@@ -114,6 +114,23 @@ export function isAppPath(href: string): boolean {
   return APP_PATHS.some((p) => href.startsWith(p));
 }
 
+/**
+ * Whether searching any of `kinds` (or any kind) ran out of time: its group has no count
+ * (ADR 0176). What it found isn't everything, and finding nothing isn't "nothing matches":
+ * a search says it took too long, and can be tried again.
+ */
+export function ranOutOfTime(
+  answer: SearchAnswer | undefined,
+  kinds?: ReadonlySet<SearchKind>,
+): boolean {
+  if (!answer?.q) return false;
+  return answer.groups.some((g) => g.total === null && (!kinds || kinds.has(g.kind)));
+}
+
+/** What a search that ran out of time says, with nothing found, and with some. */
+export const TOOK_TOO_LONG = "The search took too long.";
+export const TOOK_TOO_LONG_PARTLY = "The search took too long, so this may not be everything.";
+
 /** A group's count as shown: "12", or "1,000+" past what the server counts to. */
 export function shownTotal(group: SearchGroup): string {
   if (group.total === null) return "";

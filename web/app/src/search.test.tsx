@@ -311,6 +311,54 @@ describe("search everything", () => {
     expect(box).not.toHaveAttribute("aria-activedescendant");
   });
 
+  it("says a search that took too long did, never that nothing matches, and tries again", async () => {
+    let asked = 0;
+    answer("GET /api/v1/search", (sent: { query: URLSearchParams }) => {
+      const q = sent.query.get("q") ?? "";
+      if (q === "") return RECENT;
+      asked += 1;
+      // The first time, every kind ran out of time: no count, nothing found (ADR 0176).
+      return asked === 1
+        ? found(
+            q,
+            LYS.groups.map((g) => ({ ...g, total: null, results: [] })),
+          )
+        : { ...LYS, q };
+    });
+    const { user } = renderPalette();
+    act(openSearch);
+    const box = await opened();
+    await user.type(box, "lys");
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(again.parentElement).toHaveTextContent("The search took too long. Try again");
+    expect(screen.queryByText(/Nothing you can read matches/)).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("The search took too long.");
+    await user.click(again);
+    expect(await screen.findByRole("option", { name: /PRT-000014/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(box).toHaveFocus();
+  });
+
+  it("says when what it shows may not be everything, as one kind ran out of time", async () => {
+    answer("GET /api/v1/search", (sent: { query: URLSearchParams }) => {
+      const q = sent.query.get("q") ?? "";
+      if (q === "") return RECENT;
+      return found(q, [
+        group("entities", [], { total: null }),
+        group("requests", [REQUEST], { href: "/requests/?q=lys" }),
+      ]);
+    });
+    const { user } = renderPalette();
+    act(openSearch);
+    const box = await opened();
+    await user.type(box, "lys");
+    expect(await screen.findByRole("option", { name: /ARQ-000004/ })).toBeInTheDocument();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(again.parentElement).toHaveTextContent(
+      "The search took too long, so this may not be everything. Try again",
+    );
+  });
+
   it("closes with Esc, putting focus back where it was", async () => {
     answerSearch();
     const { user } = renderPalette();

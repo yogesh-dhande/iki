@@ -1049,6 +1049,71 @@ describe("records in an entry", () => {
     });
   });
 
+  it("says a mention's search took too long, never that nothing matches, and searches again", async () => {
+    onEntry();
+    // Each text's first search runs out of time (ADR 0176): no count, nothing found.
+    const asked = new Map<string, number>();
+    answer("GET /api/v1/search", (call: Sent) => {
+      const q = call.query.get("q") ?? "";
+      const times = (asked.get(q) ?? 0) + 1;
+      asked.set(q, times);
+      const answered = searching(call);
+      return q && times === 1
+        ? { ...answered, groups: answered.groups.map((g) => ({ ...g, total: null, results: [] })) }
+        : answered;
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const empty = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.click(empty);
+    await user.keyboard("Lysed in @SMP-");
+    expect(await within(doc).findByText("The search took too long.")).toBeInTheDocument();
+    expect(within(doc).queryByText(/No record, run or file you can open matches/)).toBeNull();
+    expect(
+      within(doc).getByText(/^The search took too long\. Enter to search again/),
+    ).toHaveAttribute("role", "status");
+    // Its button searches again, and leaves the caret in the text.
+    await user.click(within(doc).getByRole("button", { name: "Try again" }));
+    const list = await within(doc).findByRole("listbox", { name: "Mention a record, run or file" });
+    expect(await within(list).findByRole("option", { name: /HEK293 lysate/ })).toBeInTheDocument();
+    expect(empty).toHaveFocus();
+    // So does Enter, when nothing's listed.
+    await user.keyboard("0");
+    expect(await within(doc).findByText("The search took too long.")).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(await within(doc).findByRole("option", { name: /HEK293 lysate/ })).toBeInTheDocument();
+    expect(empty).toHaveTextContent("Lysed in @SMP-0");
+  });
+
+  it("says a record block's search took too long, and searches again", async () => {
+    onEntry();
+    let asked = 0;
+    answer("GET /api/v1/search", (call: Sent) => {
+      const answered = searching(call);
+      if (!call.query.get("q")) return answered;
+      asked += 1;
+      return asked === 1
+        ? { ...answered, groups: answered.groups.map((g) => ({ ...g, total: null, results: [] })) }
+        : answered;
+    });
+    answer(`GET ${REFERENCES}`, page([]));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    await user.click(within(doc).getByRole("button", { name: "Insert" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Record, run or file/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Show a record, run or file" });
+    const box = within(dialog).getByRole("combobox", { name: /Record, run or file/ });
+    await user.click(box);
+    await user.paste("SMP-");
+    expect(await screen.findByText("The search took too long.")).toBeInTheDocument();
+    expect(screen.queryByText(/No record, run or file you can open matches/)).toBeNull();
+    // Enter searches again, rather than choosing nothing.
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("option", { name: /HEK293 lysate/ })).toBeInTheDocument();
+    expect(screen.queryByText("The search took too long.")).toBeNull();
+    expect(box).toHaveFocus();
+  });
+
   it("closes the list with Escape, and leaves what was typed", async () => {
     onEntry();
     answer("GET /api/v1/search", searching);

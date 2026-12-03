@@ -15,8 +15,15 @@ import { createContext, useContext } from "react";
 
 import { everyPage, iki } from "./api";
 import { NOTEBOOK } from "./entities";
+import type { Matches } from "./search-picker";
 import type { Span } from "./notebook";
-import { MIN_TEXT, type SearchAnswer, type SearchResult } from "./search";
+import {
+  MIN_TEXT,
+  ranOutOfTime,
+  type SearchAnswer,
+  type SearchKind,
+  type SearchResult,
+} from "./search";
 
 export type Reference = Schemas["NotebookReferenceOut"];
 export type Target = NonNullable<Reference["target"]>;
@@ -212,6 +219,14 @@ export interface Choice {
 
 const MENTIONABLE = new Set<SearchResult["kind"]>(["entity", "request", "run", "file"]);
 
+/** The groups of a search that what's mentioned, or shown as a block, comes from. */
+const MENTIONABLE_GROUPS = new Set<SearchKind>(["entities", "requests", "runs", "files"]);
+
+/** Whether searching what can be mentioned ran out of time: some may not be listed. */
+export function mentionRanOut(answer: SearchAnswer | undefined): boolean {
+  return ranOutOfTime(answer, MENTIONABLE_GROUPS);
+}
+
 function choiceOf(result: SearchResult, project: string, recent: ReadonlySet<string>): Choice {
   return {
     id: result.id,
@@ -296,12 +311,14 @@ export function recordChoicesQuery(
   const enough = searchable(q);
   return queryOptions({
     ...mentionSearchQuery(enough ? q : ""),
-    select: (answer: SearchAnswer): Choice[] => {
+    select: (answer: SearchAnswer): Matches<Choice> => {
       const ranked = rankChoices(answer, recent, project, 20);
       const lower = q.toLowerCase();
-      return enough || !lower
-        ? ranked
-        : ranked.filter((c) => `${c.title} ${c.hrid ?? ""}`.toLowerCase().includes(lower));
+      const items =
+        enough || !lower
+          ? ranked
+          : ranked.filter((c) => `${c.title} ${c.hrid ?? ""}`.toLowerCase().includes(lower));
+      return { items, more: false, ranOut: mentionRanOut(answer) };
     },
   });
 }
