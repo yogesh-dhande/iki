@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki_runs", "0062_usage_attempts"),
+        ("iki_runs", "0063_collection_worker_capability"),
     ]
 
     operations = [

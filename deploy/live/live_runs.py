@@ -100,7 +100,7 @@ SHARED = (
     "server/src/iki_server/core/management/commands/recovery_mode.py",
     "server/src/iki_server/core/migrations/0006_recovery_session.py",
     "server/src/iki_server/core/migrations/0007_recovery_reconciliation.py",
-    "server/src/iki_server/runs/migrations/0063_recovery_reconciliation.py",
+    "server/src/iki_server/runs/migrations/0064_recovery_reconciliation.py",
     "server/src/iki_server/runs/api_gateway.py",
     "server/src/iki_server/runs/egress_proxy.py",
     "server/src/iki_server/web/read_only.py",

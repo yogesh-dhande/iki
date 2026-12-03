@@ -33,7 +33,10 @@ _TRANSPORT_POST = re.compile(
 # A lease is checked each time a long poll actually tries to claim work.
 _WORKER_LEASE = "/worker/v1/lease"
 # Starting a signature or OAuth consent can write before returning a form.
-_WRITE_GET = re.compile(r"/(?:accounts/signing/[^/]+|oauth/authorize)/")
+_WRITE_GET = re.compile(
+    r"/(?:accounts/signing/[^/]+|oauth/authorize)/"
+    r"|/worker/v1/collection/rules(?:/[^/]+/sources)?"
+)
 
 
 def _requires_write(request: HttpRequest) -> bool:

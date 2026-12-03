@@ -37,6 +37,7 @@ from opentelemetry import metrics, trace
 
 from iki_server import health
 from iki_server.core import backup_health, read_only, recovery_mode
+from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import imports as runs_imports
 from iki_server.runs import overview as runs_overview
@@ -387,6 +388,7 @@ class Runner:
             # launch their run was lost.
             self._sweep("triggers_scheduled", runs_triggers.tick)
             self._sweep("triggers_recovered", runs_triggers.recover)
+            self._sweep("instrument_collection_quiet", instrument_collection.quiet_rules)
         # Bulk imports whose runner went away (ADR 0056), and spreadsheets' previews (0178).
         self._sweep("imports_recovered", runs_imports.recover)
         self._sweep("spreadsheet_imports_recovered", spreadsheets.recover)

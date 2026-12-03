@@ -29,6 +29,7 @@ def test_check_runs_product_then_selected_fixtures(
         "product_scenarios",
         "kubectl",
         *fixture_checks,
+        "instrument_collection",
         "oauth",
         "saml",
         "academic_sign_in",
@@ -67,9 +68,19 @@ def test_check_runs_product_then_selected_fixtures(
     assert f"IKI_SEED_PROJECT={project['id']}" in command.args
     assert command.kwargs["stdin"] == Path(sso.__file__).with_name("check_seed.py").read_text()
     scenario_calls = [
-        c[0] for c in seed.mock_calls if c[0] in {"product_scenarios", "kubectl", *fixture_checks}
+        c[0]
+        for c in seed.mock_calls
+        if c[0] in {"product_scenarios", "kubectl", *fixture_checks, "instrument_collection"}
     ]
-    assert scenario_calls == ["product_scenarios", "kubectl", *(fixture_checks if fixtures else [])]
+    assert scenario_calls == [
+        "product_scenarios",
+        "kubectl",
+        *([*fixture_checks, "instrument_collection"] if fixtures else []),
+    ]
+    if fixtures:
+        seed.instrument_collection.assert_called_once_with(alice, seed.set_up.return_value, project)
+    else:
+        seed.instrument_collection.assert_not_called()
     for name in fixture_checks:
         if fixtures:
             getattr(seed, name).assert_called_once_with(alice, project)

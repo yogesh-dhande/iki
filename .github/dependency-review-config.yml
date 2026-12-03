@@ -36,6 +36,10 @@ allow-dependencies-licenses:
   # pillow is under MIT-CMU, which RDKit brings in; its reviewed exception is in
   # osv-scanner.toml and covers pillow alone, not MIT-CMU in general.
   - pkg:pypi/pillow
+  # The collector's filesystem watcher and its capability-based Windows support.
+  # Their license exceptions are in worker/deny.toml.
+  - pkg:cargo/notify@8.2.0
+  - pkg:cargo/winx@0.36.4
 # Mirrors the time-limited exception in osv-scanner.toml.
 allow-ghsas:
   - GHSA-g3hv-75wg-m249

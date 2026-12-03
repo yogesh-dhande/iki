@@ -981,6 +981,7 @@ class RegistrationToken(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     label = models.CharField(max_length=100)
     tier = models.CharField(max_length=16)
+    collection_only = models.BooleanField(default=False, db_default=False)
     #: Self-hosted: the teams whose runs its workers take, and, within a team, only these
     #: projects if any of the team's are listed.
     teams = models.ManyToManyField(Team, blank=True, related_name="+")
@@ -1307,6 +1308,7 @@ class Worker(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     name = models.CharField(max_length=200, db_comment="Such as its host or pod name.")
     tier = models.CharField(max_length=16)
+    collection_only = models.BooleanField(default=False, db_default=False)
     token_hash = models.CharField(max_length=64, unique=True)
     hint = models.CharField(max_length=4)
     registration = models.ForeignKey(

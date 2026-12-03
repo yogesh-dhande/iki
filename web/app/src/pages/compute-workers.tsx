@@ -203,7 +203,7 @@ function WorkerRow({
         </span>
       </th>
       <td>
-        {TIER_NAME[worker.tier] ?? worker.tier}
+        {worker.collection_only ? "Instrument collection" : (TIER_NAME[worker.tier] ?? worker.tier)}
         <SlurmCluster cluster={worker.slurm_cluster} />
       </td>
       <td>
@@ -652,7 +652,9 @@ function Registrations() {
                     {token.labels.length ? <Labels labels={token.labels} /> : null}
                   </th>
                   <td>
-                    {TIER_NAME[token.tier] ?? token.tier}
+                    {token.collection_only
+                      ? "Instrument collection"
+                      : (TIER_NAME[token.tier] ?? token.tier)}
                     <SlurmCluster cluster={token.slurm_cluster} />
                   </td>
                   <td>{token.workers}</td>
@@ -722,6 +724,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
   const [projects, setProjects] = useState<ScopeProject[]>([]);
   const [labels, setLabels] = useState("");
   const [cluster, setCluster] = useState("");
+  const [collectionOnly, setCollectionOnly] = useState(false);
   const selfHosted = tier === "self_hosted";
   const container = tier === "container";
   // Drawn as it was while a press is on: Make token is below it.
@@ -735,6 +738,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
       projects: string[];
       labels: string[];
       slurm_cluster: string;
+      collection_only: boolean;
     }) => unwrap(await iki.POST("/api/v1/compute/registration-tokens", { body })),
   );
   const form = useForm(make.error, make.isPending);
@@ -757,6 +761,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
         projects: selfHosted ? projects.map((p) => p.id) : [],
         labels: selfHosted ? parseLabels(labels) : [],
         slurm_cluster: container ? cluster : "",
+        collection_only: selfHosted && collectionOnly,
       },
       {
         onSuccess: (token) => {
@@ -765,6 +770,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
           setProjects([]);
           setLabels("");
           setCluster("");
+          setCollectionOnly(false);
           onMade(token);
           say(`Made the registration token “${token.label}”. Copy it now.`);
         },
@@ -806,6 +812,11 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
         ) : null}
         {selfHosted ? (
           <>
+            <CheckboxField
+              label="Instrument collection only"
+              checked={collectionOnly}
+              onChange={setCollectionOnly}
+            />
             <ScopeFields
               teams={teams}
               projects={projects}
@@ -846,7 +857,15 @@ function MadeToken({ token, onDone }: { token: RegistrationCreated; onDone: () =
         <strong>Copy the token now.</strong> It won’t be shown again: Iki keeps only a hash of it.
       </p>
       <CopyValue value={token.token} label="registration token" />
-      {token.tier === "self_hosted" || token.slurm_cluster ? (
+      {token.collection_only ? (
+        <>
+          <p>On the instrument computer, name the worker and pass the token on standard input.</p>
+          <CopyValue
+            value={`iki-collector register ${window.location.origin} "<worker name>"`}
+            label="collector registration command"
+          />
+        </>
+      ) : token.tier === "self_hosted" || token.slurm_cluster ? (
         <>
           <p>
             {token.slurm_cluster

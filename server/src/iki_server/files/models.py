@@ -295,6 +295,7 @@ class Upload(models.Model):
     )
     #: Draft uploads can be retired after the caller or the notebook discards them.
     draft = models.BooleanField(default=False, db_default=False)
+    worker_upload = models.BooleanField(default=False, db_default=False)
     discarded_at = models.DateTimeField(null=True, blank=True)
     pruned_at = models.DateTimeField(null=True, blank=True)
     #: The staging object the parts go to, and the store's ID for the multipart upload.
@@ -383,6 +384,7 @@ class Registration(models.Model):
     acquired_at = models.CharField(max_length=40, blank=True, default="", db_default="")
     storage_uri = models.TextField(db_comment="Such as s3://lab-data/runs/plate-7.csv.")
     object_version = models.CharField(max_length=1024, db_comment="The version it's pinned to.")
+    expected_sha256 = models.CharField(max_length=64, blank=True, default="", db_default="")
     size = models.BigIntegerField(db_comment="Bytes, as the store reported them.")
     state = models.CharField(
         max_length=16, choices=RegistrationState.choices, default=RegistrationState.CHECKING
@@ -496,3 +498,6 @@ class ScanRelease(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(condition=Q(reason__regex=r"\S"), name="iki_scan_release_reason")
         ]
+
+
+from iki_server.files import collection_models as collection_models  # noqa: E402

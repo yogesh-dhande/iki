@@ -16,6 +16,8 @@ mod generated;
 
 pub use generated::*;
 
+pub mod globs;
+
 /// The worker API version this crate speaks, matching the server's `/worker/v1` prefix.
 pub const PROTOCOL_VERSION: u32 = 1;
 

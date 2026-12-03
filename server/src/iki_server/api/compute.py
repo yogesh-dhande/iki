@@ -246,6 +246,7 @@ class WorkerRegistrationIn(ScopeIn):
         min_length=1, max_length=100, description="What it's for, such as `GPU pool (us-east-1)`."
     )
     tier: Literal["self_hosted", "backend", "container", "vm"]
+    collection_only: bool = Field(False, description="Its workers only collect instrument files.")
     expires_at: datetime | None = Field(
         None, description="When it stops working. Workers already registered keep working."
     )
@@ -278,6 +279,7 @@ class WorkerRegistrationOut(Schema):
     id: UUID
     label: str
     tier: str
+    collection_only: bool = False
     teams: list[ScopeOut] = Field(description="Self-hosted: whose runs its workers take.")
     projects: list[ProjectScopeOut] = Field(
         description="Self-hosted: within a team, only these of its projects."
@@ -315,6 +317,7 @@ def _registration_out(token: RegistrationToken) -> dict[str, Any]:
         "id": token.pk,
         "label": token.label,
         "tier": token.tier,
+        "collection_only": token.collection_only,
         "teams": _teams_out(token.teams.all()),
         "projects": _projects_out(token.projects.all()),
         "labels": token.labels,
@@ -381,6 +384,7 @@ def create_registration(
         scope=_scope(payload) if hosted else None,
         labels=workers.clean_labels(payload.labels),
         slurm_cluster=payload.slurm_cluster,
+        collection_only=payload.collection_only,
     )
     response["Location"] = f"/api/v1/compute/registration-tokens/{token.pk}"
     response["Cache-Control"] = "no-store"
@@ -425,6 +429,7 @@ class WorkerOut(Schema):
     id: UUID
     name: str
     tier: str
+    collection_only: bool = False
     hint: str
     version: str
     capacity: dict[str, Any] = Field(
@@ -465,6 +470,7 @@ def _worker_out(worker: Worker) -> dict[str, Any]:
                 "id",
                 "name",
                 "tier",
+                "collection_only",
                 "hint",
                 "version",
                 "capacity",
