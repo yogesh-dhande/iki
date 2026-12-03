@@ -156,3 +156,16 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "kms_key_arns" {
+  description = "Existing KMS key ARNs by RDS encryption purpose. backup_replica is in aws.dr. The other keys are in the database Region."
+  type = object({
+    storage              = optional(string)
+    performance_insights = optional(string)
+    master_secret        = optional(string)
+    logs                 = optional(string)
+    backup_replica       = optional(string)
+  })
+  default  = {}
+  nullable = false
+}

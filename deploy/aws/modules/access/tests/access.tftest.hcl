@@ -10,7 +10,7 @@ mock_provider "aws" {
     defaults = { account_id = "123456789012" }
   }
   mock_data "aws_partition" {
-    defaults = { partition = "aws" }
+    defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
   }
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
@@ -270,5 +270,27 @@ run "only_the_backup_collector_reads_backup_telemetry" {
   assert {
     condition     = one([for s in data.aws_iam_policy_document.backup_health[0].statement : [for c in s.condition : "${c.variable}=${join(",", c.values)}"] if s.sid == "ReadReplicationMetricsInTheReplicaRegion"]) == ["aws:RequestedRegion=eu-central-1"]
     error_message = "CloudWatch reads should be allowed only where S3 publishes the replica's latency."
+  }
+}
+
+run "historical_keys_allow_decryption_only_in_the_files_bucket" {
+  variables {
+    files = {
+      bucket_arn              = "arn:aws:s3:::iki-test-files-123456789012"
+      prefix                  = "prod/"
+      kms_key_arn             = "arn:aws:kms:eu-west-1:123456789012:key/files"
+      historical_kms_key_arns = ["arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"]
+    }
+  }
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.server.statement : (
+        toset(s.actions) == toset(["kms:Decrypt"]) &&
+        toset(s.resources) == toset(var.files.historical_kms_key_arns) &&
+        toset(one([for c in s.condition : c.values if c.variable == "kms:EncryptionContext:aws:s3:arn"])) ==
+        toset([var.files.bucket_arn, "${var.files.bucket_arn}/prod/*"])
+      ) if s.sid == "ReadRetainedFileVersions"
+    ]) && length([for s in data.aws_iam_policy_document.server.statement : s if s.sid == "ReadRetainedFileVersions"]) == 1
+    error_message = "The app may decrypt retained file versions only through the files bucket."
   }
 }

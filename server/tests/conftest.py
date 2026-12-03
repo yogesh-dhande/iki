@@ -387,6 +387,28 @@ def django_db_setup(
         )
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _vacuums_after_bulk_rows(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Vacuums the database after a module whose tests load rows in bulk (``bulk_rows``).
+
+    Rolled back, those rows aren't gone: each stays in its table and indexes as a dead row
+    until vacuumed, and the row counts its ANALYZE wrote aren't rolled back at all. Until
+    autovacuum gets to them, the worker's next tests read through them: a search across
+    every type (ADR 0176) then ran out of its time and found nothing. Vacuumed here, after
+    the module's last test has rolled back, the next module starts on what it would alone.
+    """
+    if request.node.get_closest_marker("bulk_rows") is None:
+        yield
+        return
+    blocker: pytest_django.DjangoDbBlocker = request.getfixturevalue("django_db_blocker")
+    request.getfixturevalue("django_db_setup")
+    yield
+    from django.db import connection
+
+    with blocker.unblock(), connection.cursor() as cursor:
+        cursor.execute("VACUUM (ANALYZE)")
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _empties_past_late_requests() -> Iterator[None]:
     """Empties the database after a transactional test once the real servers and runners

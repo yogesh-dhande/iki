@@ -58,3 +58,9 @@ variable "backup_endpoint" {
   type        = bool
   default     = false
 }
+
+variable "flow_logs_key_arn" {
+  description = "Existing KMS key ARN for VPC flow logs in this Region. Null keeps the module-created key."
+  type        = string
+  default     = null
+}

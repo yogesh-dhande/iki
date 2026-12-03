@@ -28,6 +28,12 @@ mock_provider "aws" {
 
 mock_provider "aws" {
   alias = "dr"
+  mock_data "aws_region" {
+    defaults = { region = "eu-central-1" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
   }
@@ -55,11 +61,11 @@ run "it_survives_losing_a_zone" {
 
 run "it_is_encrypted_with_a_rotated_key_of_its_own" {
   assert {
-    condition     = aws_db_instance.this.storage_encrypted && aws_db_instance.this.kms_key_id == aws_kms_key.database.arn && aws_kms_key.database.enable_key_rotation
+    condition     = aws_db_instance.this.storage_encrypted && aws_db_instance.this.kms_key_id == aws_kms_key.database[0].arn && aws_kms_key.database[0].enable_key_rotation
     error_message = "Storage should be encrypted with the database's own rotated key."
   }
   assert {
-    condition     = aws_db_instance.this.performance_insights_kms_key_id == aws_kms_key.database.arn
+    condition     = aws_db_instance.this.performance_insights_kms_key_id == aws_kms_key.database[0].arn
     error_message = "Performance Insights holds query text: it should use the same key."
   }
 }
@@ -96,7 +102,7 @@ run "connections_need_tls_and_are_logged" {
     error_message = "pgaudit should log schema and role changes."
   }
   assert {
-    condition     = toset(aws_db_instance.this.enabled_cloudwatch_logs_exports) == toset(["postgresql", "upgrade"]) && alltrue([for g in aws_cloudwatch_log_group.database : g.kms_key_id == aws_kms_key.logs.arn])
+    condition     = toset(aws_db_instance.this.enabled_cloudwatch_logs_exports) == toset(["postgresql", "upgrade"]) && alltrue([for g in aws_cloudwatch_log_group.database : g.kms_key_id == aws_kms_key.logs[0].arn])
     error_message = "Postgres's logs should go to CloudWatch, encrypted."
   }
 }
@@ -125,7 +131,7 @@ run "its_backups_are_copied_to_the_dr_region" {
     error_message = "The instance's automated backups should be replicated."
   }
   assert {
-    condition     = aws_db_instance_automated_backups_replication.dr.kms_key_id == aws_kms_key.dr.arn && aws_db_instance_automated_backups_replication.dr.retention_period == 35
+    condition     = aws_db_instance_automated_backups_replication.dr.kms_key_id == aws_kms_key.dr[0].arn && aws_db_instance_automated_backups_replication.dr.retention_period == 35
     error_message = "The copy should be encrypted with a key in the DR region and cover all 35 days of point-in-time recovery."
   }
 }
@@ -234,4 +240,89 @@ run "refuses_dr_backups_shorter_than_the_recovery_window" {
     dr_backup_retention_days = 27
   }
   expect_failures = [var.dr_backup_retention_days]
+}
+
+
+run "externally_administered_keys_are_read_only" {
+  command = plan
+  variables {
+    kms_key_arns = {
+      storage              = "arn:aws:kms:eu-west-1:222222222222:key/11111111-1111-4111-8111-111111111111"
+      performance_insights = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+      master_secret        = "arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"
+      logs                 = "arn:aws:kms:eu-west-1:222222222222:key/44444444-4444-4444-8444-444444444444"
+      backup_replica       = "arn:aws:kms:eu-central-1:222222222222:key/55555555-5555-4555-8555-555555555555"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["storage"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/11111111-1111-4111-8111-111111111111"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["performance_insights"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["master_secret"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["logs"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/44444444-4444-4444-8444-444444444444"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_backup_key.data.aws_kms_key.external["backup_replica"]
+    values = {
+      arn         = "arn:aws:kms:eu-central-1:222222222222:key/55555555-5555-4555-8555-555555555555"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  assert {
+    condition     = aws_db_instance.this.kms_key_id == var.kms_key_arns.storage && aws_db_instance.this.performance_insights_kms_key_id == var.kms_key_arns.performance_insights && aws_db_instance.this.master_user_secret_kms_key_id == var.kms_key_arns.master_secret
+    error_message = "RDS storage, Performance Insights and the master secret use their own supplied keys."
+  }
+  assert {
+    condition     = alltrue([for g in aws_cloudwatch_log_group.database : g.kms_key_id == var.kms_key_arns.logs])
+    error_message = "Database logs use their own supplied key."
+  }
+  assert {
+    condition     = aws_db_instance_automated_backups_replication.dr.kms_key_id == var.kms_key_arns.backup_replica
+    error_message = "The remote backup copy uses the key in its Region."
+  }
+  assert {
+    condition     = length(aws_kms_key.database) == 0 && length(aws_kms_alias.database) == 0 && length(aws_kms_key.logs) == 0 && length(aws_kms_alias.logs) == 0 && length(aws_kms_key.dr) == 0 && length(aws_kms_alias.dr) == 0
+    error_message = "No database keys or aliases will enter state or be destroyed."
+  }
 }
