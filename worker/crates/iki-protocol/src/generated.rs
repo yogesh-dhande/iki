@@ -1180,8 +1180,10 @@ pub struct RegisterIn {
     pub capacity: Capacity,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection_only: Option<bool>,
+    pub hostname: String,
     /// Its host or pod name, for people to tell it by.
     pub name: String,
+    pub operating_system: String,
     /// All it runs. A worker without plugins leases nothing.
     pub plugins: Vec<PluginCode>,
     /// The iki-worker version.
@@ -1190,15 +1192,16 @@ pub struct RegisterIn {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RegisteredOut {
+    pub admission: String,
     /// Seconds between heartbeats while it holds a job.
     pub heartbeat_every: i64,
     pub id: String,
+    pub key_created_at: String,
+    pub key_fingerprint: String,
     /// The Slurm cluster it submits jobs to, from its login node (ADR 0133); empty for other workers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slurm_cluster: Option<String>,
     pub tier: String,
-    /// Its own token, for everything else. Shown once.
-    pub token: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1452,12 +1455,35 @@ pub enum UploadOutState {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkerFederateIn {
+    pub capacity: Capacity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection_only: Option<bool>,
+    pub federation_id: String,
+    pub hostname: String,
+    pub identity: String,
+    /// Its host or pod name, for people to tell it by.
+    pub name: String,
+    pub operating_system: String,
+    /// All it runs. A worker without plugins leases nothing.
+    pub plugins: Vec<PluginCode>,
+    /// The iki-worker version.
+    pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkerIn {
     pub capacity: Capacity,
     /// All it runs. A worker without plugins leases nothing.
     pub plugins: Vec<PluginCode>,
     /// The iki-worker version.
     pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkerKeyOut {
+    pub key_created_at: String,
+    pub key_fingerprint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1474,6 +1500,35 @@ pub struct WorkerOut {
     /// For a self-hosted worker: the release to update itself to, when it's idle. Null when it runs the one it should.
     pub update: Option<UpdateOut>,
     pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkerRotateIn {
+    pub authorization: String,
+    pub possession: String,
+    pub public_key: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkerTokenIn {
+    pub assertion: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    pub worker_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkerTokenOut {
+    pub access_token: String,
+    pub expires_in: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_type: Option<WorkerTokenOutTokenType>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum WorkerTokenOutTokenType {
+    #[serde(rename = "DPoP")]
+    DPoP,
 }
 
 /// The `/worker/v1` paths, with `{placeholders}` for their parameters.
@@ -1494,6 +1549,8 @@ pub mod paths {
     pub const COLLECTION_RULES_SOURCES: &str = "/worker/v1/collection/rules/{rule_id}/sources";
     /// `/worker/v1/deregister`
     pub const DEREGISTER: &str = "/worker/v1/deregister";
+    /// `/worker/v1/federate`
+    pub const FEDERATE: &str = "/worker/v1/federate";
     /// `/worker/v1/jobs/{job_id}/artifacts`
     pub const JOBS_ARTIFACTS: &str = "/worker/v1/jobs/{job_id}/artifacts";
     /// `/worker/v1/jobs/{job_id}/checkpoints`
@@ -1524,6 +1581,8 @@ pub mod paths {
     pub const JOBS_UPLOADS_PARTS: &str = "/worker/v1/jobs/{job_id}/uploads/{upload_id}/parts";
     /// `/worker/v1/jobs/{job_id}/watch`
     pub const JOBS_WATCH: &str = "/worker/v1/jobs/{job_id}/watch";
+    /// `/worker/v1/keys/rotate`
+    pub const KEYS_ROTATE: &str = "/worker/v1/keys/rotate";
     /// `/worker/v1/lease`
     pub const LEASE: &str = "/worker/v1/lease";
     /// `/worker/v1/me`
@@ -1542,6 +1601,8 @@ pub mod paths {
     pub const SETUPS_LOGS: &str = "/worker/v1/setups/{setup_id}/logs";
     /// `/worker/v1/setups/{setup_id}/progress`
     pub const SETUPS_PROGRESS: &str = "/worker/v1/setups/{setup_id}/progress";
+    /// `/worker/v1/token`
+    pub const TOKEN: &str = "/worker/v1/token";
     /// `/worker/v1/watch`
     pub const WATCH: &str = "/worker/v1/watch";
 }

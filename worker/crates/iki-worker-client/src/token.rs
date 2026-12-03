@@ -1,45 +1,107 @@
-//! Saved worker credentials, shared by the compute worker and the collector.
+//! Registration state and bootstrap credentials for both kinds of self-hosted workers.
 
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// What `IKI_WORKER_STATE` holds: the worker's own token, for the server it's for.
+pub use crate::keys::KeyLocation;
+use crate::keys::random_id;
+
+/// A replacement key saved before asking the server to switch keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Replacement {
+    /// The replacement's location.
+    pub key: KeyLocation,
+    /// The replacement's fingerprint.
+    pub fingerprint: String,
+    /// Seconds since the Unix epoch when the replacement was made.
+    pub created: u64,
+}
+
+/// Where to find the registered worker's key. Access tokens live in memory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
-    /// The server this token belongs to.
+    /// The server this registration belongs to.
     pub url: String,
-    /// The worker ID on that server.
+    /// A server worker ID. Empty while an enrollment is in flight.
     pub id: String,
-    /// The worker credential.
-    pub token: String,
+    /// OIDC federation used for enrollment, when configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub federation: Option<String>,
+    /// The private key or its platform handle.
+    pub key: KeyLocation,
+    /// The public fingerprint reported to the operator.
+    pub fingerprint: String,
+    /// Seconds since the Unix epoch when the key was made.
+    pub created: u64,
+    /// A key whose rotation could have committed before the last process stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<Replacement>,
 }
 
-/// The saved token, whichever server it's for.
+/// Load this account's saved registration.
 #[must_use]
 pub fn load_any(path: &Path) -> Option<Saved> {
-    let text = std::fs::read(path).ok()?;
-    serde_json::from_slice::<Saved>(&text).ok()
+    let file = std::fs::File::open(path).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if file.metadata().ok()?.permissions().mode() & 0o077 != 0 {
+            return None;
+        }
+    }
+    serde_json::from_reader(file).ok()
 }
 
-/// Writes the token where only this user can read it, replacing the file in one step.
-///
+/// Writes the registration atomically. Fallback private keys live in this 0600 file.
 /// # Errors
-/// Returns an I/O error if the state file cannot be written or replaced.
+/// Returns an I/O error if the worker cannot write or replace its state.
 pub fn save(path: &Path, saved: &Saved) -> std::io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
-    let partial = path.with_extension("partial");
+    let partial = path.with_extension(format!(
+        "{}.partial",
+        random_id().map_err(|error| std::io::Error::other(error.0))?,
+    ));
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&partial)?;
-    file.write_all(&serde_json::to_vec(saved).map_err(std::io::Error::other)?)?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(partial, path)
+    let write = || -> std::io::Result<()> {
+        let mut file = options.open(&partial)?;
+        file.write_all(&serde_json::to_vec(saved).map_err(std::io::Error::other)?)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&partial, path)
+    };
+    let result = write();
+    if result.is_err() {
+        let _ = std::fs::remove_file(partial);
+    }
+    result
+}
+
+/// Read a bootstrap token from an explicit file, a configured file, or the environment.
+/// # Errors
+/// Returns an error when a configured file is unreadable.
+pub fn registration_token(
+    file: Option<&Path>,
+    var: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<String>, String> {
+    let fallback = var("IKI_REGISTRATION_TOKEN_FILE").map(PathBuf::from);
+    let value = match file.or(fallback.as_deref()) {
+        Some(path) => Some(std::fs::read_to_string(path).map_err(|error| {
+            format!(
+                "Couldn't read the registration token file {}: {error}",
+                path.display()
+            )
+        })?),
+        None => var("IKI_REGISTRATION_TOKEN"),
+    };
+    Ok(value
+        .map(|token| token.trim().to_owned())
+        .filter(|token| !token.is_empty()))
 }
 
 const URL_RULE: &str = "IKI_URL must be the server's https:// address, such as \

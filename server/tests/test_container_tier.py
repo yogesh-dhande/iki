@@ -515,12 +515,12 @@ def test_the_pods_worker_runs_one_job_of_its_environment_with_its_image(world: W
     }
     digest = IMAGE.rpartition("@")[2]
     assert worker.plugins == [
-        {"name": "acme/prediction", "sha": "", "environments": {"colabfold": digest}}
+        {"name": "acme/prediction", "sha": None, "environments": {"colabfold": digest}}
     ]
     launch = Launch.objects.get()
     assert launch.state == LaunchState.RUNNING
     # Another environment's runs aren't for it, even on its tier.
-    pod = WorkerClient(made.json()["token"])
+    pod = WorkerClient(made.json()["id"])
     leased = pod.lease()
     assert leased.status_code == 200, leased.content
     job = Job.objects.get(pk=leased.json()["job"]["id"])
@@ -532,6 +532,20 @@ def test_the_pods_worker_runs_one_job_of_its_environment_with_its_image(world: W
     assert pod.post("/deregister").status_code == 204
     launch.refresh_from_db()
     assert (launch.state, launch.ended_reason) == (LaunchState.ENDED, "finished")
+
+
+def test_a_newly_launched_worker_can_read_its_status_with_local_plugin_code(world: World) -> None:
+    queue_run(world)
+    cluster = FakeCluster()
+    provisioner.tick(cluster)
+    name, _ = cluster.only()
+    Launch.objects.filter(name=name).update(plugin_sha="")
+    enrolled = register(cluster.token(name))
+    assert enrolled.status_code == 201, enrolled.content
+    pod = WorkerClient(enrolled.json()["id"])
+    status = pod.call("GET", "/me")
+    assert status.status_code == 200, status.content
+    assert status.json()["plugins"][0]["sha"] is None
 
 
 def test_launch_tokens_work_once_and_not_for_long(world: World) -> None:
@@ -586,7 +600,7 @@ def test_a_running_pod_that_disappears_interrupts_its_job(world: World) -> None:
     provisioner.tick(cluster)
     name, _ = cluster.only()
     made = register(cluster.token(name))
-    pod = WorkerClient(made.json()["token"])
+    pod = WorkerClient(made.json()["id"])
     assert pod.lease().status_code == 200
     # Someone deleted the Job, or its node went away with it.
     cluster.made.clear()
@@ -683,7 +697,7 @@ def screen(world: World, name: str = "ACDE") -> dict[str, Any]:
 def start_pod(cluster: FakeCluster, name: str) -> WorkerClient:
     made = register(cluster.token(name), name=f"{name}-x1y2z")
     assert made.status_code == 201, made.content
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def fail(pod: WorkerClient, leased: Any) -> None:

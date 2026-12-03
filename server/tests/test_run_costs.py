@@ -70,7 +70,7 @@ def started(cluster: FakeCluster) -> tuple[Launch, WorkerClient]:
     name = list(cluster.made)[-1][1]
     made = register(cluster.token(name), name=f"{name}-x1y2z")
     assert made.status_code == 201, made.content
-    return Launch.objects.get(name=name), WorkerClient(made.json()["token"])
+    return Launch.objects.get(name=name), WorkerClient(made.json()["id"])
 
 
 def leased(pod: WorkerClient) -> dict[str, Any]:

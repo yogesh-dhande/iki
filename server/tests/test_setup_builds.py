@@ -160,7 +160,7 @@ def run_setup(world: World, cluster: FakeCluster, *, data_version: str = "2026-1
 def finish_setup_pod(cluster: FakeCluster, *, data_version: str = "2026-10") -> None:
     """Finish a running setup and make its snapshot ready."""
     name, _ = setup_pod(cluster)
-    pod = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    pod = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = pod.lease().json()
     lease = {"lease_token": given["job"]["lease_token"]}
     done = pod.post(
@@ -181,7 +181,7 @@ def register_run_pod(cluster: FakeCluster) -> tuple[Launch, WorkerClient]:
     machine = Launch.objects.get(setup=None, state=LaunchState.STARTING)
     made = register(cluster.token(machine.name), name=f"{machine.name}-pod")
     assert made.status_code == 201, made.content
-    return machine, WorkerClient(made.json()["token"])
+    return machine, WorkerClient(made.json()["id"])
 
 
 def finish_prediction(cluster: FakeCluster, hrid: str, build: str) -> None:
@@ -354,7 +354,7 @@ def test_its_machine_fills_a_fresh_disk_and_its_worker_runs_only_the_setup(world
     launch = Launch.objects.get()
     assert launch.setup is not None and launch.setup.hrid == build["hrid"]
     made = register(cluster.token(name), name=f"{name}-x1y2z")
-    worker = WorkerClient(made.json()["token"])
+    worker = WorkerClient(made.json()["id"])
     leased = worker.lease()
     assert leased.status_code == 200, leased.content
     given = leased.json()
@@ -410,7 +410,7 @@ def test_runs_read_a_copy_of_the_newest_version_and_record_it(world: World) -> N
     assert {"name": "volume-0", "mountPath": "/data/af", "readOnly": True} in pod["containers"][0][
         "volumeMounts"
     ]
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = worker.lease().json()
     recorded = given["volumes"]["af-db"]
     assert (recorded["hrid"], recorded["version"], recorded["data_version"]) == (
@@ -505,7 +505,7 @@ def test_only_a_setups_own_machine_reports_on_it(world: World) -> None:
     cluster = FakeCluster()
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    machine = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    machine = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     lease = {"lease_token": machine.lease().json()["job"]["lease_token"]}
     other = worker(world, name="pod-elsewhere")
     before = SetupBuild.objects.filter(pk=build["id"]).values().get()
@@ -538,7 +538,7 @@ def test_a_builds_reports_keep_a_jobs_rules(world: World, monkeypatch: pytest.Mo
     cluster = FakeCluster()
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    machine = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    machine = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     lease = {"lease_token": machine.lease().json()["job"]["lease_token"]}
 
     def report(route: str, **body: Any) -> Any:
@@ -569,7 +569,7 @@ def test_a_failed_setup_ends_and_its_disk_is_deleted(world: World) -> None:
     cluster = FakeCluster()
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = worker.lease().json()
     lease = {"lease_token": given["job"]["lease_token"]}
     ended = worker.post(
@@ -590,7 +590,7 @@ def test_cancelling_a_running_setup_stops_its_script(world: World) -> None:
     cluster = FakeCluster()
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = worker.lease().json()
     lease = {"lease_token": given["job"]["lease_token"]}
     api_as(world, "compute_admin").post(f"/compute/setups/{build['hrid']}/cancel")
@@ -607,7 +607,7 @@ def test_a_setup_whose_worker_went_away_fails(world: World) -> None:
     cluster = FakeCluster()
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     worker.lease()
     SetupBuild.objects.filter(pk=build["id"]).update(
         lease_expires_at=timezone.now() - timedelta(seconds=1)
@@ -625,7 +625,7 @@ def test_an_overdue_setup_is_ended_however_many_long_ones_are_within_their_timeo
     cluster = FakeCluster()
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     worker.lease()
     running = SetupBuild.objects.get(pk=build["id"])
     # More than a pass looks at, each started before it, and none of them due: other
@@ -664,7 +664,7 @@ def test_a_setup_recovery_cant_end_doesnt_keep_the_others_from_ending(
     cluster = FakeCluster()
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     worker.lease()
     lost = SetupBuild.objects.get(pk=build["id"])
     fields = {f.attname: getattr(lost, f.attname) for f in SetupBuild._meta.concrete_fields}
@@ -697,7 +697,7 @@ def test_a_setup_reaches_only_the_hosts_its_environment_lists(world: World) -> N
     cluster = FakeCluster()
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = worker.lease().json()
     from urllib.parse import urlsplit
 
@@ -743,7 +743,7 @@ def fill_shared(world: World, cluster: FakeCluster, *, outcome: str = "succeeded
     approve(world, build)
     provisioner.tick(cluster)
     name, _ = setup_pod(cluster)
-    pod = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    pod = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = pod.lease().json()
     pod.post(
         f"/setups/{given['setup']['id']}/finish",
@@ -787,7 +787,7 @@ def test_on_a_shared_file_system_a_build_fills_its_own_directory(world: World) -
     assert Launch.objects.get().volumes == {
         "af-db": {"claim": "iki-shared", "directory": directory}
     }
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = worker.lease().json()
     assert given["volumes"] == {"af-db": {"mount": "/data/af", "size": 3 * TI}}
     lease = {"lease_token": given["job"]["lease_token"]}
@@ -823,7 +823,7 @@ def test_runs_mount_their_versions_directory_read_only(world: World) -> None:
         "subPath": f"iki/{ALPHAFOLD}/af-db/{first}",
         "readOnly": True,
     } in pod["containers"][0]["volumeMounts"]
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     assert worker.lease().json()["volumes"]["af-db"]["hrid"] == first
 
 
@@ -961,7 +961,7 @@ def test_in_a_bucket_a_build_fills_a_disk_that_a_job_then_copies_there(world: Wo
     directory = f"{ALPHAFOLD}/af-db/{build['hrid']}"
     # Recorded before anything's copied, so a failed copy is removed.
     assert ManagedVolume.objects.get(build_id=build["id"]).handle == directory
-    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["token"])
+    worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = worker.lease().json()
     lease = {"lease_token": given["job"]["lease_token"]}
     worker.post(f"/setups/{build['id']}/finish", {**lease, "outcome": "succeeded"})
@@ -1084,7 +1084,7 @@ def test_runs_go_where_a_version_is_ready(world: World, settings: Any) -> None:
         pod = WorkerClient(
             register(
                 cluster.token(launch.name, launch.namespace), name=f"{launch.name}-x1y2z"
-            ).json()["token"]
+            ).json()["id"]
         )
         given = pod.lease().json()
         pod.post(
@@ -1137,7 +1137,7 @@ def test_a_worker_can_only_lease_and_pack_runs_on_its_reference_build(
     ActionRun.objects.filter(pk=older["id"]).update(batch_id=batch["batch"]["id"])
     provisioner.tick(cluster)
     machine = Launch.objects.get(setup=None, volumes__contains={"af-db": {"hrid": second}})
-    pod = WorkerClient(register(cluster.token(machine.name), name=machine.name).json()["token"])
+    pod = WorkerClient(register(cluster.token(machine.name), name=machine.name).json()["id"])
     job = pod.lease().json()
     assert job["run"]["id"] == batch["runs"][0]["id"]
     assert [e["id"] for e in job["inputs"]["protein"]] == [entity["id"]]

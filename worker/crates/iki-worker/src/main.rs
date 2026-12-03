@@ -2,7 +2,7 @@
 //!
 //! `iki-worker start` registers with `IKI_REGISTRATION_TOKEN` and runs jobs until it's
 //! stopped. Everything else it needs comes from the environment too; see `config`.
-//! A self-hosted machine registers once with `iki-worker register --url … --token …`
+//! A self-hosted machine registers once with `iki-worker register --url … --token-file …`
 //! instead (ADR 0112), and `iki-worker deregister` takes it off.
 //! `iki-worker run --local input.json` runs one action's command offline, the same way.
 //! `iki-worker host config.json` runs a cloud machine's run container (ADR 0074).
@@ -38,10 +38,11 @@ enum Command {
     },
     Register {
         url: Option<String>,
-        token: Option<String>,
+        token_file: Option<String>,
         name: Option<String>,
     },
     Deregister,
+    Status,
     /// A command self-hosted workers replaced (ADR 0112): `login` and `logout`.
     Removed,
     Verify {
@@ -106,6 +107,7 @@ fn parse(args: &[String]) -> Command {
         ["slurm-step", ..] => Command::Unknown("slurm-step needs the job's directory".into()),
         ["register", rest @ ..] => parse_register(rest),
         ["deregister"] => Command::Deregister,
+        ["status"] => Command::Status,
         ["login" | "logout", ..] => Command::Removed,
         ["verify", file, bundle, "--identity", identity] => Command::Verify {
             file: PathBuf::from(file),
@@ -132,15 +134,20 @@ fn parse(args: &[String]) -> Command {
     }
 }
 
-/// `register [--url URL] [--token TOKEN] [--name NAME]`, in any order. What's left out
+/// `register [--url URL] [--token-file PATH] [--name NAME]`, in any order. What's left out
 /// comes from `IKI_URL`, `IKI_REGISTRATION_TOKEN` and `IKI_WORKER_NAME`.
 fn parse_register(args: &[&str]) -> Command {
-    let (mut url, mut token, mut name) = (None, None, None);
+    let (mut url, mut token_file, mut name) = (None, None, None);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let slot = match *arg {
             "--url" => &mut url,
-            "--token" => &mut token,
+            "--token-file" => &mut token_file,
+            "--token" => {
+                return Command::Unknown(
+                    "Pass the registration token through a file or the environment.".to_owned(),
+                );
+            }
             "--name" => &mut name,
             other => return Command::Unknown(format!("register doesn't take '{other}'")),
         };
@@ -149,7 +156,11 @@ fn parse_register(args: &[&str]) -> Command {
             _ => return Command::Unknown(format!("{arg} needs a value")),
         }
     }
-    Command::Register { url, token, name }
+    Command::Register {
+        url,
+        token_file,
+        name,
+    }
 }
 
 /// `run --local <input.json>` and its options, in any order.
@@ -208,10 +219,10 @@ fn version_line() -> String {
 }
 
 const USAGE: &str = "\
-Usage: iki-worker register --url <server> --token <registration token> [--name NAME]
-                                   Register this machine as a self-hosted worker, with a
-                                   token a Compute admin made for its teams, and keep its
-                                   own token for iki-worker start
+Usage: iki-worker register --url <server> --token-file <path> [--name NAME]
+                                   Enroll a machine key with a registration token that
+                                   a Compute admin made for this worker.
+       iki-worker status           Print the worker's key fingerprint
        iki-worker deregister       Take this machine's worker off its server
        iki-worker verify <release.tar.gz> <release.tar.gz.sigstore.json> --version V
                                    Check a release was signed by Iki's release workflow at
@@ -254,7 +265,9 @@ Set in the environment:
   IKI_URL                  The server, such as https://iki.example.com (once
                            registered with register, the one it registered with)
   IKI_REGISTRATION_TOKEN   From Compute → Workers, to register with
-  IKI_WORKER_STATE         A file to keep the worker's own token in across restarts
+  IKI_REGISTRATION_TOKEN_FILE
+                           Path to the registration token, when supplied in a file
+  IKI_WORKER_STATE         The worker's registration and key location across restarts
                            (after register, ~/.config/iki/worker.json unless set)
   IKI_PLUGINS_DIR          Each plugin's code, in a directory named for it. Unless set,
                            the worker fetches the server's and builds their environments
@@ -331,9 +344,13 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Command::Register { url, token, name } => finish(register_here(
+        Command::Register {
+            url,
+            token_file,
+            name,
+        } => finish(register_here(
             url.as_deref(),
-            token.as_deref(),
+            token_file.as_deref(),
             name.as_deref(),
         )),
         Command::Removed => write_or_fail(
@@ -353,6 +370,11 @@ fn main() -> ExitCode {
                     let _ = writeln!(io::stdout(), "{} is signed by {identity}.", file.display());
                 })
                 .map_err(|e| format!("{}: {e}", file.display())),
+        ),
+        Command::Status => finish(
+            state_file(&|name| std::env::var(name).ok())
+                .ok_or_else(|| NO_STATE.to_owned())
+                .and_then(|path| register::status(&path)),
         ),
         Command::Deregister => finish(
             state_file(&|name| std::env::var(name).ok())
@@ -428,19 +450,22 @@ fn state_file(var: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
         .or_else(|| register::default_state_file(var))
 }
 
-fn register_here(url: Option<&str>, token: Option<&str>, name: Option<&str>) -> Result<(), String> {
+fn register_here(
+    url: Option<&str>,
+    token_file: Option<&str>,
+    name: Option<&str>,
+) -> Result<(), String> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
     let allow_http = var("IKI_ALLOW_HTTP").is_some_and(|v| v.trim() == "1" || v.trim() == "true");
     let url = url
         .map(str::to_owned)
         .or_else(|| var("IKI_URL"))
         .ok_or("register needs your Iki's address: --url https://iki.example.com, or IKI_URL.")?;
-    let token = token
-        .map(str::to_owned)
-        .or_else(|| var("IKI_REGISTRATION_TOKEN"))
-        .ok_or(
+    let token =
+        iki_worker_client::token::registration_token(token_file.map(std::path::Path::new), &var)?
+            .ok_or(
             "register needs a registration token from a Compute admin (Compute → Workers): \
-             --token iki_wreg_…, or IKI_REGISTRATION_TOKEN.",
+             --token-file <path>, IKI_REGISTRATION_TOKEN_FILE, or IKI_REGISTRATION_TOKEN.",
         )?;
     let token = token.trim();
     if !token.starts_with("iki_wreg_") || !token.bytes().all(|b| b.is_ascii_graphic()) {
@@ -550,10 +575,16 @@ mod tests {
     fn parses_register_and_deregister() {
         let url = "https://iki.example.com";
         assert_eq!(
-            parse(&args(&["register", "--url", url, "--token", "iki_wreg_x"])),
+            parse(&args(&[
+                "register",
+                "--url",
+                url,
+                "--token-file",
+                "registration.txt"
+            ])),
             Command::Register {
                 url: Some(url.into()),
-                token: Some("iki_wreg_x".into()),
+                token_file: Some("registration.txt".into()),
                 name: None,
             }
         );
@@ -561,7 +592,7 @@ mod tests {
             parse(&args(&["register", "--name", "hplc-1", "--url", url])),
             Command::Register {
                 url: Some(url.into()),
-                token: None,
+                token_file: None,
                 name: Some("hplc-1".into()),
             }
         );
@@ -569,13 +600,19 @@ mod tests {
             parse(&args(&["register"])),
             Command::Register {
                 url: None,
-                token: None,
+                token_file: None,
                 name: None,
             }
         );
         let refused = |list: &[&str]| matches!(parse(&args(list)), Command::Unknown(_));
         assert!(refused(&["register", "--url"]));
-        assert!(refused(&["register", "--url", "--token", "x"]));
+        assert!(refused(&[
+            "register",
+            "--url",
+            url,
+            "--token",
+            "iki_wreg_x"
+        ]));
         assert!(refused(&["register", url]));
         assert_eq!(parse(&args(&["deregister"])), Command::Deregister);
     }

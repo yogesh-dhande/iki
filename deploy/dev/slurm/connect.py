@@ -84,6 +84,7 @@ def token() -> None:
             "projects": [],
             "labels": [],
             "slurm_cluster": CLUSTER,
+            "auto_approve": True,
         },
     )
     if made.status_code != 201:
@@ -104,7 +105,12 @@ def revoke_token(token_id: str) -> None:
 
 def registered(worker_id: str) -> None:
     workers = every(admin(), "/compute/workers?tier=container")
-    if not any(w["id"] == worker_id and w["slurm_cluster"] == CLUSTER for w in workers):
+    if not any(
+        w["id"] == worker_id
+        and w["slurm_cluster"] == CLUSTER
+        and w["status"] in ("online", "offline")
+        for w in workers
+    ):
         sys.exit(1)
 
 

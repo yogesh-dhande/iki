@@ -517,6 +517,32 @@ jobs:
               sh worker/crates/iki-writer/build-writer.sh test "${toml%/Cargo.toml}"
             done'
 
+  worker-macos-keys:
+    name: Worker key storage on macOS
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Verify Keychain and in-memory worker keys
+        run: |
+          password=$(openssl rand -hex 32)
+          store="$RUNNER_TEMP/iki-worker-tests.keychain-db"
+          security create-keychain -p "$password" "$store"
+          security default-keychain -d user -s "$store"
+          security unlock-keychain -p "$password" "$store"
+          cargo test --locked -p iki-worker-client -- --include-ignored
+
   collector-windows:
     name: Instrument collector on Windows
     needs: changes
@@ -534,8 +560,19 @@ jobs:
           persist-credentials: false
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Test the collection worker
-        run: cargo test --locked -p iki-collector
+      - name: Test the collection worker and Windows key storage
+        run: cargo test --locked -p iki-collector -p iki-worker-client
+      - name: Build and install the worker service
+        run: |
+          ./install/windows/build.ps1 -Version 1.0.0 -OutputDirectory $env:RUNNER_TEMP
+          $msi = Join-Path $env:RUNNER_TEMP 'iki-instrument-worker-1.0.0-x64.msi'
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Installation failed with exit code $($install.ExitCode)" }
+          $service = Get-CimInstance Win32_Service -Filter "Name = 'IkiWorker'"
+          if ($service.StartName -ne 'NT SERVICE\IkiWorker') { throw "Wrong worker service account" }
+          if ($service.State -ne 'Running') { throw "The worker did not start as a service" }
+          $uninstall = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn" -PassThru -Wait
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with exit code $($uninstall.ExitCode)" }
 
   server-wasm:
     name: Build server Wasm

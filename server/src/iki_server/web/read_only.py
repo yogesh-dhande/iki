@@ -27,7 +27,7 @@ _READ_POST = re.compile(
 # Sign-in and token refresh make it possible to carry on reading. The MCP
 # transport dispatches each tool back through this middleware as an API request.
 _TRANSPORT_POST = re.compile(
-    r"/(?:mcp|csp-report/|logout/|oauth/(?:token|revoke)/|"
+    r"/(?:mcp|csp-report/|logout/|worker/v1/token|oauth/(?:token|revoke)/|"
     r"accounts/(?:oidc/[^/]+/login/|saml/sso/(?:login|acs)/))"
 )
 # A lease is checked each time a long poll actually tries to claim work.

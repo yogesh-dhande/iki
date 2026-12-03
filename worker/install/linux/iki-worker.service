@@ -1,0 +1,29 @@
+[Unit]
+Description=Iki worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=iki-worker
+Group=iki-worker
+Type=simple
+EnvironmentFile=/etc/iki/worker.env
+Environment=IKI_WORKER_STATE=/var/lib/iki-worker/worker.json
+Environment=IKI_WORKER_CACHE=/var/cache/iki-worker
+Environment=IKI_WORK_DIR=/var/lib/iki-worker/jobs
+Environment=IKI_REGISTRATION_TOKEN_FILE=/etc/iki/worker-registration
+ExecStart=/usr/local/bin/iki-worker start
+StateDirectory=iki-worker
+StateDirectoryMode=0700
+CacheDirectory=iki-worker
+CacheDirectoryMode=0700
+WorkingDirectory=/var/lib/iki-worker
+UMask=0077
+Restart=on-failure
+RestartSec=10s
+KillMode=mixed
+TimeoutStopSec=90s
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

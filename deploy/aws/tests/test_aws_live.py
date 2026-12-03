@@ -1050,7 +1050,12 @@ def stand_up(d: Deployment) -> None:
     # Backend workers: a registration token a Compute admin makes, kept in Secrets Manager
     # and copied in by External Secrets; they trust the test's CA and the public ones.
     token = aws.server(
-        "create_registration_token", "--tier", "backend", "--label", "AWS live test"
+        "create_registration_token",
+        "--tier",
+        "backend",
+        "--auto-approve",
+        "--label",
+        "AWS live test",
     ).strip()
     aws.run(
         "aws",

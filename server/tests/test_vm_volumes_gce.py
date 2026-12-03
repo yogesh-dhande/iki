@@ -103,7 +103,7 @@ def run_script(gce: FakeGce, machines: GceFleet, data_version: str = "2026-10") 
     succeeds, and the machine shuts itself down."""
     instance = live(gce, setup_launch())
     instance["status"] = "RUNNING"
-    worker = WorkerClient(register(gce.token(instance)).json()["token"])
+    worker = WorkerClient(register(gce.token(instance)).json()["id"])
     provisioner.tick(machines)  # its disks are recorded now
     given = worker.lease().json()
     done = worker.post(
@@ -185,7 +185,7 @@ def test_its_worker_leases_the_build_once_its_disks_are_known(world: World) -> N
     launch = setup_launch()
     instance = live(gce, launch)
     instance["status"] = "RUNNING"
-    worker = WorkerClient(register(gce.token(instance)).json()["token"])
+    worker = WorkerClient(register(gce.token(instance)).json()["id"])
     gce.listing_disks = False  # Compute Engine doesn't list them attached yet
     assert worker.lease().status_code == 204
     provisioner.tick(machines)
@@ -410,7 +410,7 @@ def test_runs_machines_get_a_read_only_copy_of_the_newest_version(world: World) 
         }
     }
     assert launch.volumes == provenance
-    worker = WorkerClient(register(gce.token(live(gce, launch))).json()["token"])
+    worker = WorkerClient(register(gce.token(live(gce, launch))).json()["id"])
     assert worker.lease().json()["volumes"] == provenance
     assert Job.objects.get(run_id=run["id"]).volumes == provenance
 

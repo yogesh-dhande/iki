@@ -154,6 +154,7 @@ def login_node(
         tier="container",
         by=world.users["compute_admin"],
         slurm_cluster=cluster,
+        auto_approve=True,
     )
     made = WorkerClient(value).post(
         "/register",
@@ -167,7 +168,7 @@ def login_node(
     )
     assert made.status_code == 201, made.content
     assert made.json()["slurm_cluster"] == cluster
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def queue_run(world: World, name: str = "ACDE") -> dict[str, Any]:
@@ -369,7 +370,7 @@ def test_only_its_clusters_workers_lease_a_job_a_slurm_template_takes_first(
 ) -> None:
     queue_run(world)
     _, value = workers.create_registration(
-        label="Pods", tier="container", by=world.users["compute_admin"]
+        label="Pods", tier="container", by=world.users["compute_admin"], auto_approve=True
     )
     pod = WorkerClient(
         WorkerClient(value)
@@ -382,7 +383,7 @@ def test_only_its_clusters_workers_lease_a_job_a_slurm_template_takes_first(
                 "plugins": LOCAL,
             },
         )
-        .json()["token"]
+        .json()["id"]
     )
     assert pod.lease().status_code == 204
     # Another cluster's worker leases none of hpc1's.
@@ -685,6 +686,10 @@ def test_compute_admins_see_clusters_and_set_projects_accounts(world: World) -> 
 def test_a_worker_of_another_tier_cant_be_a_clusters(world: World) -> None:
     with pytest.raises(Exception, match="container-tier"):
         workers.create_registration(
-            label="x", tier="vm", by=world.users["compute_admin"], slurm_cluster="hpc1"
+            label="x",
+            tier="vm",
+            by=world.users["compute_admin"],
+            slurm_cluster="hpc1",
+            auto_approve=True,
         )
     assert not Worker.objects.exists()

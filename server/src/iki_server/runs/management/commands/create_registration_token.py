@@ -57,6 +57,9 @@ class Command(BaseCommand):
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--tier", required=True, choices=TIERS)
         parser.add_argument(
+            "--auto-approve", action="store_true", help="Approve workers that use this token."
+        )
+        parser.add_argument(
             "--label", required=True, help="What it's for, such as 'GPU pool (us-east-1)'."
         )
         parser.add_argument(
@@ -75,7 +78,11 @@ class Command(BaseCommand):
         expires_at = timezone.now() + timedelta(days=days) if days else None
         with _logs_to_stderr(), audit.cli():
             token, value = workers.create_registration(
-                label=label, tier=options["tier"], by=None, expires_at=expires_at
+                label=label,
+                tier=options["tier"],
+                by=None,
+                expires_at=expires_at,
+                auto_approve=options["auto_approve"],
             )
         self.stderr.write(
             f"Made registration token …{token.hint} for {token.tier} workers ({token.label}). "

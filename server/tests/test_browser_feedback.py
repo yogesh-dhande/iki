@@ -272,7 +272,10 @@ def test_make_token_holds_still_as_the_workers_come(open_as: Any, world: World) 
     from iki_server.runs.models import RegistrationToken
 
     registration, _ = workers.create_registration(
-        label="GPU pool (us-east-1)", tier="backend", by=world.users["compute_admin"]
+        label="GPU pool (us-east-1)",
+        tier="backend",
+        by=world.users["compute_admin"],
+        auto_approve=True,
     )
     for n in range(4):
         workers.register(

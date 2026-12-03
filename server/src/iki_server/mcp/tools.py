@@ -792,6 +792,20 @@ def build() -> MCPServer:
         runs = await call("GET", f"{where}/runs", query={"limit": limit, "cursor": runs_cursor})
         return answer({"file": file, "samples": samples, "records": records, "runs": runs})
 
+    @server.tool(annotations=READ, title="Read the worker fleet limit")
+    async def get_worker_fleet() -> CallToolResult:
+        """Read the limit and the current count of approved self-hosted workers."""
+        return answer(await call("GET", "/compute/worker-fleet"))
+
+    @server.tool(annotations=CHANGE, title="Set the worker fleet limit")
+    async def set_worker_fleet_limit(
+        max_self_hosted: Annotated[int, Field(ge=0, le=2**31 - 1)] | None,
+    ) -> CallToolResult:
+        """As Organization Admin, set the cap for new approvals. Null lifts the cap."""
+        return answer(
+            await call("PUT", "/compute/worker-fleet", body={"max_self_hosted": max_self_hosted})
+        )
+
     @server.tool(annotations=READ, title="List instrument collection rules")
     async def list_collection_rules(
         project: UUID,

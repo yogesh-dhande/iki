@@ -1,0 +1,49 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Iki Instrument Worker" Manufacturer="Iki" Version="$(var.ProductVersion)"
+           UpgradeCode="{FDD36489-9135-4F00-9A63-F50114D2447C}" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer Iki Instrument Worker is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="ProgramFolder" Name="Iki Instrument Worker">
+        <Component Id="WorkerService" Guid="{0E45DAB7-BD8C-4719-AF6E-C53C532D01A3}">
+          <File Id="WorkerBinary" Source="$(var.WorkerBinary)" KeyPath="yes" />
+          <ServiceInstall Id="InstallWorker" Name="IkiWorker" DisplayName="Iki Instrument Worker"
+                          Description="Collects instrument files according to approved Iki rules."
+                          Type="ownProcess" Start="auto" ErrorControl="normal"
+                          Account="NT SERVICE\IkiWorker"
+                          Arguments='service "[CommonAppDataFolder]Iki\Worker\settings.json"' />
+          <ServiceControl Id="StopRemoveWorker" Name="IkiWorker" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="IkiData" Name="Iki">
+        <Directory Id="WorkerData" Name="Worker">
+          <Component Id="WorkerConfiguration" Guid="{0F01F151-BC4F-46C9-8525-5717CF3BA6B1}">
+            <CreateFolder>
+              <PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;S-1-5-80-2746041298-315100677-3686955650-888638004-3344510979)" />
+            </CreateFolder>
+            <RegistryValue Root="HKLM" Key="Software\Iki\InstrumentWorker" Name="Installed"
+                           Type="integer" Value="1" KeyPath="yes" />
+            <RemoveFolder Id="RemoveWorkerData" On="uninstall" />
+          </Component>
+          <Directory Id="WorkerState" Name="state">
+            <Component Id="WorkerPrivateState" Guid="{4DD68ADA-8830-4413-914F-39E41D2FD3A5}">
+              <CreateFolder>
+                <PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;S-1-5-80-2746041298-315100677-3686955650-888638004-3344510979)" />
+              </CreateFolder>
+              <RegistryValue Root="HKLM" Key="Software\Iki\InstrumentWorker" Name="State"
+                             Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="RemoveWorkerState" On="uninstall" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="CollectorFeature" Title="Iki Instrument Worker" Level="1">
+      <ComponentRef Id="WorkerService" />
+      <ComponentRef Id="WorkerConfiguration" />
+      <ComponentRef Id="WorkerPrivateState" />
+    </Feature>
+  </Package>
+</Wix>
