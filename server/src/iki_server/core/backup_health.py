@@ -294,17 +294,28 @@ def _aws_locked(config: dict[str, Any], now: datetime) -> LockedReading:
         pages = backup.get_paginator("list_recovery_points_by_backup_vault").paginate(
             BackupVaultName=vault_name, ByResourceArn=copy["databaseArn"]
         )
-        found = max(
-            (rp for page in pages for rp in page["RecoveryPoints"] if rp["Status"] == "COMPLETED"),
-            key=lambda rp: rp["CreationDate"],
+        completed = {
+            rp["RecoveryPointArn"]
+            for page in pages
+            for rp in page["RecoveryPoints"]
+            if rp["Status"] == "COMPLETED"
+        }
+        if not completed:
+            return None
+        rds = isolated.client("rds", config=client_config)
+        snapshots = rds.get_paginator("describe_db_snapshots").paginate(SnapshotType="awsbackup")
+        # The vault shows copy jobs, which can complete out of order. Compare the
+        # original snapshot times of RDS snapshots that are present in this vault.
+        return max(
+            (
+                _aware(snapshot["OriginalSnapshotCreateTime"])
+                for page in snapshots
+                for snapshot in page["DBSnapshots"]
+                if snapshot["DBSnapshotArn"] in completed
+                and snapshot.get("OriginalSnapshotCreateTime") is not None
+            ),
             default=None,
         )
-        if found is None:
-            return None
-        [snapshot] = isolated.client("rds", config=client_config).describe_db_snapshots(
-            DBSnapshotIdentifier=found["RecoveryPointArn"]
-        )["DBSnapshots"]
-        return _aware(snapshot["OriginalSnapshotCreateTime"])
 
     def lag() -> int | None:
         cw = boto3.client("cloudwatch", region_name=region, config=client_config)

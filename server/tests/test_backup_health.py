@@ -123,6 +123,78 @@ def test_aws_telemetry_is_scoped_and_a_failed_read_stays_unknown(
     ]
 
 
+def test_aws_locked_age_uses_the_latest_source_time_inside_the_vault(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = timezone.now()
+    newest = now - timedelta(minutes=40)
+    backup, snapshots, objects, sts, rds, cloudwatch = (Mock() for _ in range(6))
+    sts.assume_role.return_value = {
+        "Credentials": {"AccessKeyId": "a", "SecretAccessKey": "b", "SessionToken": "c"}
+    }
+    backup.describe_backup_vault.return_value = {
+        "Locked": True,
+        "LockDate": now - timedelta(days=1),
+        "MinRetentionDays": 35,
+    }
+    backup.get_paginator.return_value.paginate.return_value = [
+        {
+            "RecoveryPoints": [
+                {"RecoveryPointArn": "older-source", "Status": "COMPLETED", "CreationDate": now},
+                {
+                    "RecoveryPointArn": "newest-source",
+                    "Status": "COMPLETED",
+                    "CreationDate": newest,
+                },
+                {"RecoveryPointArn": "incomplete", "Status": "CREATING", "CreationDate": now},
+            ]
+        }
+    ]
+    snapshots.get_paginator.return_value.paginate.return_value = [
+        {
+            "DBSnapshots": [
+                {
+                    "DBSnapshotArn": "older-source",
+                    "OriginalSnapshotCreateTime": now - timedelta(hours=2),
+                },
+                {"DBSnapshotArn": "newest-source", "OriginalSnapshotCreateTime": newest},
+                {"DBSnapshotArn": "outside-vault", "OriginalSnapshotCreateTime": now},
+                {"DBSnapshotArn": "incomplete", "OriginalSnapshotCreateTime": now},
+            ]
+        }
+    ]
+    objects.get_object_lock_configuration.return_value = {
+        "ObjectLockConfiguration": {
+            "ObjectLockEnabled": "Enabled",
+            "Rule": {"DefaultRetention": {"Mode": "COMPLIANCE", "Days": 34}},
+        }
+    }
+    rds.describe_db_instances.return_value = {"DBInstances": [{"BackupRetentionPeriod": 35}]}
+    cloudwatch.get_metric_statistics.return_value = {"Datapoints": []}
+    monkeypatch.setattr("boto3.client", Mock(side_effect=[sts, rds, cloudwatch]))
+    monkeypatch.setattr(
+        "boto3.Session",
+        Mock(return_value=Mock(client=Mock(side_effect=[backup, objects, snapshots]))),
+    )
+    found = backup_health._aws_locked(
+        {
+            "region": "eu-west-1",
+            "replicaRegion": "eu-west-2",
+            "bucket": "source",
+            "database": "iki",
+            "recoveryCopy": {
+                "observer": "role",
+                "vault": "arn:vault",
+                "bucket": "copy",
+                "databaseArn": "arn:db",
+            },
+        },
+        now,
+    )
+    assert found == backup_health.LockedReading(34, newest)
+    snapshots.get_paginator.return_value.paginate.assert_called_once_with(SnapshotType="awsbackup")
+
+
 def test_google_reads_the_pitr_window_backup_pages_and_bucket_lag(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
