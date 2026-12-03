@@ -26,13 +26,16 @@ from iki_server.entities import (
     access,
     folders,
     notebook_capture,
+    notebook_files,
     notebook_references,
+    notebook_search,
+    notebook_working,
     notebooks,
     protocols,
     services,
 )
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
-from iki_server.entities.values import Invalid, ids_in, shape, to_json
+from iki_server.entities.values import Invalid, ids_in, problems_of, shape, to_json
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins
@@ -96,10 +99,19 @@ class ImageBlock(_Block):
     caption: Caption
 
 
+class NotebookRecordPin(_Closed):
+    record_id: UUID
+    record_revision: int = Field(ge=1, le=2147483647, description="Set by Iki.")
+    entry_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
+
+
 class FileBlock(_Block):
     kind: Literal["file"]
-    file: UUID = Field(description="An uploaded file ID.")
+    file: UUID = Field(description="An existing project file, including an in-place registration.")
     caption: Caption
+    file_records: list[NotebookRecordPin] | None = Field(
+        None, max_length=notebook_files.MAX_PINS, description="Import results pinned by Iki."
+    )
 
 
 class ProtocolStepBlock(_Block):
@@ -158,6 +170,66 @@ class ResultTableBlock(_Block):
     table: NotebookResultTable
 
 
+WorkingName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z_0-9]{0,63}$")]
+WorkingNumber = StrictInt | StrictFloat
+
+
+class WorkingValue(_Closed):
+    value: WorkingNumber | None
+    unit: str | None = Field(None, max_length=80)
+
+
+class WorkingValuesBlock(_Block):
+    kind: Literal["working_values"]
+    working_values: dict[WorkingName, WorkingValue] = Field(max_length=50)
+
+
+class WorkingColumn(_Closed):
+    name: WorkingName
+    label: str = Field(min_length=1, max_length=200)
+    unit: str | None = Field(None, max_length=80)
+    formula: str | None = Field(
+        None,
+        min_length=1,
+        max_length=240,
+        description="Arithmetic over row names, entry values or record fields. "
+        "Functions are sum, mean, sd (sample standard deviation) and round (half to even).",
+    )
+    planned: WorkingName | None = Field(
+        None, description="Name of the planned column to compare with this actual column."
+    )
+
+
+class WorkingRecord(_Closed):
+    record_id: UUID
+
+
+class WorkingRow(_Closed):
+    id: UUID = Field(description="Client-generated stable row ID.")
+    cells: dict[WorkingName, WorkingNumber | WorkingRecord | None] = Field(max_length=50)
+    pins: dict[WorkingName, NotebookRecordPin] | None = Field(None, max_length=50)
+    differences: dict[WorkingName, WorkingNumber] | None = Field(
+        None, max_length=50, description="Actual minus planned in the actual column's unit."
+    )
+
+
+class WorkingTable(_Closed):
+    columns: list[WorkingColumn] = Field(min_length=1, max_length=50)
+    rows: list[WorkingRow] = Field(max_length=100)
+
+
+class WorkingTableBlock(_Block):
+    kind: Literal["working_table"]
+    working_table: WorkingTable
+
+
+WorkingBlock = Annotated[WorkingTableBlock | WorkingValuesBlock, Field(discriminator="kind")]
+
+
+class NotebookWorkingPreview(_Closed):
+    blocks: list[WorkingBlock] = Field(max_length=200)
+
+
 class MentionBlock(_Block):
     kind: Literal["mention"]
     record_id: UUID
@@ -182,7 +254,13 @@ MethodBlock = (
 )
 ProtocolBlock = Annotated[MethodBlock, Field(discriminator="kind")]
 NotebookBlock = Annotated[
-    MethodBlock | ResultTableBlock | MentionBlock | RecordBlock, Field(discriminator="kind")
+    MethodBlock
+    | ResultTableBlock
+    | MentionBlock
+    | RecordBlock
+    | WorkingTableBlock
+    | WorkingValuesBlock,
+    Field(discriminator="kind"),
 ]
 
 
@@ -610,6 +688,215 @@ def save_notebook_draft(
             edit=payload.edit,
             reason=payload.reason,
         ),
+    )
+
+
+class NotebookFileAttach(_Closed):
+    edit: int = Field(ge=0, description="The saved draft edit. Use zero for a new entry.")
+    file: UUID
+    block_id: UUID | None = Field(
+        None, description="Replace the file in this block and keep its caption."
+    )
+    caption: Caption | None = Field(None, description="Required when adding a block.")
+    reason: str = Field("", max_length=2000)
+
+
+class NotebookFileAction(Schema):
+    name: str
+    label: str
+    params: list[str]
+
+
+class NotebookImportedRecord(NotebookRecordPin):
+    hrid: str
+    type: str
+
+
+class NotebookFileSource(Schema):
+    entry_id: UUID
+    entry_hrid: str
+    block_id: UUID
+    file_id: UUID
+    revision: int | None
+    edit: int
+
+
+@router.post(
+    "/notebook-entries/{ref}/working-tables/preview",
+    response=NotebookWorkingPreview,
+    summary="Calculate working table values without saving",
+)
+def preview_notebook_working_tables(
+    request: HttpRequest, ref: str, payload: NotebookWorkingPreview
+) -> dict[str, Any]:
+    """Send working tables and named values together. Copy the calculated cells into
+    the draft. A signing checkpoint verifies them again against its own revision pins."""
+    user = caller(request)
+    entry = _entry(request, ref, draft=True)
+    owner = services.owner_of(entry)
+    require(user, Action.PROJECT_EDIT, owner)
+    blocks = [block.model_dump(mode="json", exclude_none=False) for block in payload.blocks]
+    try:
+        notebooks.validate_body(blocks)
+        notebook_working.prepare(user, owner, entry.type, blocks, preview=True)
+    except ValueError as error:
+        raise _invalid(Invalid(problems_of("blocks", error))) from None
+    return {"blocks": blocks}
+
+
+@router.post(
+    "/notebook-entries/{ref}/file-blocks",
+    response=NotebookDraftOut,
+    summary="Attach or replace a project file",
+    openapi_extra=preconditions.changes(),
+)
+@transaction.atomic
+def attach_notebook_file(
+    request: HttpRequest,
+    ref: str,
+    payload: NotebookFileAttach,
+    response: HttpResponse,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Attach an existing file ID. To upload new bytes, use the project's normal upload,
+    wait for its file ID, then attach it here. Attaching never starts format triggers."""
+
+    def attach(entry: Entity, revision: int) -> None:
+        locked = Entity.objects.select_for_update(no_key=True).get(pk=entry.pk)
+        edit, body, _ = notebooks.draft(locked)
+        if revision != locked.revision:
+            raise services.Stale(locked.revision)
+        if payload.edit != edit:
+            raise notebooks.StaleDraft(edit)
+        if payload.block_id is None:
+            if payload.caption is None:
+                raise Invalid({"caption": ["Enter a caption for the new file block."]})
+            body.append({"kind": "file", "file": str(payload.file), "caption": payload.caption})
+        else:
+            if payload.caption is not None:
+                raise Invalid({"caption": ["The replacement keeps the block's existing caption."]})
+            block = next(
+                (
+                    block
+                    for block in body
+                    if block["block_id"] == str(payload.block_id) and block["kind"] == "file"
+                ),
+                None,
+            )
+            if block is None:
+                raise Problem(404, "No such file block in this draft.")
+            block["file"] = str(payload.file)
+        notebooks.autosave(
+            caller(request), locked, body, revision=revision, edit=edit, reason=payload.reason
+        )
+
+    return _change(request, ref, response, if_match, attach)
+
+
+@router.get(
+    "/files/{file_id}/actions",
+    response=Page[NotebookFileAction],
+    summary="List available actions that accept a file",
+)
+def list_file_actions(
+    request: HttpRequest, file_id: UUID, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    """Return matching file parameters for actions the caller can launch in this project."""
+    user = caller(request)
+    target = project(user, project_id, Action.PROJECT_READ)
+    file = access.shareable_files(user, target).select_related("blob").filter(pk=file_id).first()
+    if file is None:
+        raise Problem(404, "No such file in this project.")
+    return page_sorted(
+        notebook_files.actions(user, target, file),
+        params,
+        by=(f"file-actions:{target.pk}:{file_id}",),
+        key=lambda action: (action["name"],),
+    )
+
+
+@router.get(
+    "/notebook-entries/{ref}/file-blocks/{block_id}/records",
+    response=Page[NotebookImportedRecord],
+    summary="List the records imported from a notebook block's file",
+)
+def list_notebook_file_records(
+    request: HttpRequest,
+    ref: str,
+    block_id: UUID,
+    params: Query[PageParams],
+    revision: Annotated[int | None, Field(ge=1)] = None,
+    draft: bool = False,
+) -> dict[str, Any]:
+    """Read live import results for an open draft or the pins from a numbered revision."""
+    user = caller(request)
+    entry = _entry(request, ref, draft=draft)
+    if draft and revision is not None:
+        raise Problem(
+            422,
+            "Choose a revision or the draft.",
+            errors=[
+                {"parameter": "revision", "detail": "Omit the revision when requesting the draft."}
+            ],
+        )
+    if revision is not None and revision > entry.revision:
+        raise Problem(404, "No such notebook revision.")
+    if draft:
+        edit, body, _ = notebooks.draft(entry)
+        scope = f"draft:{edit}"
+    else:
+        number = revision or entry.revision
+        body = notebook_references.body_at(entry, number)
+        scope = f"revision:{number}"
+    block = next(
+        (block for block in body if block["block_id"] == str(block_id) and block["kind"] == "file"),
+        None,
+    )
+    if block is None:
+        raise Problem(404, "No such notebook file block.")
+    file_id = UUID(str(block["file"]))
+    if not access.readable_files(user).filter(pk=file_id).exists():
+        raise Problem(404, "No such notebook file block.")
+    pins = block.get("file_records")
+    if pins is None or (draft and not entry.locked):
+        if not draft and (revision is not None or entry.locked):
+            pins = []
+        else:
+            live = notebook_files.records(user, services.owner_of(entry), file_id)
+            found = page(live.select_related("entry"), params)
+            found["items"] = [
+                {**notebook_references.record_pin(record), "hrid": record.hrid, "type": record.type}
+                for record in found["items"]
+            ]
+            return found
+    records = notebook_references.targets(user, {UUID(pin["record_id"]) for pin in pins})
+    return page_sorted(
+        (
+            {**pin, "hrid": record.hrid, "type": record.type}
+            for pin in pins
+            if (record := records.get(UUID(pin["record_id"]))) is not None
+        ),
+        params,
+        by=(f"notebook-file-records:{entry.pk}:{block_id}:{scope}",),
+        key=lambda pin: (pin["record_id"],),
+    )
+
+
+@router.get(
+    "/entities/{ref}/notebook-file-sources",
+    response=Page[NotebookFileSource],
+    summary="List the notebook file blocks that supplied an imported record",
+)
+def list_notebook_file_sources(
+    request: HttpRequest, ref: str, params: Query[PageParams]
+) -> dict[str, Any]:
+    user = caller(request)
+    record = _find(user, ref)
+    return page_sorted(
+        notebook_files.backlinks(user, record),
+        params,
+        by=(f"notebook-file-sources:{record.pk}",),
+        key=lambda source: (str(source["entry_id"]), source["block_id"], source["file_id"]),
     )
 
 
@@ -1051,7 +1338,7 @@ def _notebook_project(request: HttpRequest, project_id: UUID) -> Any:  # noqa: A
     return project(caller(request), project_id, Action.PROJECT_READ)
 
 
-def _entries_in(target: Any, filters: NotebookEntryFilters) -> QuerySet[NotebookEntry]:  # noqa: ANN401 - Project
+def _entries_in(user: User, target: Any, filters: NotebookEntryFilters) -> QuerySet[NotebookEntry]:  # noqa: ANN401 - Project
     entries = NotebookEntry.objects.filter(
         owner_project=target,
         purged_at__isnull=True,
@@ -1060,7 +1347,15 @@ def _entries_in(target: Any, filters: NotebookEntryFilters) -> QuerySet[Notebook
     if filters.entry_kind is not None:
         entries = entries.filter(entry_kind=filters.entry_kind)
     if q := filters.q.strip():
-        entries = entries.filter(Q(hrid__icontains=q) | Q(title__icontains=q))
+        entries = entries.filter(
+            Q(hrid__icontains=q)
+            | Q(title__icontains=q)
+            | Q(
+                pk__in=notebook_search.matching(user, q, project=target.pk, draft=True).values(
+                    "entity_id"
+                )
+            )
+        )
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
     revised = Revision.objects.filter(entity_id=OuterRef("pk")).order_by("-number")
     return entries.annotate(
@@ -1089,7 +1384,7 @@ def list_notebook_entries(
 
     target = _notebook_project(request, project_id)
     result = page_by(
-        _entries_in(target, filters).select_related("created_by"),
+        _entries_in(caller(request), target, filters).select_related("created_by"),
         filters,
         by=("-edited_at", "-pk"),
     )
