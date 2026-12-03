@@ -503,7 +503,8 @@ function ChildEntries({ entity, types }: { entity: Entity; types: EntityType[] }
           section of this one.
         </p>
       ) : null}
-      {canAdd ? (
+      {/* Its buttons wait for the list above them, so they don't move down as someone presses them. */}
+      {canAdd && !children.isLoading ? (
         <div className="actions">
           <button
             type="button"

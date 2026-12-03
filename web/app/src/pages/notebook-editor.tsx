@@ -695,12 +695,13 @@ export function NotebookEditor({
     };
   }, []);
 
-  // The document always ends where the person can type.
+  // The document always ends where the person can type. That isn't writing: nothing's
+  // unsaved until they type there.
   const last = blocks[blocks.length - 1];
   const trailing = last?.kind !== "prose" || textOf(last.prose).length > 0;
   useEffect(() => {
     if (draft.loaded && trailing && !full && !draft.conflict) {
-      controller.change([...blocks, emptyBlock("prose")]);
+      controller.extend([...blocks, emptyBlock("prose")]);
     }
   }, [draft.loaded, trailing]); // eslint-disable-line react-hooks/exhaustive-deps -- when it's needed
 

@@ -342,6 +342,13 @@ export class DraftController {
     this.schedule(draftTiming.quiet);
   }
 
+  /** Blocks that add nothing to save, such as the empty paragraph a document ends with so
+   * there's somewhere to type: shown, without saying there's writing to save. */
+  extend(blocks: Block[]): void {
+    if (this.disposed) return;
+    this.set({ blocks });
+  }
+
   dismissNotice(): void {
     this.set({ notice: null });
   }

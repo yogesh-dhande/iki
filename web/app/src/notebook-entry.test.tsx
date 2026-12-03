@@ -173,6 +173,42 @@ describe("a notebook entry's page", () => {
     expect(await screen.findByRole("region", { name: "In the notebook" })).toBeInTheDocument();
   });
 
+  it("opens with nothing to save: the empty paragraph it ends with isn't writing", async () => {
+    // Long enough that writing marked unsaved would still be, when it's checked.
+    Object.assign(draftTiming, { quiet: 60_000, most: 60_000 });
+    onEntry();
+    await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const paragraphs = within(doc).getAllByRole("group", { name: "Text" });
+    expect(paragraphs).toHaveLength(2);
+    expect(last(paragraphs)).toHaveTextContent("");
+    expect(within(doc).getByRole("status")).toHaveTextContent("All saved.");
+    expect(
+      within(doc).getByRole("button", { name: "Checkpoint now: nothing new to checkpoint" }),
+    ).toBeInTheDocument();
+    expect(calls("PUT", DRAFT)).toEqual([]);
+  });
+
+  it("shows its child entry buttons once the list above them has, so they don't move under a press", async () => {
+    onEntry();
+    answer(`GET ${DRAFT}`, draft());
+    let listed: (value: unknown) => void = () => undefined;
+    answer(
+      `GET /api/v1/notebook-entries/${ENTRY_ID}/children`,
+      () =>
+        new Promise((resolve) => {
+          listed = resolve;
+        }),
+    );
+    await renderApp("/entities/NBK-000001/");
+    const children = await screen.findByRole("group", { name: "Child entries" });
+    await within(children).findByText("Loading child entries…");
+    expect(within(children).queryByRole("button", { name: "New child entry" })).toBeNull();
+    listed(page([]));
+    await within(children).findByText(/^None\./);
+    expect(within(children).getByRole("button", { name: "New child entry" })).toBeVisible();
+  });
+
   it("shows a working table's formula and the difference in its actual column", async () => {
     onEntry({ locked: true });
     answer(
