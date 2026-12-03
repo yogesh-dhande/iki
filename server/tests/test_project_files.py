@@ -231,6 +231,9 @@ def test_files_are_found_by_what_they_state_as_by_their_name(world: World) -> No
         "operator": fortessa["operator"],
         "software": None,
         "protocol": None,
+        "sample_id": None,
+        "plate_id": None,
+        "run_name": None,
     }
 
 

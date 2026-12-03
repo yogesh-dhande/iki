@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/trigger/v1
+apiVersion: iki/v1
+kind: Trigger
+name: read_collected_csv
+label: Check a new CSV
+on: file_added
+format: iki/core.csv
+file_param: file
+action: read_collected_csv

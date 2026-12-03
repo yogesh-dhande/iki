@@ -33,6 +33,7 @@ from task_fixtures import (
     urgent,
 )
 
+from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import imports as runs_imports
 from iki_server.runs import queue as runs_queue
@@ -272,6 +273,7 @@ def test_a_housekeeping_sweep_that_fails_doesnt_keep_the_others_from_running(
         (runs_workflows, "recover"): "workflows",
         (runs_triggers, "tick"): "tick",
         (runs_triggers, "recover"): "triggers",
+        (instrument_collection, "quiet_rules"): "instrument_collection",
         (runs_imports, "recover"): "imports",
         (spreadsheets, "recover"): "spreadsheets",
         (runs_budgets, "send_alerts"): "budgets",

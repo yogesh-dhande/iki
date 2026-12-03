@@ -203,11 +203,14 @@ def create_registration(
     scope: Scope | None = None,
     labels: list[str] | None = None,
     slurm_cluster: str = "",
+    collection_only: bool = False,
 ) -> tuple[RegistrationToken, str]:
     """A new registration token, and its value (shown once). ``by`` is None when an
     operator makes it with `iki-server create_registration_token`. A self-hosted one is
     for the teams (and projects) `scope` names, and gives its machines `labels`. One for
     a Slurm cluster's login node names the cluster."""
+    if collection_only and tier != SELF_HOSTED:
+        raise Refused("Only self-hosted workers can collect instrument files.", field="tier")
     if slurm_cluster:
         from iki_server.runs import slurm
 
@@ -240,8 +243,11 @@ def create_registration(
             expires_at=expires_at,
             labels=labels or [],
             slurm_cluster=slurm_cluster,
+            collection_only=collection_only,
         )
         data: dict[str, Any] = {"tier": tier}
+        if collection_only:
+            data["collection_only"] = True
         if slurm_cluster:
             data["slurm_cluster"] = slurm_cluster
         if scope is not None:
@@ -315,7 +321,7 @@ def waiting(needs: set[Need]) -> dict[Need, Waiting | None]:
         return {}
     now = timezone.now()
     live = list(
-        Worker.objects.filter(tier=SELF_HOSTED, revoked_at__isnull=True)
+        Worker.objects.filter(tier=SELF_HOSTED, revoked_at__isnull=True, collection_only=False)
         .prefetch_related("teams", "projects")
         .annotate(held=Count("jobs", filter=Q(jobs__state__in=HELD)))
     )
@@ -402,6 +408,7 @@ def register(
         worker = Worker.objects.create(
             name=name,
             tier=registration.tier,
+            collection_only=registration.collection_only,
             token_hash=_hash(value),
             hint=value[-4:],
             registration=registration,
@@ -418,6 +425,8 @@ def register(
             "version": version,
             "plugins": plugins,
         }
+        if worker.collection_only:
+            data["collection_only"] = True
         if worker.slurm_cluster:
             data["slurm_cluster"] = worker.slurm_cluster
         if worker.tier == SELF_HOSTED:
@@ -449,7 +458,7 @@ def update(
     return worker
 
 
-def authenticate(header: str) -> Worker | None:
+def authenticate(header: str, *, collection_only: bool = False) -> Worker | None:
     """The live worker an ``Authorization: Bearer`` header names, or None.
 
     A worker stops working when it's revoked. Revoking its registration token doesn't stop
@@ -460,7 +469,7 @@ def authenticate(header: str) -> Worker | None:
         return None
     worker = (
         Worker.objects.select_related("launch")
-        .filter(token_hash=_hash(value), revoked_at__isnull=True)
+        .filter(token_hash=_hash(value), revoked_at__isnull=True, collection_only=collection_only)
         .first()
     )
     if worker is None:

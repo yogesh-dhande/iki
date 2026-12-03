@@ -55,6 +55,7 @@ pub fn register(options: &Options) -> Result<(), String> {
     let server = &options.url;
     // The worker says what it runs each time it starts; until then, nothing.
     let body = RegisterIn {
+        collection_only: None,
         capacity: options.capacity.clone(),
         name: options.name.clone(),
         plugins: Vec::new(),

@@ -20,6 +20,7 @@ ProjectRoleName = Literal["viewer", "editor", "runner", "admin"]
 OrgRoleName = Literal["org_admin", "compute_admin", "auditor", "quarantine_admin"]
 KindName = Literal["person", "service"]
 TeamRoleName = Literal["member", "admin"]
+TriggerEvent = Literal["created", "registered", "changed", "received", "schedule", "file_added"]
 
 
 def role_name(role: int | None) -> ProjectRoleName | None:

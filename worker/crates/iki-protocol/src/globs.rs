@@ -4,6 +4,7 @@
 //! the rest), and a `**` segment matches any number of segments, none included.
 
 /// Whether `pattern` matches `path`, both `/`-separated.
+#[must_use]
 pub fn matches(pattern: &str, path: &str) -> bool {
     let pattern: Vec<&str> = pattern.split('/').collect();
     let path: Vec<&str> = path.split('/').collect();

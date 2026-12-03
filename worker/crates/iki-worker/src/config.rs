@@ -114,32 +114,7 @@ const NOT_REGISTERED: &str = "This machine's worker isn't registered. Ask a Comp
     IKI_REGISTRATION_TOKEN instead.";
 
 /// What `IKI_URL` must look like, in words for whoever set it.
-const URL_RULE: &str = "IKI_URL must be the server's https:// address, such as \
-    https://iki.example.com (plain http:// is allowed only for localhost).";
-
-/// The server's base URL, or why it's not acceptable. Plain HTTP would send the worker's
-/// token and every result in the clear, so it's allowed only on this machine, unless
-/// `allow_http` (a development cluster) says otherwise.
-pub fn server_url(raw: &str, allow_http: bool) -> Result<String, String> {
-    let url = raw.trim().trim_end_matches('/');
-    let (scheme, rest) = url.split_once("://").ok_or(URL_RULE)?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if authority.is_empty() || authority.contains('@') {
-        return Err(URL_RULE.to_owned());
-    }
-    let host = if let Some(bracketed) = authority.strip_prefix('[') {
-        bracketed.split(']').next().unwrap_or_default()
-    } else {
-        authority.split(':').next().unwrap_or_default()
-    };
-    match scheme.to_ascii_lowercase().as_str() {
-        "https" => Ok(url.to_owned()),
-        "http" if allow_http || matches!(host, "localhost" | "127.0.0.1" | "::1") => {
-            Ok(url.to_owned())
-        }
-        _ => Err(URL_RULE.to_owned()),
-    }
-}
+pub use iki_worker_client::token::server_url;
 
 /// Bytes from `512Mi`, `4Gi`, `2G` or a plain number, as Kubernetes writes them.
 pub fn bytes(raw: &str) -> Option<i64> {
@@ -285,7 +260,7 @@ impl Config {
         }
         let url = match get("IKI_URL") {
             Some(raw) => server_url(&raw, allow_http)?,
-            None => server_url(&signed_in.ok_or(URL_RULE)?, allow_http)?,
+            None => server_url(signed_in.as_deref().unwrap_or_default(), allow_http)?,
         };
         let plugins_dir = get("IKI_PLUGINS_DIR").map(PathBuf::from);
         let cache_dir = get("IKI_WORKER_CACHE")

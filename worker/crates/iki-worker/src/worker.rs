@@ -1,7 +1,6 @@
 //! A worker's life: register (or pick up its saved token), lease jobs one at a time and run
 //! them, and deregister when it stops for good (ADR 0043).
 
-use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +8,6 @@ use std::thread;
 use std::time::Duration;
 
 use iki_protocol::{PluginCode, RegisterIn, RegisteredOut, UpdateOut, WorkerIn, WorkerOut, paths};
-use serde::{Deserialize, Serialize};
 
 use crate::api::{self, Api, Error};
 use crate::config::Config;
@@ -21,38 +19,10 @@ use crate::{between, bundles, plugins, slurm, update};
 /// held for long (give pods a termination grace period of at least a minute).
 const LEASE_WAIT: u32 = 20;
 
-/// What `IKI_WORKER_STATE` holds: the worker's own token, for the server it's for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Saved {
-    pub url: String,
-    pub id: String,
-    pub token: String,
-}
-
-/// The saved token, whichever server it's for.
-pub fn load_any(path: &Path) -> Option<Saved> {
-    let text = std::fs::read(path).ok()?;
-    serde_json::from_slice::<Saved>(&text).ok()
-}
+pub use iki_worker_client::token::{Saved, load_any, save};
 
 fn load(path: &Path, url: &str) -> Option<Saved> {
     load_any(path).filter(|saved| saved.url == url)
-}
-
-/// Writes the token where only this user can read it, replacing the file in one step.
-pub fn save(path: &Path, saved: &Saved) -> std::io::Result<()> {
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)?;
-    }
-    let partial = path.with_extension("partial");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&partial)?;
-    file.write_all(&serde_json::to_vec(saved).map_err(std::io::Error::other)?)?;
-    file.sync_all()?;
-    std::fs::rename(partial, path)
 }
 
 /// The worker's API client, with its own token: the saved one if it still works, or a
@@ -94,6 +64,7 @@ fn sign_in(config: &Config, plugins: Option<&[PluginCode]>) -> Result<(Api, bool
         )
     })?;
     let body = RegisterIn {
+        collection_only: None,
         capacity: config.capacity.clone(),
         name: config.name.clone(),
         plugins: plugins.unwrap_or_default().to_vec(),
