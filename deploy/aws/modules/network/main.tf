@@ -194,7 +194,23 @@ resource "aws_vpc_endpoint" "interface" {
 
 # --- Flow logs ---------------------------------------------------------------------------
 
+module "log_key" {
+  source = "../key-reference"
+  keys   = { flow_logs = var.flow_logs_key_arn }
+}
+
+moved {
+  from = aws_kms_key.logs
+  to   = aws_kms_key.logs[0]
+}
+
+moved {
+  from = aws_kms_alias.logs
+  to   = aws_kms_alias.logs[0]
+}
+
 resource "aws_kms_key" "logs" {
+  count                   = var.flow_logs_key_arn == null ? 1 : 0
   description             = "${var.name}: VPC flow logs"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -203,8 +219,9 @@ resource "aws_kms_key" "logs" {
 }
 
 resource "aws_kms_alias" "logs" {
+  count         = var.flow_logs_key_arn == null ? 1 : 0
   name          = "alias/${var.name}-flow-logs"
-  target_key_id = aws_kms_key.logs.key_id
+  target_key_id = aws_kms_key.logs[0].key_id
 }
 
 data "aws_iam_policy_document" "logs_key" {
@@ -239,7 +256,7 @@ data "aws_iam_policy_document" "logs_key" {
 resource "aws_cloudwatch_log_group" "flow_logs" {
   name              = "/aws/vpc/${var.name}/flow-logs"
   retention_in_days = var.flow_log_retention_days
-  kms_key_id        = aws_kms_key.logs.arn
+  kms_key_id        = var.flow_logs_key_arn == null ? aws_kms_key.logs[0].arn : module.log_key.arns["flow_logs"]
   tags              = local.tags
 }
 
