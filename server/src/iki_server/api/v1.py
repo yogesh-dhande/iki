@@ -62,6 +62,7 @@ from iki_server.api import (
     teams,
     trails,
     triggers,
+    usage,
     users,
     webhooks,
     work,
@@ -115,6 +116,7 @@ for module in (
     record_exports,
     record_pages,
     recovery,
+    usage,
     # Before entities: its `/entities/assign` would otherwise be read as `/entities/{ref}`.
     work,
     entities,

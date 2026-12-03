@@ -88,6 +88,7 @@ SHARED = (
     "server/src/iki_server/settings.py",
     "server/src/iki_server/core/postgresql/",
     "server/src/iki_server/files/storage.py",
+    "server/src/iki_server/usage/",
     "server/src/iki_server/files/management/commands/setup_storage.py",
     "server/src/iki_server/core/management/commands/check_restore.py",
     "server/src/iki_server/core/restore.py",
@@ -106,6 +107,12 @@ SHARED = (
     "server/src/iki_server/tasks/runner.py",
     "server/src/iki_server/health.py",
     "server/src/iki_server/setup/",
+    "server/src/iki_server/accounts/",
+    "server/src/iki_server/scim/",
+    "server/src/iki_server/signatures/",
+    "server/src/iki_server/web/templates/accounts/",
+    "server/src/iki_server/web/templates/setup/",
+    "server/src/iki_server/web/templates/scim/",
 )
 
 #: For each cloud, what its run tests beyond SHARED: its deploy/<cloud>/ (modules, roots,
@@ -117,6 +124,7 @@ RELEVANT: dict[str, tuple[str, ...]] = {
     "gcp": (
         *SHARED,
         "deploy/gcp/",
+        "deploy/live/idp/",
         "server/src/iki_server/files/gcs.py",
         "server/src/iki_server/google_http.py",
         "server/src/iki_server/runs/gce.py",

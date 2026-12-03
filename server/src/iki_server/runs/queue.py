@@ -86,6 +86,7 @@ from iki_server.runs.models import (
     Worker,
     not_waiting_for_scan,
 )
+from iki_server.usage import execution
 from iki_spec.compute import KUBERNETES
 
 __all__ = [
@@ -902,11 +903,17 @@ class Beat(NamedTuple):
 
 
 def heartbeat(
-    worker: Worker, job_id: uuid.UUID, token: uuid.UUID, state: str | None = None
+    worker: Worker,
+    job_id: uuid.UUID,
+    token: uuid.UUID,
+    state: str | None = None,
+    *,
+    span: execution.Span | None = None,
 ) -> Beat:
     """Renews the lease, and moves the job on to `state`."""
     with transaction.atomic():
         job = held(worker, job_id, token)
+        execution.note(job, span)
         fields = ["lease_expires_at"]
         if state is not None and state != job.state:
             # HELD is in the order a worker may report its states.
@@ -957,12 +964,19 @@ def append_log(worker: Worker, job_id: uuid.UUID, token: uuid.UUID, offset: int,
 
 
 def fail(
-    worker: Worker, job_id: uuid.UUID, token: uuid.UUID, reason: str, message: str
+    worker: Worker,
+    job_id: uuid.UUID,
+    token: uuid.UUID,
+    reason: str,
+    message: str,
+    *,
+    span: execution.Span | None = None,
 ) -> ActionRun:
     """The attempt ended without results: ``failed`` (the command's own error),
     ``timed_out``, ``interrupted`` (the machine was stopped) or ``cancelled``."""
     with transaction.atomic():
         job = held(worker, job_id, token)
+        execution.note(job, span)
         state = {
             "failed": JobState.FAILED,
             "timed_out": JobState.TIMED_OUT,
@@ -973,7 +987,12 @@ def fail(
 
 
 def complete(
-    worker: Worker, job_id: uuid.UUID, token: uuid.UUID, document: dict[str, Any]
+    worker: Worker,
+    job_id: uuid.UUID,
+    token: uuid.UUID,
+    document: dict[str, Any],
+    *,
+    span: execution.Span | None = None,
 ) -> ActionRun:
     """The command finished: write its results (ADR 0044), all or none, and end the run.
 
@@ -987,6 +1006,7 @@ def complete(
 
     with transaction.atomic():
         job = held(worker, job_id, token)
+        execution.note(job, span)
         costs.released(job)
         members = list(Job.objects.select_for_update().filter(packed_into=job).order_by("run_id"))
         # Only the runs: the projects, teams and launchers they're read with are shared by

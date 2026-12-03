@@ -136,6 +136,7 @@ if TYPE_CHECKING:
         TeamMemberOut,
         TeamOut,
         TeamRosterPreviewOut,
+        UsagePageOut,
         WalkItemOut,  # noqa: F401 - Walk's items, named in its base as a string
         WatchOut,
         WorkItemOut,
@@ -404,6 +405,10 @@ class Client:
     def me(self) -> MeOut:
         """Who you are, with your organization roles."""
         return cast("MeOut", self.request("GET", "/me"))
+
+    def usage_page(self, cursor: str = "") -> UsagePageOut:
+        """Read an immutable page of deployment usage with the usage:read scope."""
+        return cast("UsagePageOut", self.request("GET", "/usage", params={"cursor": cursor}))
 
     def backup_health(self) -> BackupHealthOut:
         """The deployment's latest backup observations and alerts, for organization admins."""

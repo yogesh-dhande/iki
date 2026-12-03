@@ -917,6 +917,16 @@
       },
       "CompleteIn": {
         "properties": {
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lease_token": {
             "format": "uuid",
             "title": "Lease Token",
@@ -1105,8 +1115,61 @@
         "title": "EnvironmentBuildOut",
         "type": "object"
       },
+      "ExecutionIn": {
+        "properties": {
+          "end_us": {
+            "anyOf": [
+              {
+                "maximum": 253370764799999999,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unix microseconds when the process ended.",
+            "title": "End Us"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "start_us": {
+            "description": "Unix microseconds at process start.",
+            "maximum": 253370764799999999,
+            "minimum": 0,
+            "title": "Start Us",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start_us"
+        ],
+        "title": "ExecutionIn",
+        "type": "object"
+      },
       "FailIn": {
         "properties": {
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lease_token": {
             "format": "uuid",
             "title": "Lease Token",
@@ -1153,6 +1216,16 @@
       },
       "HeartbeatIn": {
         "properties": {
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lease_token": {
             "format": "uuid",
             "title": "Lease Token",

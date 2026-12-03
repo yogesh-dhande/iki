@@ -14,6 +14,7 @@ SCOPES: dict[str, str] = {
     "run": "Run actions, on every compute tier your project roles allow.",
     "apps": "Build and change apps and views.",
     "admin": "Administer the organization as you can: people, teams and service accounts.",
+    "usage:read": "Read deployment-wide resource usage and allocation history.",
     "webhooks": "Manage webhooks, which send changes in Iki to other systems.",
 }
 

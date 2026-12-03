@@ -1,0 +1,223 @@
+{
+  "events": [
+    {
+      "data": {
+        "body": {
+          "active": true,
+          "displayName": "Fixture Person",
+          "emails": [
+            {
+              "primary": true,
+              "type": "work",
+              "value": "person@example.test"
+            }
+          ],
+          "externalId": "00000000-0000-4000-8000-000000000003",
+          "name": {
+            "familyName": "Person",
+            "givenName": "Fixture"
+          },
+          "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+          "userName": "person@example.test"
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "POST",
+        "path": "/scim/v2/Users",
+        "status": 201
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "displayName": "Fixture Group",
+          "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "POST",
+        "path": "/scim/v2/Groups",
+        "status": 201
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "Replace",
+              "path": "name.familyName",
+              "value": "Updated Fixture Value"
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Users/00000000-0000-4000-8000-000000000001",
+        "status": 200
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "Add",
+              "path": "members",
+              "value": [
+                {
+                  "value": "00000000-0000-4000-8000-000000000001"
+                }
+              ]
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Groups/00000000-0000-4000-8000-000000000002",
+        "status": 204
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "Remove",
+              "path": "members",
+              "value": [
+                {
+                  "value": "00000000-0000-4000-8000-000000000001"
+                }
+              ]
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Groups/00000000-0000-4000-8000-000000000002",
+        "status": 204
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "Replace",
+              "path": "active",
+              "value": "False"
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Users/00000000-0000-4000-8000-000000000001",
+        "status": 200
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "Replace",
+              "path": "active",
+              "value": "True"
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Users/00000000-0000-4000-8000-000000000001",
+        "status": 200
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "id_token": {
+          "_claim_names": {
+            "groups": "src1"
+          },
+          "_claim_sources": {
+            "src1": {
+              "endpoint": "https://graph.example.test/fixture"
+            }
+          },
+          "email": "person@example.test",
+          "iss": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000004/v2.0",
+          "name": "Fixture Person",
+          "oid": "00000000-0000-4000-8000-000000000003",
+          "sub": "fixture-pairwise-subject",
+          "tid": "00000000-0000-4000-8000-000000000004"
+        },
+        "userinfo": {
+          "email": "person@example.test",
+          "sub": "fixture-pairwise-subject"
+        }
+      },
+      "kind": "oidc"
+    },
+    {
+      "data": {
+        "_claim_names": {
+          "groups": "src1"
+        },
+        "_claim_sources": {
+          "src1": {
+            "endpoint": "https://graph.example.test/fixture"
+          }
+        },
+        "acrs": ["c1"],
+        "auth_time": 1800000000,
+        "email": "person@example.test",
+        "iss": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000004/v2.0",
+        "name": "Fixture Person",
+        "oid": "00000000-0000-4000-8000-000000000003",
+        "sub": "fixture-pairwise-subject",
+        "tid": "00000000-0000-4000-8000-000000000004"
+      },
+      "kind": "oidc_signing"
+    }
+  ],
+  "provider": "entra",
+  "source": "documented protocol examples"
+}

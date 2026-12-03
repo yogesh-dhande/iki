@@ -536,6 +536,7 @@ def start(
 
 def _launch(cluster: Cluster, group: Group, namespace: str, pods: RunPods) -> bool:
     launch, token = launches.create(
+        allocation=launches.capacity_of(group.template),
         template=group.template.name,
         provisioner=group.template.provisioner,
         environment=group.environment,
@@ -718,6 +719,11 @@ def _reconcile_one(
     pod: dict[str, Any] | None,
     now: datetime,
 ) -> int:
+    pod_reason = ((pod or {}).get("status") or {}).get("reason")
+    if pod_reason in {"NodeLost", "Preempted"}:
+        reason = "node_loss" if pod_reason == "NodeLost" else "preemption"
+        launches.end(launch, reason, f"Kubernetes reported {pod_reason}.")
+        return 1
     if job is None:
         if launch.created_at > now - LIST_LAG:
             return 0

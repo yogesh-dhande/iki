@@ -40,6 +40,8 @@ from uuid import UUID
 import requests
 import urllib3.util.connection
 from examples.dose_response import public_plate, tutorial
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 IKI = "http://localhost:8000"
 #: The web workload to exec into and read logs from (``--web``).
@@ -220,6 +222,15 @@ class BrowserCookies(requests.cookies.RequestsCookieJar):
 def browser() -> requests.Session:
     session = requests.Session()
     session.cookies = BrowserCookies()
+    # The dev port-forward can close a pooled connection between reads.
+    retry = Retry(
+        total=1,
+        connect=0,
+        other=0,
+        allowed_methods=frozenset({"GET", "HEAD"}),
+        respect_retry_after_header=False,
+    )
+    session.mount(f"{IKI}/", HTTPAdapter(max_retries=retry))
     return session
 
 

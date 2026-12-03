@@ -182,6 +182,7 @@ ACTIONS: dict[str, str] = {
     "worker.changed": "Changed a self-hosted worker's labels or teams",
     "worker.revoked": "Revoked a worker",
     "worker.launched": "Started a machine for runs",
+    "usage.reconciled": "An operator reconciled a usage observation",
     "worker.launch_ended": "A machine started for runs ended",
     "worker.machine_started": "A cloud machine started for runs",
     "setup.requested": "Asked for an environment setup build",
