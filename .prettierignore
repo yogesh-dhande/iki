@@ -7,6 +7,8 @@ worker/target/
 .venv-py312/
 # Claude Code's git worktrees: other checkouts, each checked on its own.
 .claude/worktrees/
+# WiX installer sources use XML. Prettier treats .wxs as JavaScript.
+worker/install/windows/IkiWorker.wxs
 # Helm templates are Go templates, not YAML.
 deploy/helm/*/templates/
 # Django templates: Prettier does not understand template tags.
