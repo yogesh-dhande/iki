@@ -529,11 +529,14 @@ def _add_file(upload: Upload, blob: Blob, read: _FileFacts) -> None:
     )
     upload.file = file
     # A run's worker uploaded it: the run made it (ADR 0177).
+    from iki_server.runs import triggers
     from iki_server.runs.models import RunFile, RunFileRole, RunUpload
 
     made = RunUpload.objects.filter(upload=upload).values_list("run_id", flat=True).first()
     if made is not None:
         RunFile.objects.create(run_id=made, file=file, role=RunFileRole.MADE)
+    else:
+        triggers.file_added(file)
     log.record(
         "file.added",
         actor=upload.created_by,
@@ -815,6 +818,8 @@ def check_registration(registration_id: str) -> str:
 
 
 def _registered(registration: Registration, blob: Blob, read: _FileFacts) -> None:
+    from iki_server.runs import triggers
+
     file = File.objects.create(
         blob=blob,
         name=registration.name,
@@ -829,6 +834,7 @@ def _registered(registration: Registration, blob: Blob, read: _FileFacts) -> Non
     )
     registration.file = file
     _end_registration(registration, RegistrationState.READY)
+    triggers.file_added(file)
     log.record(
         "file.registered",
         actor=registration.created_by,

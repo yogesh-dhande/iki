@@ -665,6 +665,24 @@ def notebook_mentions(w: World) -> tuple[Any, ...]:
     return f"/notebook-references/{_entity(w).pk}/mentioned-in", None
 
 
+def notebook_file(operation: str) -> Build:
+    def build(w: World) -> tuple[Any, ...]:
+        from test_notebook_entries import fixture_file
+
+        from iki_server.entities.models import NotebookEdit
+
+        attached = fixture_file(w, "text/plain", "a")
+        body = [{"kind": "file", "file": str(attached.pk), "caption": "Readings"}]
+        url, _, headers = notebook("", initial=body)(w)
+        if operation == "attach":
+            payload = {"edit": 1, "file": str(attached.pk), "caption": "Second view"}
+            return url + "/file-blocks", payload, headers
+        saved = NotebookEdit.objects.get(entity_id=url.rsplit("/", 1)[-1], sequence=1)
+        return f"{url}/file-blocks/{saved.body[0]['block_id']}/records", None
+
+    return build
+
+
 def capture_request(operation: str) -> Build:
     def build(w: World) -> tuple[Any, ...]:
         from iki_server.entities import notebook_capture, notebooks
@@ -1552,6 +1570,11 @@ def file(suffix: str = "", body: Any = None, *, draft: bool = False) -> Build:
         return f"/files/{added.file_id}{suffix}", body
 
     return build
+
+
+def file_actions(w: World) -> tuple[Any, ...]:
+    path, body = file("/actions")(w)
+    return f"{path}?project_id={w.project.pk}", body
 
 
 OUTSIDE_API = "acme/protein.fold"
@@ -2485,6 +2508,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/files/{file_id}/samples", file("/samples"), readers(200)),
     ("GET", "/files/{file_id}/records", file("/records"), readers(200)),
     ("GET", "/files/{file_id}/runs", file("/runs"), readers(200)),
+    ("GET", "/files/{file_id}/actions", file_actions, visible(200, org_admin=403)),
     ("GET", "/files/{file_id}/content", file("/content"), readers(302)),
     ("GET", "/files/{file_id}/content-url", file("/content-url"), readers(200)),
     # Notifications are each person's own: nobody else's are found.
@@ -3004,6 +3028,30 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         editors(200),
     ),
     (
+        "POST",
+        "/notebook-entries/{ref}/working-tables/preview",
+        notebook("/working-tables/preview", {"blocks": []}),
+        editors(200),
+    ),
+    (
+        "POST",
+        "/notebook-entries/{ref}/file-blocks",
+        notebook_file("attach"),
+        editors(200),
+    ),
+    (
+        "GET",
+        "/notebook-entries/{ref}/file-blocks/{block_id}/records",
+        notebook_file("records"),
+        readers(200),
+    ),
+    (
+        "GET",
+        "/entities/{ref}/notebook-file-sources",
+        entity("/notebook-file-sources"),
+        readers(200),
+    ),
+    (
         "GET",
         "/notebook-entries/{ref}/result-tables/columns",
         capture_request("columns"),
@@ -3112,6 +3160,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/notebook-entries/{ref}/protocol-run/finish-steps",
         notebook("/protocol-run/finish-steps", {}),
         editors(404),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/notebook/template-starters",
+        project("/notebook/template-starters"),
+        visible(200, org_admin=403),
     ),
     (
         "GET",

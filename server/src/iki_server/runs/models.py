@@ -796,6 +796,10 @@ class TriggerFiring(models.Model):
     entity = models.ForeignKey(
         Entity, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    #: The recognised file added to the project by an upload or registration.
+    file = models.ForeignKey(
+        "iki_files.File", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     #: The revision the change made: the run reads the entity as it is when it's launched.
     #: For one ``source`` fired, the entity's revision then.
     revision = models.PositiveIntegerField(null=True, blank=True)
@@ -860,15 +864,33 @@ class TriggerFiring(models.Model):
                 | ~Q(state="pending") & Q(fired_at__isnull=False),
                 name="iki_trigger_firing_fired",
             ),
+            models.UniqueConstraint(
+                fields=["trigger", "file"],
+                condition=Q(file__isnull=False),
+                name="iki_trigger_firing_file_once",
+            ),
             models.CheckConstraint(
                 condition=Q(
                     event="schedule",
                     entity__isnull=True,
                     revision__isnull=True,
                     scheduled_for__isnull=False,
+                    file__isnull=True,
                 )
-                | ~Q(event="schedule")
-                & Q(entity__isnull=False, revision__isnull=False, scheduled_for__isnull=True),
+                | Q(
+                    event="file_added",
+                    entity__isnull=True,
+                    revision__isnull=True,
+                    scheduled_for__isnull=True,
+                    file__isnull=False,
+                )
+                | ~Q(event__in=["schedule", "file_added"])
+                & Q(
+                    entity__isnull=False,
+                    revision__isnull=False,
+                    scheduled_for__isnull=True,
+                    file__isnull=True,
+                ),
                 name="iki_trigger_firing_what",
             ),
         ]

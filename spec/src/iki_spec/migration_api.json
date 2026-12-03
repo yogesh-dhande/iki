@@ -5,7 +5,7 @@
       "release": "0.1",
       "migration": "0001_iki_0_1",
       "after": {
-        "iki__core": "0015_notebooktemplate_availability_and_more",
+        "iki__core": "0016_notebookentry_body_file_records_and_more",
         "iki_accounts": "0006_signing_assurance",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
@@ -19,7 +19,7 @@
         "iki_org": "0009_team_membership_role",
         "iki_plugins": "0007_preflight_baseline",
         "iki_reviews": "0002_review_assignments",
-        "iki_runs": "0061_usage_attempts",
+        "iki_runs": "0062_usage_attempts",
         "iki_scim": "0002_token_overlap",
         "iki_searches": "0002_searches_of_every_project",
         "iki_setup": "0008_bootstrap_invitation",

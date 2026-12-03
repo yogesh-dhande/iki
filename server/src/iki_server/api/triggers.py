@@ -34,7 +34,7 @@ from iki_spec.model import Trigger
 router = Router(tags=["triggers"])
 
 #: What fires a trigger (ADR 0311).
-Event = Literal["created", "registered", "changed", "received", "schedule"]
+Event = Literal["created", "registered", "changed", "received", "schedule", "file_added"]
 
 
 class RelatedOut(Schema):
@@ -78,6 +78,8 @@ class TriggerOut(EventSelectorOut):
         "it. All of them or none: past the most an input takes, it fails."
     )
     params: dict[str, Any]
+    format: str = ""
+    file_param: str = ""
     tier: Tier | None = Field(
         description="Where its runs run; on the container and VM tiers each waits for the "
         "approval of the Admin who turned it on. Null once its action isn't installed."
@@ -104,6 +106,8 @@ def _trigger_out(spec: Trigger) -> dict[str, Any]:
             for name, r in spec.related.items()
         },
         "params": spec.params,
+        "format": spec.format,
+        "file_param": spec.file_param,
         "tier": action.tier if action is not None else None,
     }
 
@@ -364,6 +368,7 @@ class FiringOut(Schema):
     trigger: str = Field(description="The trigger's qualified name.")
     label: str
     event: Event
+    file_id: UUID | None = Field(None, description="The visible file that fired the trigger.")
     entity: FiredEntityOut | None = Field(
         description="The visible entity its run takes: the one whose change fired it, or one "
         "naming it (`source`)."
@@ -440,7 +445,13 @@ def trigger_firings(
     firings = result["items"]
     named = {i for f in firings for i in (f.entity_id, f.source_id) if i is not None}
     readable = set(access.traced(me).filter(pk__in=named).values_list("pk", flat=True))
+    files = {f.file_id for f in firings if f.file_id is not None}
+    readable_files = set(
+        access.readable_files(me).filter(pk__in=files).values_list("pk", flat=True)
+    )
     for firing in firings:
+        if firing.file_id is not None and firing.file_id not in readable_files:
+            firing.file = None
         if firing.source_id and firing.source_id not in readable:
             firing.source = None
             firing.source_revision = None

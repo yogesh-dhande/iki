@@ -25,6 +25,7 @@ import {
   TextField,
   useLeaveGuard,
 } from "../ui";
+import { BlockView } from "./notebook-document";
 import { ProseInput } from "./notebook-prose";
 import { NewTableDialog } from "./notebook-table";
 
@@ -66,6 +67,8 @@ const KIND_LABEL: Record<MethodBlock["kind"], string> = {
   step: "Step",
   prompt: "Prompt",
   table: "Result table",
+  working_table: "Working table",
+  working_values: "Working values",
 };
 
 const KIND_HINT: Record<MethodKind, string> = {
@@ -352,6 +355,9 @@ function BlockFields({
       );
     case "table":
       return <TableColumns table={block.table} types={tables?.types ?? []} />;
+    case "working_table":
+    case "working_values":
+      return <BlockView block={block} />;
     default:
       return <p className="muted">Kept as it is.</p>;
   }

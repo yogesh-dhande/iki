@@ -53,7 +53,7 @@ DROP FUNCTION iki_usage_job_changed();
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki_runs", "0060_recalculation_setting"),
+        ("iki_runs", "0061_file_trigger_firing"),
     ]
 
     operations = [
