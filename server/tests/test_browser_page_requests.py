@@ -4,6 +4,7 @@
 import sys
 from collections import Counter
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 from org_world import World
@@ -18,6 +19,7 @@ from test_browser import (  # noqa: F401 - fixtures
     world,
 )
 from test_browser_notebook import entry, notebook
+from test_notebook_entries import fixture_file
 
 from iki_server.entities import folders
 from iki_server.entities import services as entities
@@ -112,11 +114,37 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
             {"kind": "record", "record_id": str(record.pk)},
         ],
     )
+    # An entry with a file block, named values and a working table that names the protein.
+    plate = fixture_file(world, "text/plain", "e")
+    working = entry(
+        world,
+        "ABL1 dilution series",
+        [
+            {"kind": "file", "file": str(plate.pk), "caption": "Plate 1"},
+            {"kind": "working_values", "working_values": {"reactions": {"value": 12}}},
+            {
+                "kind": "working_table",
+                "working_table": {
+                    "columns": [
+                        {"name": "protein", "label": "Protein"},
+                        {"name": "volume", "label": "Volume", "unit": "uL"},
+                    ],
+                    "rows": [
+                        {
+                            "id": str(uuid4()),
+                            "cells": {"protein": {"record_id": str(record.pk)}, "volume": 10},
+                        }
+                    ],
+                },
+            },
+        ],
+    )
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
     for name, path, budget in (
         ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 8),
         ("entry", f"/entities/{written.hrid}/", 13),
+        ("working entry", f"/entities/{working.hrid}/", 18),
         ("project", project, 8),
         ("records list", project + "entities/", 8),
         ("run", f"/runs/{run.hrid}/", 7),
@@ -135,6 +163,10 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 # Its record block, once its references are read.
                 "entry": main.get_by_role("group", name="Record, run or file").get_by_role(
                     "link", name=record.hrid
+                ),
+                # Its file block, once what came of the file is read.
+                "working entry": main.get_by_role("group", name="File").get_by_text(
+                    "No records imported, no runs."
                 ),
                 "project": main.get_by_role("list", name="Recent changes"),
                 "records list": main.get_by_role("link", name=record.hrid, exact=True),
@@ -170,6 +202,10 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 # is searched until someone types @.
                 assert sum("/references" in request for request in asked) == 1, asked
                 assert not any("/search" in request for request in asked), asked
+            if name == "working entry":
+                # Opening it calculates nothing, and its units are read once.
+                assert not any("/working-tables/preview" in request for request in asked), asked
+                assert sum("/notebook-working-units" in request for request in asked) == 1, asked
             if name == "record":
                 assert not any("/folders" in request for request in asked), asked
                 assert not any("/revisions" in request for request in asked), asked

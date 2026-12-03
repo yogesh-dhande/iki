@@ -39,9 +39,25 @@ def mentioned(row: Mapping[str, Any]) -> list[UUID]:
     return list(found)
 
 
+def in_cells(row: Mapping[str, Any]) -> list[UUID]:
+    """The records a working table's cells name, once each, row by row and column by
+    column."""
+    if row.get("kind") != "working_table":
+        return []
+    table = row.get("working_table") or {}
+    columns = [column["name"] for column in table.get("columns") or ()]
+    found = dict.fromkeys(
+        UUID(str(value["record_id"]))
+        for each in table.get("rows") or ()
+        for name in columns
+        if isinstance(value := (each.get("cells") or {}).get(name), dict)
+    )
+    return list(found)
+
+
 def references(body: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Each reference in reading order: a mention or record block, and each target a text
-    block mentions. A text block's mentions carry its block ID."""
+    block mentions or a working table's cells name. These carry their block's ID."""
     found: list[dict[str, Any]] = []
     for block in body:
         if block["kind"] in KINDS:
@@ -49,7 +65,7 @@ def references(body: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         else:
             found.extend(
                 {"block_id": block["block_id"], "kind": "mention", "record_id": str(target)}
-                for target in mentioned(block)
+                for target in mentioned(block) or in_cells(block)
             )
     return found
 

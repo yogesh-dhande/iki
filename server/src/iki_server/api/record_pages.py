@@ -27,6 +27,7 @@ from iki_server.components import places
 from iki_server.components.installed import components
 from iki_server.entities import app_specs, search
 from iki_server.entities import folders as filing
+from iki_server.entities import notebooks as notebook_entries
 from iki_server.entities.models import Entity
 from iki_server.notifications import watches
 from iki_server.org import permissions
@@ -241,6 +242,11 @@ class RecordOverviewOut(Schema):
         description="The first notebook entries you can read whose latest revision mentions "
         "it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`."
     )
+    used_by: Page[notebooks.NotebookUsedByOut] | None = Field(
+        None,
+        description="For a notebook entry, the first later entries you can read that used "
+        "what it made: as `GET /notebook-entries/{ref}/used-by`. Null for other records.",
+    )
 
 
 @router.get(
@@ -264,4 +270,7 @@ def record_overview(request: HttpRequest, ref: str, response: HttpResponse) -> d
         "bundles": entities.record_bundle_origins(me, entity, first),
         "entry_records": registries.entry_records(me, entity.entry_id) if entity.entry_id else [],
         "mentioned_in": notebooks.mentioned_in(me, entity.pk, PageParams(cursor=None, limit=20)),
+        "used_by": notebooks.used_by(me, entity, PageParams(cursor=None, limit=20))
+        if notebook_entries.is_entry(entity.type)
+        else None,
     }

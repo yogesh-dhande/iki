@@ -6,12 +6,11 @@
  * A protocol's step reads as its instruction, whether it's required, and its outcome.
  */
 
-import { unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { everyPage, iki, problemOf } from "../api";
+import { problemOf } from "../api";
 import { formatSize } from "../entities";
 import { downloadHref, fileQuery } from "../files";
 import {
@@ -31,6 +30,8 @@ import { mentionText, useReferences } from "../notebook-references";
 import { MentionChip, RecordBlockView } from "./notebook-mention";
 import { ProseText } from "./notebook-prose";
 import { ResultTableView } from "./notebook-table";
+import { FileBlockCard, type NotebookFileContext } from "./notebook-file-block";
+import { WorkingTableView, WorkingValuesView } from "./notebook-working";
 
 const INLINE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
@@ -220,75 +221,9 @@ function columnText(column: ResultTable["columns"][number]): string {
   return column.unit ? `${column.field} (${column.unit})` : column.field;
 }
 
-function WorkingTableView({ table }: { table: Schemas["WorkingTable"] }) {
-  return (
-    <div className="table-scroll">
-      <table className="table">
-        <caption>Working table</caption>
-        <thead>
-          <tr>
-            {table.columns.map((column) => (
-              <th key={column.name} scope="col">
-                {column.label}
-                {column.unit ? ` (${column.unit})` : ""}
-                {column.formula ? (
-                  <div>
-                    <code>{column.formula}</code>
-                  </div>
-                ) : null}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((row) => (
-            <tr key={row.id}>
-              {table.columns.map(({ name }) => {
-                const value = row.cells[name];
-                const pin = row.pins?.[name];
-                const delta = row.differences?.[name];
-                return (
-                  <td key={name}>
-                    {value && typeof value === "object" ? (
-                      pin ? (
-                        <Link
-                          to="/entities/$ref/revisions/$number/"
-                          params={{ ref: value.record_id, number: String(pin.record_revision) }}
-                        >
-                          Record · revision {pin.record_revision}
-                        </Link>
-                      ) : (
-                        <Link to="/entities/$ref/" params={{ ref: value.record_id }}>
-                          Record
-                        </Link>
-                      )
-                    ) : (
-                      (value ?? "")
-                    )}
-                    {delta ? (
-                      <div className="nb-block-note">
-                        Difference {delta > 0 ? "+" : ""}
-                        {delta}
-                      </div>
-                    ) : null}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+export type { NotebookFileContext };
 
-export interface NotebookFileContext {
-  entry: string;
-  draft: boolean;
-  project?: { id: string; slug: string } | undefined;
-  revision?: number | undefined;
-}
-
+/** A file block's file, as the document shows it. */
 export function NotebookFileBlockContent({
   id,
   block,
@@ -298,85 +233,7 @@ export function NotebookFileBlockContent({
   block?: string | null | undefined;
   context?: NotebookFileContext | undefined;
 }) {
-  const records = useQuery({
-    queryKey: [
-      "notebook-file-records",
-      context?.entry,
-      block,
-      id,
-      context?.revision,
-      context?.draft,
-    ],
-    enabled: Boolean(context?.entry && block),
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/records", {
-          signal,
-          params: {
-            path: { ref: context?.entry ?? "", block_id: block ?? "" },
-            query: context?.draft
-              ? { draft: true }
-              : context?.revision
-                ? { revision: context.revision }
-                : {},
-          },
-        }),
-      ),
-  });
-  const project = context?.project;
-  const offered = useQuery({
-    queryKey: ["notebook-file-actions", project?.id, id],
-    enabled: Boolean(project),
-    queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/files/{file_id}/actions", {
-            signal,
-            params: { path: { file_id: id }, query: { ...page, project_id: project?.id ?? "" } },
-          }),
-        ),
-      ),
-  });
-  return (
-    <>
-      {records.data?.items.length ? (
-        <ul className="value-list" aria-label="Imported records">
-          {records.data.items.map((item) => (
-            <li key={item.record_id}>
-              <Link
-                to="/entities/$ref/revisions/$number/"
-                params={{
-                  ref: item.record_id,
-                  number: String(item.record_revision),
-                }}
-              >
-                {item.hrid} · revision {item.record_revision}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <NotebookFileCard id={id} />
-      {project && offered.data?.length ? (
-        <ul className="value-list" aria-label="File actions">
-          {offered.data.map((action) =>
-            action.params.map((param) => (
-              <li key={`${action.name}:${param}`}>
-                <Link
-                  to="/projects/$slug/runs/new/"
-                  params={{ slug: project.slug }}
-                  search={{ action: action.name, file: id, fileParam: param }}
-                >
-                  {action.label}
-                  {action.params.length > 1 ? ` (${param})` : ""}
-                </Link>
-              </li>
-            )),
-          )}
-        </ul>
-      ) : null}
-    </>
-  );
+  return <FileBlockCard id={id} block={block} context={context} />;
 }
 
 /** One block, as it reads. */
@@ -444,19 +301,7 @@ export function BlockView({
     case "working_table":
       return <WorkingTableView table={block.working_table} />;
     case "working_values":
-      return (
-        <dl>
-          {Object.entries(block.working_values).map(([name, amount]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>
-                {amount.value ?? "—"}
-                {amount.unit ? ` ${amount.unit}` : ""}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      );
+      return <WorkingValuesView values={block.working_values} />;
     case "mention":
       return (
         <p className="nb-prose nb-prose-read">

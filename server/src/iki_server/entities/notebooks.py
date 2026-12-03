@@ -287,13 +287,25 @@ def autosave(
         UUID(block[key]) for block in before for key in ("image", "file") if block.get(key)
     }
     new_files = file_ids - previous_files
+    # A file block whose file was replaced keeps the block: its earlier file stays as one
+    # of the block's versions, never discarded as an attachment taken out would be.
+    kept_blocks = {str(row["block_id"]): row for row in rows if row.get("block_id")}
+    replaced = {
+        UUID(block[key])
+        for block in before
+        for key in ("image", "file")
+        if block.get(key)
+        and (now := kept_blocks.get(str(block.get("block_id"))))
+        and now.get("kind") == block.get("kind")
+        and str(now.get(key)) != block[key]
+    }
     if new_files - set(
         access.project_files(project).filter(pk__in=new_files).values_list("pk", flat=True)
     ):
         raise Invalid({BODY: ["Choose a file in this entry's project."]})
     if not same_document(before, after):
         try:
-            with drafts.editing_notebook(user, new_files, previous_files - file_ids):
+            with drafts.editing_notebook(user, new_files, previous_files - file_ids - replaced):
                 saved = _record(
                     locked,
                     user,

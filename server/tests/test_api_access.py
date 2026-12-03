@@ -678,7 +678,7 @@ def notebook_file(operation: str) -> Build:
             payload = {"edit": 1, "file": str(attached.pk), "caption": "Second view"}
             return url + "/file-blocks", payload, headers
         saved = NotebookEdit.objects.get(entity_id=url.rsplit("/", 1)[-1], sequence=1)
-        return f"{url}/file-blocks/{saved.body[0]['block_id']}/records", None
+        return f"{url}/file-blocks/{saved.body[0]['block_id']}/{operation}", None
 
     return build
 
@@ -1865,6 +1865,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         readers(403, editor=200),
     ),
     ("GET", "/entity-types", fixed("/entity-types"), row(200)),
+    ("GET", "/notebook-working-units", fixed("/notebook-working-units"), row(200)),
     ("GET", "/entity-types/{name}", fixed("/entity-types/acme/dna.DNASequence"), row(200)),
     (
         "GET",
@@ -3195,6 +3196,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # Project notebook drafts and edit snapshots are private to the owning project.
     ("GET", "/notebook-entries/{ref}/references", notebook("/references"), readers(200)),
     ("GET", "/notebook-references/{record_id}/mentioned-in", notebook_mentions, readers(200)),
+    ("GET", "/notebook-entries/{ref}/used-by", notebook("/used-by"), readers(200)),
     ("GET", "/notebook-entries/{ref}/draft", notebook("/draft"), readers(200)),
     (
         "PUT",
@@ -3224,6 +3226,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "GET",
         "/notebook-entries/{ref}/file-blocks/{block_id}/records",
         notebook_file("records"),
+        readers(200),
+    ),
+    (
+        "GET",
+        "/notebook-entries/{ref}/file-blocks/{block_id}/versions",
+        notebook_file("versions"),
         readers(200),
     ),
     (

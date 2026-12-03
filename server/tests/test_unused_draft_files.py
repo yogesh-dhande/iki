@@ -154,3 +154,28 @@ def test_notebook_autosave_discards_only_the_last_draft_reference(
 
     response(save(api, second, empty_again, [*empty_again["body"], with_file[-1]]))
     assert api.get(path).json()["unused"] is False
+
+
+def test_a_replaced_file_blocks_earlier_file_is_kept_with_the_block(
+    notebook_world: World, s3: Any
+) -> None:
+    from test_notebook_entries import draft_path, make, response, save, section
+
+    world = notebook_world
+    api = api_as(world)
+    first = add(api, world, PDB, draft=True)["file"]["id"]
+    second = add(api, world, PDB, name="Second.pdb", draft=True)["file"]["id"]
+    url = draft_path(make(world, title="Structure", body=[section()]))
+    empty = response(api.get(url + "/draft"))
+    held = response(
+        save(api, url, empty, [*empty["body"], {"kind": "file", "file": first, "caption": "Model"}])
+    )
+    block = held["body"][-1]
+    replaced = response(save(api, url, held, [*held["body"][:-1], {**block, "file": second}]))
+    # The block's earlier file is one of its versions: kept, though no revision holds it.
+    assert api.get(f"/files/{first}").json()["unused"] is False
+    assert api.get(f"/files/{second}").json()["unused"] is False
+    # The block taken out: its file is an attachment taken out, as any other.
+    response(save(api, url, replaced, replaced["body"][:-1]))
+    assert api.get(f"/files/{second}").json()["unused"] is True
+    assert api.get(f"/files/{first}").json()["unused"] is False

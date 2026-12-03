@@ -27,6 +27,8 @@ export interface Sent {
   headers: Headers;
   /** Whether it's sent even if the page is left before it's answered. */
   keepalive: boolean;
+  /** Aborted when the page gives up on it: an answer can refuse then, as fetch does. */
+  signal: AbortSignal;
 }
 
 let routes = new Map<string, Answer>();
@@ -422,6 +424,7 @@ export const serverFetch: typeof fetch = async (input, init) => {
     body: text ? (JSON.parse(text) as unknown) : undefined,
     headers: request.headers,
     keepalive: request.keepalive,
+    signal: request.signal,
   };
   sent.push(call);
   const route = routes.get(`${call.method} ${call.path}`);
