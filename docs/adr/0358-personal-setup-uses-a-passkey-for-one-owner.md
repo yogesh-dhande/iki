@@ -1,4 +1,4 @@
-# 0357. Personal setup uses a passkey for one owner
+# 0358. Personal setup uses a passkey for one owner
 
 - Status: Accepted
 - Date: 2026-12-03

@@ -1,6 +1,6 @@
 # 0124. Signing signs in again at the identity provider
 
-- Status: Accepted. Amended for personal setup by [0357](0357-personal-setup-uses-a-passkey-for-one-owner.md).
+- Status: Accepted. Amended for personal setup by [0358](0358-personal-setup-uses-a-passkey-for-one-owner.md).
 - Date: 2026-11-18
 - Refines: [0023](0023-sso-only-sign-in-and-setup-link-wizard.md),
   [0026](0026-saml-and-scim-provisioning.md)

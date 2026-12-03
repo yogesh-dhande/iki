@@ -23,6 +23,8 @@ environment: ""
 # with `iki-server check --deploy --database default`.
 
 plugins:
+  # Immutable ConfigMap produced by deploy/stock-plugins/manifest.py for this pinned image.
+  stockLockConfigMap: ""
   # Accept plugins built from local directories (`iki deploy build
   # --allow-local`) rather than pinned git commits. Only for development:
   # otherwise the server refuses to start with them.
