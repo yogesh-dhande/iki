@@ -19,3 +19,23 @@ key material. Keep evidence of copy completion and wait for the compliance
 vault lock to become permanent before qualifying the deployment. Recovery roles
 must be available through the independent account even if all source roles
 are lost. See the [account-loss runbook](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials).
+
+The recovery account can supply an existing key for either role through
+`kms_key_arns = { files = "<S3 key ARN>", vault = "<Backup vault key ARN>" }`.
+Both keys must belong to the recovery account and be in its configured
+Region. Omit a role to use the root's protected key. The source's
+`recovery_copies` input continues to use the ARNs in
+`source_configuration`. The key owners prepare the permissions before
+the plan, including the S3 replication role and regional encryption
+context shown in this root's file-key policy and the recovery roles that
+use the vault and files. Leave the keys available throughout the lock window.
+
+Use a saved plan under the recovery administrator's identity:
+
+```console
+umask 077
+tofu plan -out=reviewed.tfplan
+python3 ../modules/key-reference/check_plan.py reviewed.tfplan
+tofu apply reviewed.tfplan
+unlink reviewed.tfplan
+```

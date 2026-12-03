@@ -134,7 +134,7 @@ run "flow_logs_record_everything_encrypted_with_a_rotated_key" {
     error_message = "Flow logs should record accepted and rejected traffic."
   }
   assert {
-    condition     = aws_kms_key.logs.enable_key_rotation && aws_cloudwatch_log_group.flow_logs.kms_key_id == aws_kms_key.logs.arn
+    condition     = aws_kms_key.logs[0].enable_key_rotation && aws_cloudwatch_log_group.flow_logs.kms_key_id == aws_kms_key.logs[0].arn
     error_message = "Flow logs should be encrypted with their own rotated key."
   }
 }
@@ -180,5 +180,31 @@ run "backup_health_reaches_rds_through_the_private_endpoint" {
   assert {
     condition     = aws_vpc_endpoint.interface["rds"].private_dns_enabled
     error_message = "The collector should call RDS using PrivateLink."
+  }
+}
+
+run "existing_flow_log_key_is_used_without_creating_keys_or_aliases" {
+  command = plan
+  variables {
+    flow_logs_key_arn = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+  }
+  override_data {
+    target = module.log_key.data.aws_kms_key.external["flow_logs"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  assert {
+    condition     = aws_cloudwatch_log_group.flow_logs.kms_key_id == var.flow_logs_key_arn
+    error_message = "CloudWatch Logs should use the supplied key in this Region."
+  }
+  assert {
+    condition     = length(aws_kms_key.logs) == 0 && length(aws_kms_alias.logs) == 0
+    error_message = "The external key and any aliases stay outside the network module's state."
   }
 }

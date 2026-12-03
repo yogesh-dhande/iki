@@ -99,3 +99,14 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "kms_key_arns" {
+  description = "Existing KMS key ARNs by EKS encryption purpose, in this Region."
+  type = object({
+    secrets = optional(string)
+    nodes   = optional(string)
+    logs    = optional(string)
+  })
+  default  = {}
+  nullable = false
+}

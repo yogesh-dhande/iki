@@ -986,6 +986,12 @@ def check_aws_dr_recovery_window(database: Mapping[str, Any], backup: Mapping[st
     assert int(backup["BackupRetentionPeriod"]) >= int(database["BackupRetentionPeriod"]), backup
 
 
+def check_aws_external_keys(expected: Mapping[str, str], observed: Mapping[str, str]) -> None:
+    """Compare configured ARNs to the ones reported by the AWS services."""
+    for role, arn in expected.items():
+        assert observed.get(role) == arn, f"{role}: expected {arn}, got {observed.get(role)}"
+
+
 def check_gcp_file_recovery_window(database: Mapping[str, Any], bucket: Mapping[str, Any]) -> None:
     """The dual-region bucket must keep deleted file generations through Cloud SQL PITR."""
     config = database["settings"]["backupConfiguration"]

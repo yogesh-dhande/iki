@@ -99,6 +99,25 @@ data "aws_iam_policy_document" "server" {
   }
 
   dynamic "statement" {
+    for_each = length(var.files.historical_kms_key_arns) == 0 ? [] : [1]
+    content {
+      sid       = "ReadRetainedFileVersions"
+      actions   = ["kms:Decrypt"]
+      resources = tolist(var.files.historical_kms_key_arns)
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["s3.${data.aws_region.here.region}.${data.aws_partition.here.dns_suffix}"]
+      }
+      condition {
+        test     = "StringLike"
+        variable = "kms:EncryptionContext:aws:s3:arn"
+        values   = [var.files.bucket_arn, "${var.files.bucket_arn}/${local.prefix}*"]
+      }
+    }
+  }
+
+  dynamic "statement" {
     for_each = length(var.register_locations) == 0 ? [] : [1]
     content {
       sid       = "FindRegisteredFiles"

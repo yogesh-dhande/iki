@@ -1996,6 +1996,16 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
     assert {"iki-secret-key", "iki-database", "iki-database-migrator"} <= names
     assert names <= made, names - made
 
+    # AWS keys are selected by the bucket and IAM, outside the chart. Pods get no
+    # static AWS credentials or key reference to override the bucket's encryption.
+    assert all("arn:aws:kms:" not in json.dumps(doc) for doc in docs)
+    for _, pod_spec in pod_specs(docs):
+        for container in [*pod_spec.get("initContainers", []), *pod_spec["containers"]]:
+            names = {variable["name"] for variable in container.get("env", [])}
+            assert names.isdisjoint(
+                {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
+            )
+
     # The autoscaler owns web's replicas: at least 3, one per zone.
     assert "replicas" not in named(docs, "Deployment", "iki-web")["spec"]
     assert named(docs, "HorizontalPodAutoscaler", "iki-web")["spec"]["minReplicas"] == 3

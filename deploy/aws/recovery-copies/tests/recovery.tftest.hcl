@@ -1,4 +1,7 @@
 mock_provider "aws" {
+  mock_data "aws_region" {
+    defaults = { region = "eu-west-2" }
+  }
   mock_data "aws_partition" {
     defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
   }
@@ -56,4 +59,49 @@ run "reject_a_short_window" {
     window_days = 5
   }
   expect_failures = [var.window_days]
+}
+
+
+run "externally_administered_keys_are_read_only" {
+  command = plan
+  variables {
+    kms_key_arns = {
+      files = "arn:aws:kms:eu-west-2:222222222222:key/11111111-1111-4111-8111-111111111111"
+      vault = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-4222-8222-222222222222"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["files"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-2:222222222222:key/11111111-1111-4111-8111-111111111111"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["vault"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-4222-8222-222222222222"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  assert {
+    condition     = one(one(aws_s3_bucket_server_side_encryption_configuration.files.rule).apply_server_side_encryption_by_default).kms_master_key_id == var.kms_key_arns.files && aws_backup_vault.database.kms_key_arn == var.kms_key_arns.vault
+    error_message = "The locked copies use the recovery administrator’s supplied keys."
+  }
+  assert {
+    condition     = output.source_configuration.bucket_key_arn == var.kms_key_arns.files && output.source_configuration.vault_key_arn == var.kms_key_arns.vault
+    error_message = "The source-copy interface exposes the same key ARNs."
+  }
+  assert {
+    condition     = length(aws_kms_key.files) == 0 && length(aws_kms_key.database) == 0
+    error_message = "No recovery keys will enter state or be destroyed."
+  }
 }

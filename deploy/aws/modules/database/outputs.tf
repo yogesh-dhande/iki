@@ -20,7 +20,7 @@ output "arn" {
 
 output "kms_key_arn" {
   description = "The database key, used to encrypt the AWS Backup source vault."
-  value       = aws_kms_key.database.arn
+  value       = local.database_key_arn
 }
 
 output "master_secret_arn" {
@@ -41,4 +41,9 @@ output "dr_backups_arn" {
 output "restored_from" {
   description = "The automated backups this database was restored from, recovering from a lost region; null for a database made new."
   value       = one(aws_db_instance.this.restore_to_point_in_time[*].source_db_instance_automated_backups_arn)
+}
+
+output "backup_key_arn" {
+  description = "The key for replicated automated backups in the DR Region."
+  value       = local.backup_key_arn
 }
