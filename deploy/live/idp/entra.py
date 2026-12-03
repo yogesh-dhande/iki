@@ -44,6 +44,21 @@ SCOPES = (
 )
 
 
+def fixture_user_role(roles: list[dict[str, Any]]) -> str:
+    # Graph accepts the zero role only for applications that define no roles.
+    if not roles:
+        return DEFAULT_APP_ROLE
+    available = {
+        role["displayName"]: role["id"]
+        for role in roles
+        if role["isEnabled"] and "User" in role["allowedMemberTypes"]
+    }
+    for name in ("User", "msiam_access"):
+        if name in available:
+            return str(available[name])
+    raise LiveIdpError("The Entra application has no enabled fixture user role.")
+
+
 def code_for_seed(seed: str, at: float) -> str:
     key = base64.b32decode(seed.replace(" ", "").upper(), casefold=True)
     digest = hmac.digest(key, struct.pack(">Q", int(at) // 30), hashlib.sha1)
@@ -278,10 +293,11 @@ class Entra:
         path = f"/servicePrincipals/{principal}/appRoleAssignedTo"
         if any(row["principalId"] == user for row in self.rows(path)):
             return
+        roles = self.api("get", f"/servicePrincipals/{principal}?$select=appRoles")["appRoles"]
         self.api(
             "post",
             path,
-            {"principalId": user, "resourceId": principal, "appRoleId": DEFAULT_APP_ROLE},
+            {"principalId": user, "resourceId": principal, "appRoleId": fixture_user_role(roles)},
         )
 
     def _signing_policy(self, user: str) -> str:
