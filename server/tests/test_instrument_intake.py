@@ -28,6 +28,7 @@ import httpx2
 import pytest
 from first_party_dependencies import ROOT
 from test_plugin_migrations import database, iki, migrate, orm, sync
+from test_workers import WorkerClient
 
 from iki_server.files import scanner
 
@@ -233,33 +234,6 @@ def run_tasks() -> None:
     Runner(queues=["default"]).run_ready()
 
 
-class WorkerClient:
-    """Calls ``/worker/v1`` as iki-worker does: JSON, with its own token."""
-
-    def __init__(self, token: str) -> None:
-        from django.test import Client
-
-        self.token = token
-        self.client = Client(raise_request_exception=False)
-
-    def post(self, path: str, body: Any = None) -> Any:
-        return self.client.post(
-            f"/worker/v1{path}",
-            "" if body is None else json.dumps(body),
-            content_type="application/json",
-            secure=True,
-            headers={"Authorization": f"Bearer {self.token}"},
-        )
-
-    def lease(self) -> Any:
-        return self.post("/lease?wait=0")
-
-    def report(self, job: dict[str, Any], what: str, **body: Any) -> Any:
-        return self.post(
-            f"/jobs/{job['job']['id']}/{what}", {"lease_token": job["job"]["lease_token"], **body}
-        )
-
-
 class Facility:
     """A qPCR core's project, its Admin, its uploader's service account and a worker."""
 
@@ -316,7 +290,9 @@ class Facility:
             environment=ENVIRONMENT, templates=(("backend-small", 0),)
         )
         triggers.enable(self.manager, self.project, TRIGGER)
-        _, token = workers.create_registration(label="Pods", tier="backend", by=compute_admin)
+        _, token = workers.create_registration(
+            label="Pods", tier="backend", by=compute_admin, auto_approve=True
+        )
         made = WorkerClient(token).post(
             "/register",
             {
@@ -334,7 +310,7 @@ class Facility:
             },
         )
         assert made.status_code == 201, made.content
-        self.pod = WorkerClient(made.json()["token"])
+        self.pod = WorkerClient(made.json()["id"])
         self.module = _uploader_module()
         self.exports = root / "exports"
         self.exports.mkdir()

@@ -38,7 +38,7 @@ from iki_server.audit import log as audit
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_server.runs import catalog, live
-from iki_server.runs.models import HELD, Job, SlurmAccount, SlurmJob, Worker
+from iki_server.runs.models import HELD, Job, SlurmAccount, SlurmJob, Worker, WorkerAdmission
 from iki_spec.compute import Template
 from iki_spec.model import Resources
 
@@ -447,6 +447,7 @@ def waiting(environments: set[str]) -> dict[str, str]:
         for cluster in sorted({str(t.slurm["cluster"]) for t in bound}):
             if cluster not in online:
                 online[cluster] = Worker.objects.filter(
+                    admission=WorkerAdmission.APPROVED,
                     slurm_cluster=cluster,
                     revoked_at__isnull=True,
                     last_seen_at__gte=now - OFFLINE_AFTER,

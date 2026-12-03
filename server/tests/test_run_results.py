@@ -290,7 +290,7 @@ def _vm(world: World) -> WorkerClient:
         },
     )
     assert made.status_code == 201, made.content
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def _predicting(world: World) -> tuple[WorkerClient, dict[str, Any], dict[str, Any]]:

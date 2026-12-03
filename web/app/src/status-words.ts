@@ -147,6 +147,9 @@ export const WORKER_STATUS: Record<Schemas["WorkerOut"]["status"], string> = {
   online: "Online",
   offline: "Offline",
   revoked: "Revoked",
+  pending: "Pending approval",
+  rejected: "Rejected",
+  quarantined: "Quarantined",
 };
 
 /** A person's approval of a run an agent asked for. */

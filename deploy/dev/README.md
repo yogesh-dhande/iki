@@ -42,9 +42,9 @@ It builds the worker image the same way: Iki's worker image, then the same
 plugins with their environments built in (`iki deploy build --workers`,
 [`deploy/worker.Dockerfile`](../worker.Dockerfile)). Once the web pod is up,
 [`worker-registration.sh`](worker-registration.sh) makes the workers'
-registration token with `iki-server create_registration_token` and stores
-it in the `iki-worker-registration` Secret. Delete that Secret to make a new
-one. [`compute.yaml`](compute.yaml) binds the plugins' environments to the
+registration token with `iki-server create_registration_token --auto-approve`
+and stores it in the `iki-worker-registration` Secret. Delete that Secret
+and rerun the script to replace an older token without auto-approval. [`compute.yaml`](compute.yaml) binds the plugins' environments to the
 worker pod, so their backend actions run there.
 
 ## Which cluster to run

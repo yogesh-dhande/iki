@@ -4,15 +4,25 @@
 //! `SSL_CERT_FILE` honoured on Linux), through `HTTPS_PROXY` when it's set. No redirects
 //! are followed, so the token is only ever sent to the configured server.
 
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod identity;
+mod keys;
+mod session;
 pub mod token;
+#[cfg(windows)]
+pub mod windows_service;
+
+pub use identity::federation_id;
+pub use keys::hostname;
+pub use session::{enroll, federate};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::tls::{ClientCert, PemItem, PrivateKey, RootCerts, TlsConfig, TlsProvider, parse_pem};
 
 /// How a call failed, by what the worker should do about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,16 +70,29 @@ impl std::fmt::Display for Error {
 pub struct Api {
     agent: Agent,
     base: String,
-    token: String,
+    credential: Credential,
+}
+
+#[derive(Clone)]
+enum Credential {
+    Plain(String),
+    Key(Arc<Mutex<session::Session>>),
 }
 
 /// HTTPS as the worker makes it: rustls with the OS's certificates, `HTTPS_PROXY`, no
 /// redirects, and every status answered rather than raised.
 #[must_use]
 pub fn agent_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    agent_with_certificate(None)
+}
+
+fn agent_with_certificate(
+    certificate: Option<ClientCert>,
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .root_certs(RootCerts::PlatformVerifier)
+        .client_cert(certificate)
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
     Agent::config_builder()
@@ -89,24 +112,74 @@ fn agent() -> Agent {
         .new_agent()
 }
 
+fn worker_agent() -> Result<Agent, Error> {
+    let certificate = match (
+        std::env::var_os("IKI_WORKER_TLS_CERT"),
+        std::env::var_os("IKI_WORKER_TLS_KEY"),
+    ) {
+        (None, None) => None,
+        (Some(chain), Some(key)) => {
+            let raw_chain = std::fs::read(chain).map_err(session::local)?;
+            let mut certificates = Vec::new();
+            for item in parse_pem(&raw_chain) {
+                if let PemItem::Certificate(item) = item.map_err(session::local)? {
+                    certificates.push(item);
+                }
+            }
+            if certificates.is_empty() {
+                return Err(session::local(
+                    "The worker TLS chain contains no certificates.",
+                ));
+            }
+            let raw_key = std::fs::read(key).map_err(session::local)?;
+            let key = PrivateKey::from_pem(&raw_key).map_err(session::local)?;
+            Some(ClientCert::new_with_certs(&certificates, key))
+        }
+        _ => {
+            return Err(session::local(
+                "Set both IKI_WORKER_TLS_CERT and IKI_WORKER_TLS_KEY.",
+            ));
+        }
+    };
+    Ok(agent_with_certificate(certificate)
+        .timeout_global(Some(Duration::from_secs(60)))
+        .build()
+        .new_agent())
+}
+
 impl Api {
-    /// Connects to the configured server with the supplied worker credential.
+    /// Connects to a test server with an opaque header value.
     #[must_use]
     pub fn new(base: &str, token: &str) -> Self {
         Self {
             agent: agent(),
             base: base.to_owned(),
-            token: token.to_owned(),
+            credential: Credential::Plain(token.to_owned()),
         }
     }
 
-    /// The same server, with another token.
-    #[must_use]
-    pub fn with_token(&self, token: &str) -> Self {
-        Self {
-            agent: self.agent.clone(),
-            base: self.base.clone(),
-            token: token.to_owned(),
+    /// Creates a proof-of-possession client for a saved registration.
+    /// # Errors
+    /// Returns an error if the key or TLS certificate cannot be opened.
+    pub fn registered(saved: token::Saved, file: Option<PathBuf>) -> Result<Self, Error> {
+        let base = saved.url.clone();
+        Ok(Self {
+            agent: worker_agent()?,
+            base,
+            credential: Credential::Key(Arc::new(Mutex::new(session::Session::open(saved, file)?))),
+        })
+    }
+
+    fn headers(&self, method: &str, url: &str) -> Result<(String, String), Error> {
+        match &self.credential {
+            Credential::Plain(token) => Ok((format!("Bearer {token}"), String::new())),
+            Credential::Key(session) => {
+                let (authorization, proof) = session
+                    .lock()
+                    .map_err(|_| session::local("The worker session could not be locked."))?
+                    .headers(&self.agent, method, url)?;
+                Ok((authorization, proof.unwrap_or_default()))
+            }
         }
     }
 
@@ -120,10 +193,13 @@ impl Api {
         path: &str,
         body: &B,
     ) -> Result<Option<R>, Error> {
+        let url = format!("{}{path}", self.base);
+        let (authorization, proof) = self.headers("POST", &url)?;
         let reply = self
             .agent
-            .post(format!("{}{path}", self.base))
-            .header("Authorization", format!("Bearer {}", self.token))
+            .post(&url)
+            .header("Authorization", authorization)
+            .header("DPoP", proof)
             .header("Accept", "application/json")
             .send_json(body);
         read(reply)
@@ -146,10 +222,13 @@ impl Api {
         path: &str,
         query: &[(&str, &str)],
     ) -> Result<Option<R>, Error> {
+        let url = format!("{}{path}", self.base);
+        let (authorization, proof) = self.headers("GET", &url)?;
         let request = self
             .agent
-            .get(format!("{}{path}", self.base))
-            .header("Authorization", format!("Bearer {}", self.token))
+            .get(&url)
+            .header("Authorization", authorization)
+            .header("DPoP", proof)
             .header("Accept", "application/json");
         let request = query.iter().fold(request, |request, (name, value)| {
             request.query(*name, *value)
@@ -163,10 +242,13 @@ impl Api {
     /// # Errors
     /// Returns an error if the server refuses the request or the response cannot be read.
     pub fn download(&self, path: &str) -> Result<ureq::Body, Error> {
+        let url = format!("{}{path}", self.base);
+        let (authorization, proof) = self.headers("GET", &url)?;
         let reply = self
             .agent
-            .get(format!("{}{path}", self.base))
-            .header("Authorization", format!("Bearer {}", self.token))
+            .get(&url)
+            .header("Authorization", authorization)
+            .header("DPoP", proof)
             .call()
             .map_err(|error| Error::Transient(error.to_string()))?;
         if reply.status().as_u16() == 200 {
@@ -188,10 +270,13 @@ impl Api {
         path: &str,
         body: &B,
     ) -> Result<Option<R>, Error> {
+        let url = format!("{}{path}", self.base);
+        let (authorization, proof) = self.headers("PUT", &url)?;
         let reply = self
             .agent
-            .put(format!("{}{path}", self.base))
-            .header("Authorization", format!("Bearer {}", self.token))
+            .put(&url)
+            .header("Authorization", authorization)
+            .header("DPoP", proof)
             .header("Accept", "application/json")
             .send_json(body);
         read(reply)

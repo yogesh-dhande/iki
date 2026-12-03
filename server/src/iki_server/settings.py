@@ -163,6 +163,17 @@ IKI_PLUGIN_MIRRORS: list[str] = env.list("IKI_PLUGIN_MIRRORS", default=[])
 # release older than IKI_WORKER_VERSION are refused until they update.
 IKI_WORKER_VERSION: str = env.str("IKI_WORKER_VERSION", default=__version__)
 IKI_WORKER_UPDATES: bool = env.bool("IKI_WORKER_UPDATES", default=True)
+IKI_WORKER_QUARANTINE_DAYS: int = env.int("IKI_WORKER_QUARANTINE_DAYS", default=30)
+if IKI_WORKER_QUARANTINE_DAYS < 0:
+    raise environ.ImproperlyConfigured("IKI_WORKER_QUARANTINE_DAYS cannot be negative.")
+IKI_WORKER_REQUIRE_CLIENT_CERT: bool = env.bool("IKI_WORKER_REQUIRE_CLIENT_CERT", default=False)
+IKI_WORKER_CERT_PROXY_SECRET: str = env.str("IKI_WORKER_CERT_PROXY_SECRET", default="")
+
+if IKI_WORKER_REQUIRE_CLIENT_CERT and not IKI_WORKER_CERT_PROXY_SECRET:
+    raise environ.ImproperlyConfigured(
+        "IKI_WORKER_REQUIRE_CLIENT_CERT requires IKI_WORKER_CERT_PROXY_SECRET."
+    )
+
 IKI_WORKER_DOWNLOADS: str = env.str(
     "IKI_WORKER_DOWNLOADS", default="https://github.com/yogesh-dhande/iki/releases/download"
 ).rstrip("/")

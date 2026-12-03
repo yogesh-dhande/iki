@@ -2,7 +2,7 @@
 
 Run deployment preflight while the source is still serving traffic. Keep
 the resulting JSON with the change record for this hop. For the version rules
-and format, see [ADR 0348](adr/0348-deployment-preflight-checks-one-upgrade-hop.md).
+and format, see [ADR 0349](adr/0349-deployment-preflight-checks-one-upgrade-hop.md).
 
 ## Identify the two builds
 
@@ -78,7 +78,7 @@ iki deploy preflight request.json --url "$CANDIDATE_OPERATOR_URL" > report.json
 The versioned report includes the applied-migration fingerprint, both image
 and lockfile digests, the path status, plugin findings, migration steps in
 execution order and the capacity used. REST returns HTTP 200 for a completed
-assessment, including a refusal. The CLI and management command return:
+assessment, including a refusal. The CLI and management command use these exit codes.
 
 | Exit | Verdict                         | Operator action                                          |
 | ---- | ------------------------------- | -------------------------------------------------------- |

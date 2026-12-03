@@ -42,7 +42,7 @@ def laptop(world: World, version: str, name: str = "laptop") -> WorkerClient:
         {"name": name, "version": version, "capacity": ROOMY, "plugins": LOCAL},
     )
     assert made.status_code == 201, made.content
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def pod(world: World, version: str) -> WorkerClient:
@@ -51,7 +51,7 @@ def pod(world: World, version: str) -> WorkerClient:
         {"name": "pod", "version": version, "capacity": ROOMY, "plugins": LOCAL},
     )
     assert made.status_code == 201, made.content
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def told(worker: WorkerClient) -> Any:

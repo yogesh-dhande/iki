@@ -23,7 +23,12 @@ function worker(overrides: Partial<Schemas["WorkerOut"]> = {}): Schemas["WorkerO
     name: "gpu-pool-7f9c",
     tier: "backend",
     collection_only: false,
-    hint: "x9Qa",
+    key_created_at: NOW,
+    key_fingerprint: "test-key-fingerprint",
+    hostname: "test-worker",
+    operating_system: "linux",
+    source_ip: null,
+    duplicate_key_at: null,
     version: "0.4.0",
     capacity: { cpu: 8, memory: 32 * GI, gpu_count: 1, gpu_memory: 80 * GI },
     plugins: [],
@@ -51,6 +56,7 @@ function token(
     tier: "backend",
     collection_only: false,
     hint: "k3Pz",
+    auto_approve: false,
     created_by: { id: ME.id, name: ME.name },
     created_at: NOW,
     expires_at: null,
@@ -164,7 +170,7 @@ describe("Compute → Workers", () => {
         .map((c) => c.textContent),
     ).toEqual([
       "Backend",
-      "Online",
+      expect.stringContaining("Online"),
       "Any project",
       "2 jobs",
       "8 CPUs, 32 GiB, 1 GPU (80 GiB)",
@@ -332,7 +338,7 @@ describe("Compute → Workers", () => {
     expect(await card.findByText("Copy the token now.")).toBeVisible();
     expect(
       card.getByText(
-        `iki-worker register --url ${window.location.origin} --token iki_wreg_secret-value`,
+        `iki-worker register --url ${window.location.origin} --token-file registration.txt`,
       ),
     ).toBeVisible();
     const [made] = calls("POST", "/api/v1/compute/registration-tokens");
@@ -342,6 +348,7 @@ describe("Compute → Workers", () => {
       teams: [CHEM.id],
       projects: [ASSAYS.id],
       labels: ["chromeleon", "lab-3"],
+      auto_approve: false,
     });
   });
 
@@ -366,7 +373,9 @@ describe("Compute → Workers", () => {
     await user.click(await card.findByRole("checkbox", { name: "Chemistry" }));
     await user.click(card.getByRole("button", { name: "Make token" }));
     expect(
-      await card.findByText(`iki-collector register ${window.location.origin} "<worker name>"`),
+      await card.findByText(
+        `iki-collector register ${window.location.origin} "<worker name>" --token-file registration.txt`,
+      ),
     ).toBeVisible();
     expect(calls("POST", "/api/v1/compute/registration-tokens")[0]?.body).toMatchObject({
       label: "Plate reader",
@@ -467,14 +476,16 @@ describe("Compute → Workers", () => {
     const cluster = await card.findByRole("combobox", { name: /Slurm cluster/ });
     expect(cluster).toHaveAccessibleDescription(/submits the runs of the cluster’s templates/);
     await user.selectOptions(cluster, "hpc");
+    await user.click(card.getByRole("checkbox", { name: /Automatically approve workers/ }));
     await user.click(card.getByRole("button", { name: "Make token" }));
-    expect(await card.findByText(/On a login node of hpc/)).toBeVisible();
+    expect(await card.findByText(/on a login node of hpc/)).toBeVisible();
     expect(
       card.getByText(
-        `iki-worker register --url ${window.location.origin} --token iki_wreg_slurm-value`,
+        `iki-worker register --url ${window.location.origin} --token-file registration.txt`,
       ),
     ).toBeVisible();
     expect(calls("POST", "/api/v1/compute/registration-tokens")[0]?.body).toMatchObject({
+      auto_approve: true,
       tier: "container",
       slurm_cluster: "hpc",
       teams: [],

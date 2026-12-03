@@ -28,6 +28,7 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 import requests
@@ -45,6 +46,7 @@ from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.files import scan_state
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
+from iki_server.runs import worker_auth
 from iki_server.runs.models import (
     ActionRun,
     Job,
@@ -301,7 +303,7 @@ def test_workers_lease_and_complete_jobs_quickly_from_a_deep_queue(
         )
         assert made.status_code == 201, made.content
         pod = requests.Session()
-        pod.headers["Authorization"] = f"Bearer {made.json()['token']}"
+        pod.auth = WorkerProof(server, made.json()["id"])
         pods.append(pod)
 
     api = f"{server.url}/worker/v1"
@@ -400,7 +402,7 @@ def test_workers_lease_packs_within_their_projects_quotas_quickly(
         )
         assert made.status_code == 201, made.content
         pod = requests.Session()
-        pod.headers["Authorization"] = f"Bearer {made.json()['token']}"
+        pod.auth = WorkerProof(server, made.json()["id"])
         pods.append(pod)
     api = f"{server.url}/worker/v1"
 
@@ -452,6 +454,41 @@ class Held:
     project: str
     runs: int
     took: float
+
+
+class WorkerProof(requests.auth.AuthBase):
+    """Reuse one access token per test worker and sign each outgoing request."""
+
+    def __init__(self, server: Server, identity: str) -> None:
+        self.url = f"{server.url}/worker/v1/token"
+        self.identity = identity
+        self.key = WorkerClient.identities[identity]
+        self.token = ""
+        self.refresh = 0.0
+
+    def __call__(self, request: requests.PreparedRequest) -> requests.PreparedRequest:
+        if time.monotonic() >= self.refresh:
+            issued = requests.post(
+                self.url,
+                json={
+                    "worker_id": self.identity,
+                    "assertion": WorkerClient.assertion(self.key, self.identity, self.url),
+                },
+                headers={"DPoP": WorkerClient.proof(self.key, "POST", self.url)},
+                timeout=60,
+            )
+            issued.raise_for_status()
+            result = issued.json()
+            self.token = result["access_token"]
+            self.refresh = time.monotonic() + result["expires_in"] - 30
+        assert request.url and request.method
+        target = urlsplit(request.url)
+        uri = urlunsplit((target.scheme, target.netloc, target.path, "", ""))
+        request.headers["Authorization"] = f"DPoP {self.token}"
+        request.headers["DPoP"] = WorkerClient.proof(
+            self.key, request.method, uri, ath=worker_auth.sha256(self.token.encode())
+        )
+        return request
 
 
 def _hold(api: str, pods: list[requests.Session]) -> list[Held]:

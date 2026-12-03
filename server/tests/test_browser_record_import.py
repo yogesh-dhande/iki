@@ -55,9 +55,9 @@ def work_the_run(world: World, tmp_path: Path) -> ActionRun:
     """Takes the import's job as a backend worker does, runs its command on the file the run
     was given, and reports what it wrote. Returns the run."""
     registration, _ = workers.create_registration(
-        label="Pods", tier="backend", by=world.users["admin"]
+        label="Pods", tier="backend", by=world.users["admin"], auto_approve=True
     )
-    pod, _ = workers.register(
+    pod = workers.register(
         registration, name="pod-1", version="0.1.0", capacity=ROOMY, plugins=LOCAL
     )
     deadline = time.monotonic() + 60

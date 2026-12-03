@@ -45,6 +45,7 @@ from iki_server.runs import queue as runs_queue
 from iki_server.runs import scan_waits as runs_scan_waits
 from iki_server.runs import setups as runs_setups
 from iki_server.runs import triggers as runs_triggers
+from iki_server.runs import worker_auth, workers
 from iki_server.runs import workflows as runs_workflows
 from iki_server.spreadsheets import services as spreadsheets
 from iki_server.tasks.backend import CHANNEL, GiveUp, LeaseExpired, Retry, load_task, to_result
@@ -389,6 +390,8 @@ class Runner:
             self._sweep("triggers_scheduled", runs_triggers.tick)
             self._sweep("triggers_recovered", runs_triggers.recover)
             self._sweep("instrument_collection_quiet", instrument_collection.quiet_rules)
+            self._sweep("workers_quarantined", workers.quarantine_silent)
+            self._sweep("worker_proofs_pruned", worker_auth.prune)
         # Bulk imports whose runner went away (ADR 0056), and spreadsheets' previews (0178).
         self._sweep("imports_recovered", runs_imports.recover)
         self._sweep("spreadsheet_imports_recovered", spreadsheets.recover)
