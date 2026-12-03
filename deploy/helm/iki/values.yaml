@@ -739,9 +739,11 @@ egressProxy:
   podDisruptionBudget:
     enabled: true
     minAvailable: 1
+  # The Django process and the outside API gateway's TLS connections
+  # together exceeded 256 MiB in the dev end-to-end run.
   resources:
-    requests: { cpu: 100m, memory: 128Mi }
-    limits: { memory: 256Mi }
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
   nodeSelector: {}
   tolerations: []
   affinity: {}
