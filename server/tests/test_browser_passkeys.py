@@ -99,6 +99,7 @@ def check_accessible(page: Page) -> None:
 
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 def test_first_admin_enrolls_by_keyboard(
+    django_db_setup: None,
     browser: Browser,
     browser_app_assets: None,
     tmp_path: Path,
