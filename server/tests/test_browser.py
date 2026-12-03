@@ -519,22 +519,21 @@ def found(wanted: Locator, *, tries: int = 3) -> Locator:
 def runs_out_of_time_once(page: Page, asked: re.Pattern[str]) -> list[str]:
     """Answers the first search ``asked`` matches as one that ran out of time does (ADR
     0176): every group without a count, and nothing found. Later ones are answered by the
-    server. Returns the searches the server answered, as they're asked."""
-    answered: list[str] = []
+    server. Returns the searches answered as ones that ran out of time, as they're asked."""
+    ran_out: list[str] = []
 
     def answer(route: Route) -> None:
         response = route.fetch()
-        if answered or not asked.search(route.request.url):
-            answered.append(route.request.url)
+        if ran_out or not asked.search(route.request.url):
             route.fulfill(response=response)
             return
         body = response.json()
         body["groups"] = [{**g, "total": None, "results": []} for g in body["groups"]]
-        answered.append("")
+        ran_out.append(route.request.url)
         route.fulfill(response=response, json=body)
 
     page.route(re.compile(r"/api/v1/search\?"), answer)
-    return answered
+    return ran_out
 
 
 def add_filter(page: Page, field: str) -> Locator:

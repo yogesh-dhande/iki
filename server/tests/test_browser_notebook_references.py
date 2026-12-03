@@ -142,7 +142,7 @@ def test_a_mention_whose_search_ran_out_of_time_says_so_and_searches_again(
     lysate = Entity.objects.get(pk=made_sample.entity.pk)
     made = entry(world, "Pull-down of ABL1-C", [section("Pull-down")])
     page = open_as("editor", f"/entities/{made.hrid}/")
-    answered = runs_out_of_time_once(page, re.compile(r"[?&]q=SMP-(&|$)"))
+    ran_out = runs_out_of_time_once(page, re.compile(r"[?&]q=SMP-(&|$)"))
     doc: Locator = document(page, made.title)
     doc.get_by_role("textbox", name="Text").last.click()
     page.keyboard.type("Bait from @SMP-")
@@ -154,7 +154,7 @@ def test_a_mention_whose_search_ran_out_of_time_says_so_and_searches_again(
     choices = doc.get_by_role("listbox", name="Mention a record, run or file")
     option = choices.get_by_role("option", name=re.compile(rf"^{lysate.hrid}"))
     expect(option).to_have_attribute("aria-selected", "true")
-    assert "" in answered
+    assert len(ran_out) == 1
     page.keyboard.press("Enter")
     page.keyboard.type("was the bait.")
     line = doc.get_by_role("textbox", name="Text").filter(has_text="Bait from")

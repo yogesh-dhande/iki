@@ -152,12 +152,13 @@ def test_a_search_that_ran_out_of_time_says_so_and_tries_again(open_as: Any, wor
     nothing matches, and Try again finds what was there."""
     made = lysozymes(world)
     page = open_as("admin", "/projects/")
-    runs_out_of_time_once(page, re.compile(r"[?&]q=lysozyme(&|$)"))
+    ran_out = runs_out_of_time_once(page, re.compile(r"[?&]q=lysozyme(&|$)"))
     dialog = open_palette(page)
     box = dialog.get_by_role("combobox")
     box.fill("lysozyme")
     expect(dialog).to_contain_text("The search took too long.")
     expect(dialog).not_to_contain_text("Nothing you can read matches")
+    assert len(ran_out) == 1
     assert_clean(page)
     dialog.get_by_role("button", name="Try again").click()
     results = dialog.get_by_role("group", name="Entities").get_by_role("option")
