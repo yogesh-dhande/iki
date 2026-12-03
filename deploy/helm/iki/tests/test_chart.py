@@ -1101,6 +1101,14 @@ def test_the_egress_proxy_meets_pod_security_restricted_and_reaches_every_contai
     assert not {v for v in worker_env(docs) if v.startswith("IKI_EGRESS_")}
 
 
+def test_the_egress_proxy_has_memory_for_the_runtime_and_tls_gateway() -> None:
+    pod = named(manifests(EGRESS), "Deployment", "iki-egress-proxy")["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    resources = container["resources"]
+    assert resources["requests"]["memory"] == "256Mi"
+    assert resources["limits"]["memory"] == "512Mi"
+
+
 def test_an_upstream_proxys_credentials_come_only_from_a_secret() -> None:
     upstream = {"existingSecret": "corporate-proxy", "key": "url"}
     docs = manifests({**EGRESS, "egressProxy": {"enabled": True, "upstreamProxy": upstream}})
