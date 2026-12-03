@@ -284,10 +284,14 @@ def totp(username: str) -> str:
     each code once, so a second sign-in within the same 30 seconds waits for the next code,
     as a person at their authenticator app would."""
     seed = base64.b32decode(secret("keycloak-dev-otp", f"IKI_DEV_OTP_{username.upper()}"))
-    window = int(time.time()) // 30
-    while window <= _OTP_WINDOWS.get(username, -1):
-        time.sleep(30 - time.time() % 30 + 0.05)
-        window = int(time.time()) // 30
+    while True:
+        now = time.time()
+        window = int(now) // 30
+        remaining = 30 - now % 30
+        # Leave time for the browser and Keycloak to receive the code.
+        if window > _OTP_WINDOWS.get(username, -1) and remaining >= 5:
+            break
+        time.sleep(remaining + 0.05)
     _OTP_WINDOWS[username] = window
     digest = hmac.digest(seed, window.to_bytes(8, "big"), "sha1")
     offset = digest[-1] & 15
@@ -2917,7 +2921,9 @@ def sign_in_browser(hrid: str, username: str, ports: tuple[int, int]) -> None:
         page.locator("#password").fill(password)
         page.locator("#kc-login").click()
         otp = page.locator("#kc-otp-login-form")
-        otp.locator("#otp").fill(totp(username))
+        code = otp.locator("#otp")
+        code.wait_for()
+        code.fill(totp(username))
         otp.locator("#kc-login").click()
         page.wait_for_url(re.compile(r"[?&]signing="))
         page.get_by_text(f"You signed {hrid}. Its Status is In review now.").wait_for()
