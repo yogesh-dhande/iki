@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from django.db import connection, transaction
 
 from iki_server.audit import log as audit
+from iki_server.core import fence
 from iki_server.core.models import DeploymentMode
 
 # Separate from migration, provisioning, quota and storage locks. PostgreSQL queues an
@@ -29,22 +30,8 @@ def write_window() -> Iterator[str]:
 @contextmanager
 def background_window() -> Iterator[str]:
     """A session lock for multi-transaction jobs, including their external side effects."""
-    with connection.cursor() as cursor:
-        physical = connection.connection
-        reusable = False
-        try:
-            cursor.execute("SELECT pg_advisory_lock_shared(%s)", [LOCK])
-            try:
-                yield reason()
-            finally:
-                cursor.execute("SELECT pg_advisory_unlock_shared(%s)", [LOCK])
-                reusable = True
-        finally:
-            if not reusable:
-                # A connection with uncertain lock ownership must not return to the pool.
-                if physical is not None:
-                    physical.close()
-                connection.close()
+    with fence.background(LOCK):
+        yield reason()
 
 
 def set_mode(*, enabled: bool, explanation: str, operator: str) -> bool:

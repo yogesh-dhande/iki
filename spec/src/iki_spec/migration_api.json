@@ -10,7 +10,7 @@
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",
-        "iki_core": "0005_deployment_mode",
+        "iki_core": "0006_recovery_session",
         "iki_entities": "0040_notebook_run_snapshot",
         "iki_files": "0012_draft_upload_retention",
         "iki_graph": "0004_used_edges",

@@ -28,6 +28,9 @@ from iki_spec.lockfile import repository
 
 env = environ.Env()
 
+# Helm can hold work closed independently of the server's recorded recovery session.
+IKI_RECOVERY_MODE_REASON = env("IKI_RECOVERY_MODE_REASON", default="").strip()
+
 BASE_DIR = Path(__file__).resolve().parent
 
 # --- Core -------------------------------------------------------------------

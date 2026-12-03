@@ -37,7 +37,7 @@ from django.utils.crypto import salted_hmac
 
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
-from iki_server.core import read_only
+from iki_server.core import read_only, recovery_mode
 from iki_server.entities import registry
 from iki_server.entities.values import shape
 from iki_server.org.models import OrgRole, Project
@@ -839,8 +839,8 @@ def take_due(limit: int = 10) -> list[Due]:
     API next, where it says how."""
     now = timezone.now()
     out: list[Due] = []
-    with read_only.write_window() as paused:
-        if paused:
+    with recovery_mode.window() as paused, read_only.write_window() as writes_paused:
+        if paused or writes_paused:
             return []
         parks = list(
             RunPark.objects.select_for_update(skip_locked=True, of=("self",))
@@ -937,8 +937,8 @@ def _end_run(run: ActionRun, status: str, error: dict[str, Any] | None) -> None:
 
 def cancelled(park_id: UUID, call: Call | None) -> None:
     """The poller asked the API to cancel the park's job (or couldn't): the park ends."""
-    with read_only.write_window() as why:
-        if why:
+    with recovery_mode.window() as paused, read_only.write_window() as why:
+        if paused or why:
             return
         p = RunPark.objects.select_for_update(of=("self",)).select_related("run").get(pk=park_id)
         if p.ended_at is not None:
@@ -954,8 +954,8 @@ def polled(park_id: UUID, call: Call, answer: Any, headers: Mapping[str, str]) -
     is done, fails it when the job failed, else polls again later. Returns what happened."""
     from iki_server.runs import queue
 
-    with read_only.write_window() as why:
-        if why:
+    with recovery_mode.window() as paused, read_only.write_window() as why:
+        if paused or why:
             return "deferred"
         p = (
             RunPark.objects.select_for_update(of=("self",))

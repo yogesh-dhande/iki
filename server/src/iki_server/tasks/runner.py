@@ -36,7 +36,7 @@ from django.utils.json import normalize_json
 from opentelemetry import metrics, trace
 
 from iki_server import health
-from iki_server.core import backup_health, read_only
+from iki_server.core import backup_health, read_only, recovery_mode
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import imports as runs_imports
 from iki_server.runs import overview as runs_overview
@@ -123,11 +123,15 @@ class Runner:
     def claim(self) -> TaskRecord | None:
         """Leases the best ready task, or returns None if there is none."""
         now = timezone.now()
-        with read_only.background_window() as why, transaction.atomic():
+        with (
+            recovery_mode.window() as paused,
+            read_only.background_window() as why,
+            transaction.atomic(),
+        ):
             ready = TaskRecord.objects.select_for_update(skip_locked=True).filter(
                 queue_name__in=self.queues, status=TaskResultStatus.READY, run_after__lte=now
             )
-            if why:
+            if why or paused:
                 ready = ready.filter(task_path__in=READ_ONLY_TASKS)
             record = ready.order_by("-priority", "run_after").first()
             if record is None:
@@ -159,10 +163,15 @@ class Runner:
         window = (
             contextlib.nullcontext("")
             if record.task_path in READ_ONLY_TASKS
+            else recovery_mode.window()
+        )
+        read_window = (
+            contextlib.nullcontext("")
+            if record.task_path in READ_ONLY_TASKS
             else read_only.background_window()
         )
-        with window as why:
-            if why:
+        with window as paused, read_window as why:
+            if paused or why:
                 # Mode changed after claim. The task keeps its original schedule and retry budget.
                 self._finish(
                     record,
@@ -280,7 +289,9 @@ class Runner:
         """Returns attempts whose lease ran out to the queue (or fails them, at the limit)."""
         now = timezone.now()
         recovered = 0
-        with transaction.atomic():
+        with recovery_mode.window() as paused, transaction.atomic():
+            if paused:
+                return 0
             expired = TaskRecord.objects.select_for_update(skip_locked=True).filter(
                 status=TaskResultStatus.RUNNING, lease_expires_at__lt=now
             )[:100]
@@ -386,8 +397,8 @@ class Runner:
     def _sweep(done: str, sweep: Callable[[], int]) -> None:
         """Runs one sweep, and logs how many it ended as `done`, or why it failed."""
         try:
-            with read_only.background_window() as why:
-                if why:
+            with recovery_mode.window() as paused, read_only.background_window() as why:
+                if paused or why:
                     return
                 count = sweep()
             if count:

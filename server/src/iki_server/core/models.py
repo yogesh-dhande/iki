@@ -7,6 +7,8 @@ from django.db import models
 from django.db.models.functions import Now
 from django.utils import timezone
 
+from iki_server.core.ids import uuid7
+
 
 class RateLimitCounter(models.Model):
     """Requests counted against one limit in one fixed window, shared by every web pod.
@@ -118,3 +120,23 @@ class UsageStorageOpening(models.Model):
 
     class Meta:
         db_table = "iki_usage_storage_opening"
+
+
+class RecoverySession(models.Model):
+    """An operator's pause of work that could act on deployment state."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    reason = models.CharField(max_length=1000)
+    restored = models.BooleanField(default=False)
+    started_at = models.DateTimeField(db_default=Now())
+    ended_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_recovery_session"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                models.Value(1),
+                condition=models.Q(ended_at__isnull=True),
+                name="iki_one_recovery_session",
+            )
+        ]
