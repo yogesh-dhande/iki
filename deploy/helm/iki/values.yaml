@@ -314,6 +314,10 @@ recoveryReason: "Checking and reconciling deployment recovery"
 recoveryOperator: "Helm release operator"
 # Keep web and tasks at zero too while restoring the database and checking it.
 recoveryVerificationOnly: false
+# Bring up just the web pods to prove the database reconnect while writes stay fenced.
+databaseCutover:
+  # Immutable Secret holding report.json from a passing database_cutover verify.
+  reportSecret: ""
 
 web:
   replicas: 2

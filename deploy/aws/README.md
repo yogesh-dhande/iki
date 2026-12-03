@@ -128,3 +128,7 @@ descends from with nothing it tests changed since
 - **FSx squashes root.** Make `/iki` for runs' user (UID 10001) from a
   machine listed in `root_squash.except_nids`, then take it off the list.
   A linked bucket encrypted with a KMS key must let FSx use that key.
+
+## Moving the application database
+
+Follow the [verified database cutover](../../docs/database-cutover.md) runbook to seal the source, verify a database-scoped copy and confirm the web reconnect before resuming writes. Keep the same pinned image, keys and versioned storage during the move.

@@ -630,6 +630,16 @@
       "type": "boolean",
       "description": "Also stop web and task pods while preparing and verifying a restored copy."
     },
+    "databaseCutover": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reportSecret": {
+          "type": "string",
+          "description": "Immutable Secret with report.json from the database cutover verification."
+        }
+      }
+    },
     "web": {
       "type": "object",
       "properties": {

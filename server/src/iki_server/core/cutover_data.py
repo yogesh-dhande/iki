@@ -49,6 +49,7 @@ class SequenceEvidence(EvidenceModel):
 class JournalEvidence(EvidenceModel):
     deployment_id: str
     final_cursor: str
+    pages: int
     first_page: Digest
     final_page: Digest
 
@@ -119,7 +120,7 @@ def require_fence(*, isolated: bool = True) -> None:
             cursor.execute(
                 "SELECT count(*) FROM pg_stat_activity "
                 "WHERE datname = current_database() AND pid <> pg_backend_pid() "
-                "AND backend_type NOT IN ('walsender', 'autovacuum worker')"
+                "AND COALESCE(backend_type, '') NOT IN ('walsender', 'autovacuum worker')"
             )
             if count := cursor.fetchone()[0]:
                 raise CutoverError(
@@ -207,13 +208,31 @@ def _sequence(name: str, oid: int) -> SequenceEvidence:
             "seqmin, seqcache, seqcycle FROM pg_sequence WHERE seqrelid = %s",
             [oid],
         )
-        definition = digest(cursor.fetchone())
+        parameters = cursor.fetchone()
+        cursor.execute(
+            "SELECT n.nspname, t.relname, a.attname FROM pg_depend d "
+            "JOIN pg_class t ON t.oid = d.refobjid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid "
+            "WHERE d.classid = 'pg_class'::regclass AND d.objid = %s "
+            "AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')",
+            [oid],
+        )
+        definition = digest([parameters, cursor.fetchone()])
     return SequenceEvidence(last_value=last_value, is_called=is_called, definition=definition)
 
 
 def usage() -> JournalEvidence:
     try:
         stream = UsageJournal.objects.get(pk=1)
+        successors = dict(UsagePage.objects.values_list("previous", "cursor"))
+        cursor = ""
+        for _ in successors:
+            if cursor not in successors:
+                raise journal.CursorUnavailable()
+            cursor = successors[cursor]
+        if cursor != stream.tail or cursor in successors:
+            raise journal.CursorUnavailable()
         first = journal.read()
         terminal = journal.read(stream.tail)
         if stream.tail:
@@ -233,6 +252,7 @@ def usage() -> JournalEvidence:
     return JournalEvidence(
         deployment_id=str(stream.deployment_id),
         final_cursor=stream.tail,
+        pages=len(successors),
         first_page=digest(first),
         final_page=digest(final),
     )
@@ -279,3 +299,46 @@ def capture() -> DatabaseState:
     return DatabaseState(
         tables=tables, sequences=sequences, functions=functions, views=views, usage=usage()
     )
+
+
+def require_read_only_role() -> None:
+    """The preview web process uses a credential without durable write privileges."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH roles AS (
+                SELECT oid, rolsuper, rolcreaterole, rolreplication FROM pg_roles
+                WHERE pg_has_role(current_user, oid, 'MEMBER')
+            ), namespaces AS (
+                SELECT oid FROM pg_namespace WHERE nspname IN ('public', 'iki_views')
+            )
+            SELECT EXISTS (
+                SELECT 1 FROM roles r
+                WHERE r.rolsuper OR r.rolcreaterole OR r.rolreplication
+                OR has_database_privilege(r.oid, current_database(), 'CREATE')
+                OR EXISTS (
+                    SELECT 1 FROM namespaces n WHERE has_schema_privilege(r.oid, n.oid, 'CREATE')
+                )
+                OR EXISTS (
+                    SELECT 1 FROM pg_class c JOIN namespaces n ON n.oid = c.relnamespace
+                    WHERE c.relowner = r.oid OR (
+                        c.relkind = 'S' AND has_sequence_privilege(r.oid, c.oid, 'USAGE, UPDATE')
+                    ) OR (
+                        c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+                            has_table_privilege(r.oid, c.oid, 'DELETE, TRUNCATE, TRIGGER')
+                            OR has_any_column_privilege(r.oid, c.oid, 'INSERT, UPDATE, REFERENCES')
+                        )
+                    )
+                )
+                OR EXISTS (
+                    SELECT 1 FROM pg_proc p JOIN namespaces n ON n.oid = p.pronamespace
+                    WHERE p.prosecdef AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
+                )
+            )
+            """
+        )
+        if cursor.fetchone()[0]:
+            raise CutoverError(
+                "web_role_can_write",
+                "Reconnect the web pods with a separate SELECT-only role for this database.",
+            )

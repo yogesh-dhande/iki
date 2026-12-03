@@ -94,7 +94,7 @@ def image_digest(image: str) -> str:
     return digest
 
 
-def _build(image: str) -> dict[str, Any]:
+def build_identity(image: str) -> dict[str, Any]:
     lock = registry.installed()
     build = {
         "image_digest": image_digest(image),
@@ -106,7 +106,7 @@ def _build(image: str) -> dict[str, Any]:
     return build
 
 
-def _key_versions() -> dict[str, Any]:
+def key_versions() -> dict[str, Any]:
     # Fingerprint only the high-entropy Fernet keys, in order, so rotation is visible.
     # Other deployment keys are identified by operator-supplied, immutable secret versions.
     return {
@@ -132,8 +132,8 @@ def _operator(value: str) -> str:
 
 
 def prepare(image: str, operator: str) -> AuditEvent:
-    build = _build(image)
-    keys = _key_versions()
+    build = build_identity(image)
+    keys = key_versions()
     if settings.IKI_ENVIRONMENT not in {"dev", "test", "build"} and not keys["deployment"]:
         raise RecoveryError("Set the immutable deployment key versions before preparing a point.")
     operator = _operator(operator)
@@ -183,11 +183,11 @@ def verify(
             raise RecoveryError("Connect to the isolated restored copy to verify the point.")
         if not found.occurred_at <= point <= timezone.now():
             raise RecoveryError("The restore time must be after the marker and at or before now.")
-        if _build(image) != found.data["source"]:
+        if build_identity(image) != found.data["source"]:
             raise RecoveryError("Use the source deployment's image when checking the copy.")
         if migration_revision() != found.data["migration_revision"]:
             raise RecoveryError("The restored copy is at a different migration revision.")
-        if _key_versions() != found.data["key_versions"]:
+        if key_versions() != found.data["key_versions"]:
             raise RecoveryError("Use the source deployment's key versions when checking the copy.")
         for check in (restore.schema(), restore.encryption()):
             if not check.ok:
@@ -244,7 +244,7 @@ def read_evidence(filename: str) -> Evidence:
         ) from error
 
 
-def _check_evidence(evidence: Evidence) -> AuditEvent:
+def check_evidence(evidence: Evidence) -> AuditEvent:
     found = _marker(evidence.marker)
     source_endpoint, _, source_name = found.data["database"]
     endpoint, _, name = database_identity()
@@ -282,7 +282,7 @@ def _check_evidence(evidence: Evidence) -> AuditEvent:
 def record_drill(evidence: Evidence, operator: str) -> None:
     operator = _operator(operator)
     with deploy_lock(), audit.using(audit.Context(via=Via.CLI, actor_label=operator)):
-        _check_evidence(evidence)
+        check_evidence(evidence)
         if not AuditEvent.objects.filter(action=DRILL, data__marker=str(evidence.marker)).exists():
             audit.record(DRILL, data={**evidence.model_dump(mode="json"), "operator": operator})
 
@@ -297,7 +297,7 @@ def authorize(
     """Call under the deploy lock, in autocommit, before even core migrations."""
     if not MigrationRecorder(connection).applied_migrations():
         return None
-    candidate = _build(image) if image else {"image_digest": None}
+    candidate = build_identity(image) if image else {"image_digest": None}
     if connection.in_atomic_block or not connection.get_autocommit():
         raise RecoveryError("Run deployment migrations outside a transaction.")
     with audit.cli():
@@ -315,14 +315,14 @@ def authorize(
                         "operator": operator,
                         "reason": override_reason.strip(),
                         "candidate": candidate,
-                        "key_versions": _key_versions(),
+                        "key_versions": key_versions(),
                     },
                 )
         try:
             if not image:
                 raise RecoveryError("The candidate server image has no pinned digest.")
             evidence = read_evidence(filename)
-            marker = _check_evidence(evidence)
+            marker = check_evidence(evidence)
         except RecoveryError as error:
             raise RecoveryError(
                 f"{error} Migrations stopped. See the disaster recovery runbook to prepare "
@@ -332,7 +332,7 @@ def authorize(
             STARTED,
             data={
                 "candidate": candidate,
-                "candidate_key_versions": _key_versions(),
+                "candidate_key_versions": key_versions(),
                 "recovery": evidence.model_dump(mode="json"),
                 "source": marker.data["source"],
                 "source_key_versions": marker.data["key_versions"],
@@ -348,6 +348,6 @@ def finish(start: AuditEvent | None, image: str) -> None:
                 data={
                     "started": str(start.pk) if start else None,
                     "migration_revision": migration_revision(),
-                    "candidate": start.data["candidate"] if start else _build(image),
+                    "candidate": start.data["candidate"] if start else build_identity(image),
                 },
             )

@@ -2810,3 +2810,38 @@ def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() 
     assert not any(
         doc["metadata"]["name"] == name for doc in manifests({**values, "recoveryMode": True})
     )
+
+
+def test_cutover_approval_reconnects_only_the_fenced_web_pods() -> None:
+    values = merged(
+        CONTAINERS,
+        WORKERS,
+        {
+            "image": {"digest": "sha256:" + "a" * 64},
+            "recoveryMode": True,
+            "recoveryVerificationOnly": True,
+            "databaseCutover": {"reportSecret": "cutover-approved"},
+            "web": {"autoscaling": {"enabled": True}},
+        },
+    )
+    docs = manifests(values)
+    assert not by_kind(docs, "Job")
+    assert not by_kind(docs, "HorizontalPodAutoscaler")
+    for name in ("iki-tasks", "iki-worker", "iki-provisioner"):
+        assert named(docs, "Deployment", name)["spec"]["replicas"] == 0
+    web = named(docs, "Deployment", "iki-web")["spec"]
+    assert web["replicas"] > 0
+    assert not web["template"]["spec"].get("initContainers")
+    for name, pod in pod_specs(docs):
+        volumes = {volume["name"]: volume for volume in pod.get("volumes", [])}
+        if name == "Deployment/iki-web":
+            assert volumes["database-cutover"]["secret"]["secretName"] == "cutover-approved"
+            assert env_names(docs, "Deployment", "iki-web")["IKI_DATABASE_CUTOVER_REPORT"]
+        else:
+            assert "database-cutover" not in volumes
+
+
+def test_cutover_approval_cannot_mount_while_writers_are_enabled() -> None:
+    assert "databaseCutover.reportSecret requires" in render(
+        {"databaseCutover": {"reportSecret": "cutover-approved"}}, ok=False
+    )

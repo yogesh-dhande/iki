@@ -50,6 +50,7 @@ try:
 except FileNotFoundError:
     IKI_BUILD_REVISION = ""  # An editable checkout has no image identity.
 IKI_DEPLOYMENT_IMAGE: str = env.str("IKI_DEPLOYMENT_IMAGE", default="")
+IKI_DATABASE_CUTOVER_REPORT = env.str("IKI_DATABASE_CUTOVER_REPORT", default="")
 
 #: Public base URL of this deployment, e.g. ``https://iki.example.com``. Used
 #: in links Iki prints or sends (setup links, emails).

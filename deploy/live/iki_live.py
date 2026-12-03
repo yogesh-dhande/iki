@@ -1332,3 +1332,42 @@ def check_recovery_mode(tools: Tools) -> None:
             tools.shell(setup + "assert Runner(queues=[queue]).claim().pk == rows.get().pk")
         finally:
             tools.shell(setup + "rows.delete()")
+
+
+def check_database_cutover_gate(tools: Tools) -> None:
+    """The live database refuses to provide a cutover boundary while it is serving."""
+    tools.shell(
+        "from iki_server.core import cutover_data\n"
+        "with cutover_data.read_snapshot(15):\n"
+        "    try:\n"
+        "        cutover_data.require_fence()\n"
+        "    except cutover_data.CutoverError as error:\n"
+        "        assert error.code == 'database_not_fenced', error.code\n"
+        "    else:\n"
+        "        raise AssertionError('Serving database accepted the cutover fence')"
+    )
+    refused = tools.run(
+        "kubectl",
+        "-n",
+        "iki",
+        "exec",
+        "deploy/iki-web",
+        "-c",
+        "web",
+        "--",
+        "iki-server",
+        "database_cutover",
+        "verify",
+        "--seal",
+        "/nonexistent-cutover-seal.json",
+        "--copy-reference",
+        "live-check",
+        "--replayed-through",
+        "0/0",
+        check=False,
+    )
+    assert refused.returncode != 0
+    report = json.loads(refused.stdout)
+    assert report["schema_version"] == "iki.database-cutover-report/v1"
+    assert report["verdict"] == "failed" and report["approval"] is None
+    assert report["reasons"][0]["code"] == "invalid_evidence"
