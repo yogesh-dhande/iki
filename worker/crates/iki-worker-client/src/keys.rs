@@ -1,4 +1,4 @@
-//! P-256 keys for worker registration, assertions, and DPoP.
+//! P-256 keys for worker registration, assertions, and `DPoP`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -290,7 +290,7 @@ impl Key {
         &self.jwk
     }
 
-    fn sign(&self, typ: &str, public: bool, body: Value) -> Result<String, KeyError> {
+    fn sign(&self, typ: &str, public: bool, body: &Value) -> Result<String, KeyError> {
         let mut header = json!({"alg": "ES256", "typ": typ});
         if public {
             header["jwk"] = self.jwk.clone();
@@ -336,7 +336,7 @@ impl Key {
         if let Some(body) = body {
             claims["bht"] = sha256(body).into();
         }
-        self.sign("dpop+jwt", true, claims)
+        self.sign("dpop+jwt", true, &claims)
     }
 
     pub(crate) fn assertion(&self, worker_id: &str, audience: &str) -> Result<String, KeyError> {
@@ -344,7 +344,7 @@ impl Key {
         self.sign(
             "JWT",
             false,
-            json!({
+            &json!({
                 "iss": worker_id, "sub": worker_id, "aud": audience,
                 "iat": now, "exp": now + 60, "jti": random_id()?,
             }),
@@ -394,3 +394,34 @@ fn host_id() -> &'static str {
 mod tpm;
 #[cfg(windows)]
 mod windows;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+
+    #[test]
+    fn software_fallback_reopens_the_same_key_and_proves_possession() -> Result<(), KeyError> {
+        let (location, first) = Key::generate(false)?;
+        let reopened = Key::open(&location)?;
+        assert_eq!(first.fingerprint(), reopened.fingerprint());
+        let mut point = vec![4];
+        for name in ["x", "y"] {
+            let coordinate = first.jwk()[name].as_str().ok_or_else(|| trouble("read"))?;
+            point.extend(
+                URL_SAFE_NO_PAD
+                    .decode(coordinate)
+                    .map_err(|_| trouble("decode"))?,
+            );
+        }
+        let proof = reopened.proof("GET", "https://iki.example/me?key=1", Some("access"), None)?;
+        let (claims, signature) = proof.rsplit_once('.').ok_or_else(|| trouble("split"))?;
+        let signature = URL_SAFE_NO_PAD
+            .decode(signature)
+            .map_err(|_| trouble("decode"))?;
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point)
+            .verify(claims.as_bytes(), &signature)
+            .map_err(|_| trouble("verify"))?;
+        Ok(())
+    }
+}

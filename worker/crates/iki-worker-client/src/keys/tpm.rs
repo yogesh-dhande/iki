@@ -186,6 +186,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::unwrap_used)]
     fn tpm_signature_uses_two_fixed_width_coordinates_for_jose() {
         let signature = fixed_signature(&[0, 0x18, 0, 0x0b, 0, 1, 0xfe, 0, 2, 0x10, 0x20]).unwrap();
         assert_eq!(signature.len(), 64);
