@@ -14,4 +14,4 @@ def backend_demand(capacity: dict[str, Any], plugins: list[dict[str, Any]]) -> i
     if read_only.reason() or recovery_mode.reason():
         return 0
     pool = Worker(tier="backend", capacity=capacity, plugins=plugins)
-    return queue.worker_candidates(pool).count()
+    return queue.dispatchable(queue.worker_candidates(pool), pool.tier).count()

@@ -867,7 +867,7 @@ mod tests {
             allow_http: true,
             image: None,
             idle_exit: None,
-            drain_on_sigterm: false,
+            shutdown: crate::config::Shutdown::Interrupt,
             clean_dir: None,
             setup_succeeded_file: Some(dir.join("succeeded")),
             slurm: None,

@@ -2855,3 +2855,24 @@ def test_backend_activation_demand_is_disabled_by_helm_in_recovery() -> None:
     assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
     assert not any(d["metadata"]["name"] == "iki-worker-demand" for d in docs)
     assert "IKI_WORKER_DRAIN_ON_SIGTERM" not in worker_env(docs)
+
+
+def test_idle_activation_keeps_backup_observation_and_alerts_running() -> None:
+    docs = manifests(
+        merged(
+            with_workers(**AUTOSCALED_WORKERS),
+            {
+                "web": {"activation": {"enabled": True}},
+                "backupHealth": {"provider": "aws", "database": "iki-test", "region": "eu-west-1"},
+                "monitoring": {"alerts": {"enabled": True}},
+            },
+        )
+    )
+    assert named(docs, "Deployment", "iki-web")["spec"]["replicas"] == 0
+    assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
+    assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
+    health = named(docs, "CronJob", "iki-backup-health")
+    assert health["spec"]["suspend"] is False
+    pod = health["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == "iki-backup-health"
+    assert named(docs, "PrometheusRule", "iki-alerts")["spec"]["groups"]

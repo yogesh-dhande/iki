@@ -41,7 +41,7 @@ pub struct Config {
     /// `IKI_WORKER_IDLE_EXIT`: stop after this long without a job.
     pub idle_exit: Option<Duration>,
     /// `IKI_WORKER_DRAIN_ON_SIGTERM`: finish the current lease before stopping.
-    pub drain_on_sigterm: bool,
+    pub shutdown: Shutdown,
     /// `IKI_WORKER_CLEAN_DIR`: a directory that holds only what jobs leave, such as a
     /// pod's scratch volume. A worker that runs one job after another empties it after
     /// each, so the next starts clean (ADR 0062). If its cache is in there too, it
@@ -54,6 +54,12 @@ pub struct Config {
     /// `IKI_SLURM_WORK_DIR` and the rest: on a Slurm cluster's login node, how it submits
     /// its jobs to the cluster (ADR 0133).
     pub slurm: Option<crate::slurm::Settings>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shutdown {
+    Interrupt,
+    Drain,
 }
 
 /// The environment a worker runs in the image of.
@@ -316,7 +322,11 @@ impl Config {
                 )?)),
             },
             clean_dir,
-            drain_on_sigterm: flag("IKI_WORKER_DRAIN_ON_SIGTERM"),
+            shutdown: if flag("IKI_WORKER_DRAIN_ON_SIGTERM") {
+                Shutdown::Drain
+            } else {
+                Shutdown::Interrupt
+            },
         })
     }
 }
@@ -352,6 +362,19 @@ mod tests {
         assert_eq!(config.capacity.gpu_count, None);
         assert_eq!(config.state_file, None);
         assert!(!config.keep_job_dirs);
+    }
+
+    #[test]
+    fn draining_is_opt_in() {
+        assert_eq!(
+            Config::from_env(&env(BASE)).unwrap().shutdown,
+            Shutdown::Interrupt
+        );
+        let settings = [BASE, &[("IKI_WORKER_DRAIN_ON_SIGTERM", "1")]].concat();
+        assert_eq!(
+            Config::from_env(&env(&settings)).unwrap().shutdown,
+            Shutdown::Drain
+        );
     }
 
     #[test]

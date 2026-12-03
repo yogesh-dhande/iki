@@ -10,7 +10,7 @@
 {{- fail "backendWorkers.activation.plugins needs the worker image's plugin inventory" }}
 {{- end }}
 {{- range .Values.backendWorkers.env }}
-{{- if has .name (list "IKI_PLUGINS_DIR" "IKI_WORKER_CPU" "IKI_WORKER_MEMORY" "IKI_WORKER_SCRATCH_DISK" "IKI_WORKER_GPUS" "IKI_WORKER_GPU_MEMORY" "IKI_WORKER_DRAIN_ON_SIGTERM") }}
+{{- if has .name (list "IKI_PLUGINS_DIR" "IKI_WORKER_ENVIRONMENT" "IKI_WORKER_IMAGE" "IKI_WORKER_CPU" "IKI_WORKER_MEMORY" "IKI_WORKER_SCRATCH_DISK" "IKI_WORKER_GPUS" "IKI_WORKER_GPU_MEMORY" "IKI_WORKER_DRAIN_ON_SIGTERM") }}
 {{- fail (printf "backendWorkers.activation uses the chart's worker capacity and inventory; remove %s from backendWorkers.env" .name) }}
 {{- end }}
 {{- end }}

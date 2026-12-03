@@ -10,7 +10,7 @@ use std::time::Duration;
 use iki_protocol::{PluginCode, RegisterIn, RegisteredOut, UpdateOut, WorkerIn, WorkerOut, paths};
 
 use crate::api::{self, Api, Error};
-use crate::config::Config;
+use crate::config::{Config, Shutdown};
 use crate::job::{self, Ended};
 use crate::say;
 use crate::{between, bundles, plugins, slurm, update};
@@ -386,20 +386,26 @@ fn warn_about(config: &Config, local: Option<&plugins::Have>) {
     }
 }
 
-/// Runs until SIGTERM or SIGINT, or after one job with `once`. Managed workers can drain
-/// on SIGTERM. An interrupt stops the command and reports it so it can be retried.
-pub fn start(config: &Config, once: bool) -> Result<(), String> {
-    between::guard_memory();
+/// A stopping worker takes no more leases. An interrupted worker also ends its command.
+fn watch_signals(shutdown: Shutdown) -> Result<(Arc<AtomicBool>, Arc<AtomicBool>), String> {
     let interrupted = Arc::new(AtomicBool::new(false));
     let stopping = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         signal_hook::flag::register(signal, Arc::clone(&stopping))
             .map_err(|error| format!("Couldn't watch for signals: {error}"))?;
-        if signal == signal_hook::consts::SIGINT || !config.drain_on_sigterm {
+        if signal == signal_hook::consts::SIGINT || shutdown == Shutdown::Interrupt {
             signal_hook::flag::register(signal, Arc::clone(&interrupted))
                 .map_err(|error| format!("Couldn't watch for signals: {error}"))?;
         }
     }
+    Ok((stopping, interrupted))
+}
+
+/// Runs until SIGTERM or SIGINT, or after one job with `once`. Managed workers can drain
+/// on SIGTERM. An interrupt stops the command and reports it so it can be retried.
+pub fn start(config: &Config, once: bool) -> Result<(), String> {
+    between::guard_memory();
+    let (stopping, interrupted) = watch_signals(config.shutdown)?;
     let local = config
         .plugins_dir
         .as_deref()

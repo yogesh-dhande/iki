@@ -9,7 +9,7 @@ from org_world import build_world
 from test_workers import ROOMY, queued, worker
 
 from iki_server.runs.demand import backend_demand
-from iki_server.runs.models import Job, Worker
+from iki_server.runs.models import Job, RunQuota, Worker
 
 pytestmark = pytest.mark.django_db
 
@@ -32,7 +32,15 @@ def test_only_jobs_this_backend_pool_can_lease_are_demand() -> None:
     assert backend_demand(ROOMY, plugins) == 0
     Job.objects.filter(pk=job.pk).update(queued_at=timezone.now(), tier="vm")
     assert backend_demand(ROOMY, plugins) == 0
-    Job.objects.filter(pk=job.pk).update(tier="backend")
+    Job.objects.filter(pk=job.pk).update(tier="backend", scan_wait_started_at=timezone.now())
+    assert backend_demand(ROOMY, plugins) == 0
+    Job.objects.filter(pk=job.pk).update(scan_wait_ended_at=timezone.now())
+    quota = RunQuota.objects.create(
+        project=job.project, tier="backend", max_running=0, created_by=world.users["compute_admin"]
+    )
+    assert backend_demand(ROOMY, plugins) == 0
+    quota.delete()
+    assert backend_demand(ROOMY, plugins) == 1
     assert worker(world).lease().status_code == 200
     assert backend_demand(ROOMY, plugins) == 0
 

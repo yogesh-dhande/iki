@@ -76,8 +76,9 @@ same deployment, and admit the path in `networkPolicy.egress.server`.
 Configure the edge to preserve the original Host and overwrite externally
 supplied forwarding headers with its trusted values. Set
 `forwardedAllowIps` for the real proxy chain, terminate TLS at the edge,
-and keep the interceptor private. Use the interceptor's own health endpoint
-for edge health checks so they leave an idle deployment asleep.
+and keep the interceptor private. Use the interceptor's `/readyz` on its admin port (9090 with the reference
+chart) for private edge probes so they leave an idle deployment asleep. Keep
+the scaler's Kubernetes access scoped to the namespaces it serves.
 
 The interceptor uses ready Service endpoints and preserves the request
 method, path, query string, headers and body. Set the edge timeout above the
@@ -133,7 +134,8 @@ The internal Service `iki-worker-demand` answers
 `GET /worker-demand/v1/backend` with `{"queued": N}`. The task runners
 read the same database, so each returns the total for this pool. The count
 excludes attempts for other worker classes and attempts waiting for their
-retry time, scans or checkpoints. Keep the Service private. Grant access
+retry time, scans or checkpoints. Running limits and enforced spending rules
+can also hold queued attempts. Keep the Service private. Grant access
 only to the autoscaler pods. A database error is HTTP 503 and an unknown
 signal. The metric requests do not wake web.
 

@@ -421,6 +421,28 @@ class _Claim(NamedTuple):
     packed: dict[uuid.UUID, dict[str, Any]]
 
 
+def dispatchable(candidates: QuerySet[Job], tier: str, *, lock: bool = False) -> QuerySet[Job]:
+    """Filter work held by quotas or enforced budgets. Claims check again with locks."""
+    stop = quotas.blocked(tier, lock=lock)
+    if stop.organization:
+        return candidates.none()
+    if stop.projects:
+        candidates = candidates.exclude(project__in=list(stop.projects))
+    if stop.teams:
+        candidates = candidates.exclude(project__team__in=list(stop.teams))
+    if tier not in costs.PRICED_TIERS:
+        # Runs that call priced outside APIs cost on any tier (ADR 0130).
+        spent = quotas.Blocked()
+        budgets.hold(spent, tier, outside=True)
+        if spent.organization:
+            candidates = candidates.exclude(outside=True)
+        if spent.projects:
+            candidates = candidates.exclude(outside=True, project__in=list(spent.projects))
+        if spent.teams:
+            candidates = candidates.exclude(outside=True, project__team__in=list(spent.teams))
+    return candidates
+
+
 def _claim(
     worker: Worker,
     candidates: QuerySet[Job],
@@ -449,23 +471,7 @@ def _claim(
         elif worker.tier == "container" and (theirs := slurm.taken()) is not None:
             # Nor does any other worker lease a cluster's jobs.
             candidates = candidates.exclude(theirs)
-        stop = quotas.blocked(worker.tier, lock=True)
-        if stop.organization:
-            return None
-        if stop.projects:
-            candidates = candidates.exclude(project__in=list(stop.projects))
-        if stop.teams:
-            candidates = candidates.exclude(project__team__in=list(stop.teams))
-        if worker.tier not in costs.PRICED_TIERS:
-            # Runs that call priced outside APIs cost on any tier (ADR 0130).
-            spent = quotas.Blocked()
-            budgets.hold(spent, worker.tier, outside=True)
-            if spent.organization:
-                candidates = candidates.exclude(outside=True)
-            if spent.projects:
-                candidates = candidates.exclude(outside=True, project__in=list(spent.projects))
-            if spent.teams:
-                candidates = candidates.exclude(outside=True, project__team__in=list(spent.teams))
+        candidates = dispatchable(candidates, worker.tier, lock=True)
         shortlist = _shortlist(candidates, worker.tier, scope, labels)
         if shortlist is None:
             return None
