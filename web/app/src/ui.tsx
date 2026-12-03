@@ -640,6 +640,43 @@ function Notices({
       observer.disconnect();
     };
   }, [visit]);
+  // Never over what has focus (WCAG 2.4.11): what's scrolled into view, by Tab or by the
+  // page, stops above them, and what has focus when they come is moved up from under them.
+  useEffect(() => {
+    const node = list.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const clear = (target: EventTarget | null) => {
+      if (!(target instanceof Element) || node.contains(target) || !node.offsetHeight) return;
+      const over = node.getBoundingClientRect();
+      const under = target.getBoundingClientRect();
+      if (
+        under.bottom > over.top &&
+        under.top < over.bottom &&
+        under.right > over.left &&
+        under.left < over.right
+      ) {
+        target.scrollIntoView({ block: "nearest" });
+      }
+    };
+    const observer = new ResizeObserver(() => {
+      const height = node.offsetHeight;
+      if (height)
+        root.style.setProperty("scroll-padding-bottom", `calc(${String(height)}px + 1rem)`);
+      else root.style.removeProperty("scroll-padding-bottom");
+      clear(document.activeElement);
+    });
+    const focused = (event: FocusEvent) => {
+      clear(event.target);
+    };
+    observer.observe(node);
+    document.addEventListener("focusin", focused);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("focusin", focused);
+      root.style.removeProperty("scroll-padding-bottom");
+    };
+  }, []);
   const height = room.visit === visit ? room.height : 0;
   return (
     <div className="notices" style={height ? { minHeight: `${String(height)}px` } : undefined}>
