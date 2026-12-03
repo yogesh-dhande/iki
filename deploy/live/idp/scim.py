@@ -10,7 +10,7 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Protocol
 
 import requests
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import sync_playwright
 
 from .browser import (
     Provider,
@@ -23,7 +23,7 @@ from .browser import (
     setup_link,
     wizard,
 )
-from .capture import store
+from .capture import BrowserCapture, store
 from .config import DEV_URL, LiveIdpError
 from .okta import PUSH_GROUP
 from .tunnel import quick_tunnel
@@ -113,7 +113,7 @@ def check_group_membership(observed: Observation, fixture: ScimFixture, user_id:
 def check_lifecycle(
     public: str,
     token: str,
-    browser: Browser,
+    browser: BrowserCapture,
     provider: ScimProvider,
     *,
     connection_seen: Callable[[], bool],
@@ -238,20 +238,23 @@ def check_dev_scim(provider_name: str, provider: ScimProvider) -> None:
             browser_step("running the dev SCIM session and provisioning checks"),
         ):
             browser = playwright.chromium.launch()
-            admin = browser.new_page()
+            capture = BrowserCapture(browser, DEV_URL, events)
+            admin = capture.new_page()
             wizard(admin, provider, "saml", DEV_URL, setup_link(dev_command, DEV_URL))
             identity, _ = api(admin, DEV_URL, "GET", "/me")
             with dev_scim_token(identity["id"]) as token, quick_tunnel(token, events) as public:
                 check_lifecycle(
                     public,
                     token,
-                    browser,
+                    capture,
                     provider,
                     connection_seen=lambda: any(
-                        200 <= item["data"]["status"] < 300 for item in events
+                        item["kind"] == "scim" and 200 <= item["data"]["status"] < 300
+                        for item in events
                     ),
                 )
             browser.close()
             sys.stdout.write("Temporary SCIM connection, provisioning and session checks passed.\n")
     finally:
-        store(provider_name, "scim", events)
+        if any(event["kind"] == "scim" for event in events):
+            store(provider_name, "scim", events)

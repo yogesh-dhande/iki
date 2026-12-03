@@ -93,7 +93,8 @@ The command opens the tunnel for this run, allows only the SCIM routes with
 this run’s bearer token, and keeps Playwright sign-in on localhost.
 It checks the tunnel relay rejects anonymous SCIM reads and excludes the
 login page. The run creates a fresh fixture user so the check proves the first
-SAML sign-in links the already provisioned user. It observes profile and
+SAML sign-in links the already provisioned user and records the SAML shape
+alongside the SCIM requests. It observes profile and
 group changes, deactivation of an open session, and reactivation of the
 same account. On exit it stops its own tunnel process, revokes the Iki
 token, and removes the provider’s temporary provisioning connection.

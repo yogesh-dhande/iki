@@ -2,6 +2,7 @@
 
 import json
 import sys
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
@@ -89,10 +90,12 @@ def server_capture(kubectl: Callable[..., str]) -> Iterator[list[dict[str, Any]]
 class BrowserCapture:
     """Capture SAML directly when the local dev image predates the pod hooks."""
 
-    def __init__(self, browser: Browser, base: str) -> None:
+    def __init__(
+        self, browser: Browser, base: str, events: list[dict[str, Any]] | None = None
+    ) -> None:
         self.browser = browser
         self.base = base
-        self.events: list[dict[str, Any]] = []
+        self.events = events if events is not None else []
 
     def _request(self, request: Request) -> None:
         if request.method != "POST" or request.url != self.base + "/accounts/saml/sso/acs/":
@@ -101,7 +104,7 @@ class BrowserCapture:
         encoded = payload.get("SAMLResponse", [""])[0]
         shape = live_capture.saml_shape(encoded)
         if shape:
-            self.events.append({"at": len(self.events), "kind": "saml", "data": shape})
+            self.events.append({"at": time.time_ns(), "kind": "saml", "data": shape})
 
     def new_page(self) -> Page:
         page = self.browser.new_page()
@@ -135,7 +138,7 @@ else:
                 if key in shape
             }
             if safe:
-                self.events.append({"at": len(self.events), "kind": "oidc", "data": safe})
+                self.events.append({"at": time.time_ns(), "kind": "oidc", "data": safe})
 
 
 def _check_group_overage(provider: str, events: list[dict[str, Any]]) -> None:
