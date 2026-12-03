@@ -117,6 +117,7 @@ from iki_server.entities.values import (
 )
 from iki_server.notifications import declared
 from iki_server.org import lab_roles, permissions
+from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.runs.models import (
     EntityMaking,
@@ -2354,14 +2355,25 @@ def get_type_flow(
     reviewed type's review field is drawn once for each flow its records can follow
     (ADR 0306): with `project`, as that project binds its parts, and marking its choice;
     with `procedure` and `flow`, such as a record's pin, that one too."""
-    from iki_server.reviews import drawn, pins
-    from iki_server.reviews.models import Flow
-
     me = caller(request)
     found = registry.types().get(name)
     if found is None:
         raise Problem(404, f"There’s no entity type {name}.")
     readable = project(me, project_id, Action.PROJECT_READ) if project_id else None
+    return type_flow(name, found.label or found.name, readable, procedure, flow)
+
+
+def type_flow(
+    name: str,
+    label: str,
+    readable: Project | None,
+    procedure: str | None = None,
+    flow: str | None = None,
+) -> dict[str, Any]:
+    """`GET /entity-types/{name}/flow`'s answer, for a project the caller can read."""
+    from iki_server.reviews import drawn, pins
+    from iki_server.reviews.models import Flow
+
     pin = None
     if procedure is not None or flow is not None:
         if not Flow.objects.filter(procedure_id=procedure, name=flow).exists():
@@ -2375,7 +2387,7 @@ def get_type_flow(
     ]
     return {
         "type": name,
-        "label": found.label or found.name,
+        "label": label,
         "fields": fields,
         "review": None
         if review is None

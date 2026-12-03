@@ -5,7 +5,7 @@
       "release": "0.1",
       "migration": "0001_iki_0_1",
       "after": {
-        "iki__core": "0016_notebookentry_body_file_records_and_more",
+        "iki__core": "0017_notebook_prose_mentions",
         "iki_accounts": "0006_signing_assurance",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",

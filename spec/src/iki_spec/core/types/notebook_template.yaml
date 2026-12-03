@@ -3,7 +3,7 @@ kind: EntityType
 name: NotebookTemplate
 label: Notebook entry template
 label_plural: Notebook entry templates
-schema_version: 4
+schema_version: 5
 description: A controlled blank notebook form with its own review and edition history.
 hrid: { prefix: NBT }
 review:

@@ -481,3 +481,34 @@ def test_choosing_a_file_for_an_entity_form_with_the_picker(
     made = Entity.objects.get(type=STRUCTURE)
     assert entities.current_values_of([made])[made.pk]["structure"] == second.pk
     assert files["pdb"].pk != second.pk
+
+
+def test_a_file_uploaded_to_a_form_and_removed_before_saving_is_shown_as_unused(
+    open_as: Any, world: World, tasks: Any
+) -> None:
+    a_plate(world)
+    page = open_as("admin", f"/projects/kinase-atlas/entities/new/?type={STRUCTURE}")
+    page.get_by_role("heading", level=2, name="New protein structure").wait_for()
+    structure = page.get_by_role("group", name="Structure")
+    structure.get_by_label("Upload a file").set_input_files(
+        {
+            "name": "4hjo-draft.pdb",
+            "mimeType": "chemical/x-pdb",
+            "buffer": b"HEADER    KINASE\nATOM      1  N   MET A   1\nEND\n",
+        }
+    )
+    remove = structure.get_by_role("button", name="Remove 4hjo-draft.pdb")
+    with page.expect_response(re.compile(r"/draft-discard$")) as discarded:
+        remove.click()
+    assert discarded.value.status == 204
+    expect(remove).to_have_count(0)
+    # Taken out before the record was saved: Files says nothing uses it, and it ages out.
+    page.goto("/projects/kinase-atlas/files/")
+    row = page.get_by_role("table", name="Files in Kinase Atlas").get_by_role(
+        "row", name=re.compile(r"^4hjo-draft\.pdb")
+    )
+    expect(row).to_contain_text("Unused")
+    stored = File.objects.get(name="4hjo-draft.pdb")
+    assert stored.upload.draft
+    assert stored.upload.discarded_at is not None
+    assert_clean(page)

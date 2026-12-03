@@ -5,6 +5,7 @@ choice, the deployment's default, the plugin's suggestion and a record's own pin
 from typing import Any
 
 import pytest
+import test_runs as runs
 from org_world import World
 from test_api_entities import api_as
 from test_review_pins import CASE, CORE, FINDING, LAB, PURITY, chosen, made
@@ -84,6 +85,25 @@ def test_a_records_pin_is_drawn_after_its_project_chooses_another(world: World) 
         f"/entity-types/{PURITY}/flow", procedure=CORE, flow="no_such_flow"
     )
     assert answer.status_code == 404
+
+
+def test_a_records_page_reads_the_flow_it_is_pinned_to(world: World) -> None:
+    """Its states are drawn with the page, so nothing on it moves as they arrive."""
+    chosen(world, "regulated_qc")
+    record = made(world)
+    chosen(world, "research")
+    page = api_as(world, "viewer").get(f"/entities/{record['hrid']}/page")
+    assert page.status_code == 200, page.content
+    assert page.json()["review_flow"] == drawn(
+        world,
+        project=str(world.project.pk),
+        procedure=record["values"]["review_procedure"],
+        flow=record["values"]["review_flow"],
+    )
+    protein = runs.protein(api_as(world, "editor"), world.project)
+    plain = api_as(world, "viewer").get(f"/entities/{protein['hrid']}/page")
+    assert plain.status_code == 200, plain.content
+    assert plain.json()["review_flow"] is None
 
 
 def test_a_follower_is_drawn_as_the_record_it_follows(world: World) -> None:

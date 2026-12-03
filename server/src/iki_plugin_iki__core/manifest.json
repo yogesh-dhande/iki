@@ -2760,7 +2760,7 @@
       "iki/core.NotebookEntry": {
         "plugin": "iki/core",
         "name": "NotebookEntry",
-        "schema_version": 5,
+        "schema_version": 6,
         "label": "Notebook entry",
         "label_plural": "Notebook entries",
         "description": "A project's notebook entry, with its checkpointed document and review.",
@@ -3061,7 +3061,7 @@
                   "name": "prose",
                   "type": "json",
                   "label": "Prose",
-                  "description": "Plain text spans with allowlisted formatting marks. Render the text literally.",
+                  "description": "Plain text spans with allowlisted formatting marks. Render the text literally. A span with a mention names a record, worker run or file by ID; its text is \"@\" and it has no marks, and readers show the target as each can open it.",
                   "required": false,
                   "immutable": false,
                   "computed": false,
@@ -3123,6 +3123,10 @@
                               "superscript"
                             ]
                           }
+                        },
+                        "mention": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                         }
                       }
                     }
@@ -6213,7 +6217,7 @@
           "inherited": false
         },
         "includes": {
-          "iki/core.NotebookDocument": 4
+          "iki/core.NotebookDocument": 5
         }
       },
       "iki/core.NotebookProtocol": {
@@ -6373,7 +6377,7 @@
       "iki/core.NotebookProtocolVersion": {
         "plugin": "iki/core",
         "name": "NotebookProtocolVersion",
-        "schema_version": 3,
+        "schema_version": 4,
         "label": "Notebook protocol version",
         "label_plural": "Notebook protocol versions",
         "description": "One version of a notebook method, signed before publication.",
@@ -6674,7 +6678,7 @@
                   "name": "prose",
                   "type": "json",
                   "label": "Prose",
-                  "description": "Plain text spans with allowlisted formatting marks. Render the text literally.",
+                  "description": "Plain text spans with allowlisted formatting marks. Render the text literally. A span with a mention names a record, worker run or file by ID; its text is \"@\" and it has no marks, and readers show the target as each can open it.",
                   "required": false,
                   "immutable": false,
                   "computed": false,
@@ -6736,6 +6740,10 @@
                               "superscript"
                             ]
                           }
+                        },
+                        "mention": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                         }
                       }
                     }
@@ -8540,13 +8548,13 @@
           "inherited": false
         },
         "includes": {
-          "iki/core.NotebookDocument": 4
+          "iki/core.NotebookDocument": 5
         }
       },
       "iki/core.NotebookTemplate": {
         "plugin": "iki/core",
         "name": "NotebookTemplate",
-        "schema_version": 4,
+        "schema_version": 5,
         "label": "Notebook entry template",
         "label_plural": "Notebook entry templates",
         "description": "A controlled blank notebook form with its own review and edition history.",
@@ -8847,7 +8855,7 @@
                   "name": "prose",
                   "type": "json",
                   "label": "Prose",
-                  "description": "Plain text spans with allowlisted formatting marks. Render the text literally.",
+                  "description": "Plain text spans with allowlisted formatting marks. Render the text literally. A span with a mention names a record, worker run or file by ID; its text is \"@\" and it has no marks, and readers show the target as each can open it.",
                   "required": false,
                   "immutable": false,
                   "computed": false,
@@ -8909,6 +8917,10 @@
                               "superscript"
                             ]
                           }
+                        },
+                        "mention": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                         }
                       }
                     }
@@ -10793,7 +10805,7 @@
           "inherited": false
         },
         "includes": {
-          "iki/core.NotebookDocument": 4,
+          "iki/core.NotebookDocument": 5,
           "iki/core.NotebookLibrarySharing": 1
         }
       },
@@ -14177,7 +14189,7 @@
       "iki/core.NotebookDocument": {
         "plugin": "iki/core",
         "name": "NotebookDocument",
-        "schema_version": 4,
+        "schema_version": 5,
         "label": "Notebook document",
         "description": "The ordered blocks in a notebook entry or protocol method.",
         "fields": {
@@ -14472,7 +14484,7 @@
                   "name": "prose",
                   "type": "json",
                   "label": "Prose",
-                  "description": "Plain text spans with allowlisted formatting marks. Render the text literally.",
+                  "description": "Plain text spans with allowlisted formatting marks. Render the text literally. A span with a mention names a record, worker run or file by ID; its text is \"@\" and it has no marks, and readers show the target as each can open it.",
                   "required": false,
                   "immutable": false,
                   "computed": false,
@@ -14534,6 +14546,10 @@
                               "superscript"
                             ]
                           }
+                        },
+                        "mention": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                         }
                       }
                     }
@@ -15834,7 +15850,7 @@
         },
         "rules": {},
         "includes": {
-          "iki/core.NotebookDocument": 4
+          "iki/core.NotebookDocument": 5
         },
         "file": "groups/notebook_document.yaml"
       },
@@ -18923,7 +18939,7 @@
                 "name": "prose",
                 "type": "json",
                 "label": "Prose",
-                "description": "Plain text spans with allowlisted formatting marks. Render the text literally.",
+                "description": "Plain text spans with allowlisted formatting marks. Render the text literally. A span with a mention names a record, worker run or file by ID; its text is \"@\" and it has no marks, and readers show the target as each can open it.",
                 "required": false,
                 "immutable": false,
                 "computed": false,
@@ -18985,6 +19001,10 @@
                             "superscript"
                           ]
                         }
+                      },
+                      "mention": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                       }
                     }
                   }
@@ -22043,7 +22063,7 @@
         "received": "material_draws"
       },
       "includes": {
-        "iki/core.NotebookDocument": 4
+        "iki/core.NotebookDocument": 5
       },
       "sources": {
         "fields.body": "iki/core.NotebookEntry",
@@ -22507,7 +22527,7 @@
                 "name": "prose",
                 "type": "json",
                 "label": "Prose",
-                "description": "Plain text spans with allowlisted formatting marks. Render the text literally.",
+                "description": "Plain text spans with allowlisted formatting marks. Render the text literally. A span with a mention names a record, worker run or file by ID; its text is \"@\" and it has no marks, and readers show the target as each can open it.",
                 "required": false,
                 "immutable": false,
                 "computed": false,
@@ -22569,6 +22589,10 @@
                             "superscript"
                           ]
                         }
+                      },
+                      "mention": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                       }
                     }
                   }
@@ -24339,7 +24363,7 @@
         }
       },
       "includes": {
-        "iki/core.NotebookDocument": 4
+        "iki/core.NotebookDocument": 5
       },
       "sources": {
         "fields.body": "iki/core.NotebookProtocolVersion",
@@ -24652,7 +24676,7 @@
                 "name": "prose",
                 "type": "json",
                 "label": "Prose",
-                "description": "Plain text spans with allowlisted formatting marks. Render the text literally.",
+                "description": "Plain text spans with allowlisted formatting marks. Render the text literally. A span with a mention names a record, worker run or file by ID; its text is \"@\" and it has no marks, and readers show the target as each can open it.",
                 "required": false,
                 "immutable": false,
                 "computed": false,
@@ -24714,6 +24738,10 @@
                             "superscript"
                           ]
                         }
+                      },
+                      "mention": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                       }
                     }
                   }
@@ -26563,7 +26591,7 @@
       },
       "display_title": "{{ title }}",
       "includes": {
-        "iki/core.NotebookDocument": 4,
+        "iki/core.NotebookDocument": 5,
         "iki/core.NotebookLibrarySharing": 1
       },
       "sources": {
