@@ -268,3 +268,15 @@ The dev cluster is deliberately close to production:
 
 Keycloak runs with a writable root filesystem, because its dev mode
 builds itself on start.
+
+### Preflight two published builds
+
+Use the disposable kind check with two development images pinned to their
+published digests. The candidate must include the deployment preflight
+command. The script starts the source, checks the hop twice with a read-only
+database role, and compares the reports and source database before cleaning up
+the cell.
+
+```sh
+deploy/dev/upgrade-preflight-test.sh "$SOURCE_IMAGE" "$CANDIDATE_IMAGE"
+```

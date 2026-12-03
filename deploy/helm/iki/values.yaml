@@ -428,6 +428,8 @@ migrate:
   enabled: true
   # Candidate manifest digests whose blocking findings a reviewer acknowledged (ADR 0181).
   acknowledgePreflight: []
+  # A pre-created Secret whose report.json is the approved deployment preflight for this hop.
+  preflightSecret: ""
   recovery:
     # A pre-created Secret whose evidence.json came from verify_recovery_point.
     evidenceSecret: ""

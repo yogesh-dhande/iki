@@ -18,6 +18,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from iki_server import __version__
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.core import restore
@@ -71,12 +72,13 @@ def deploy_lock() -> Iterator[None]:
             cursor.execute("SELECT pg_advisory_unlock(%s)", [DEPLOY_LOCK])
 
 
-def _migration_revision() -> str:
-    applied = sorted(MigrationRecorder(connection).applied_migrations())
-    return hashlib.sha256(json.dumps(applied).encode()).hexdigest()
+def migration_revision(applied: set[tuple[str, str]] | None = None) -> str:
+    if applied is None:
+        applied = set(MigrationRecorder(connection).applied_migrations())
+    return hashlib.sha256(json.dumps(sorted(applied)).encode()).hexdigest()
 
 
-def _database() -> list[str]:
+def database_identity() -> list[str]:
     # A restored clone has a different database name or endpoint. Record server addresses as
     # well so an operator cannot accidentally check the source through a different DNS name.
     with connection.cursor() as cursor:
@@ -94,11 +96,14 @@ def image_digest(image: str) -> str:
 
 def _build(image: str) -> dict[str, Any]:
     lock = registry.installed()
-    return {
+    build = {
         "image_digest": image_digest(image),
         "plugin_lockfile": lock["lock"] if lock else None,
         "plugin_lockfile_sha256": lock["lockfile_sha256"] if lock else None,
     }
+    if settings.IKI_BUILD_REVISION:
+        build.update(version=__version__, build_revision=settings.IKI_BUILD_REVISION)
+    return build
 
 
 def _key_versions() -> dict[str, Any]:
@@ -142,8 +147,8 @@ def prepare(image: str, operator: str) -> AuditEvent:
             data={
                 "operator": operator,
                 "source": build,
-                "database": _database(),
-                "migration_revision": _migration_revision(),
+                "database": database_identity(),
+                "migration_revision": migration_revision(),
                 "key_versions": keys,
             },
         )
@@ -172,7 +177,7 @@ def verify(
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         found = _marker(marker)
-        endpoint, address, name = _database()
+        endpoint, address, name = database_identity()
         source_endpoint, source_address, source_name = found.data["database"]
         if name == source_name and (endpoint == source_endpoint or address == source_address):
             raise RecoveryError("Connect to the isolated restored copy to verify the point.")
@@ -180,7 +185,7 @@ def verify(
             raise RecoveryError("The restore time must be after the marker and at or before now.")
         if _build(image) != found.data["source"]:
             raise RecoveryError("Use the source deployment's image when checking the copy.")
-        if _migration_revision() != found.data["migration_revision"]:
+        if migration_revision() != found.data["migration_revision"]:
             raise RecoveryError("The restored copy is at a different migration revision.")
         if _key_versions() != found.data["key_versions"]:
             raise RecoveryError("Use the source deployment's key versions when checking the copy.")
@@ -242,7 +247,7 @@ def read_evidence(filename: str) -> Evidence:
 def _check_evidence(evidence: Evidence) -> AuditEvent:
     found = _marker(evidence.marker)
     source_endpoint, _, source_name = found.data["database"]
-    endpoint, _, name = _database()
+    endpoint, _, name = database_identity()
     if (endpoint, name) != (source_endpoint, source_name):
         raise RecoveryError("The recovery evidence belongs to a different database.")
     primary = found.data["key_versions"]["encryption"][0]
@@ -265,7 +270,7 @@ def _check_evidence(evidence: Evidence) -> AuditEvent:
         raise RecoveryError("The evidence's restore or verification time is invalid.")
     if now - evidence.restorable_at > MAX_AGE:
         raise RecoveryError("The verified recovery point is over 24 hours old.")
-    if _migration_revision() != found.data["migration_revision"]:
+    if migration_revision() != found.data["migration_revision"]:
         raise RecoveryError("The deployment's migration revision changed after the recovery point.")
     if AuditEvent.objects.filter(
         action__in=(STARTED, BYPASSED), occurred_at__gte=found.occurred_at
@@ -342,6 +347,7 @@ def finish(start: AuditEvent | None, image: str) -> None:
                 FINISHED,
                 data={
                     "started": str(start.pk) if start else None,
+                    "migration_revision": migration_revision(),
                     "candidate": start.data["candidate"] if start else _build(image),
                 },
             )
