@@ -804,8 +804,8 @@ export function noErrors(): WorkingErrors {
   return { block: [], columns: [], cells: new Map(), values: new Map() };
 }
 
-/** Where a problem's pointer says it is: `#/values/blocks/3/working_table/rows/<id>/total`
- * from the preview, `#/values/body/3/…` from a checkpoint. */
+/** Where a problem's pointer says it is: `#/blocks/3/working_table/rows/<id>/total` from
+ * the preview, `#/values/body/3/…` from a checkpoint. */
 export function errorsByBlock(
   errors: readonly { pointer?: string | null; detail: string }[],
   keyAt: (index: number) => string | undefined,
@@ -829,16 +829,6 @@ export function errorsByBlock(
     } else {
       found.block.push(error.detail);
     }
-  }
-  return out;
-}
-
-/** The rows the preview couldn't calculate, by block key, to send it again without them. */
-export function failedRows(errors: ReadonlyMap<string, WorkingErrors>): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
-  for (const [key, found] of errors) {
-    const rows = new Set([...found.cells.keys()].map((k) => k.split(":")[0] ?? ""));
-    out.set(key, rows);
   }
   return out;
 }

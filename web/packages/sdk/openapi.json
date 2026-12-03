@@ -21028,6 +21028,64 @@
         "title": "NotebookWorkingPreview",
         "type": "object"
       },
+      "NotebookWorkingPreviewOut": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
+                }
+              ]
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "problems": {
+            "description": "What couldn't be calculated, and why. Every other row is calculated.",
+            "items": {
+              "$ref": "#/components/schemas/NotebookWorkingProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocks",
+          "problems"
+        ],
+        "title": "NotebookWorkingPreviewOut",
+        "type": "object"
+      },
+      "NotebookWorkingProblem": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "pointer": {
+            "description": "A JSON pointer into the request: a block, a table's columns, a row's cell such as #/blocks/1/working_table/rows/{row_id}/total, or a named value.",
+            "title": "Pointer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pointer",
+          "detail"
+        ],
+        "title": "NotebookWorkingProblem",
+        "type": "object"
+      },
       "NotificationActor": {
         "properties": {
           "id": {
@@ -78720,7 +78778,7 @@
     },
     "/api/v1/notebook-entries/{ref}/working-tables/preview": {
       "post": {
-        "description": "Send working tables and named values together. Copy the calculated cells into\nthe draft. A signing checkpoint verifies them again against its own revision pins.",
+        "description": "Send working tables and named values together. Every row that can be is calculated;\n`problems` says where the rest can't be and why, such as a row still to be filled in.\nCopy the calculated cells into the draft. A signing checkpoint verifies them again\nagainst its own revision pins, and refuses values that differ.",
         "operationId": "iki_server_api_notebooks_preview_notebook_working_tables",
         "parameters": [
           {
@@ -78748,7 +78806,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotebookWorkingPreview"
+                  "$ref": "#/components/schemas/NotebookWorkingPreviewOut"
                 }
               }
             },

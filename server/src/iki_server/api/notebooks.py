@@ -36,7 +36,7 @@ from iki_server.entities import (
     services,
 )
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
-from iki_server.entities.values import Invalid, ids_in, problems_of, shape, to_json
+from iki_server.entities.values import Invalid, RowProblems, ids_in, problems_of, shape, to_json
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins
@@ -237,6 +237,21 @@ WorkingBlock = Annotated[WorkingTableBlock | WorkingValuesBlock, Field(discrimin
 
 class NotebookWorkingPreview(_Closed):
     blocks: list[WorkingBlock] = Field(max_length=200)
+
+
+class NotebookWorkingProblem(Schema):
+    pointer: str = Field(
+        description="A JSON pointer into the request: a block, a table's columns, a row's "
+        "cell such as #/blocks/1/working_table/rows/{row_id}/total, or a named value."
+    )
+    detail: str
+
+
+class NotebookWorkingPreviewOut(Schema):
+    blocks: list[WorkingBlock]
+    problems: list[NotebookWorkingProblem] = Field(
+        description="What couldn't be calculated, and why. Every other row is calculated."
+    )
 
 
 class MentionBlock(_Block):
@@ -827,14 +842,16 @@ def list_working_units(request: HttpRequest, response: HttpResponse) -> list[dic
 
 @router.post(
     "/notebook-entries/{ref}/working-tables/preview",
-    response=NotebookWorkingPreview,
+    response=NotebookWorkingPreviewOut,
     summary="Calculate working table values without saving",
 )
 def preview_notebook_working_tables(
     request: HttpRequest, ref: str, payload: NotebookWorkingPreview
 ) -> dict[str, Any]:
-    """Send working tables and named values together. Copy the calculated cells into
-    the draft. A signing checkpoint verifies them again against its own revision pins."""
+    """Send working tables and named values together. Every row that can be is calculated;
+    `problems` says where the rest can't be and why, such as a row still to be filled in.
+    Copy the calculated cells into the draft. A signing checkpoint verifies them again
+    against its own revision pins, and refuses values that differ."""
     user = caller(request)
     entry = _entry(request, ref, draft=True)
     owner = services.owner_of(entry)
@@ -842,10 +859,20 @@ def preview_notebook_working_tables(
     blocks = [block.model_dump(mode="json", exclude_none=False) for block in payload.blocks]
     try:
         notebooks.validate_body(blocks)
-        notebook_working.prepare(user, owner, entry.type, blocks, preview=True)
     except ValueError as error:
         raise _invalid(Invalid(problems_of("blocks", error))) from None
-    return {"blocks": blocks}
+    problems: list[dict[str, str]] = []
+    try:
+        notebook_working.prepare(user, owner, entry.type, blocks, preview=True)
+    except RowProblems as error:
+        # What a table holds while it's written: answered, not refused, so the rows that
+        # can be are calculated.
+        problems = [
+            {"pointer": f"#/blocks/{where}", "detail": detail}
+            for where, details in error.errors.items()
+            for detail in details
+        ]
+    return {"blocks": blocks, "problems": problems}
 
 
 @router.post(

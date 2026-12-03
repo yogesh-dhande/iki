@@ -3669,8 +3669,10 @@ export interface paths {
         put?: never;
         /**
          * Calculate working table values without saving
-         * @description Send working tables and named values together. Copy the calculated cells into
-         *     the draft. A signing checkpoint verifies them again against its own revision pins.
+         * @description Send working tables and named values together. Every row that can be is calculated;
+         *     `problems` says where the rest can't be and why, such as a row still to be filled in.
+         *     Copy the calculated cells into the draft. A signing checkpoint verifies them again
+         *     against its own revision pins, and refuses values that differ.
          */
         post: operations["iki_server_api_notebooks_preview_notebook_working_tables"];
         delete?: never;
@@ -17206,6 +17208,26 @@ export interface components {
         NotebookWorkingPreview: {
             /** Blocks */
             blocks: (components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+        };
+        /** NotebookWorkingPreviewOut */
+        NotebookWorkingPreviewOut: {
+            /** Blocks */
+            blocks: (components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            /**
+             * Problems
+             * @description What couldn't be calculated, and why. Every other row is calculated.
+             */
+            problems: components["schemas"]["NotebookWorkingProblem"][];
+        };
+        /** NotebookWorkingProblem */
+        NotebookWorkingProblem: {
+            /** Detail */
+            detail: string;
+            /**
+             * Pointer
+             * @description A JSON pointer into the request: a block, a table's columns, a row's cell such as #/blocks/1/working_table/rows/{row_id}/total, or a named value.
+             */
+            pointer: string;
         };
         /** NotificationActor */
         NotificationActor: {
@@ -45079,7 +45101,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotebookWorkingPreview"];
+                    "application/json": components["schemas"]["NotebookWorkingPreviewOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

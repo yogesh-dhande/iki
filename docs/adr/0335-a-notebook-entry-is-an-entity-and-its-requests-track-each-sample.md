@@ -386,9 +386,10 @@ named values, a record column's numeric fields and the allowed functions as they
 typed, and describes the formula's errors in place.
 
 The editor sends a table to the preview after typing pauses, never on each keystroke,
-and only when what it would send has changed. If the preview refuses some rows, the
-editor sends the rest again so those rows are still calculated, and the refused rows
-wait with their reasons. Opening an entry calculates nothing, so a signed table's
+and only when what it would send has changed. The preview calculates every cell it can
+and answers with `problems` for the rest, each with a pointer into the request, as the
+result table check does. A malformed request is still refused. A row still being filled
+in waits with its reason, and the rest of the table is calculated. Opening an entry calculates nothing, so a signed table's
 values are never changed by being read. When a signing checkpoint refuses different
 values, the editor marks the cells, keeps saving the draft, and offers Recalculate to
 take Iki's values. After a signing checkpoint, the record revisions it pinned are

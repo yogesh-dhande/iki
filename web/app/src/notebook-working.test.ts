@@ -390,14 +390,14 @@ describe("between the editor and Iki", () => {
     const found = errorsByBlock(
       [
         {
-          pointer: `#/values/blocks/1/working_table/rows/${ROW_A}/stock_volume`,
+          pointer: `#/blocks/1/working_table/rows/${ROW_A}/stock_volume`,
           detail: "Enter a number.",
         },
         {
-          pointer: "#/values/blocks/1/working_table/columns",
+          pointer: "#/blocks/1/working_table/columns",
           detail: "Each column needs a label.",
         },
-        { pointer: "#/values/blocks/0/working_values/volume", detail: "Unknown unit." },
+        { pointer: "#/blocks/0/working_values/volume", detail: "Unknown unit." },
         {
           pointer: `#/values/body/1/working_table/rows/${ROW_B}/stock_volume`,
           detail: "The calculated value is 12. Refresh the table before signing.",

@@ -119,14 +119,14 @@ function saving() {
 }
 
 /** Iki's preview, for this test's formulas: `per_rxn * reactions`, `amount * 2`. A row
- * without what its formula needs is refused, as Iki refuses it. */
+ * without what its formula needs isn't calculated, and its problem says so, as Iki's do. */
 function calculating(call: Sent) {
   const blocks = (call.body as Schemas["NotebookWorkingPreview"]).blocks;
   let reactions = 0;
   for (const block of blocks) {
     if (block.kind === "working_values") reactions = block.working_values["reactions"]?.value ?? 0;
   }
-  const errors: { pointer: string; detail: string }[] = [];
+  const problems: { pointer: string; detail: string }[] = [];
   const out = blocks.map((block, i) => {
     if (block.kind !== "working_table") return block;
     return {
@@ -140,8 +140,8 @@ function calculating(call: Sent) {
             const [input, by] = column.formula.split(" * ");
             const value = cells[input ?? ""];
             if (typeof value !== "number") {
-              errors.push({
-                pointer: `#/values/blocks/${String(i)}/working_table/rows/${row.id}/${column.name}`,
+              problems.push({
+                pointer: `#/blocks/${String(i)}/working_table/rows/${row.id}/${column.name}`,
                 detail: "Enter a number.",
               });
               continue;
@@ -161,8 +161,7 @@ function calculating(call: Sent) {
       },
     };
   });
-  if (errors.length) return problem(422, "validation_failed", "Some values are invalid.", errors);
-  return { blocks: out };
+  return { blocks: out, problems };
 }
 
 function notebookEntry(): Schemas["EntityOut"] {
@@ -336,13 +335,38 @@ describe("a working table", () => {
     await waitFor(() => {
       expect(cell(table, 2, "Total")).toHaveAccessibleDescription("Waiting for this row’s values.");
     });
-    // The row that can be still was: asked again without the one that couldn't.
-    expect(calls("POST", PREVIEW)).toHaveLength(2);
+    // The row that can be still was, in the same answer.
+    expect(calls("POST", PREVIEW)).toHaveLength(1);
     expect(cell(table, 1, "Total")).toHaveTextContent("24 μL");
     await waitFor(() => {
       expect(savedTable()?.rows[1]?.cells).toEqual({});
     });
     expect(screen.getByText("1 row needs values to calculate")).toHaveAttribute("role", "status");
+  });
+
+  it("waits for a row's record as it waits for its numbers, rather than calling it wrong", async () => {
+    onEntry();
+    answer(`POST ${PREVIEW}`, (call: Sent) => {
+      const answered = calculating(call);
+      return {
+        ...answered,
+        problems: [
+          {
+            pointer: `#/blocks/1/working_table/rows/${ROW_2}/total`,
+            detail: "reagent needs a record in this row.",
+          },
+        ],
+      };
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await grid();
+    await user.click(cell(table, 1, "Per reaction"));
+    await user.keyboard("3{Enter}");
+    await waitFor(() => {
+      expect(cell(table, 2, "Total")).toHaveAccessibleDescription("Waiting for this row’s values.");
+    });
+    expect(cell(table, 2, "Total")).not.toHaveAttribute("aria-invalid");
+    expect(cell(table, 1, "Total")).toHaveTextContent("36 μL");
   });
 
   it("offers what a formula can name as it's typed, and says what's wrong with it", async () => {
@@ -396,6 +420,23 @@ describe("a working table", () => {
         unit: "mg/mL",
       });
     });
+  });
+
+  it("takes a suggestion with Tab in the column dialog, without leaving the formula", async () => {
+    onEntry();
+    const { user } = await renderApp("/entities/NBK-000001/");
+    await grid();
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a column" });
+    await user.type(within(dialog).getByRole("textbox", { name: "Label" }), "Final");
+    await user.click(within(dialog).getByRole("radio", { name: /^Calculated/ }));
+    const formula = within(dialog).getByRole("combobox", { name: "Formula" });
+    await user.click(formula);
+    await user.keyboard("per");
+    await within(dialog).findByRole("listbox", { name: "Names and functions" });
+    await user.keyboard("{Tab} / 2");
+    expect(formula).toHaveFocus();
+    expect(formula).toHaveValue("per_rxn / 2");
   });
 
   it("puts a record in a cell with @, once Iki says the project can use it", async () => {
@@ -454,14 +495,15 @@ describe("a working table", () => {
     });
 
     // One it can't use is never put in.
-    answer(`POST ${PREVIEW}`, () =>
-      problem(422, "validation_failed", "Some values are invalid.", [
+    answer(`POST ${PREVIEW}`, (call: Sent) => ({
+      ...(call.body as Schemas["NotebookWorkingPreview"]),
+      problems: [
         {
-          pointer: `#/values/blocks/0/working_table/rows/${ROW_2}/reagent`,
+          pointer: `#/blocks/0/working_table/rows/${ROW_2}/reagent`,
           detail: "Choose a record this project can use.",
         },
-      ]),
-    );
+      ],
+    }));
     await user.click(cell(table, 2, "Reagent"));
     await user.keyboard("@HEK");
     await within(await screen.findByRole("listbox", { name: "Choose a record" })).findByRole(
@@ -553,8 +595,12 @@ describe("a working table", () => {
     );
     // Writing carries on: a refused signature isn't a stop to saving.
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    answer("POST " + PREVIEW, (call: Sent) => {
-      const answered = calculating(call) as { blocks: Schemas["NotebookWorkingPreview"]["blocks"] };
+    answer("POST " + PREVIEW, async (call: Sent) => {
+      // Answered a moment later, as Iki is: a request the page gave up on meanwhile fails,
+      // as fetch's does.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (call.signal.aborted) throw new DOMException("The request was aborted.", "AbortError");
+      const answered = calculating(call);
       const mix = answered.blocks[1];
       if (mix?.kind === "working_table") {
         const second = mix.working_table.rows[1];
@@ -697,7 +743,7 @@ describe("a file block", () => {
     expect(current).toHaveTextContent(/^plate-7-rerun\.csv Current/);
     expect(current).toHaveTextContent("not in a revision yet");
     expect(earlier).toHaveTextContent("first kept in revision 2");
-    await user.click(within(earlier).getByRole("button", { name: "Use plate-7.csv again" }));
+    await user.click(within(earlier).getByRole("button", { name: "Use again: plate-7.csv" }));
     await waitFor(() => {
       expect(lastBody()).toEqual([
         { block_id: FILE_BLOCK, kind: "file", file: EARLIER, caption: "Plate reader export" },

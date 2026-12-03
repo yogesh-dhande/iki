@@ -9890,10 +9890,14 @@ a.nb-mention:focus-visible {
   gap: 0.15rem;
 }
 
-.nb-file-block .nb-file-line,
+.nb-file-block .nb-file-line {
+  min-height: calc(24rem / 13);
+}
+
+/* As tall as the buttons that arrive in them. */
 .nb-file-meta,
 .nb-file-uses {
-  min-height: 1.75rem;
+  min-height: var(--control-height);
 }
 
 .nb-file-meta,
@@ -9951,6 +9955,11 @@ a.nb-mention:focus-visible {
   border-radius: var(--radius-sm);
 }
 
+/* Its actions go to a second line before they widen a phone's page. */
+.nb-working .nb-result-actions {
+  flex-wrap: wrap;
+}
+
 .nb-working-read {
   padding: 0;
   border: 0;
@@ -9988,7 +9997,7 @@ a.nb-mention:focus-visible {
 
 .nb-formula-text {
   width: 100%;
-  min-height: 1.75rem;
+  min-height: var(--control-height);
   font-family: var(--mono);
   font-size: var(--text-sm);
 }
@@ -9998,7 +10007,7 @@ a.nb-mention:focus-visible {
 }
 
 .nb-formula-list [role="option"] {
-  min-height: 1.5rem;
+  min-height: calc(24rem / 13);
 }
 
 /* Room for what's wrong with the formula, kept so the grid doesn't move as it's said. */
@@ -10053,8 +10062,8 @@ a.nb-mention:focus-visible {
 .nb-working-heading .nb-working-menu {
   grid-row: 1 / span 3;
   grid-column: 2;
-  min-width: 1.5rem;
-  min-height: 1.5rem;
+  min-width: calc(24rem / 13);
+  min-height: calc(24rem / 13);
 }
 
 .nb-working-name {
@@ -10077,8 +10086,8 @@ a.nb-mention:focus-visible {
 }
 
 .nb-working-row {
-  min-width: 1.5rem;
-  min-height: 1.5rem;
+  min-width: calc(24rem / 13);
+  min-height: calc(24rem / 13);
   padding: 0 0.25rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;

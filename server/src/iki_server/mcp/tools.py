@@ -1412,7 +1412,8 @@ def build() -> MCPServer:
         ref: Ref, document: NotebookWorkingPreview
     ) -> CallToolResult:
         """Calculate working table cells and differences without saving. Send the tables
-        and named values from this entry together. Save the returned cells before checkpointing."""
+        and named values from this entry together. Problems say which cells couldn't be
+        calculated and why. Save the returned cells before checkpointing."""
         return answer(
             await call(
                 "POST",

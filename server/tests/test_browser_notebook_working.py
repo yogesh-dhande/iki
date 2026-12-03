@@ -17,6 +17,7 @@ import pytest
 from org_world import World
 from playwright.sync_api import Locator, Page, expect
 from test_browser import (  # noqa: F401 - fixtures
+    PAGE_ERRORS,
     _orm_beside_playwright,
     assert_clean,
     browser,
@@ -103,13 +104,14 @@ def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
 
     # A record in a cell with @, chosen from the keyboard.
     cell(grid, 1, 0).click()
-    page.keyboard.type("@ABL1 ly")
+    page.keyboard.type(f"@{lysate.hrid}")
     choices = page.get_by_role("listbox", name="Choose a record")
     expect(choices.get_by_role("option", name=re.compile(lysate.hrid))).to_have_attribute(
         "aria-selected", "true"
     )
     page.keyboard.press("Enter")
-    expect(cell(grid, 1, 0)).to_contain_text("ABL1 lysate")
+    # A sample goes by its ID.
+    expect(cell(grid, 1, 0)).to_have_text(lysate.hrid)
     expect(cell(grid, 1, 0)).to_be_focused()
     # Typed as in a spreadsheet: Enter goes down, Tab across.
     page.keyboard.press("ArrowRight")
@@ -135,7 +137,7 @@ def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
     page.keyboard.press("Home")
     expect(cell(grid, 2, 0)).to_be_focused()
     page.keyboard.press("ControlOrMeta+v")
-    expect(cell(grid, 2, 0)).to_contain_text("ABL1 lysate")
+    expect(cell(grid, 2, 0)).to_have_text(lysate.hrid)
     expect(cell(grid, 2, 1)).to_have_text("100 μL")
     expect(cell(grid, 2, 3)).to_have_text("2.4 mg")
     expect(doc.get_by_role("status").first).to_have_text(SAVED)
@@ -143,7 +145,7 @@ def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
     # Signed, each record's revision shows where it was read.
     signing_checkpoint(page)
     page.get_by_text(f"Checkpointed {written.hrid}. Read the new revision, then sign.").wait_for()
-    expect(cell(grid, 1, 0)).to_contain_text("ABL1 lysate · revision 1")
+    expect(cell(grid, 1, 0)).to_contain_text(f"{lysate.hrid} · revision 1")
     expect(
         doc.get_by_text("Iki recalculated these values at the signing checkpoint")
     ).to_be_visible()
@@ -163,6 +165,9 @@ def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
     expect(refused).to_contain_text("Total, row 1: The calculated value is 3.6.")
     expect(cell(grid, 1, 3)).to_have_attribute("aria-invalid", "true")
     expect(cell(grid, 1, 3)).to_have_accessible_description(re.compile("calculated value is 3.6"))
+    # The API refuses the signature with a 422, which Chromium and WebKit log as a failed
+    # load: that, and nothing else.
+    PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 422" not in e]
     assert_clean(page)
     refused.get_by_role("button", name="Recalculate").click()
     expect(cell(grid, 1, 3)).to_have_text("3.6 mg")
@@ -171,7 +176,7 @@ def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
     expect(doc.get_by_role("status").first).to_have_text(SAVED)
     signing_checkpoint(page)
     page.get_by_text(f"Checkpointed {written.hrid}. Read the new revision, then sign.").wait_for()
-    expect(cell(grid, 1, 0)).to_contain_text("ABL1 lysate · revision 2")
+    expect(cell(grid, 1, 0)).to_contain_text(f"{lysate.hrid} · revision 2")
     assert_clean(page)
     fits_a_phone(page)
 
@@ -183,7 +188,7 @@ def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
     expect(used.get_by_role("link", name=f"{written.hrid} · {written.title}")).to_have_attribute(
         "href", f"/entities/{written.hrid}/"
     )
-    expect(used).to_contain_text("Used ABL1 lysate")
+    expect(used).to_contain_text(f"Used {lysate.hrid}")
     assert_clean(page)
 
 
@@ -254,18 +259,18 @@ def test_an_author_chooses_a_file_replaces_it_and_puts_the_earlier_one_back(
     expect(block).to_contain_text("12 bytes")
     expect(block).to_contain_text("SHA-256 bbbbbbbbbbbb…")
     expect(block).to_contain_text("No records imported, no runs.")
-    block.get_by_role("textbox", name=re.compile("^Caption")).fill("Plate 1, first read")
+    block.get_by_role("textbox", name="File caption").fill("Plate 1, first read")
     expect(doc.get_by_role("status").first).to_have_text(SAVED)
     assert_clean(page)
 
     block.get_by_role("button", name="Actions for this file").click()
     page.get_by_role("menuitem", name="Replace file…").click()
     replacing = page.get_by_role("dialog", name="Choose a file for the file block")
-    replacing.get_by_role("radio", name=second.name).check()
+    # Chosen as it's pressed: the picker closes.
+    replacing.get_by_role("radio", name=second.name).click()
+    expect(replacing).to_have_count(0)
     expect(block.get_by_role("link", name=second.name)).to_be_visible()
-    expect(block.get_by_role("textbox", name=re.compile("^Caption"))).to_have_value(
-        "Plate 1, first read"
-    )
+    expect(block.get_by_role("textbox", name="File caption")).to_have_value("Plate 1, first read")
     expect(doc.get_by_role("status").first).to_have_text(SAVED)
 
     block.get_by_role("button", name="Actions for this file").click()
@@ -274,7 +279,7 @@ def test_an_author_chooses_a_file_replaces_it_and_puts_the_earlier_one_back(
     files = versions.get_by_role("list", name="Files, newest first")
     expect(files.get_by_role("listitem").first).to_contain_text(f"{second.name} Current")
     assert_clean(page)
-    files.get_by_role("button", name=f"Use {first.name} again").click()
+    files.get_by_role("button", name=f"Use again: {first.name}").click()
     expect(versions).to_have_count(0)
     expect(block.get_by_role("link", name=first.name)).to_be_visible()
     expect(doc.get_by_role("status").first).to_have_text(SAVED)

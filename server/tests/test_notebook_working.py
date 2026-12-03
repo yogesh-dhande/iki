@@ -95,6 +95,7 @@ def test_working_values_must_match_and_sign_the_pinned_snapshot(world: World) ->
     initial = response(api.get(url + "/draft"))
     document = blocks(sample["id"])
     preview = response(api.post(url + "/working-tables/preview", {"blocks": document}))
+    assert preview["problems"] == []
     row = preview["blocks"][1]["working_table"]["rows"][0]
     assert row["cells"]["total"] == 2.4
     assert row["differences"] == {"actual": 5}
@@ -144,10 +145,10 @@ def test_working_preview_respects_project_permissions_and_rejects_notebook_field
     editor = Api(world.browser("editor"))
     problem(viewer.post(url, {"blocks": blocks(private["id"])}), 403, "forbidden")
     for ref in (private["id"], own["id"]):
-        reply = editor.post(url, {"blocks": blocks(ref)})
-        assert "Choose a record this project can use" in str(
-            problem(reply, 422, "validation_failed")
-        )
+        answered = response(editor.post(url, {"blocks": blocks(ref)}))
+        assert {p["detail"] for p in answered["problems"]} >= {
+            "Choose a record this project can use."
+        }, answered
 
 
 @pytest.mark.parametrize("flow", ["research", "regulated_qc"])
@@ -293,3 +294,35 @@ def test_signing_checkpoints_racing_a_record_change_pin_the_values_they_calculat
     amount = concentration["value"] if isinstance(concentration, dict) else concentration
     # Concentration × volume × reactions: 2 or 3 mg/mL × 100 μL × 12, in mg.
     assert row["cells"]["total"] == pytest.approx(float(amount) * 1.2)
+
+
+def test_working_preview_calculates_every_row_it_can_and_says_where_it_cant(
+    world: World,
+) -> None:
+    """A table being written has rows still to fill in: the preview calculates the rest and
+    says where and why, rather than refusing the whole table."""
+    api = Api(world.browser("editor"))
+    sample = make(
+        world,
+        type_name=SAMPLE,
+        protein=proteins(world)["ABL1"]["id"],
+        label="Half filled",
+        concentration=2,
+    )
+    entry = make(world, title="Rows still to fill in")
+    url = draft_path(entry) + "/working-tables/preview"
+    document = blocks(sample["id"])
+    table = document[1]["working_table"]
+    unfilled = str(uuid4())
+    table["rows"].append({"id": unfilled, "cells": {"sample": {"record_id": sample["id"]}}})
+    answered = response(api.post(url, {"blocks": document}))
+    rows = answered["blocks"][1]["working_table"]["rows"]
+    assert rows[0]["cells"]["total"] == 2.4
+    assert "total" not in rows[1]["cells"]
+    assert answered["problems"] == [
+        {"pointer": f"#/blocks/1/working_table/rows/{unfilled}/total", "detail": "Enter a number."}
+    ]
+    # A named value of no use in a formula: the tables that need it say so.
+    document[0]["working_values"] = {"class": {"value": 1}}
+    answered = response(api.post(url, {"blocks": document}))
+    assert {p["pointer"] for p in answered["problems"]} >= {"#/blocks/0/working_values/class"}

@@ -336,7 +336,7 @@ export function FileVersionsDialog({
                       {version.file && version.file_id !== current && onRestore ? (
                         <Button
                           variant="quiet"
-                          label={`Use ${version.file.name} again`}
+                          label={`Use again: ${version.file.name}`}
                           onClick={() => {
                             onRestore(version);
                             close();

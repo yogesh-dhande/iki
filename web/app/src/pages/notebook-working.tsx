@@ -12,7 +12,7 @@
  * records as they are, and refuses values that differ, saying where.
  */
 
-import { ApiError, unwrap } from "@ikisci/sdk";
+import { unwrap } from "@ikisci/sdk";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -113,12 +113,16 @@ export function useUnits(enabled = true): {
   return { kinds: kinds ?? [], index };
 }
 
-/** A message for a calculated cell that can't be worked out only because its row isn't
+/** Whether Iki couldn't calculate a cell only because its row, or a value it names, isn't
  * filled in yet: shown as waiting, not as a fault. */
-const WAITING = new Set(["Enter a number."]);
+const WAITING = [/^Enter a number\.$/, / needs a record in this row\.$/, /^Enter a value for /];
+
+function isWaiting(message: string): boolean {
+  return WAITING.some((pattern) => pattern.test(message));
+}
 
 function waiting(messages: readonly string[]): boolean {
-  return messages.length > 0 && messages.every((m) => WAITING.has(m));
+  return messages.length > 0 && messages.every(isWaiting);
 }
 
 // --- Calculating, for the whole entry --------------------------------------------------------
@@ -189,7 +193,10 @@ export function useWorkingCalculation(
   const [errors, setErrors] = useState<ReadonlyMap<string, WorkingErrors>>(new Map());
   const [calculating, setCalculating] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // Recalculate asks again however the document stands: each press is counted, and the one
+  // last answered remembered, so a press isn't lost to the re-render it causes.
   const [force, setForce] = useState(0);
+  const forced = useRef(0);
   const latest = useRef(sent);
   useEffect(() => {
     latest.current = sent;
@@ -201,12 +208,13 @@ export function useWorkingCalculation(
       last.current = key;
       return;
     }
-    if (key === last.current && force === 0) return;
+    const asked = force !== forced.current;
+    if (key === last.current && !asked) return;
     const abort = new AbortController();
     const timer = setTimeout(
       () => {
         last.current = key;
-        setForce(0);
+        forced.current = force;
         setCalculating(true);
         void calculate(controller, latest.current, abort.signal)
           .then((found) => {
@@ -222,7 +230,7 @@ export function useWorkingCalculation(
             if (!abort.signal.aborted) setCalculating(false);
           });
       },
-      force ? 0 : workingTiming.quiet,
+      asked ? 0 : workingTiming.quiet,
     );
     return () => {
       clearTimeout(timer);
@@ -256,101 +264,32 @@ export function useWorkingCalculation(
   };
 }
 
-async function preview(
-  controller: DraftController,
-  blocks: PreviewBlock[],
-  signal: AbortSignal,
-): Promise<{ blocks: PreviewBlock[] } | { errors: { pointer?: string | null; detail: string }[] }> {
-  const answer = await iki.POST("/api/v1/notebook-entries/{ref}/working-tables/preview", {
-    params: { path: { ref: controller.entityId } },
-    body: { blocks },
-    signal,
-  });
-  return problemsOrData(answer);
-}
-
-/** What Iki calculated, or, for values it refused, what it said of each. */
-function problemsOrData<T>(answer: {
-  data?: T;
-  error?: unknown;
-  response: Response;
-}): T | { errors: { pointer?: string | null; detail: string }[] } {
-  try {
-    return unwrap(answer);
-  } catch (error) {
-    if (error instanceof ApiError && error.problem.status === 422) {
-      return { errors: error.problem.errors ?? [{ detail: error.problem.detail }] };
-    }
-    throw error;
-  }
-}
-
-/** Asks Iki to calculate, then again without what it couldn't, so every row that can be is;
- * puts the results in the document and says what's wrong where. */
+/** Asks Iki to calculate: every row that can be is, and the problems say where the rest
+ * can't be. Puts the results in the document and says what's wrong where. */
 async function calculate(
   controller: DraftController,
   sent: { blocks: PreviewBlock[]; keys: string[] },
   signal: AbortSignal,
 ): Promise<Map<string, WorkingErrors>> {
   if (!sent.blocks.length) return new Map();
-  let answer = await preview(controller, sent.blocks, signal);
-  let found = new Map<string, WorkingErrors>();
-  let keys = sent.keys;
-  if ("errors" in answer) {
-    found = errorsByBlock(answer.errors, (i) => sent.keys[i]);
-    // Again, without the rows and blocks it couldn't calculate.
-    const again: PreviewBlock[] = [];
-    const againKeys: string[] = [];
-    sent.blocks.forEach((block, i) => {
-      const key = sent.keys[i] ?? "";
-      const wrong = found.get(key);
-      if (wrong && (wrong.block.length || wrong.columns.length || wrong.values.size)) return;
-      if (block.kind === "working_table" && wrong) {
-        const rows = new Set([...wrong.cells.keys()].map((k) => k.split(":")[0]));
-        again.push({
-          ...block,
-          working_table: {
-            ...block.working_table,
-            rows: block.working_table.rows.filter((r) => !rows.has(r.id)),
-          },
-        });
-      } else {
-        again.push(block);
-      }
-      againKeys.push(key);
-    });
-    keys = againKeys;
-    answer = again.length ? await preview(controller, again, signal) : { blocks: [] };
-    if ("errors" in answer) {
-      // What's left still can't be: a name the failed block gave, say. Said where it is.
-      for (const [key, more] of errorsByBlock(answer.errors, (i) => againKeys[i])) {
-        found.set(key, mergeErrors(found.get(key), more));
-      }
-      answer = { blocks: [] };
-      keys = [];
-    }
-  }
+  const answer = unwrap(
+    await iki.POST("/api/v1/notebook-entries/{ref}/working-tables/preview", {
+      params: { path: { ref: controller.entityId } },
+      body: { blocks: sent.blocks },
+      signal,
+    }),
+  );
+  const found = errorsByBlock(answer.problems, (i) => sent.keys[i]);
   const calculated = new Map<string, WorkingTable>();
   answer.blocks.forEach((block, i) => {
-    const key = keys[i];
+    const key = sent.keys[i];
+    const wrong = key ? found.get(key) : undefined;
+    // A table whose columns or block Iki couldn't read wasn't calculated at all.
+    if (wrong && (wrong.block.length || wrong.columns.length)) return;
     if (key && block.kind === "working_table") calculated.set(key, block.working_table);
   });
   apply(controller, calculated, found, new Set(sent.keys));
   return found;
-}
-
-function mergeErrors(a: WorkingErrors | undefined, b: WorkingErrors): WorkingErrors {
-  if (!a) return b;
-  const cells = new Map(a.cells);
-  for (const [k, v] of b.cells) cells.set(k, [...(cells.get(k) ?? []), ...v]);
-  const values = new Map(a.values);
-  for (const [k, v] of b.values) values.set(k, [...(values.get(k) ?? []), ...v]);
-  return {
-    block: [...a.block, ...b.block],
-    columns: [...a.columns, ...b.columns],
-    cells,
-    values,
-  };
 }
 
 /** Puts what Iki calculated in the document as it is now: a table changed since keeps what
@@ -468,7 +407,10 @@ function FormulaInput({
             if (event.key === "Enter" || event.key === "Tab") {
               const item = found.items[index];
               if (item) {
+                // Taken, not moved on from: a dialog's focus trap doesn't see this Tab, nor
+                // a form this Enter.
                 event.preventDefault();
+                event.stopPropagation();
                 take(item);
                 return;
               }
@@ -769,23 +711,24 @@ export function WorkingTableInput({
     // Asked first, so a record the project can't use never stops the entry saving.
     setCheckingRecord(true);
     try {
-      const answer = await iki.POST("/api/v1/notebook-entries/{ref}/working-tables/preview", {
-        params: { path: { ref: entryId } },
-        body: {
-          blocks: [
-            {
-              kind: "working_table",
-              working_table: {
-                columns: [{ name: col.name, label: col.label }],
-                rows: [{ id: target.id, cells: { [col.name]: { record_id: choice.id } } }],
+      const answer = unwrap(
+        await iki.POST("/api/v1/notebook-entries/{ref}/working-tables/preview", {
+          params: { path: { ref: entryId } },
+          body: {
+            blocks: [
+              {
+                kind: "working_table",
+                working_table: {
+                  columns: [{ name: col.name, label: col.label }],
+                  rows: [{ id: target.id, cells: { [col.name]: { record_id: choice.id } } }],
+                },
               },
-            },
-          ],
-        },
-      });
-      const checked = problemsOrData(answer);
-      if ("errors" in checked) {
-        const detail = checked.errors.map((each) => each.detail).join(" ");
+            ],
+          },
+        }),
+      );
+      if (answer.problems.length) {
+        const detail = answer.problems.map((each) => each.detail).join(" ");
         say(`${choice.title} can’t go in this table. ${detail}`);
         return;
       }
@@ -1258,7 +1201,6 @@ export function WorkingTableInput({
           </Button>
           <Button
             variant="quiet"
-            label="Remove working table"
             onClick={() => {
               if (rows.some((each) => Object.keys(each.cells).length)) setRemovingTable(true);
               else onRemove();
@@ -1367,7 +1309,7 @@ export function WorkingTableInput({
         )}
       </div>
       <p className="nb-formula-note" id={barNote} aria-live="polite">
-        {barMessage ?? activeErrors.filter((m) => !WAITING.has(m)).join(" ")}
+        {barMessage ?? activeErrors.filter((m) => !isWaiting(m)).join(" ")}
       </p>
       <div className="table-scroll nb-table-wrap">
         <table
@@ -1661,7 +1603,7 @@ export function WorkingTableInput({
                               ? "Enter a number, or type @ to choose a record."
                               : "Enter a number."
                             : fault
-                              ? messages.filter((m) => !WAITING.has(m)).join(" ")
+                              ? messages.filter((m) => !isWaiting(m)).join(" ")
                               : "Waiting for this row’s values."}
                         </span>
                       ) : null}
@@ -2257,118 +2199,120 @@ export function WorkingValuesInput({
           </Button>
         </div>
       </div>
-      <table className="table nb-result-table" aria-labelledby={`${id}-title`}>
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Value</th>
-            <th scope="col">Unit</th>
-            <th scope="col" className="nb-row-actions">
-              <span className="visually-hidden">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {values.map((v, i) => {
-            const name = v.name.trim();
-            const nameMessage = name
-              ? (nameProblem(name) ??
-                ((counts.get(name) ?? 0) > 1
-                  ? "Another named value in the entry has this name."
-                  : null))
-              : v.value.trim()
-                ? "Name it."
-                : null;
-            const valueMessage =
-              numberOf(v.value) === undefined
-                ? "Enter a number."
-                : (errors?.values.get(name)?.join(" ") ?? null);
-            const noteName = `${id}-${v.key}-name-note`;
-            const noteValue = `${id}-${v.key}-value-note`;
-            return (
-              <tr key={v.key}>
-                <td className={nameMessage ? "nb-cell-invalid" : undefined}>
-                  <input
-                    id={`${id}-${v.key}-name`}
-                    ref={i === 0 ? first : undefined}
-                    className="nb-cell-input nb-working-name-input"
-                    type="text"
-                    value={v.name}
-                    maxLength={64}
-                    spellCheck={false}
-                    autoComplete="off"
-                    aria-label={`Name, value ${String(i + 1)}`}
-                    aria-invalid={nameMessage ? true : undefined}
-                    aria-describedby={nameMessage ? noteName : undefined}
-                    placeholder="reactions"
-                    onChange={(event) => {
-                      set(v.key, { name: event.target.value });
-                    }}
-                  />
-                  {nameMessage ? (
-                    <span className="nb-cell-error" id={noteName}>
-                      {nameMessage}
-                    </span>
-                  ) : null}
-                </td>
-                <td className={valueMessage ? "nb-cell-invalid" : undefined}>
-                  <input
-                    className="nb-cell-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={v.value}
-                    maxLength={40}
-                    autoComplete="off"
-                    aria-label={`Value of ${name || `value ${String(i + 1)}`}`}
-                    aria-invalid={valueMessage ? true : undefined}
-                    aria-describedby={valueMessage ? noteValue : undefined}
-                    onChange={(event) => {
-                      set(v.key, { value: event.target.value });
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && i === values.length - 1) {
-                        event.preventDefault();
-                        add();
-                      }
-                    }}
-                  />
-                  {valueMessage ? (
-                    <span className="nb-cell-error" id={noteValue}>
-                      {valueMessage}
-                    </span>
-                  ) : null}
-                </td>
-                <td>
-                  <ValueUnit
-                    label={`Unit of ${name || `value ${String(i + 1)}`}`}
-                    value={v.unit}
-                    kinds={working.unitKinds}
-                    onChange={(unit) => {
-                      set(v.key, { unit });
-                    }}
-                  />
-                </td>
-                <td className="nb-row-actions">
-                  <Button
-                    variant="quiet"
-                    label={`Remove ${name || `value ${String(i + 1)}`}`}
-                    onClick={() => {
-                      onChange((b) =>
-                        b.kind === "working_values"
-                          ? { ...b, values: b.values.filter((each) => each.key !== v.key) }
-                          : b,
-                      );
-                      say(`Removed ${name || "the value"}.`);
-                    }}
-                  >
-                    <span aria-hidden="true">×</span>
-                  </Button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="table-scroll nb-table-wrap">
+        <table className="table nb-result-table" aria-labelledby={`${id}-title`}>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Value</th>
+              <th scope="col">Unit</th>
+              <th scope="col" className="nb-row-actions">
+                <span className="visually-hidden">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {values.map((v, i) => {
+              const name = v.name.trim();
+              const nameMessage = name
+                ? (nameProblem(name) ??
+                  ((counts.get(name) ?? 0) > 1
+                    ? "Another named value in the entry has this name."
+                    : null))
+                : v.value.trim()
+                  ? "Name it."
+                  : null;
+              const valueMessage =
+                numberOf(v.value) === undefined
+                  ? "Enter a number."
+                  : (errors?.values.get(name)?.join(" ") ?? null);
+              const noteName = `${id}-${v.key}-name-note`;
+              const noteValue = `${id}-${v.key}-value-note`;
+              return (
+                <tr key={v.key}>
+                  <td className={nameMessage ? "nb-cell-invalid" : undefined}>
+                    <input
+                      id={`${id}-${v.key}-name`}
+                      ref={i === 0 ? first : undefined}
+                      className="nb-cell-input nb-working-name-input"
+                      type="text"
+                      value={v.name}
+                      maxLength={64}
+                      spellCheck={false}
+                      autoComplete="off"
+                      aria-label={`Name, value ${String(i + 1)}`}
+                      aria-invalid={nameMessage ? true : undefined}
+                      aria-describedby={nameMessage ? noteName : undefined}
+                      placeholder="reactions"
+                      onChange={(event) => {
+                        set(v.key, { name: event.target.value });
+                      }}
+                    />
+                    {nameMessage ? (
+                      <span className="nb-cell-error" id={noteName}>
+                        {nameMessage}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className={valueMessage ? "nb-cell-invalid" : undefined}>
+                    <input
+                      className="nb-cell-input"
+                      type="text"
+                      inputMode="decimal"
+                      value={v.value}
+                      maxLength={40}
+                      autoComplete="off"
+                      aria-label={`Value of ${name || `value ${String(i + 1)}`}`}
+                      aria-invalid={valueMessage ? true : undefined}
+                      aria-describedby={valueMessage ? noteValue : undefined}
+                      onChange={(event) => {
+                        set(v.key, { value: event.target.value });
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && i === values.length - 1) {
+                          event.preventDefault();
+                          add();
+                        }
+                      }}
+                    />
+                    {valueMessage ? (
+                      <span className="nb-cell-error" id={noteValue}>
+                        {valueMessage}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td>
+                    <ValueUnit
+                      label={`Unit of ${name || `value ${String(i + 1)}`}`}
+                      value={v.unit}
+                      kinds={working.unitKinds}
+                      onChange={(unit) => {
+                        set(v.key, { unit });
+                      }}
+                    />
+                  </td>
+                  <td className="nb-row-actions">
+                    <Button
+                      variant="quiet"
+                      label={`Remove ${name || `value ${String(i + 1)}`}`}
+                      onClick={() => {
+                        onChange((b) =>
+                          b.kind === "working_values"
+                            ? { ...b, values: b.values.filter((each) => each.key !== v.key) }
+                            : b,
+                        );
+                        say(`Removed ${name || "the value"}.`);
+                      }}
+                    >
+                      <span aria-hidden="true">×</span>
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
       <div className="nb-result-foot">
         <Button variant="quiet" disabled={values.length >= MAX_VALUES} onClick={add}>
           Add value
