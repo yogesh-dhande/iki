@@ -156,49 +156,6 @@ export function workersQuery(filter: WorkerFilter) {
   });
 }
 
-/** The most a page of workers holds: the machines waiting for approval are read in one. */
-export const PENDING_LIMIT = 100;
-
-/** The machines waiting for a Compute admin, newest first: what the page asks them to
- * decide, and which tokens have any. */
-export const pendingWorkersQuery = queryOptions({
-  queryKey: [...COMPUTE, "workers", "pending"],
-  queryFn: async ({ signal }) =>
-    unwrap(
-      await iki.GET("/api/v1/compute/workers", {
-        params: { query: { limit: PENDING_LIMIT, admission: "pending" } },
-        signal,
-      }),
-    ),
-  refetchInterval: OVERVIEW_POLL_MS,
-});
-
-export type WorkerFleet = Schemas["WorkerFleetOut"];
-
-/** The cap on approved self-hosted workers, and how many there are (ADR 0348). */
-export const fleetQuery = queryOptions({
-  queryKey: [...COMPUTE, "worker-fleet"],
-  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/compute/worker-fleet", { signal })),
-});
-
-/** "7 of at most 10", or "7, no cap". */
-export function fleetText(fleet: WorkerFleet): string {
-  const now = fleet.approved_self_hosted.toLocaleString();
-  return fleet.max_self_hosted === null
-    ? `${now}, no cap`
-    : `${now} of at most ${fleet.max_self_hosted.toLocaleString()}`;
-}
-
-/** A key fingerprint in groups of four characters, as people read one out to compare. */
-export function fingerprintGroups(fingerprint: string): string[] {
-  return fingerprint.match(/.{1,4}/g) ?? [];
-}
-
-/** The audit log's entries about one worker (Auditors read it). */
-export function workerAuditHref(worker: { id: string }): string {
-  return `/admin/audit/?${new URLSearchParams({ record_type: "worker", target: worker.id }).toString()}`;
-}
-
 /** Registration tokens, newest first, revoked ones included, a page at a time ("Show
  * older"): a deployment that rotates them keeps every one it made. */
 export const registrationsQuery = infiniteQueryOptions({

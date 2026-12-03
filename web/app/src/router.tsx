@@ -44,14 +44,7 @@ import { validateWorkSearch } from "./people";
 import { entryQuery } from "./registries";
 
 import { validateCostsSearch } from "./costs-search";
-import {
-  fleetQuery,
-  pendingWorkersQuery,
-  registrationsQuery,
-  validateWorkersSearch,
-  workersQuery,
-  type WorkerFilter,
-} from "./compute";
+import { validateWorkersSearch, type WorkerFilter } from "./compute";
 import { validateQuarantineSearch } from "./quarantine";
 import { fileQuery, validateFileSearch } from "./files";
 import { validateFolderSearch } from "./folders";
@@ -109,10 +102,8 @@ const reviewDefaultPages = () => import("./pages/review-defaults");
 const OrgCosts = lazyRouteComponent(() => import("./pages/costs"), "OrgCosts");
 const ComputeVolumes = lazyRouteComponent(() => import("./pages/volumes"), "ComputeVolumes");
 const ComputeImages = lazyRouteComponent(() => import("./pages/compute-images"), "ComputeImages");
-const ComputeWorkersPage = lazyRouteComponent(
-  () => import("./pages/compute-workers"),
-  "ComputeWorkersPage",
-);
+const workersPages = () => import("./pages/compute-workers");
+const ComputeWorkersPage = lazyRouteComponent(workersPages, "ComputeWorkersPage");
 const ComputeQuotasPage = lazyRouteComponent(
   () => import("./pages/compute-quotas"),
   "ComputeQuotasPage",
@@ -279,15 +270,11 @@ const computeWorkersRoute = createRoute({
   // Shown with what it lists, so nothing read late moves what's drawn. A Compute admin's
   // reads only; each section says in place what it couldn't read.
   loader: async ({ context, deps }) => {
-    const me = await context.queryClient.query(meQuery);
-    if (!me.can.manage_compute) return;
-    const { queryClient } = context;
-    await Promise.all([
-      queryClient.infiniteQuery(registrationsQuery),
-      queryClient.infiniteQuery(workersQuery({ ...deps, revoked: false })),
-      queryClient.query(pendingWorkersQuery),
-      queryClient.query(fleetQuery),
-    ]).catch(() => undefined);
+    const [me, { loadWorkers }] = await Promise.all([
+      context.queryClient.query(meQuery),
+      workersPages(),
+    ]);
+    if (me.can.manage_compute) await loadWorkers(context.queryClient, deps);
   },
   component: ComputeWorkersPage,
 });

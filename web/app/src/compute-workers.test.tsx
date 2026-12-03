@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderApp } from "./entity-fixtures";
 import { capacityText, parseLabels } from "./compute";
-import { fingerprintGroups, fleetText } from "./compute";
+import { fingerprintGroups, fleetText } from "./pages/compute-workers";
 import { capError, emptyText, lowerCapText, scopeText } from "./pages/compute-workers";
 import { answer, calls, ME, page, problem, signedIn } from "./test-server";
 
@@ -817,7 +817,7 @@ describe("Approving machines", () => {
     const { user } = await renderApp("/admin/compute/workers/");
     await user.click(
       section("Registration tokens").getByRole("button", {
-        name: "Approve the 2 machines waiting from Lab 3 plate readers",
+        name: "Approve 2 waiting from Lab 3 plate readers",
       }),
     );
     const dialog = within(

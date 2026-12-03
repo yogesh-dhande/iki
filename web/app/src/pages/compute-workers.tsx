@@ -13,8 +13,14 @@
  * (steady.ts), so nothing above Make token moves under one either.
  */
 
-import { unwrap } from "@ikisci/sdk";
-import { useInfiniteQuery, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { unwrap, type Schemas } from "@ikisci/sdk";
+import {
+  queryOptions,
+  useInfiniteQuery,
+  useQuery,
+  useSuspenseQuery,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
@@ -22,22 +28,18 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { iki, meQuery, problemOf, useApiMutation } from "../api";
 import {
   capacityText,
-  fingerprintGroups,
-  fleetQuery,
-  fleetText,
+  COMPUTE,
+  OVERVIEW_POLL_MS,
   parseLabels,
-  pendingWorkersQuery,
   quotaScopesQuery,
   registrationsQuery,
   slurmClustersQuery,
   TIER_NAME,
-  workerAuditHref,
   workersQuery,
   type Registration,
   type RegistrationCreated,
   type Worker,
   type WorkerFilter,
-  type WorkerFleet,
 } from "../compute";
 import { required, useForm } from "../forms";
 import { narrowText } from "../lab-lists";
@@ -61,6 +63,65 @@ import {
 import { ComputeHeader } from "./compute-header";
 import { NotFound } from "./errors";
 import { WORKER_STATUS } from "../status-words";
+
+// --- What the page reads -------------------------------------------------------------
+
+/** The most a page of workers holds: the machines waiting for approval are read in one. */
+export const PENDING_LIMIT = 100;
+
+/** The machines waiting for a Compute admin, newest first: what the page asks them to
+ * decide, and which tokens have any. */
+export const pendingWorkersQuery = queryOptions({
+  queryKey: [...COMPUTE, "workers", "pending"],
+  queryFn: async ({ signal }) =>
+    unwrap(
+      await iki.GET("/api/v1/compute/workers", {
+        params: { query: { limit: PENDING_LIMIT, admission: "pending" } },
+        signal,
+      }),
+    ),
+  refetchInterval: OVERVIEW_POLL_MS,
+});
+
+export type WorkerFleet = Schemas["WorkerFleetOut"];
+
+/** The cap on approved self-hosted workers, and how many there are (ADR 0348). */
+export const fleetQuery = queryOptions({
+  queryKey: [...COMPUTE, "worker-fleet"],
+  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/compute/worker-fleet", { signal })),
+});
+
+/** "7 of at most 10", or "7, no cap". */
+export function fleetText(fleet: WorkerFleet): string {
+  const now = fleet.approved_self_hosted.toLocaleString();
+  return fleet.max_self_hosted === null
+    ? `${now}, no cap`
+    : `${now} of at most ${fleet.max_self_hosted.toLocaleString()}`;
+}
+
+/** A key fingerprint in groups of four characters, as people read one out to compare. */
+export function fingerprintGroups(fingerprint: string): string[] {
+  return fingerprint.match(/.{1,4}/g) ?? [];
+}
+
+/** The audit log's entries about one worker (Auditors read it). */
+export function workerAuditHref(worker: { id: string }): string {
+  return `/admin/audit/?${new URLSearchParams({ record_type: "worker", target: worker.id }).toString()}`;
+}
+
+/** What the page reads before it's shown, so nothing read late moves what's drawn. Each
+ * section says in place what it couldn't read. */
+export async function loadWorkers(
+  queryClient: QueryClient,
+  filter: Omit<WorkerFilter, "revoked">,
+): Promise<void> {
+  await Promise.all([
+    queryClient.infiniteQuery(registrationsQuery),
+    queryClient.infiniteQuery(workersQuery({ ...filter, revoked: false })),
+    queryClient.query(pendingWorkersQuery),
+    queryClient.query(fleetQuery),
+  ]).catch(() => undefined);
+}
 
 export function ComputeWorkersPage() {
   usePageTitle("Workers");
@@ -1206,7 +1267,7 @@ function Registrations() {
                       {pendingOf(token).length ? (
                         <Button
                           variant="quiet"
-                          label={`Approve the ${String(pendingOf(token).length)} machines waiting from ${token.label}`}
+                          label={`Approve ${String(pendingOf(token).length)} waiting from ${token.label}`}
                           onClick={() => {
                             setApproving(token);
                           }}

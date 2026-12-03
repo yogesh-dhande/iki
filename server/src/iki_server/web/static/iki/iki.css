@@ -1055,6 +1055,12 @@ legend {
   gap: 1.5rem;
 }
 
+/* A card in a stack is as wide as the page, never as wide as its widest table: that
+   scrolls in its own box (.table-scroll) rather than widening the page on a phone. */
+.stack > .card {
+  min-width: 0;
+}
+
 /* A card whose action deletes data for good, as a purge does. */
 .card-danger {
   border-color: var(--error);
