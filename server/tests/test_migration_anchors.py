@@ -20,7 +20,7 @@ from django.db.migrations.recorder import MigrationRecorder
 
 from iki_server import __version__
 from iki_server.anchors import release as release_anchor
-from iki_server.core.models import BackupHealth
+from iki_server.core.models import UsageJournal, UsageStorageOpening
 from iki_server.plugins import migration_writer
 from iki_server.plugins import operations as ops
 from iki_spec import migration_api, releases
@@ -96,18 +96,19 @@ def test_a_stale_anchor_blocks_a_minor_release_but_allows_a_patch(
 
 @pytest.mark.django_db(transaction=True)
 def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor() -> None:
-    key = ("iki_core", "0002_backup_health")
+    key = ("iki_core", "0004_usage_storage")
     recorder = MigrationRecorder(connection)
     anchor = migration_api.anchors()[-1].key
     with connection.schema_editor() as editor:
-        editor.delete_model(BackupHealth)
+        editor.remove_field(UsageJournal, UsageJournal._meta.get_field("storage_through"))
+        editor.delete_model(UsageStorageOpening)
     recorder.record_unapplied(*key)
     assert anchor in recorder.applied_migrations()
 
     call_command("migrate_deployment", "--no-grant")
 
     assert {key, anchor}.issubset(recorder.applied_migrations())
-    assert BackupHealth.objects.count() == 0
+    assert UsageStorageOpening.objects.count() == 0
 
 
 def test_every_anchor_is_a_migration_after_the_one_before(loader: MigrationLoader) -> None:

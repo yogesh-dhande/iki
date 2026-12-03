@@ -33,6 +33,13 @@ check() {
     "$db" "$@"
 }
 
+# Read the journal through the same pager used by the operator endpoint.
+usage() {
+  kc exec deploy/iki-web -c web -- sh -c \
+    'IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$0" IKI_DB_POOL=false exec iki-server usage_export --cursor "$1"' \
+    "$1" "$2" | tail -1
+}
+
 echo "Iki restore test"
 kc rollout status deploy/iki-web --timeout=180s >/dev/null
 postgres_at_start=$(postgres_run)
@@ -41,6 +48,7 @@ postgres_at_start=$(postgres_run)
 # What the live deployment holds, just before the backup begins.
 check iki --sample 50 >"$work/live.json" || fail "the live deployment doesn't pass check_restore: $(cat "$work/live.json")"
 pass "the live deployment passes check_restore"
+usage iki "" >"$work/usage-live.json"
 
 image_id=$(kc get pods -l app.kubernetes.io/component=web \
   -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="web")].imageID}')
@@ -62,6 +70,34 @@ drop
 psql_ -c "CREATE DATABASE $RESTORED OWNER iki"
 kc exec -i "$DB_POD" -c postgres -- pg_restore --exit-on-error --dbname="$RESTORED" <"$work/iki.dump"
 pass "restored it into $RESTORED in $(($(date +%s) - started)) seconds"
+
+usage "$RESTORED" "" >"$work/usage-restored.json"
+saved_cursor=$(python3 - "$work/usage-live.json" "$work/usage-restored.json" <<'PY_USAGE'
+import json
+import sys
+
+with open(sys.argv[1]) as stream:
+    before = json.load(stream)
+with open(sys.argv[2]) as stream:
+    after = json.load(stream)
+assert before["deployment_id"] == after["deployment_id"], "usage deployment identity changed"
+if before["records"]:
+    assert before == after, "the restored usage journal did not replay its first page"
+print(before["next_cursor"])
+PY_USAGE
+)
+if [ -n "$saved_cursor" ]; then
+  usage "$RESTORED" "$saved_cursor" >"$work/usage-resumed.json"
+  python3 - "$saved_cursor" "$work/usage-resumed.json" <<'PY_CURSOR'
+import json
+import sys
+
+with open(sys.argv[2]) as stream:
+    assert json.load(stream)["cursor"] == sys.argv[1], "the restored cursor cannot resume"
+PY_CURSOR
+fi
+pass "the restore keeps the usage identity and previously available cursors"
+
 
 # Every file's size, and a sample's bytes against their SHA-256.
 check "$RESTORED" >"$work/restored.json" || fail "the restore doesn't pass check_restore: $(cat "$work/restored.json")"
