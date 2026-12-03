@@ -223,6 +223,20 @@ pub fn capacity(var: &dyn Fn(&str) -> Option<String>) -> Result<Capacity, String
     })
 }
 
+fn check_bootstrap(token: Option<&str>, federation: Option<&str>) -> Result<(), String> {
+    if token.is_some() && federation.is_some() {
+        return Err("Choose either a registration token or a workload federation.".to_owned());
+    }
+    if token.is_some_and(|token| !token.bytes().all(|b| b.is_ascii_graphic())) {
+        return Err(
+            "IKI_REGISTRATION_TOKEN must be the token alone, such as iki_wreg_…, \
+             with no spaces or other lines."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
 impl Config {
     /// Reads the configuration through `var`, which is `std::env::var` outside tests.
     pub fn from_env(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
@@ -250,22 +264,8 @@ impl Config {
             iki_worker_client::token::registration_token(None, &get)?
         };
         let federation = get("IKI_WORKER_FEDERATION_ID");
-        if registration_token.is_some() && federation.is_some() {
-            return Err("Choose either a registration token or a workload federation.".to_owned());
-        }
-        // It goes in a header: anything else in the value (a log line that was captured
-        // with it, say) would fail every call, so say so now.
-        if registration_token
-            .as_deref()
-            .is_some_and(|t| !t.bytes().all(|b| b.is_ascii_graphic()))
-        {
-            return Err(
-                "IKI_REGISTRATION_TOKEN must be the token alone, such as iki_wreg_…, \
-                 with no spaces or other lines."
-                    .to_owned(),
-            );
-        }
-        // A self-hosted worker keeps its token where `register` put it.
+        check_bootstrap(registration_token.as_deref(), federation.as_deref())?;
+        // An enrolled worker reopens the state saved by register.
         let state_file = specified_state.or_else(|| {
             (registration_token.is_none() && federation.is_none())
                 .then(|| crate::register::default_state_file(var))

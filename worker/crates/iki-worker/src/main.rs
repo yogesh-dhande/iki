@@ -38,7 +38,7 @@ enum Command {
     },
     Register {
         url: Option<String>,
-        token: Option<String>,
+        token_file: Option<String>,
         name: Option<String>,
     },
     Deregister,
@@ -137,12 +137,12 @@ fn parse(args: &[String]) -> Command {
 /// `register [--url URL] [--token-file PATH] [--name NAME]`, in any order. What's left out
 /// comes from `IKI_URL`, `IKI_REGISTRATION_TOKEN` and `IKI_WORKER_NAME`.
 fn parse_register(args: &[&str]) -> Command {
-    let (mut url, mut token, mut name) = (None, None, None);
+    let (mut url, mut token_file, mut name) = (None, None, None);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let slot = match *arg {
             "--url" => &mut url,
-            "--token-file" => &mut token,
+            "--token-file" => &mut token_file,
             "--token" => {
                 return Command::Unknown(
                     "Pass the registration token through a file or the environment.".to_owned(),
@@ -156,7 +156,11 @@ fn parse_register(args: &[&str]) -> Command {
             _ => return Command::Unknown(format!("{arg} needs a value")),
         }
     }
-    Command::Register { url, token, name }
+    Command::Register {
+        url,
+        token_file,
+        name,
+    }
 }
 
 /// `run --local <input.json>` and its options, in any order.
@@ -339,9 +343,13 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Command::Register { url, token, name } => finish(register_here(
+        Command::Register {
+            url,
+            token_file,
+            name,
+        } => finish(register_here(
             url.as_deref(),
-            token.as_deref(),
+            token_file.as_deref(),
             name.as_deref(),
         )),
         Command::Removed => write_or_fail(
@@ -441,7 +449,11 @@ fn state_file(var: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
         .or_else(|| register::default_state_file(var))
 }
 
-fn register_here(url: Option<&str>, token: Option<&str>, name: Option<&str>) -> Result<(), String> {
+fn register_here(
+    url: Option<&str>,
+    token_file: Option<&str>,
+    name: Option<&str>,
+) -> Result<(), String> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
     let allow_http = var("IKI_ALLOW_HTTP").is_some_and(|v| v.trim() == "1" || v.trim() == "true");
     let url = url
@@ -449,11 +461,11 @@ fn register_here(url: Option<&str>, token: Option<&str>, name: Option<&str>) -> 
         .or_else(|| var("IKI_URL"))
         .ok_or("register needs your Iki's address: --url https://iki.example.com, or IKI_URL.")?;
     let token =
-        iki_worker_client::token::registration_token(token.map(std::path::Path::new), &var)?
+        iki_worker_client::token::registration_token(token_file.map(std::path::Path::new), &var)?
             .ok_or(
-                "register needs a registration token from a Compute admin (Compute → Workers): \
+            "register needs a registration token from a Compute admin (Compute → Workers): \
              --token-file <path>, IKI_REGISTRATION_TOKEN_FILE, or IKI_REGISTRATION_TOKEN.",
-            )?;
+        )?;
     let token = token.trim();
     if !token.starts_with("iki_wreg_") || !token.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(
@@ -562,10 +574,16 @@ mod tests {
     fn parses_register_and_deregister() {
         let url = "https://iki.example.com";
         assert_eq!(
-            parse(&args(&["register", "--url", url, "--token", "iki_wreg_x"])),
+            parse(&args(&[
+                "register",
+                "--url",
+                url,
+                "--token-file",
+                "registration.txt"
+            ])),
             Command::Register {
                 url: Some(url.into()),
-                token: Some("iki_wreg_x".into()),
+                token_file: Some("registration.txt".into()),
                 name: None,
             }
         );
@@ -573,7 +591,7 @@ mod tests {
             parse(&args(&["register", "--name", "hplc-1", "--url", url])),
             Command::Register {
                 url: Some(url.into()),
-                token: None,
+                token_file: None,
                 name: Some("hplc-1".into()),
             }
         );
@@ -581,13 +599,19 @@ mod tests {
             parse(&args(&["register"])),
             Command::Register {
                 url: None,
-                token: None,
+                token_file: None,
                 name: None,
             }
         );
         let refused = |list: &[&str]| matches!(parse(&args(list)), Command::Unknown(_));
         assert!(refused(&["register", "--url"]));
-        assert!(refused(&["register", "--url", "--token", "x"]));
+        assert!(refused(&[
+            "register",
+            "--url",
+            url,
+            "--token",
+            "iki_wreg_x"
+        ]));
         assert!(refused(&["register", url]));
         assert_eq!(parse(&args(&["deregister"])), Command::Deregister);
     }

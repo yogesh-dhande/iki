@@ -398,16 +398,21 @@ fn warn_about(config: &Config, local: Option<&plugins::Have>) {
     }
 }
 
-/// Runs until SIGTERM or SIGINT, or after one job with `once`. Stopping stops the job's
-/// command too (SIGTERM, then SIGKILL after 10 seconds) and reports it `interrupted`, so
-/// it can be retried elsewhere.
-pub fn start(config: &Config, once: bool) -> Result<(), String> {
-    between::guard_memory();
+fn interrupt_on_signal() -> Result<Arc<AtomicBool>, String> {
     let interrupted = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         signal_hook::flag::register(signal, Arc::clone(&interrupted))
             .map_err(|error| format!("Couldn't watch for signals: {error}"))?;
     }
+    Ok(interrupted)
+}
+
+/// Runs until SIGTERM or SIGINT, or after one job with `once`. Stopping stops the job's
+/// command too (SIGTERM, then SIGKILL after 10 seconds) and reports it `interrupted`, so
+/// it can be retried elsewhere.
+pub fn start(config: &Config, once: bool) -> Result<(), String> {
+    between::guard_memory();
+    let interrupted = interrupt_on_signal()?;
     let local = config
         .plugins_dir
         .as_deref()
