@@ -218,3 +218,24 @@ output "region" {
   description = "The region Iki runs in."
   value       = var.region
 }
+
+output "external_deployment_keys" {
+  description = "Existing keys used by this deployment, keyed by purpose, for saved-plan verification."
+  value = merge(
+    local.supplied_keys,
+    { for arn in try(var.recovery.historical_file_key_arns, []) : "file_history:${arn}" => arn },
+  )
+}
+
+output "regional_recovery_keys" {
+  description = "The keys used for future database and file replicas in the recovery Region. Inspect the actual backups and object versions before restoring."
+  value = {
+    database = module.database.backup_key_arn
+    files    = module.storage.replica_key_arn
+  }
+}
+
+output "files_bucket" {
+  description = "The primary or recovered bucket, used when checking the saved recovery plan."
+  value       = module.storage.bucket
+}

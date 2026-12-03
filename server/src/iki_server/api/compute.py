@@ -516,11 +516,18 @@ class RunningOut(Schema):
     project: ScopeOut
 
 
+Enrollment = Literal["machine_key", "federation", "device_certificate"]
+
+
 class WorkerOut(Schema):
     id: UUID
     name: str
     tier: str
     collection_only: bool = False
+    enrollment: Enrollment = Field(
+        description="How it proves who it is: a machine key it made, its platform's workload "
+        "identity (federation), or a device certificate from the lab's CA as well as its key."
+    )
     key_fingerprint: str
     key_created_at: datetime | None
     hostname: str
@@ -538,6 +545,9 @@ class WorkerOut(Schema):
         "build's digest (null when it runs them with its host's own software)."
     )
     registration: UUID | None = Field(alias="registration_id")
+    registration_label: str = Field(
+        description="What its registration token is for; empty for a machine Iki started."
+    )
     teams: list[ScopeOut] = Field(description="Self-hosted: whose runs it takes.")
     projects: list[ProjectScopeOut] = Field(
         description="Self-hosted: within a team, only these of its projects."
@@ -550,6 +560,14 @@ class WorkerOut(Schema):
     status: Literal["online", "offline", "revoked", "pending", "rejected", "quarantined"]
     jobs: int = Field(description="Jobs it holds now.")
     running: list[RunningOut] = Field(description="The runs it's running now.")
+
+
+def _enrollment(worker: Worker) -> str:
+    if worker.federation_id is not None:
+        return "federation"
+    if worker.certificate_fingerprint:
+        return "device_certificate"
+    return "machine_key"
 
 
 def _worker_out(worker: Worker) -> dict[str, Any]:
@@ -585,6 +603,8 @@ def _worker_out(worker: Worker) -> dict[str, Any]:
                 "revoked_at",
             )
         },
+        "enrollment": _enrollment(worker),
+        "registration_label": worker.registration.label if worker.registration else "",
         "teams": _teams_out(worker.teams.all()),
         "projects": _projects_out(worker.projects.all()),
         "labels": worker.labels,
@@ -603,17 +623,21 @@ def _worker_out(worker: Worker) -> dict[str, Any]:
 
 
 def _workers() -> QuerySet[Worker]:
-    return Worker.objects.prefetch_related(
-        "teams",
-        "projects__team",
-        Prefetch(
-            "jobs",
-            queryset=Job.objects.filter(state__in=HELD)
-            .select_related("run", "project")
-            .order_by("started_at", "id"),
-            to_attr="holding",
-        ),
-    ).annotate(held_jobs=Count("jobs", filter=Q(jobs__state__in=HELD)))
+    return (
+        Worker.objects.select_related("registration")
+        .prefetch_related(
+            "teams",
+            "projects__team",
+            Prefetch(
+                "jobs",
+                queryset=Job.objects.filter(state__in=HELD)
+                .select_related("run", "project")
+                .order_by("started_at", "id"),
+                to_attr="holding",
+            ),
+        )
+        .annotate(held_jobs=Count("jobs", filter=Q(jobs__state__in=HELD)))
+    )
 
 
 class WorkerFilters(PageParams):
@@ -645,22 +669,45 @@ def _worker(worker_id: UUID) -> Worker:
     return found
 
 
+class WorkerDecisionIn(Schema):
+    reason: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="Why, for the audit log: the fingerprint matched the machine's, say.",
+    )
+
+
+def _reason(payload: WorkerDecisionIn) -> str:
+    reason = payload.reason.strip()
+    if not reason:
+        said = "Say why, for the audit log."
+        raise Problem(422, said, errors=[{"pointer": "#/reason", "detail": said}])
+    return reason
+
+
 @router.post("/compute/workers/{worker_id}/approve", response=WorkerOut, summary="Approve a worker")
-def approve_worker(request: HttpRequest, worker_id: UUID) -> dict[str, Any]:
+def approve_worker(
+    request: HttpRequest, worker_id: UUID, payload: WorkerDecisionIn
+) -> dict[str, Any]:
+    """A pending worker, or a quarantined one back into service. Audited with the reason."""
     me = caller(request)
     require(me, Action.COMPUTE_MANAGE)
+    reason = _reason(payload)
     try:
-        workers.approve(by=me, worker_id=worker_id)
+        workers.approve(by=me, worker_id=worker_id, reason=reason)
     except workers.FleetFull as exc:
         raise Problem(409, str(exc), code="worker_fleet_full") from None
     return _worker_out(_worker(worker_id))
 
 
 @router.post("/compute/workers/{worker_id}/reject", response=WorkerOut, summary="Reject a worker")
-def reject_worker(request: HttpRequest, worker_id: UUID) -> dict[str, Any]:
+def reject_worker(
+    request: HttpRequest, worker_id: UUID, payload: WorkerDecisionIn
+) -> dict[str, Any]:
+    """A pending worker. It can't lease or collect; it can register again to be reconsidered."""
     me = caller(request)
     require(me, Action.COMPUTE_MANAGE)
-    workers.reject(worker_id, by=me)
+    workers.reject(worker_id, by=me, reason=_reason(payload))
     return _worker_out(_worker(worker_id))
 
 
@@ -668,17 +715,33 @@ class ApprovedWorkersOut(Schema):
     approved: int
 
 
+class WorkerBatchIn(WorkerDecisionIn):
+    workers: list[UUID] = Field(
+        min_length=1,
+        max_length=100,
+        description="The pending workers the admin compared, all from this token. One that "
+        "registered since waits for its own approval.",
+    )
+
+
 @router.post(
     "/compute/registration-tokens/{token_id}/approve-workers",
     response=ApprovedWorkersOut,
     summary="Approve the pending workers from a registration token",
 )
-def approve_token_workers(request: HttpRequest, token_id: UUID) -> dict[str, int]:
+def approve_token_workers(
+    request: HttpRequest, token_id: UUID, payload: WorkerBatchIn
+) -> dict[str, int]:
+    """All of them or none: the whole batch fits the cap or stays pending."""
     me = caller(request)
     require(me, Action.COMPUTE_MANAGE)
+    reason = _reason(payload)
     _registration(token_id)
     try:
-        return {"approved": workers.approve(by=me, token_id=token_id)}
+        approved = workers.approve(
+            by=me, token_id=token_id, reason=reason, compared=set(payload.workers)
+        )
+        return {"approved": approved}
     except workers.FleetFull as exc:
         raise Problem(409, str(exc), code="worker_fleet_full") from None
 
@@ -715,12 +778,15 @@ def change_worker(request: HttpRequest, worker_id: UUID, payload: WorkerPatch) -
 
 
 @router.post("/compute/workers/{worker_id}/revoke", response=WorkerOut, summary="Revoke a worker")
-def revoke_worker(request: HttpRequest, worker_id: UUID) -> dict[str, Any]:
+def revoke_worker(
+    request: HttpRequest, worker_id: UUID, payload: WorkerDecisionIn
+) -> dict[str, Any]:
     """Its token stops working at once. Jobs it holds are interrupted, and retried on other
-    workers if their action allows."""
+    workers if their action allows. Audited with the reason."""
     me = caller(request)
     require(me, Action.COMPUTE_MANAGE)
-    workers.revoke_worker(_worker(worker_id), by=me)
+    reason = _reason(payload)
+    workers.revoke_worker(_worker(worker_id), by=me, reason=reason)
     return _worker_out(_worker(worker_id))
 
 

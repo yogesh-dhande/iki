@@ -40,6 +40,9 @@
     "plugins": {
       "type": "object",
       "properties": {
+        "stockLockConfigMap": {
+          "type": "string"
+        },
         "allowLocal": {
           "type": "boolean"
         },
@@ -630,9 +633,26 @@
       "type": "boolean",
       "description": "Also stop web and task pods while preparing and verifying a restored copy."
     },
+    "databaseCutover": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reportSecret": {
+          "type": "string",
+          "description": "Immutable Secret with report.json from the database cutover verification."
+        }
+      }
+    },
     "web": {
       "type": "object",
       "properties": {
+        "activation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        },
         "replicas": {
           "type": "integer",
           "minimum": 1
@@ -827,6 +847,42 @@
     "backendWorkers": {
       "type": "object",
       "properties": {
+        "activation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "plugins": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "sha", "environments"],
+                "properties": {
+                  "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]+/[a-z][a-z0-9_]+$" },
+                  "sha": { "type": "string", "pattern": "^([0-9a-f]{40})?$" },
+                  "environments": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                }
+              }
+            },
+            "from": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["podSelector"],
+                "properties": {
+                  "namespaceSelector": { "type": "object", "minProperties": 1 },
+                  "podSelector": { "type": "object", "minProperties": 1 }
+                }
+              }
+            }
+          }
+        },
         "enabled": {
           "type": "boolean"
         },

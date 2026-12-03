@@ -46,6 +46,7 @@ SUBJECTS = {
     "slurm_account.changed": "Slurm account",
     "notifications.watch_changed": "Watching",
     "user.placeholder_claimed": "From",
+    "worker_fleet.limit_changed": "Most approved self-hosted workers",
 }
 
 #: Keys whose value is a ``[before, after]`` pair.

@@ -1101,6 +1101,14 @@ def test_the_egress_proxy_meets_pod_security_restricted_and_reaches_every_contai
     assert not {v for v in worker_env(docs) if v.startswith("IKI_EGRESS_")}
 
 
+def test_the_egress_proxy_has_memory_for_the_runtime_and_tls_gateway() -> None:
+    pod = named(manifests(EGRESS), "Deployment", "iki-egress-proxy")["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    resources = container["resources"]
+    assert resources["requests"]["memory"] == "256Mi"
+    assert resources["limits"]["memory"] == "512Mi"
+
+
 def test_an_upstream_proxys_credentials_come_only_from_a_secret() -> None:
     upstream = {"existingSecret": "corporate-proxy", "key": "url"}
     docs = manifests({**EGRESS, "egressProxy": {"enabled": True, "upstreamProxy": upstream}})
@@ -1996,6 +2004,16 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
     assert {"iki-secret-key", "iki-database", "iki-database-migrator"} <= names
     assert names <= made, names - made
 
+    # AWS keys are selected by the bucket and IAM, outside the chart. Pods get no
+    # static AWS credentials or key reference to override the bucket's encryption.
+    assert all("arn:aws:kms:" not in json.dumps(doc) for doc in docs)
+    for _, pod_spec in pod_specs(docs):
+        for container in [*pod_spec.get("initContainers", []), *pod_spec["containers"]]:
+            names = {variable["name"] for variable in container.get("env", [])}
+            assert names.isdisjoint(
+                {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
+            )
+
     # The autoscaler owns web's replicas: at least 3, one per zone.
     assert "replicas" not in named(docs, "Deployment", "iki-web")["spec"]
     assert named(docs, "HorizontalPodAutoscaler", "iki-web")["spec"]["minReplicas"] == 3
@@ -2809,4 +2827,174 @@ def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() 
     )
     assert not any(
         doc["metadata"]["name"] == name for doc in manifests({**values, "recoveryMode": True})
+    )
+
+
+def test_external_http_activation_owns_web_replicas_and_routing() -> None:
+    docs = manifests({"web": {"activation": {"enabled": True}}})
+    web = named(docs, "Deployment", "iki-web")
+    assert web["spec"]["replicas"] == 0
+    assert by_kind(docs, "HorizontalPodAutoscaler") == []
+    assert by_kind(docs, "Ingress") == []
+    service = named(docs, "Service", "iki-web")
+    assert not service["spec"].get("publishNotReadyAddresses")
+    assert service["spec"]["selector"] == web["spec"]["selector"]["matchLabels"]
+    web_pod = web["spec"]["template"]["spec"]
+    stable = named(manifests(), "Deployment", "iki-web")["spec"]["template"]["spec"]
+    assert web_pod == stable
+    assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
+    assert named(docs, "CronJob", "iki-maintenance")["spec"]["suspend"] is False
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"web": {"autoscaling": {"enabled": True}}}, "web.autoscaling"),
+        ({"ingress": {"enabled": True}}, "ingress.enabled"),
+        ({"tasks": {"enabled": False}}, "task runner"),
+        ({"tasks": {"replicas": 0}}, "task runner"),
+    ],
+)
+def test_http_activation_rejects_conflicting_configuration(
+    overrides: dict[str, Any], message: str
+) -> None:
+    values = merged({"web": {"activation": {"enabled": True}}}, overrides)
+    assert message in str(render(values, ok=False))
+
+
+def test_http_activation_defers_to_recovery_replica_controls() -> None:
+    values = {"web": {"activation": {"enabled": True}, "replicas": 1}, "recoveryMode": True}
+    assert named(manifests(values), "Deployment", "iki-web")["spec"]["replicas"] == 1
+    stopped = manifests({**values, "recoveryVerificationOnly": True})
+    assert named(stopped, "Deployment", "iki-web")["spec"]["replicas"] == 0
+
+
+AUTOSCALED_WORKERS = {
+    "activation": {
+        "enabled": True,
+        "plugins": [{"name": "acme/protein", "sha": "", "environments": ["protein-tools"]}],
+        "from": [
+            {
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "keda"}},
+                "podSelector": {"matchLabels": {"app": "keda-operator"}},
+            }
+        ],
+    }
+}
+
+
+def test_backend_activation_serves_demand_from_the_tasks_pods() -> None:
+    docs = manifests(with_workers(**AUTOSCALED_WORKERS))
+    assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
+    assert worker_env(docs)["IKI_WORKER_DRAIN_ON_SIGTERM"]["value"] == "1"
+    task = named(docs, "Deployment", "iki-tasks")
+    pod = task["spec"]["template"]["spec"]
+    assert pod["automountServiceAccountToken"] is False
+    assert not pod.get("initContainers")
+    env = {e["name"]: e["value"] for e in pod["containers"][0]["env"] if "value" in e}
+    assert (
+        json.loads(env["IKI_BACKEND_DEMAND_PLUGINS"]) == AUTOSCALED_WORKERS["activation"]["plugins"]
+    )
+    assert json.loads(env["IKI_BACKEND_DEMAND_CAPACITY"]) == {
+        "cpu": 1,
+        "memory": 2 * 1024**3,
+        "scratch_disk": 20 * 1024**3,
+    }
+    service = named(docs, "Service", "iki-worker-demand")
+    assert service["spec"]["selector"] == task["spec"]["selector"]["matchLabels"]
+    assert service["spec"]["ports"] == [
+        {"name": "health", "port": 8001, "targetPort": "health", "protocol": "TCP"}
+    ]
+    policy = named(docs, "NetworkPolicy", "iki-worker-demand")
+    assert policy["spec"]["podSelector"]["matchLabels"] == service["spec"]["selector"]
+    assert policy["spec"]["ingress"] == [
+        {
+            "from": AUTOSCALED_WORKERS["activation"]["from"],
+            "ports": [{"port": 8001, "protocol": "TCP"}],
+        }
+    ]
+    assert not by_kind(docs, "Role") and not by_kind(docs, "RoleBinding")
+
+
+def test_backend_activation_demand_is_disabled_by_helm_in_recovery() -> None:
+    docs = manifests({**with_workers(**AUTOSCALED_WORKERS), "recoveryMode": True})
+    assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
+    assert not any(d["metadata"]["name"] == "iki-worker-demand" for d in docs)
+    assert "IKI_WORKER_DRAIN_ON_SIGTERM" not in worker_env(docs)
+
+
+def test_idle_activation_keeps_backup_observation_and_alerts_running() -> None:
+    docs = manifests(
+        merged(
+            with_workers(**AUTOSCALED_WORKERS),
+            {
+                "web": {"activation": {"enabled": True}},
+                "backupHealth": {"provider": "aws", "database": "iki-test", "region": "eu-west-1"},
+                "monitoring": {"alerts": {"enabled": True}},
+            },
+        )
+    )
+    assert named(docs, "Deployment", "iki-web")["spec"]["replicas"] == 0
+    assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
+    assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
+    health = named(docs, "CronJob", "iki-backup-health")
+    assert health["spec"]["suspend"] is False
+    pod = health["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == "iki-backup-health"
+    assert named(docs, "PrometheusRule", "iki-alerts")["spec"]["groups"]
+
+
+def test_stock_lock_requires_pinned_image() -> None:
+    assert "plugins.stockLockConfigMap requires image.digest" in render(
+        {"plugins": {"stockLockConfigMap": "stock-lock"}}, ok=False
+    )
+
+
+def test_stock_lock_is_loaded_by_the_app_and_migrator() -> None:
+    digest = "sha256:" + "a" * 64
+    docs = manifests({"image": {"digest": digest}, "plugins": {"stockLockConfigMap": "stock-lock"}})
+    for name, spec in pod_specs(docs):
+        volume = next(v for v in spec["volumes"] if v["name"] == "stock-lock")
+        assert volume["configMap"]["name"] == "stock-lock", name
+        for container in [*spec.get("initContainers", []), *spec["containers"]]:
+            env = {e["name"]: e.get("value") for e in container["env"]}
+            assert env["PYTHONPATH"] == "/etc/iki/stock-plugins", name
+            assert env["IKI_DEPLOYMENT_IMAGE"].endswith("@" + digest), name
+            mount = next(m for m in container["volumeMounts"] if m["name"] == "stock-lock")
+            assert mount["mountPath"] == "/etc/iki/stock-plugins/iki_installed_plugins", name
+            assert mount["readOnly"], name
+
+
+def test_cutover_approval_reconnects_only_the_fenced_web_pods() -> None:
+    values = merged(
+        CONTAINERS,
+        WORKERS,
+        {
+            "image": {"digest": "sha256:" + "a" * 64},
+            "recoveryMode": True,
+            "recoveryVerificationOnly": True,
+            "databaseCutover": {"reportSecret": "cutover-approved"},
+            "web": {"autoscaling": {"enabled": True}},
+        },
+    )
+    docs = manifests(values)
+    assert not by_kind(docs, "Job")
+    assert not by_kind(docs, "HorizontalPodAutoscaler")
+    for name in ("iki-tasks", "iki-worker", "iki-provisioner"):
+        assert named(docs, "Deployment", name)["spec"]["replicas"] == 0
+    web = named(docs, "Deployment", "iki-web")["spec"]
+    assert web["replicas"] > 0
+    assert not web["template"]["spec"].get("initContainers")
+    for name, pod in pod_specs(docs):
+        volumes = {volume["name"]: volume for volume in pod.get("volumes", [])}
+        if name == "Deployment/iki-web":
+            assert volumes["database-cutover"]["secret"]["secretName"] == "cutover-approved"
+            assert env_names(docs, "Deployment", "iki-web")["IKI_DATABASE_CUTOVER_REPORT"]
+        else:
+            assert "database-cutover" not in volumes
+
+
+def test_cutover_approval_cannot_mount_while_writers_are_enabled() -> None:
+    assert "databaseCutover.reportSecret requires" in render(
+        {"databaseCutover": {"reportSecret": "cutover-approved"}}, ok=False
     )

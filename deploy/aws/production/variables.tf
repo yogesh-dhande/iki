@@ -135,15 +135,45 @@ variable "fsx" {
 variable "recovery" {
   description = "Set only to stand Iki up again here after losing the region it ran in (docs/disaster-recovery.md): the lost deployment's name, and its database's automated backups copied to this region. The database is restored from them, the lost deployment's copy of the files becomes this one's files bucket, and the chart is told its old bucket's objects are there. Keep it set as long as this deployment runs."
   type = object({
-    name                 = string
-    database_backups_arn = string
-    restore_time         = optional(string)
+    name                     = string
+    database_backups_arn     = string
+    restore_time             = optional(string)
+    database_key_arn         = optional(string)
+    files_key_arn            = optional(string)
+    historical_file_key_arns = optional(set(string), [])
   })
   default = null
 
   validation {
     condition     = var.recovery == null || try(var.recovery.name != var.name, false)
     error_message = "Recover under a new name, such as iki-production-r1: bucket and role names are global, and the lost deployment's still exist."
+  }
+}
+
+variable "deployment_key_arns" {
+  description = "Externally administered KMS keys by purpose. The two replica roles are in dr_region and the other roles are in region."
+  type = object({
+    database                      = optional(string)
+    database_performance_insights = optional(string)
+    database_master_secret        = optional(string)
+    database_logs                 = optional(string)
+    database_backup_replica       = optional(string)
+    files                         = optional(string)
+    files_replica                 = optional(string)
+    flow_logs                     = optional(string)
+    eks_secrets                   = optional(string)
+    eks_nodes                     = optional(string)
+    eks_logs                      = optional(string)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = var.recovery == null || (
+      (var.deployment_key_arns.database == null || var.deployment_key_arns.database == var.recovery.database_key_arn) &&
+      (var.deployment_key_arns.files == null || var.deployment_key_arns.files == var.recovery.files_key_arn)
+    )
+    error_message = "Restore using the database backup's key and the adopted bucket's existing key. Set their ARNs in recovery rather than replacing them."
   }
 }
 

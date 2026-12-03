@@ -24,9 +24,81 @@ and format, see [ADR 0350](adr/0350-deployment-preflight-checks-one-upgrade-hop.
    verify the base server image and migration anchor.
 
 A deployment without a digest-pinned successful migration record or saved
-plugin baseline returns `incomplete`. Reconcile that source with the Iki
-build currently serving it before scheduling an upgrade. After an
-interrupted rollout, confirm which build actually serves traffic.
+plugin baseline returns `incomplete`. After an interrupted rollout, confirm
+which build actually serves traffic and resolve the interrupted deployment
+before scheduling another upgrade.
+
+## Deploy with only the built-in plugins
+
+Use the published image by its verified digest. The immutable stock lock
+ConfigMap represents a deployment lock with an empty plugin list. Iki still
+loads the plugins that come with the image. Prepare one ConfigMap for each
+build and keep it for as long as that build can serve, run a migration, or
+verify a recovery point.
+
+```console
+# IMAGE is the exact verified registry reference ending in @sha256:...
+# REVISION is the 40-character org.opencontainers.image.revision from that image.
+python3 deploy/stock-plugins/manifest.py "$LOCK_CONFIGMAP" "$IMAGE" "$REVISION" |
+  kubectl -n iki create -f -
+```
+
+For a fresh Helm install, set `image.repository`, `image.digest` and
+`plugins.stockLockConfigMap`. On the first successful install the migrator
+records this image and empty lock in the deployment audit and plugin baseline.
+The chart gives the migrator and serving workloads the same read-only lock.
+The package checks the image digest and revision, verifies the lock bytes,
+and refuses to start over an installed plugin package.
+
+For preflight, mount the candidate ConfigMap read-only at
+`/etc/iki/stock-plugins/iki_installed_plugins`, set
+`PYTHONPATH=/etc/iki/stock-plugins` and set `IKI_DEPLOYMENT_IMAGE` as
+described below. Use the candidate's ConfigMap on apply as well. Read
+`lockfile_sha256` from
+`/etc/iki/stock-plugins/iki_installed_plugins/lock.json` in each running
+container when identifying the source and candidate.
+
+### Reconcile an existing stock database
+
+Use this procedure if the verified image currently serving traffic has a
+successful digest-pinned deployment record but was installed without a
+deployment lock. The recorded version, revision and applied migrations must
+match the serving build, and its saved built-in plugin baseline must be
+intact. A database with uncertain history, a later unresolved migration
+attempt, or a record of additional plugins requires investigation before
+approval. Keep the existing audit records and plugin baseline as evidence.
+
+1. Schedule a change window and confirm the exact image and original
+   configuration on every serving replica. Under that configuration prepare
+   and verify a fresh [recovery point](disaster-recovery.md). Create the
+   immutable recovery evidence Secret for the verified point.
+2. Create the stock lock ConfigMap for this **same serving image**. Run a
+   one-off Job with the release's migrator identity, primary database
+   connection and immutable recovery evidence. The following renders the
+   existing migration Job with those settings and replaces its command with
+   the stock reconciliation command.
+
+   ```console
+   helm template iki ./deploy/helm/iki -n iki -f production-values.yaml \
+     --set-string "plugins.stockLockConfigMap=$LOCK_CONFIGMAP" \
+     --set-string "migrate.recovery.evidenceSecret=$POINT_SECRET" \
+     --show-only templates/migrate-job.yaml |
+     kubectl -n iki create --dry-run=client -f - -o json |
+     jq '.metadata.name = "iki-reconcile-stock-lock" | del(.metadata.annotations)
+       | (.spec.template.spec.containers[] | select(.name == "migrate") | .args) =
+         ["shell", "-c", "from iki_installed_plugins.reconcile import reconcile; reconcile("/etc/iki-recovery/evidence.json")"]' |
+     kubectl -n iki create -f -
+   kubectl -n iki wait --for=condition=complete job/iki-reconcile-stock-lock --timeout=5m
+   kubectl -n iki logs job/iki-reconcile-stock-lock -c migrate
+   ```
+
+3. After the Job succeeds, roll out **only** the stock lock setting with the
+   same image and database. Use `helm upgrade --no-hooks` for this rollout
+   because the one-off Job already recorded the change and consumed its
+   recovery evidence. Keep the regular hooks enabled for later upgrades.
+   Verify the loaded lock in each serving replica before requesting preflight.
+   Keep the successful reconciliation Job output and its recovery evidence
+   with the deployment record.
 
 ## Check the next hop
 

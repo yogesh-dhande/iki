@@ -210,3 +210,28 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 assert not any("/folders" in request for request in asked), asked
                 assert not any("/revisions" in request for request in asked), asked
                 assert not any("/graph?" in request for request in asked), asked
+
+
+def test_requests_on_a_fresh_compute_workers_load(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """Compute → Workers reads its tokens, the list, the machines waiting and the cap once
+    each, and is shown with all of them."""
+    from test_browser_compute_workers import FINGERPRINT, machine
+
+    from iki_server.runs.models import WorkerAdmission
+
+    machine(world, "pr12", FINGERPRINT, WorkerAdmission.PENDING)
+    cookie = session_cookie(world.users["compute_admin"])
+    with browser.new_context(base_url=server.url) as context:
+        context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+        page = context.new_page()
+        contents = page.get_by_role("region", name="Workers").get_by_role("row", name="pr12")
+        tab = page.get_by_role("navigation", name="Compute").get_by_role("link", name="Workers")
+        asked = measured(page, "/admin/compute/workers/", contents, tab)
+        sys.stdout.write(f"\ncompute workers: {asked.total()} API requests\n")
+        for request, count in sorted(asked.items()):
+            sys.stdout.write(f"  {count} × {request}\n")
+        assert asked.total() <= 7, asked
+        assert all(count == 1 for count in asked.values()), asked
+        assert sum(r.startswith("GET /api/v1/compute/workers") for r in asked) == 2, asked

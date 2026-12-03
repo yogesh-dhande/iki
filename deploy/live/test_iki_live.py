@@ -30,6 +30,13 @@ def test_the_live_aws_check_rejects_a_short_dr_window() -> None:
         iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 34})
 
 
+def test_the_live_check_uses_the_keys_reported_by_aws() -> None:
+    configured = {"database_backup_replica": "arn:aws:kms:us-west-2:123456789012:key/backup"}
+    iki_live.check_aws_external_keys(configured, configured)
+    with pytest.raises(AssertionError, match="database_backup_replica"):
+        iki_live.check_aws_external_keys(configured, {"database_backup_replica": "another-key"})
+
+
 def test_the_live_gcp_check_rejects_a_short_soft_delete_window() -> None:
     database = {
         "settings": {

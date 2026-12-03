@@ -461,14 +461,17 @@ administrator's PowerShell session and run `iki-collector status` from
 the installation directory. Once the state file exists, remove the
 staged bootstrap file. The build is at `install/windows/build.ps1`.
 
-### Worker approval UI handoff
+### Approving workers in Compute → Workers
 
-Compute → Workers already shows pending, rejected, and quarantined states,
-key fingerprints, key age, last contact, version, and duplicate-key reports.
-Pending rows expose hostname, operating system, source IP, and labels.
-Add **Approve** and **Reject** actions using the worker endpoints. An approval confirmation should
-show the exact public fingerprint. On a registration token, add
-**Approve pending workers** using
-`POST /api/v1/compute/registration-tokens/{token_id}/approve-workers`.
-The entire batch fits the cap or stays pending. A quarantined worker
-can be approved individually.
+A new machine shows as **Pending approval**, with its host name, operating
+system, source address, registration token and labels. **Approve** shows the
+public fingerprint Iki holds, in groups of four, and takes the fingerprint
+the machine printed: Iki refuses an approval whose pasted fingerprint
+differs. Each approval, rejection, release from quarantine and revocation
+takes a reason, which the audit log keeps. A registration token with
+machines waiting offers to approve those listed at once; the batch fits the
+cap or all stay pending, and a machine that registered meanwhile waits for
+its own approval. A quarantined worker has **Release** instead. Each row
+shows how the worker proves who it is (a machine key, a workload identity or
+a device certificate), its key's age, and a flag when its key was seen on
+two hosts. Auditors open a worker's audit entries from its row.

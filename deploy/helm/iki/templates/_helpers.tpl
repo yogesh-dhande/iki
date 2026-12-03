@@ -108,6 +108,17 @@ schema, and knows the app's role so it can grant it privileges.
 
 {{- define "iki.commonEnv" -}}
 {{- $ctx := .ctx | default . -}}
+{{- if and $ctx.Values.plugins.stockLockConfigMap (not $ctx.Values.image.digest) }}
+{{- fail "plugins.stockLockConfigMap requires image.digest" }}
+{{- end }}
+{{- if $ctx.Values.image.digest }}
+- name: IKI_DEPLOYMENT_IMAGE
+  value: {{ include "iki.image" $ctx | quote }}
+{{- end }}
+{{- if $ctx.Values.plugins.stockLockConfigMap }}
+- name: PYTHONPATH
+  value: /etc/iki/stock-plugins
+{{- end }}
 - name: IKI_ENVIRONMENT
   value: {{ $ctx.Values.environment | quote }}
 {{- if $ctx.Values.recoveryMode }}
@@ -388,6 +399,11 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
 {{- define "iki.volumeMounts" -}}
 - name: tmp
   mountPath: /tmp
+{{- if .Values.plugins.stockLockConfigMap }}
+- name: stock-lock
+  mountPath: /etc/iki/stock-plugins/iki_installed_plugins
+  readOnly: true
+{{- end }}
 {{- if .Values.database.caSecret.name }}
 - name: db-ca
   mountPath: /etc/iki/db-ca
@@ -404,6 +420,11 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
 - name: tmp
   emptyDir:
     sizeLimit: 64Mi
+{{- if .Values.plugins.stockLockConfigMap }}
+- name: stock-lock
+  configMap:
+    name: {{ .Values.plugins.stockLockConfigMap | quote }}
+{{- end }}
 {{- if .Values.database.caSecret.name }}
 - name: db-ca
   secret:
@@ -555,4 +576,34 @@ initContainers:
     volumeMounts:
       {{- include "iki.volumeMounts" . | nindent 6 }}
 {{- end }}
+{{- end -}}
+
+{{- define "iki.backendWorkerCPU" -}}
+{{- $resources := .Values.backendWorkers.resources -}}
+{{- $cpu := toString ($resources.limits.cpu | default $resources.requests.cpu | default "") -}}
+{{- if hasSuffix "m" $cpu -}}
+{{- divf (trimSuffix "m" $cpu | float64) 1000 -}}
+{{- else -}}
+{{- $cpu -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "iki.backendWorkerBytes" -}}
+{{- $size := toString . -}}
+{{- if not (regexMatch "^[1-9][0-9]*(Ki|Mi|Gi|Ti)?$" $size) -}}
+{{- fail "backendWorkers.activation needs worker memory and scratch specified in bytes, Ki, Mi, Gi or Ti" -}}
+{{- end -}}
+{{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- mul (regexFind "^[0-9]+" $size | int64) (get $units (regexFind "[A-Za-z]+$" $size)) -}}
+{{- end -}}
+
+{{- define "iki.backendWorkerDemandCapacity" -}}
+{{- $w := .Values.backendWorkers -}}
+{{- $cpu := include "iki.backendWorkerCPU" . | float64 -}}
+{{- if le $cpu 0.0 -}}
+{{- fail "backendWorkers.activation needs a worker CPU limit or request" -}}
+{{- end -}}
+{{- $memory := include "iki.backendWorkerBytes" (required "backendWorkers.activation needs a worker memory limit" $w.resources.limits.memory) | int64 -}}
+{{- $disk := include "iki.backendWorkerBytes" $w.scratch.sizeLimit | int64 -}}
+{{- dict "cpu" $cpu "memory" $memory "scratch_disk" $disk | toJson -}}
 {{- end -}}

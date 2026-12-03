@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from release_manifest import ANCHOR_TABLE, DRY_RUN_DIGEST, SERVER_PROJECT, generate, git
+from release_manifest import ANCHOR_TABLE, DRY_RUN_DIGEST, SERVER_PROJECT, generate, git, inventory
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -358,3 +358,14 @@ def test_handoff_only_downloads_from_the_matching_tag_and_commit(tmp_path: Path)
         "--dir",
         args[3],
     ]
+
+
+def test_aws_external_key_reader_is_packaged_with_its_callers() -> None:
+    packaged = {str(module["path"]): module for module in inventory(ROOT)}
+    reader = f"{AWS}/key-reference"
+    assert reader in packaged
+    assert isinstance(files := packaged[reader]["files"], list)
+    assert {"main.tf", "check_plan.py"} <= {entry["path"] for entry in files}
+    for caller in ("cluster", "database", "network", "storage"):
+        assert isinstance(dependencies := packaged[f"{AWS}/{caller}"]["dependencies"], list)
+        assert reader in dependencies

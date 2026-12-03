@@ -15,8 +15,8 @@ from iki_server.core import crypto, recovery_mode
 from iki_server.core.models import RecoveryKind, RecoveryOutcome
 from iki_server.core.recovery_files import restore_s3
 from iki_server.files import storage
-from iki_server.runs import catalog, services
-from iki_server.runs.models import ActionRun, Job, JobState, RunStatus
+from iki_server.runs import catalog, demand, queue, services
+from iki_server.runs.models import ActionRun, Job, JobState, RunStatus, Worker
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
 from iki_server.webhooks.models import Delivery, DeliveryStatus, Webhook
@@ -93,6 +93,16 @@ def verify(fixture: dict[str, str]) -> None:
     delivery = session.items.get(kind=RecoveryKind.WEBHOOK, object_id=fixture["delivery"])
     if job.outcome != RecoveryOutcome.DONE or delivery.outcome != RecoveryOutcome.DONE:
         raise RuntimeError("The worker and receiver acknowledgements did not survive the restore.")
+    attempt = Job.objects.select_related("run").get(pk=fixture["job"])
+    attempt.queued_at = timezone.now()
+    attempt.save(update_fields=["queued_at"])
+    plugin, _, env = attempt.environment.partition(".")
+    inventory = [{"name": plugin, "sha": attempt.run.plugin_sha, "environments": [env]}]
+    pool = Worker(tier="backend", capacity=attempt.resources, plugins=inventory)
+    if not queue.worker_candidates(pool).filter(pk=attempt.pk).exists():
+        raise RuntimeError("The restored attempt should match the backend pool's inventory.")
+    if demand.backend_demand(pool.capacity, pool.plugins):
+        raise RuntimeError("The restored copy requested workers before recovery resumed.")
     Runner(queues=["default"]).run_ready()
     if TaskRecord.objects.get(pk=fixture["task"]).attempts:
         raise RuntimeError("The restored copy tried to run the paused delivery.")

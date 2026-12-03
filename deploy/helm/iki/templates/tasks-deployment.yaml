@@ -54,6 +54,12 @@ spec:
               value: {{ .Values.tasks.concurrency | quote }}
             - name: IKI_TASKS_GRACE_SECONDS
               value: {{ .Values.tasks.graceSeconds | quote }}
+            {{- if and .Values.backendWorkers.activation.enabled (not .Values.recoveryMode) }}
+            - name: IKI_BACKEND_DEMAND_CAPACITY
+              value: {{ include "iki.backendWorkerDemandCapacity" . | quote }}
+            - name: IKI_BACKEND_DEMAND_PLUGINS
+              value: {{ .Values.backendWorkers.activation.plugins | toJson | quote }}
+            {{- end }}
             {{- if .Values.sandbox.enabled }}
             {{- include "iki.sandboxEnv" . | nindent 12 }}
             {{- end }}

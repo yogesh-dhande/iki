@@ -18,6 +18,31 @@ locals {
   log_types = ["postgresql", "upgrade"]
 }
 
+module "external_keys" {
+  source = "../key-reference"
+  keys = {
+    storage              = var.kms_key_arns.storage
+    performance_insights = var.kms_key_arns.performance_insights
+    master_secret        = var.kms_key_arns.master_secret
+    logs                 = var.kms_key_arns.logs
+  }
+}
+
+module "external_backup_key" {
+  source    = "../key-reference"
+  providers = { aws = aws.dr }
+  keys      = { backup_replica = var.kms_key_arns.backup_replica }
+}
+
+locals {
+  managed_database_key  = one(aws_kms_key.database[*].arn)
+  database_key_arn      = var.kms_key_arns.storage == null ? local.managed_database_key : module.external_keys.arns["storage"]
+  insights_key_arn      = var.kms_key_arns.performance_insights == null ? local.managed_database_key : module.external_keys.arns["performance_insights"]
+  master_secret_key_arn = var.kms_key_arns.master_secret == null ? local.managed_database_key : module.external_keys.arns["master_secret"]
+  logs_key_arn          = var.kms_key_arns.logs == null ? aws_kms_key.logs[0].arn : module.external_keys.arns["logs"]
+  backup_key_arn        = var.kms_key_arns.backup_replica == null ? aws_kms_key.dr[0].arn : module.external_backup_key.arns["backup_replica"]
+}
+
 data "aws_iam_policy_document" "account_key" {
   #checkov:skip=CKV_AWS_109:A key policy's "*" is the key itself; this is AWS's default statement, which hands the key's control to the account's IAM.
   #checkov:skip=CKV_AWS_111:As above: the account's IAM policies decide who may write with it.
@@ -51,7 +76,13 @@ data "aws_iam_policy_document" "account_key" {
 }
 
 # Data, snapshots, Performance Insights and the master password's secret.
+moved {
+  from = aws_kms_key.database
+  to   = aws_kms_key.database[0]
+}
+
 resource "aws_kms_key" "database" {
+  count                   = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null || var.kms_key_arns.master_secret == null ? 1 : 0
   description             = "${var.name}: the database"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -59,12 +90,24 @@ resource "aws_kms_key" "database" {
   tags                    = local.tags
 }
 
+moved {
+  from = aws_kms_alias.database
+  to   = aws_kms_alias.database[0]
+}
+
 resource "aws_kms_alias" "database" {
+  count         = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null || var.kms_key_arns.master_secret == null ? 1 : 0
   name          = "alias/${var.name}-database"
-  target_key_id = aws_kms_key.database.key_id
+  target_key_id = aws_kms_key.database[0].key_id
+}
+
+moved {
+  from = aws_kms_key.logs
+  to   = aws_kms_key.logs[0]
 }
 
 resource "aws_kms_key" "logs" {
+  count                   = var.kms_key_arns.logs == null ? 1 : 0
   description             = "${var.name}: database logs"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -72,9 +115,15 @@ resource "aws_kms_key" "logs" {
   tags                    = local.tags
 }
 
+moved {
+  from = aws_kms_alias.logs
+  to   = aws_kms_alias.logs[0]
+}
+
 resource "aws_kms_alias" "logs" {
+  count         = var.kms_key_arns.logs == null ? 1 : 0
   name          = "alias/${var.name}-database-logs"
-  target_key_id = aws_kms_key.logs.key_id
+  target_key_id = aws_kms_key.logs[0].key_id
 }
 
 data "aws_iam_policy_document" "logs_key" {
@@ -103,7 +152,7 @@ resource "aws_cloudwatch_log_group" "database" {
   for_each          = toset(local.log_types)
   name              = "/aws/rds/instance/${var.name}/${each.key}"
   retention_in_days = var.log_retention_days
-  kms_key_id        = aws_kms_key.logs.arn
+  kms_key_id        = local.logs_key_arn
   tags              = local.tags
 }
 
@@ -215,13 +264,13 @@ resource "aws_db_instance" "this" {
   # Secrets Manager, where RDS rotates it, and never in OpenTofu's state.
   username                      = var.restore_from == null ? "iki_admin" : null
   manage_master_user_password   = true
-  master_user_secret_kms_key_id = aws_kms_key.database.arn
+  master_user_secret_kms_key_id = local.master_secret_key_arn
 
   storage_type          = "gp3"
   allocated_storage     = var.allocated_storage_gib
   max_allocated_storage = var.max_allocated_storage_gib
   storage_encrypted     = true
-  kms_key_id            = aws_kms_key.database.arn
+  kms_key_id            = local.database_key_arn
 
   multi_az               = true
   db_subnet_group_name   = aws_db_subnet_group.this.name
@@ -251,7 +300,7 @@ resource "aws_db_instance" "this" {
 
   enabled_cloudwatch_logs_exports       = local.log_types
   performance_insights_enabled          = true
-  performance_insights_kms_key_id       = aws_kms_key.database.arn
+  performance_insights_kms_key_id       = local.insights_key_arn
   performance_insights_retention_period = 7
   monitoring_interval                   = 30
   monitoring_role_arn                   = aws_iam_role.monitoring.arn
@@ -298,7 +347,13 @@ data "aws_iam_policy_document" "dr_key" {
   }
 }
 
+moved {
+  from = aws_kms_key.dr
+  to   = aws_kms_key.dr[0]
+}
+
 resource "aws_kms_key" "dr" {
+  count                   = var.kms_key_arns.backup_replica == null ? 1 : 0
   provider                = aws.dr
   description             = "${var.name}: database backups copied from ${local.region}"
   enable_key_rotation     = true
@@ -307,10 +362,16 @@ resource "aws_kms_key" "dr" {
   tags                    = local.tags
 }
 
+moved {
+  from = aws_kms_alias.dr
+  to   = aws_kms_alias.dr[0]
+}
+
 resource "aws_kms_alias" "dr" {
+  count         = var.kms_key_arns.backup_replica == null ? 1 : 0
   provider      = aws.dr
   name          = "alias/${var.name}-database-dr"
-  target_key_id = aws_kms_key.dr.key_id
+  target_key_id = aws_kms_key.dr[0].key_id
 }
 
 # Snapshots and transaction logs, copied as they're made: the database can be restored
@@ -318,6 +379,6 @@ resource "aws_kms_alias" "dr" {
 resource "aws_db_instance_automated_backups_replication" "dr" {
   provider               = aws.dr
   source_db_instance_arn = aws_db_instance.this.arn
-  kms_key_id             = aws_kms_key.dr.arn
+  kms_key_id             = local.backup_key_arn
   retention_period       = var.dr_backup_retention_days
 }

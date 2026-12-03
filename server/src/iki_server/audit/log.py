@@ -36,6 +36,7 @@ logger = structlog.get_logger("iki.audit")
 ACTIONS: dict[str, str] = {
     "deployment.read_only_enabled": "Turned on read-only mode",
     "deployment.read_only_disabled": "Turned off read-only mode",
+    "deployment.database_cutover_sealed": "Sealed the database for cutover",
     "deployment.recovery_mode_enabled": "Turned on recovery mode",
     "deployment.recovery_mode_disabled": "Turned off recovery mode",
     "deployment.recovery_evidence_checked": "Checked outside evidence for recovery",
@@ -191,6 +192,7 @@ ACTIONS: dict[str, str] = {
     "worker.approved": "Approved a worker",
     "worker.rejected": "Rejected a worker",
     "worker.quarantined": "Quarantined a silent worker",
+    "worker.released": "Released a worker from quarantine",
     "worker.key_rotated": "A worker rotated its key",
     "worker.key_seen_on_two_hosts": "A worker key was seen on two hosts",
     "worker.updated": "A worker changed what it runs",

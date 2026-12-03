@@ -47,7 +47,10 @@ Other settings:
 import datetime
 import ipaddress
 import json
+import os
 import shutil
+import sys
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -927,19 +930,24 @@ def stand_up(d: Deployment) -> None:
     archive = iki_live.source_archive(work, "build/aws-live")
     build = start_build(d, archive)
 
-    # 2. The infrastructure: everything but the cluster and what needs it first, so what
-    # AWS refuses fails in minutes, before a cluster is made to be torn down.
+    # Check the same saved plans an operator applies. External keys are an explicit opt-in
+    # within the live suite and must already be usable by the deployment's role and AWS services.
     production = work / "deploy/aws/production"
-    (production / "terraform.tfvars.json").write_text(
-        json.dumps(variables(s, aws, state_key, certificate, public_address()), indent=1)
-    )
+    configuration = variables(s, aws, state_key, certificate, public_address())
+    if supplied := os.environ.get("IKI_AWS_LIVE_DEPLOYMENT_KEY_ARNS"):
+        configuration["deployment_key_arns"] = json.loads(Path(supplied).read_text())
+    (production / "terraform.tfvars.json").write_text(json.dumps(configuration, indent=1))
     aws.tofu(
         "production", "init", "-input=false", "-lockfile=readonly", "-backend-config=backend.hcl"
     )
-    aws.tofu("production", "apply", "-input=false", "-auto-approve", "-exclude=module.cluster")
-    early = build_status(aws, build)["buildStatus"]
-    assert early in ("IN_PROGRESS", "SUCCEEDED"), f"build {build}: {early}"
-    aws.tofu("production", "apply", "-input=false", "-auto-approve")
+    for exclusions in [("-exclude=module.cluster",), ()]:
+        with tempfile.TemporaryDirectory(dir=work, prefix="plan-") as directory:
+            plan = str(Path(directory) / "reviewed.tfplan")
+            aws.tofu("production", "plan", "-input=false", *exclusions, f"-out={plan}")
+            aws.run(sys.executable, "../modules/key-reference/check_plan.py", plan, cwd=production)
+            aws.tofu("production", "apply", "-input=false", plan)
+        early = build_status(aws, build)["buildStatus"]
+        assert early in ("IN_PROGRESS", "SUCCEEDED"), f"build {build}: {early}"
 
     # 3. The cluster's controllers, each bound to its role by Pod Identity.
     write_kubeconfig(aws, s)
@@ -1252,6 +1260,86 @@ def test_the_dr_backup_covers_the_database_recovery_window(deployment: Deploymen
     iki_live.check_aws_dr_recovery_window(database, backup)
 
 
+def test_supplied_keys_are_used_by_the_running_deployment(deployment: Deployment) -> None:
+    aws, settings = deployment.aws, deployment.settings
+    expected = aws.output_json("external_deployment_keys")
+    if not expected:
+        pytest.skip("Set IKI_AWS_LIVE_DEPLOYMENT_KEY_ARNS for the external key checks.")
+
+    (database,) = aws.aws_json(
+        "rds", "describe-db-instances", "--db-instance-identifier", settings.name
+    )["DBInstances"]
+    observed = {
+        "database": database.get("KmsKeyId"),
+        "database_performance_insights": database.get("PerformanceInsightsKMSKeyId"),
+        "database_master_secret": database["MasterUserSecret"].get("KmsKeyId"),
+    }
+    if "database_backup_replica" in expected:
+        (replica,) = (
+            copy["DBInstanceAutomatedBackupsArn"]
+            for copy in database["DBInstanceAutomatedBackupsReplications"]
+            if copy["DBInstanceAutomatedBackupsArn"].split(":")[3] == settings.dr_region
+        )
+        (backup,) = aws.aws_json(
+            "rds",
+            "describe-db-instance-automated-backups",
+            "--db-instance-automated-backups-arn",
+            replica,
+            region=settings.dr_region,
+        )["DBInstanceAutomatedBackups"]
+        observed["database_backup_replica"] = backup.get("KmsKeyId")
+
+    for role, bucket, region in (
+        ("files", aws.output("files_bucket"), settings.region),
+        ("files_replica", f"{settings.name}-files-dr-{aws.account()}", settings.dr_region),
+    ):
+        if role in expected:
+            (rule,) = aws.aws_json(
+                "s3api", "get-bucket-encryption", "--bucket", bucket, region=region
+            )["ServerSideEncryptionConfiguration"]["Rules"]
+            observed[role] = rule["ApplyServerSideEncryptionByDefault"].get("KMSMasterKeyID")
+
+    (cluster,) = aws.aws_json("eks", "describe-cluster", "--name", settings.name)["cluster"][
+        "encryptionConfig"
+    ]
+    observed["eks_secrets"] = cluster["provider"]["keyArn"]
+    for role, group in (
+        ("eks_logs", f"/aws/eks/{settings.name}/cluster"),
+        ("flow_logs", f"/aws/vpc/{settings.name}/flow-logs"),
+        ("database_logs", f"/aws/rds/instance/{settings.name}/postgresql"),
+    ):
+        if role in expected:
+            logs = aws.aws_json("logs", "describe-log-groups", "--log-group-name-prefix", group)
+            (log,) = [entry for entry in logs["logGroups"] if entry["logGroupName"] == group]
+            observed[role] = log.get("kmsKeyId")
+
+    if "eks_nodes" in expected:
+        groups = aws.aws_json("eks", "list-nodegroups", "--cluster-name", settings.name)
+        for node_group in groups["nodegroups"]:
+            template = aws.aws_json(
+                "eks",
+                "describe-nodegroup",
+                "--cluster-name",
+                settings.name,
+                "--nodegroup-name",
+                node_group,
+            )["nodegroup"]["launchTemplate"]
+            (version,) = aws.aws_json(
+                "ec2",
+                "describe-launch-template-versions",
+                "--launch-template-id",
+                template["id"],
+                "--versions",
+                template["version"],
+            )["LaunchTemplateVersions"]
+            disks = version["LaunchTemplateData"]["BlockDeviceMappings"]
+            assert disks and all(disk["Ebs"]["KmsKeyId"] == expected["eks_nodes"] for disk in disks)
+        assert groups["nodegroups"]
+        observed["eks_nodes"] = expected["eks_nodes"]
+
+    iki_live.check_aws_external_keys(expected, observed)
+
+
 def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment) -> None:
     iki_live.check_backup_health(deployment.aws, "aws", require_lag=True)
 
@@ -1265,3 +1353,7 @@ def test_tearing_down_leaves_only_what_aws_keeps(deployment: Deployment) -> None
     problems = deployment.tear_down()
     deployment.torn_down_checked = True
     assert not problems, "\n".join(problems)
+
+
+def test_unfenced_database_cannot_be_offered_for_cutover(deployment: Deployment) -> None:
+    iki_live.check_database_cutover_gate(deployment.aws)

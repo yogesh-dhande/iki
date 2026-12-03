@@ -19,8 +19,25 @@ locals {
 
 # --- Keys --------------------------------------------------------------------------------
 
+module "external_keys" {
+  source = "../key-reference"
+  keys   = var.kms_key_arns
+}
+
+locals {
+  secrets_key_arn = var.kms_key_arns.secrets == null ? aws_kms_key.secrets[0].arn : module.external_keys.arns["secrets"]
+  nodes_key_arn   = var.kms_key_arns.nodes == null ? aws_kms_key.nodes[0].arn : module.external_keys.arns["nodes"]
+  logs_key_arn    = var.kms_key_arns.logs == null ? aws_kms_key.logs[0].arn : module.external_keys.arns["logs"]
+}
+
 # Envelope encryption of Kubernetes Secrets: etcd holds them encrypted with this key.
+moved {
+  from = aws_kms_key.secrets
+  to   = aws_kms_key.secrets[0]
+}
+
 resource "aws_kms_key" "secrets" {
+  count                   = var.kms_key_arns.secrets == null ? 1 : 0
   description             = "${var.name}: Kubernetes Secrets"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -28,9 +45,15 @@ resource "aws_kms_key" "secrets" {
   tags                    = local.tags
 }
 
+moved {
+  from = aws_kms_alias.secrets
+  to   = aws_kms_alias.secrets[0]
+}
+
 resource "aws_kms_alias" "secrets" {
+  count         = var.kms_key_arns.secrets == null ? 1 : 0
   name          = "alias/${var.name}-kubernetes-secrets"
-  target_key_id = aws_kms_key.secrets.key_id
+  target_key_id = aws_kms_key.secrets[0].key_id
 }
 
 data "aws_iam_policy_document" "account_key" {
@@ -49,7 +72,13 @@ data "aws_iam_policy_document" "account_key" {
 }
 
 # The nodes' disks. EC2 Auto Scaling starts the nodes, so its service-linked role uses it.
+moved {
+  from = aws_kms_key.nodes
+  to   = aws_kms_key.nodes[0]
+}
+
 resource "aws_kms_key" "nodes" {
+  count                   = var.kms_key_arns.nodes == null ? 1 : 0
   description             = "${var.name}: node disks"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -57,9 +86,15 @@ resource "aws_kms_key" "nodes" {
   tags                    = local.tags
 }
 
+moved {
+  from = aws_kms_alias.nodes
+  to   = aws_kms_alias.nodes[0]
+}
+
 resource "aws_kms_alias" "nodes" {
+  count         = var.kms_key_arns.nodes == null ? 1 : 0
   name          = "alias/${var.name}-node-disks"
-  target_key_id = aws_kms_key.nodes.key_id
+  target_key_id = aws_kms_key.nodes[0].key_id
 }
 
 data "aws_iam_policy_document" "nodes_key" {
@@ -92,7 +127,13 @@ data "aws_iam_policy_document" "nodes_key" {
   }
 }
 
+moved {
+  from = aws_kms_key.logs
+  to   = aws_kms_key.logs[0]
+}
+
 resource "aws_kms_key" "logs" {
+  count                   = var.kms_key_arns.logs == null ? 1 : 0
   description             = "${var.name}: EKS control-plane logs"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -100,9 +141,15 @@ resource "aws_kms_key" "logs" {
   tags                    = local.tags
 }
 
+moved {
+  from = aws_kms_alias.logs
+  to   = aws_kms_alias.logs[0]
+}
+
 resource "aws_kms_alias" "logs" {
+  count         = var.kms_key_arns.logs == null ? 1 : 0
   name          = "alias/${var.name}-eks-logs"
-  target_key_id = aws_kms_key.logs.key_id
+  target_key_id = aws_kms_key.logs[0].key_id
 }
 
 data "aws_iam_policy_document" "logs_key" {
@@ -132,7 +179,7 @@ data "aws_iam_policy_document" "logs_key" {
 resource "aws_cloudwatch_log_group" "cluster" {
   name              = local.log_group
   retention_in_days = var.log_retention_days
-  kms_key_id        = aws_kms_key.logs.arn
+  kms_key_id        = local.logs_key_arn
   tags              = local.tags
 }
 
@@ -172,7 +219,7 @@ resource "aws_eks_cluster" "this" {
   encryption_config {
     resources = ["secrets"]
     provider {
-      key_arn = aws_kms_key.secrets.arn
+      key_arn = local.secrets_key_arn
     }
   }
 
@@ -367,7 +414,7 @@ resource "aws_launch_template" "node" {
       volume_size           = 4
       volume_type           = "gp3"
       encrypted             = true
-      kms_key_id            = aws_kms_key.nodes.arn
+      kms_key_id            = local.nodes_key_arn
       delete_on_termination = true
     }
   }
@@ -378,7 +425,7 @@ resource "aws_launch_template" "node" {
       volume_size           = each.value.disk_size_gib
       volume_type           = "gp3"
       encrypted             = true
-      kms_key_id            = aws_kms_key.nodes.arn
+      kms_key_id            = local.nodes_key_arn
       delete_on_termination = true
     }
   }

@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: Action
+name: idle_probe
+label: Check worker activation
+effects:
+  creates: [{ type: ExecutionSample, cardinality: one }]
+runs_on: { tier: backend, environment: collection }
+command: [python, ./scripts/idle_probe.py]
+timeout: 2m

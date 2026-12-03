@@ -44,7 +44,7 @@ import { validateWorkSearch } from "./people";
 import { entryQuery } from "./registries";
 
 import { validateCostsSearch } from "./costs-search";
-import { validateWorkersSearch } from "./compute";
+import { validateWorkersSearch, type WorkerFilter } from "./compute";
 import { validateQuarantineSearch } from "./quarantine";
 import { fileQuery, validateFileSearch } from "./files";
 import { validateFolderSearch } from "./folders";
@@ -102,10 +102,8 @@ const reviewDefaultPages = () => import("./pages/review-defaults");
 const OrgCosts = lazyRouteComponent(() => import("./pages/costs"), "OrgCosts");
 const ComputeVolumes = lazyRouteComponent(() => import("./pages/volumes"), "ComputeVolumes");
 const ComputeImages = lazyRouteComponent(() => import("./pages/compute-images"), "ComputeImages");
-const ComputeWorkersPage = lazyRouteComponent(
-  () => import("./pages/compute-workers"),
-  "ComputeWorkersPage",
-);
+const workersPages = () => import("./pages/compute-workers");
+const ComputeWorkersPage = lazyRouteComponent(workersPages, "ComputeWorkersPage");
 const ComputeQuotasPage = lazyRouteComponent(
   () => import("./pages/compute-quotas"),
   "ComputeQuotasPage",
@@ -263,8 +261,21 @@ const computeOverviewRoute = createRoute({
 const computeWorkersRoute = createRoute({
   getParentRoute: () => computeRoute,
   path: "workers",
-  // ?tier=backend: only that tier's workers.
+  // ?tier=backend: only that tier's workers; ?state=pending: those waiting for approval.
   validateSearch: validateWorkersSearch,
+  loaderDeps: ({ search }): Omit<WorkerFilter, "revoked"> => ({
+    tier: search.tier ?? "all",
+    state: search.state ?? "all",
+  }),
+  // A Compute admin's reads only, each asked once; each section says in place what it
+  // couldn't read.
+  loader: async ({ context, deps }) => {
+    const [me, { loadWorkers }] = await Promise.all([
+      context.queryClient.query(meQuery),
+      workersPages(),
+    ]);
+    if (me.can.manage_compute) await loadWorkers(context.queryClient, deps);
+  },
   component: ComputeWorkersPage,
 });
 

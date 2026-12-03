@@ -96,7 +96,11 @@ data:
           "implicitFlowEnabled": false,
           "directAccessGrantsEnabled": false,
           "serviceAccountsEnabled": false,
-          "redirectUris": ["http://localhost:8000/accounts/oidc/*"],
+          "redirectUris": [
+            "http://localhost:8000/accounts/oidc/*",
+            "http://iki-idle-a.localhost:18200/accounts/oidc/*",
+            "http://iki-idle-b.localhost:18200/accounts/oidc/*"
+          ],
           "webOrigins": [],
           "attributes": {
             "pkce.code.challenge.method": "S256",
