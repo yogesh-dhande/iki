@@ -9,6 +9,10 @@
 {{- fail "web.activation requires a running task runner for schedules and housekeeping" }}
 {{- end }}
 {{- end }}
+{{- $cutoverReport := .Values.databaseCutover.reportSecret -}}
+{{- if and $cutoverReport (not (and .Values.recoveryMode .Values.recoveryVerificationOnly .Values.image.digest)) -}}
+{{- fail "databaseCutover.reportSecret requires recoveryMode, recoveryVerificationOnly and a digest-pinned image" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17,7 +21,7 @@ metadata:
     {{- include "iki.labels" . | nindent 4 }}
     app.kubernetes.io/component: web
 spec:
-  {{- if and .Values.recoveryMode .Values.recoveryVerificationOnly }}
+  {{- if and .Values.recoveryMode .Values.recoveryVerificationOnly (not $cutoverReport) }}
   replicas: 0
   {{- else if and .Values.web.activation.enabled (not .Values.recoveryMode) }}
   replicas: 0
@@ -63,6 +67,10 @@ spec:
           args: ["serve"]
           env:
             {{- include "iki.env" . | nindent 12 }}
+            {{- if $cutoverReport }}
+            - name: IKI_DATABASE_CUTOVER_REPORT
+              value: /etc/iki/database-cutover/report.json
+            {{- end }}
             - name: IKI_FORWARDED_ALLOW_IPS
               value: {{ .Values.forwardedAllowIps | quote }}
             {{- if .Values.runSecrets.existingSecret }}
@@ -109,6 +117,11 @@ spec:
             {{- include "iki.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "iki.volumeMounts" . | nindent 12 }}
+            {{- if $cutoverReport }}
+            - name: database-cutover
+              mountPath: /etc/iki/database-cutover
+              readOnly: true
+            {{- end }}
             {{- if .Values.runSecrets.existingSecret }}
             - name: run-secrets
               mountPath: /etc/iki/run-secrets
@@ -116,6 +129,15 @@ spec:
             {{- end }}
       volumes:
         {{- include "iki.volumes" . | nindent 8 }}
+        {{- if $cutoverReport }}
+        - name: database-cutover
+          secret:
+            secretName: {{ $cutoverReport | quote }}
+            defaultMode: 0440
+            items:
+              - key: report.json
+                path: report.json
+        {{- end }}
         {{- with .Values.runSecrets.existingSecret }}
         # Mounted, not in the environment, so a rotated secret reaches the next run.
         # Optional: with no plugin secrets yet, External Secrets makes no Secret of an

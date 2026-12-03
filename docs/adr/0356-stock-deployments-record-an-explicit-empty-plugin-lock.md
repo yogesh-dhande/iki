@@ -1,4 +1,4 @@
-# 0353. Stock deployments record an explicit empty plugin lock
+# 0356. Stock deployments record an explicit empty plugin lock
 
 - Status: Proposed
 - Date: 2026-12-03

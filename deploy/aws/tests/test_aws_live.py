@@ -1265,3 +1265,7 @@ def test_tearing_down_leaves_only_what_aws_keeps(deployment: Deployment) -> None
     problems = deployment.tear_down()
     deployment.torn_down_checked = True
     assert not problems, "\n".join(problems)
+
+
+def test_unfenced_database_cannot_be_offered_for_cutover(deployment: Deployment) -> None:
+    iki_live.check_database_cutover_gate(deployment.aws)

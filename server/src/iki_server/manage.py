@@ -6,7 +6,7 @@ import sys
 
 def main() -> None:
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "iki_server.settings")
-    if sys.argv[1:2] == ["deployment_preflight"]:
+    if len(sys.argv) > 1 and sys.argv[1] in {"deployment_preflight", "database_cutover"}:
         # Keep stdout reserved for the report, including while Django starts up.
         os.environ["IKI_LOG_TO_STDERR"] = "true"
     from django.core.management import execute_from_command_line

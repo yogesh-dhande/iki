@@ -195,6 +195,8 @@ Finally, run the normal Helm upgrade with `recoveryMode=false` and
 maintenance schedule and traffic before resuming external writers.
 Keep the old deployment fenced after a regional cutover.
 
+For a planned move to another database endpoint, follow the [verified database cutover](database-cutover.md) runbook.
+
 ## Prepare a recovery point for an upgrade
 
 Before scheduling an upgrade, [preflight the exact hop](upgrade-preflight.md) and
