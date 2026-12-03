@@ -95,6 +95,13 @@ class CapacityAssessment(Contract):
     evidence: str | None = None
 
 
+class UpgradePluginConfiguration(Contract):
+    plugin: str
+    state: Literal["active", "detached", "purged"]
+    version: str | None
+    revision: str | None
+
+
 class UpgradePluginOutcome(Contract):
     status: Literal["compatible", "incompatible", "incomplete"]
     report: PluginReport
@@ -106,12 +113,15 @@ class DeploymentPreflightReport(Contract):
     verdict: Verdict = "incomplete"
     reasons: list[UpgradeReason] = Field(default_factory=list)
     source: UpgradeBuild | None = None
+    recorded_source_image_digest: Digest | None = None
+    loaded_source_plugin_lockfile_sha256: Hash | None = None
     source_deployment_revision: str | None = None
     source_migration_revision: Hash | None = None
     source_anchor: str | None = None
     candidate: UpgradeBuild | None = None
     candidate_anchor: str | None = None
     version_path: UpgradeVersionPath = Field(default_factory=UpgradeVersionPath)
+    candidate_plugins: list[UpgradePluginConfiguration] = Field(default_factory=list)
     plugins: list[UpgradePluginOutcome] = Field(default_factory=list)
     migration_plan: list[UpgradeStep] = Field(default_factory=list)
     capacity: CapacityAssessment = Field(default_factory=CapacityAssessment)
@@ -157,7 +167,8 @@ def version_path(
 
 
 def _candidate(report: DeploymentPreflightReport, image: str) -> bool:
-    lock = (registry.installed() or {}).get("lockfile_sha256")
+    installed = registry.installed() or {}
+    lock = installed.get("lockfile_sha256")
     revision = settings.IKI_BUILD_REVISION
     try:
         digest = recovery.image_digest(image)
@@ -168,6 +179,18 @@ def _candidate(report: DeploymentPreflightReport, image: str) -> bool:
             version=__version__,
             build_revision=revision,
             plugin_lockfile_sha256=lock,
+        )
+        report.candidate_plugins = sorted(
+            (
+                UpgradePluginConfiguration(
+                    plugin=entry["name"],
+                    state=entry.get("state", "active"),
+                    version=entry.get("version"),
+                    revision=entry.get("sha"),
+                )
+                for entry in installed.get("plugins", ())
+            ),
+            key=lambda entry: entry.plugin,
         )
     except (recovery.RecoveryError, ValidationError):
         report.stopped(
@@ -205,6 +228,8 @@ def _source(
         else None
     )
     recorded = last.data.get("candidate", {}) if last is not None else {}
+    report.recorded_source_image_digest = recorded.get("image_digest")
+    report.loaded_source_plugin_lockfile_sha256 = lock
     if not (recorded.get("image_digest") and recorded.get("plugin_lockfile_sha256") and lock):
         report.stopped(
             "incomplete",
@@ -348,6 +373,10 @@ def _plan_and_plugins(report: DeploymentPreflightReport) -> None:
             raise deploy.DeployError("\n".join(problems))
     if conflicts := executor.loader.detect_conflicts():
         raise deploy.DeployError(f"Conflicting migration tips: {conflicts}. Build a merged graph.")
+    try:
+        deploy.check_iki()
+    except deploy.DeployError as error:
+        report.stopped("refused", "plugin_iki_version_incompatible", str(error))
     for plugin in deploy.plugin_reports(applied, executor):
         if any(finding.blocking for row in plugin.types for finding in row.findings):
             report.plugins.append(UpgradePluginOutcome(status="incompatible", report=plugin))
@@ -438,6 +467,13 @@ def assess(
             )
             if check_access is not None:
                 check_access()
+            cursor.execute("SELECT pg_is_in_recovery()")
+            if cursor.fetchone()[0]:
+                return report.stopped(
+                    "incomplete",
+                    "source_not_primary",
+                    "Connect to the source primary and retry.",
+                )
             cursor.execute("SELECT pg_try_advisory_xact_lock_shared(%s)", [recovery.DEPLOY_LOCK])
             if not cursor.fetchone()[0]:
                 return report.stopped(
@@ -531,6 +567,7 @@ def guard_apply(filename: str, image: str, *, required: bool) -> None:
         "source_migration_revision",
         "source_anchor",
         "candidate",
+        "candidate_plugins",
         "candidate_anchor",
         "version_path",
         "migration_plan",

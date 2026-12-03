@@ -3,12 +3,14 @@
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import Mock
 
 import pytest
 from django.core.management import CommandError, call_command
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, migrations
+from django.db.migrations.executor import MigrationExecutor
+from django.db.migrations.operations.base import Operation
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from org_world import build_world
@@ -165,6 +167,49 @@ def test_version_path_outcomes(
         assert report.version_path.intermediates == ["0.1.0", "0.2.0"]
 
 
+def test_plan_orders_core_before_plugins_and_needs_migration_space(
+    proposal: upgrade.DeploymentPreflightRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    executor = MigrationExecutor(connection)
+    graph = executor.loader.graph
+    core = ("iki_core", "9999_core_change")
+    plugin = ("acme__protein", "9999_plugin_change")
+
+    # Insert pending steps after the real migrations already applied by the fixture.
+    class Pending(migrations.Migration):
+        operations: ClassVar[list[Operation]] = [migrations.RunSQL(migrations.RunSQL.noop)]
+
+    class CorePending(Pending):
+        atomic = False
+
+    for key, migration_type in ((core, CorePending), (plugin, Pending)):
+        (tip,) = graph.leaf_nodes(key[0])
+        migration = migration_type(key[1], key[0])
+        graph.add_node(key, migration)
+        graph.add_dependency(migration, key, tip)
+        executor.loader.disk_migrations[key] = migration
+    graph.add_dependency(graph.nodes[plugin], plugin, core)
+    monkeypatch.setattr(deploy, "_executor", lambda: executor)
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == "incomplete", report
+    assert report.capacity.required_bytes is None
+    assert [(step.phase, step.migration) for step in report.migration_plan] == [
+        ("core", core[1]),
+        ("plugin_forward", plugin[1]),
+        ("plugin_sync", None),
+    ]
+    assert not report.migration_plan[0].atomic
+    assert report.migration_plan[0].operator_actions
+    assert report.migration_plan[1].can_block
+    assert proposal.capacity is not None
+    measured = proposal.capacity.model_copy(update={"extra_required_bytes": 500})
+    approved = upgrade.assess(proposal.model_copy(update={"capacity": measured}), TARGET)
+    assert approved.verdict == "approved", approved
+    assert approved.capacity.database_bytes is not None
+    assert approved.capacity.required_bytes == 2 * approved.capacity.database_bytes + 500
+
+
 def test_missing_and_inadequate_capacity(proposal: upgrade.DeploymentPreflightRequest) -> None:
     missing = upgrade.assess(proposal.model_copy(update={"capacity": None}), TARGET)
     assert missing.verdict == "incomplete"
@@ -222,13 +267,16 @@ def test_apply_refuses_drift_before_recovery(
     monkeypatch: pytest.MonkeyPatch,
     settings: Any,
     drift: str,
+    request: pytest.FixtureRequest,
 ) -> None:
     previous = upgrade.assess(proposal, TARGET)
     assert previous.approval, previous
     report = tmp_path / "preflight.json"
     report.write_text(previous.model_dump_json())
     if drift == "revision":
-        MigrationRecorder(connection).record_applied("iki_anchors", "0219_unknown")
+        recorder = MigrationRecorder(connection)
+        recorder.record_applied("iki_anchors", "0219_unknown")
+        request.addfinalizer(lambda: recorder.record_unapplied("iki_anchors", "0219_unknown"))
     elif drift == "candidate_image":
         settings.IKI_DEPLOYMENT_IMAGE = "sha256:" + "1" * 64
     elif drift == "candidate_lock":
@@ -277,6 +325,16 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
     migrate = Mock(return_value=DeployReport())
     monkeypatch.setattr(f"{COMMAND}.migrate_deployment", migrate)
     args = ("--no-grant", "--deployment-image", TARGET, "--deployment-preflight", str(output))
+    with pytest.raises(CommandError, match="needs an approved deployment preflight"):
+        call_command(
+            "migrate_deployment",
+            "--no-grant",
+            "--deployment-image",
+            TARGET,
+            "--recovery-evidence",
+            str(evidence_path),
+        )
+
     with pytest.raises(CommandError, match="No verified recovery point"):
         call_command("migrate_deployment", *args)
     migrate.assert_not_called()

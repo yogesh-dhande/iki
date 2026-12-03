@@ -166,6 +166,7 @@ def migrate_deployment(
     """Migrates the database to this build, syncs the plugins and grants ``app_role`` its
     privileges (none if it's None). ``analyst_role`` is ``sync_plugins``'s."""
     report = Report()
+    check_iki()
     _, applied, installed, archive, purging, to_reverse = deployment_plan()
     try:
         _check_preflight(applied, set(acknowledge_preflight))
@@ -223,7 +224,6 @@ def deployment_plan() -> tuple[
     list[Key],
 ]:
     """Check the installed graph and identify removals before running any migration."""
-    _check_iki()
     executor = _executor()
     applied = set(executor.recorder.applied_migrations())
     code = executor.loader.disk_migrations
@@ -1067,7 +1067,7 @@ def _names(keys: Iterable[Key]) -> str:
     return ", ".join(f"{_plugin(app)} {name}" for app, name in keys)
 
 
-def _check_iki() -> None:
+def check_iki() -> None:
     """Refuses plugins made for other Iki releases, before anything changes (ADR 0095)."""
     this = ".".join(map(str, releases.release(_version())))
     unfit = [

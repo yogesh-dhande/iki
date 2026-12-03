@@ -35,6 +35,7 @@ check() {
 
 # Read the journal through the same pager used by the operator endpoint.
 usage() {
+  # shellcheck disable=SC2016 # expanded by the pod's shell
   kc exec deploy/iki-web -c web -- sh -c \
     'IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$0" IKI_DB_POOL=false exec iki-server usage_export --cursor "$1"' \
     "$1" "$2" | tail -1
@@ -200,3 +201,33 @@ migration_rc=0
 grep -q 'Deployment audit record' "$work/migration.log" || fail "migration had no audit record"
 pass "migration ran from the verified point and recorded the attempt"
 pass "Postgres stayed up throughout the restore drill"
+
+# Preflight through the candidate command with a read-only session while the web still serves.
+kc exec deploy/iki-web -c web -- iki-server shell -c '
+import json
+from django.conf import settings
+from iki_server.entities import registry
+print(json.dumps([settings.IKI_VERSION, settings.IKI_BUILD_REVISION,
+                  registry.installed()["lockfile_sha256"]]))
+' | tail -1 | jq -e --arg digest "$digest" '{
+  source: {image_digest: $digest, version: .[0], build_revision: .[1], plugin_lockfile_sha256: .[2]},
+  candidate_image_digest: $digest,
+  candidate_plugin_lockfile_sha256: .[2],
+  capacity: {available_bytes: 10737418240, evidence: "Dev fixture capacity"}
+}' >"$work/preflight-request.json"
+for run in 1 2; do
+  # shellcheck disable=SC2016 # expanded by the pod's shell
+  kc exec -i deploy/iki-web -c web -- sh -c '
+    export IKI_DEPLOYMENT_IMAGE="$1" IKI_DB_POOL=false PGOPTIONS="-c default_transaction_read_only=on"
+    exec iki-server deployment_preflight --request /dev/stdin
+  ' sh "$image" <"$work/preflight-request.json" >"$work/preflight-$run.json"
+  jq -e '.verdict == "approved" and .version_path.status == "direct"
+    and .capacity.status == "sufficient" and (.plugins | length > 0)
+    and (.migration_plan | last.phase == "plugin_sync")' "$work/preflight-$run.json" >/dev/null
+done
+jq -S 'del(.capacity.database_bytes, .capacity.required_bytes, .approval)' \
+  "$work/preflight-1.json" >"$work/preflight-1.stable"
+jq -S 'del(.capacity.database_bytes, .capacity.required_bytes, .approval)' \
+  "$work/preflight-2.json" >"$work/preflight-2.stable"
+diff -u "$work/preflight-1.stable" "$work/preflight-2.stable"
+pass "deployment preflight agrees in successive read-only checks"

@@ -11021,13 +11021,19 @@ export interface components {
             candidate?: components["schemas"]["UpgradeBuild"] | null;
             /** Candidate Anchor */
             candidate_anchor?: string | null;
+            /** Candidate Plugins */
+            candidate_plugins?: components["schemas"]["UpgradePluginConfiguration"][];
             capacity?: components["schemas"]["CapacityAssessment"];
+            /** Loaded Source Plugin Lockfile Sha256 */
+            loaded_source_plugin_lockfile_sha256?: string | null;
             /** Migration Plan */
             migration_plan?: components["schemas"]["UpgradeStep"][];
             /** Plugins */
             plugins?: components["schemas"]["UpgradePluginOutcome"][];
             /** Reasons */
             reasons?: components["schemas"]["UpgradeReason"][];
+            /** Recorded Source Image Digest */
+            recorded_source_image_digest?: string | null;
             request: components["schemas"]["DeploymentPreflightRequest"];
             /**
              * Schema Version
@@ -28973,6 +28979,20 @@ export interface components {
             plugin_lockfile_sha256: string;
             /** Version */
             version: string;
+        };
+        /** UpgradePluginConfiguration */
+        UpgradePluginConfiguration: {
+            /** Plugin */
+            plugin: string;
+            /** Revision */
+            revision: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "detached" | "purged";
+            /** Version */
+            version: string | null;
         };
         /** UpgradePluginOutcome */
         UpgradePluginOutcome: {

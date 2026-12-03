@@ -7164,12 +7164,31 @@
             ],
             "title": "Candidate Anchor"
           },
+          "candidate_plugins": {
+            "items": {
+              "$ref": "#/components/schemas/UpgradePluginConfiguration"
+            },
+            "title": "Candidate Plugins",
+            "type": "array"
+          },
           "capacity": {
             "allOf": [
               {
                 "$ref": "#/components/schemas/CapacityAssessment"
               }
             ]
+          },
+          "loaded_source_plugin_lockfile_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loaded Source Plugin Lockfile Sha256"
           },
           "migration_plan": {
             "items": {
@@ -7191,6 +7210,18 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "recorded_source_image_digest": {
+            "anyOf": [
+              {
+                "pattern": "^sha256:[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Source Image Digest"
           },
           "request": {
             "$ref": "#/components/schemas/DeploymentPreflightRequest"
@@ -49020,6 +49051,54 @@
           "plugin_lockfile_sha256"
         ],
         "title": "UpgradeBuild",
+        "type": "object"
+      },
+      "UpgradePluginConfiguration": {
+        "additionalProperties": false,
+        "properties": {
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "detached",
+              "purged"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "plugin",
+          "state",
+          "version",
+          "revision"
+        ],
+        "title": "UpgradePluginConfiguration",
         "type": "object"
       },
       "UpgradePluginOutcome": {
