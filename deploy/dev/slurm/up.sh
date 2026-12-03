@@ -146,6 +146,9 @@ env=(IKI_URL=http://iki-web.iki.svc:8000 IKI_ALLOW_HTTP=1 IKI_SLURM_WORK_DIR=/sc
   IKI_PLUGINS_DIR=/opt/iki/plugins)
 saved=$(in_cluster sh -c 'cat ~/.config/iki/worker.json 2>/dev/null' | jq -r '.id // empty' || true)
 if [[ -z "$saved" ]] || ! connect registered "$saved"; then
+  if [[ -n "$saved" ]]; then
+    in_cluster env "${env[@]}" /opt/iki/bin/iki-worker deregister
+  fi
   say "Registering the login node: a Container token for hpc1 (Compute → Workers), as the dev admin"
   read -r token_id token < <(connect token)
   registering=0

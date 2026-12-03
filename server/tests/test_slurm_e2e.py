@@ -286,7 +286,9 @@ class LoginNode:
     ) -> None:
         self.cluster = cluster
         self.url = url or f"http://{HOST}:{urlsplit(server.url).port}"
+        state_dir = cluster.run("mktemp", "-d").strip()
         self.env = {
+            "IKI_WORKER_STATE": f"{state_dir}/worker.json",
             "IKI_URL": self.url,
             "IKI_ALLOW_HTTP": "1",
             "IKI_SLURM_WORK_DIR": "/scratch/iki",
