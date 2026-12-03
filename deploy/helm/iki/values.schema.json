@@ -100,6 +100,7 @@
         "destination": { "type": "string" },
         "replicaRegion": { "type": "string" },
         "rule": { "type": "string" },
+        "recoveryWindowDays": { "type": "integer", "minimum": 0, "maximum": 35 },
         "schedule": { "type": "string", "minLength": 1 },
         "serviceAccountAnnotations": {
           "type": "object",
@@ -402,6 +403,7 @@
             "pattern": "^(s3|gs)://[a-z0-9][a-z0-9._-]{1,61}[a-z0-9](/[^,]*)?$"
           }
         },
+        "registrationPolicy": { "enum": ["warn", "refuse", "copy"] },
         "workerEndpoint": {
           "type": "string",
           "pattern": "^(https?://.+)?$"

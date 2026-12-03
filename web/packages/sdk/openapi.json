@@ -10862,7 +10862,7 @@
       "FileOriginOut": {
         "properties": {
           "kind": {
-            "description": "How it was added: uploaded, uploaded by a run's worker for its results, registered where it already was, or imported with a bundle from another deployment.",
+            "description": "How it was added: uploaded, uploaded by a run's worker for its results, registered from a bucket, or imported with a bundle from another deployment.",
             "enum": [
               "upload",
               "run",
@@ -10870,6 +10870,27 @@
               "import"
             ],
             "title": "Kind",
+            "type": "string"
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "enum": [
+                  "locked",
+                  "warned",
+                  "copied"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery"
+          },
+          "recovery_warning": {
+            "default": "",
+            "title": "Recovery Warning",
             "type": "string"
           },
           "run": {
@@ -10892,7 +10913,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where a registered file is, such as s3://lab/x.csv.",
+            "description": "The source URI of a registered file, such as s3://lab/x.csv.",
             "title": "Uri"
           },
           "version": {
@@ -10904,7 +10925,7 @@
                 "type": "null"
               }
             ],
-            "description": "The object version a registered file is pinned to.",
+            "description": "The source object version, if it has one.",
             "title": "Version"
           }
         },
@@ -35094,6 +35115,27 @@
             "description": "Where it was added. Null if you can't see it.",
             "title": "Project"
           },
+          "recovery": {
+            "anyOf": [
+              {
+                "enum": [
+                  "locked",
+                  "warned",
+                  "copied"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery"
+          },
+          "recovery_warning": {
+            "default": "",
+            "title": "Recovery Warning",
+            "type": "string"
+          },
           "size": {
             "title": "Size",
             "type": "integer"
@@ -35113,7 +35155,7 @@
             "type": "string"
           },
           "version": {
-            "description": "The object version the file is pinned to.",
+            "description": "The original object version, if it has one.",
             "title": "Version",
             "type": "string"
           }
@@ -97737,7 +97779,7 @@
         ]
       },
       "post": {
-        "description": "Pins one version of an object in an approved, versioned bucket. Iki reads it to learn\nits SHA-256 and scan it (202). A version with a completed registration can be reused\nimmediately (201). Its file says whether it is usable.",
+        "description": "Pins or copies an object from an approved bucket according to the operator's\nrecovery policy. Iki reads it to learn its SHA-256 and scan it (202). A version with\na completed in-place registration can be reused immediately (201).",
         "operationId": "iki_server_api_files_register_file",
         "parameters": [],
         "requestBody": {
@@ -97858,7 +97900,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Register a file where it is",
+        "summary": "Register a file from an approved bucket",
         "tags": [
           "files"
         ]

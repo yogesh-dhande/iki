@@ -5744,10 +5744,10 @@ export interface paths {
         get: operations["iki_server_api_files_list_registrations"];
         put?: never;
         /**
-         * Register a file where it is
-         * @description Pins one version of an object in an approved, versioned bucket. Iki reads it to learn
-         *     its SHA-256 and scan it (202). A version with a completed registration can be reused
-         *     immediately (201). Its file says whether it is usable.
+         * Register a file from an approved bucket
+         * @description Pins or copies an object from an approved bucket according to the operator's
+         *     recovery policy. Iki reads it to learn its SHA-256 and scan it (202). A version with
+         *     a completed in-place registration can be reused immediately (201).
          */
         post: operations["iki_server_api_files_register_file"];
         delete?: never;
@@ -12708,20 +12708,27 @@ export interface components {
         FileOriginOut: {
             /**
              * Kind
-             * @description How it was added: uploaded, uploaded by a run's worker for its results, registered where it already was, or imported with a bundle from another deployment.
+             * @description How it was added: uploaded, uploaded by a run's worker for its results, registered from a bucket, or imported with a bundle from another deployment.
              * @enum {string}
              */
             kind: "upload" | "run" | "registration" | "import";
+            /** Recovery */
+            recovery?: ("locked" | "warned" | "copied") | null;
+            /**
+             * Recovery Warning
+             * @default
+             */
+            recovery_warning: string;
             /** @description The run that made it, if you can read the run. */
             run: components["schemas"]["RunRef"] | null;
             /**
              * Uri
-             * @description Where a registered file is, such as s3://lab/x.csv.
+             * @description The source URI of a registered file, such as s3://lab/x.csv.
              */
             uri: string | null;
             /**
              * Version
-             * @description The object version a registered file is pinned to.
+             * @description The source object version, if it has one.
              */
             version: string | null;
         };
@@ -22723,6 +22730,13 @@ export interface components {
              * @description Where it was added. Null if you can't see it.
              */
             project: string | null;
+            /** Recovery */
+            recovery?: ("locked" | "warned" | "copied") | null;
+            /**
+             * Recovery Warning
+             * @default
+             */
+            recovery_warning: string;
             /** Size */
             size: number;
             /**
@@ -22734,7 +22748,7 @@ export interface components {
             uri: string;
             /**
              * Version
-             * @description The object version the file is pinned to.
+             * @description The original object version, if it has one.
              */
             version: string;
         };

@@ -2360,13 +2360,15 @@ class FileFormatOut(TypedDict):
 
 
 class FileOriginOut(TypedDict):
-    #: How it was added: uploaded, uploaded by a run's worker for its results, registered where it already was, or imported with a bundle from another deployment.
+    #: How it was added: uploaded, uploaded by a run's worker for its results, registered from a bucket, or imported with a bundle from another deployment.
     kind: Literal['upload', 'run', 'registration', 'import']
+    recovery: NotRequired[Literal['locked', 'warned', 'copied'] | None]
+    recovery_warning: NotRequired[str]
     #: The run that made it, if you can read the run.
     run: RunRef | None
-    #: Where a registered file is, such as s3://lab/x.csv.
+    #: The source URI of a registered file, such as s3://lab/x.csv.
     uri: str | None
-    #: The object version a registered file is pinned to.
+    #: The source object version, if it has one.
     version: str | None
 
 
@@ -7348,10 +7350,12 @@ class RegistrationOut(TypedDict):
     name: str
     #: Where it was added. Null if you can't see it.
     project: str | None
+    recovery: NotRequired[Literal['locked', 'warned', 'copied'] | None]
+    recovery_warning: NotRequired[str]
     size: int
     state: Literal['checking', 'scanning', 'ready', 'failed']
     uri: str
-    #: The object version the file is pinned to.
+    #: The original object version, if it has one.
     version: str
 
 

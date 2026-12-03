@@ -870,6 +870,18 @@ def test_register_locations_reach_every_container_and_are_checked() -> None:
     assert "registerLocations" in str(error)
 
 
+def test_registration_policy_uses_the_recovery_window() -> None:
+    files = {"bucket": "iki", "registrationPolicy": "refuse"}
+    assert "positive backupHealth.recoveryWindowDays" in str(render({"files": files}, ok=False))
+    values = {"files": files, "backupHealth": {"recoveryWindowDays": 30}}
+    for name, spec in file_server_pods(manifests(values)):
+        env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
+        assert env["IKI_RECOVERY_WINDOW_DAYS"] == "30", name
+        assert env["IKI_FILES_REGISTRATION_POLICY"] == "refuse", name
+    files["registrationPolicy"] = "anything"
+    assert "registrationPolicy" in str(render(values, ok=False))
+
+
 WORKER_IMAGE = "ghcr.io/acme/iki-prod-worker"
 #: Where workers and run pods reach the server: the load balancer's own address.
 SERVER_PEERS = [{"ipBlock": {"cidr": "203.0.113.10/32"}}]
