@@ -43,6 +43,33 @@ variable "window_days" {
   }
 }
 
+variable "kms_key_arns" {
+  description = "Existing recovery-account keys in the recovery Region. Their administrator provisions the policies for replication and backup."
+  type = object({
+    files = optional(string)
+    vault = optional(string)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for arn in values(var.kms_key_arns) : arn == null || try(split(":", arn)[4] == var.recovery_account_id, false)
+    ])
+    error_message = "The recovery keys must be owned by the independent recovery account."
+  }
+}
+
+module "external_keys" {
+  source = "../modules/key-reference"
+  keys   = var.kms_key_arns
+}
+
+locals {
+  files_key_arn = var.kms_key_arns.files == null ? aws_kms_key.files[0].arn : module.external_keys.arns["files"]
+  vault_key_arn = var.kms_key_arns.vault == null ? aws_kms_key.database[0].arn : module.external_keys.arns["vault"]
+}
+
 data "aws_partition" "here" {}
 
 locals {
@@ -70,7 +97,13 @@ locals {
   }
 }
 
+moved {
+  from = aws_kms_key.files
+  to   = aws_kms_key.files[0]
+}
+
 resource "aws_kms_key" "files" {
+  count                   = var.kms_key_arns.files == null ? 1 : 0
   description             = "${var.deployment} isolated file and receipt copies"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -140,7 +173,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "files" {
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm     = "aws:kms"
-      kms_master_key_id = aws_kms_key.files.arn
+      kms_master_key_id = local.files_key_arn
     }
   }
 }
@@ -193,7 +226,13 @@ resource "aws_s3_bucket_policy" "files" {
   depends_on = [aws_s3_bucket_object_lock_configuration.files, aws_s3_bucket_public_access_block.files]
 }
 
+moved {
+  from = aws_kms_key.database
+  to   = aws_kms_key.database[0]
+}
+
 resource "aws_kms_key" "database" {
+  count                   = var.kms_key_arns.vault == null ? 1 : 0
   description             = "${var.deployment} isolated database snapshots"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -229,7 +268,7 @@ resource "aws_kms_key" "database" {
 
 resource "aws_backup_vault" "database" {
   name        = local.vault_name
-  kms_key_arn = aws_kms_key.database.arn
+  kms_key_arn = local.vault_key_arn
   lifecycle {
     prevent_destroy = true
   }
@@ -298,9 +337,14 @@ output "source_configuration" {
     region         = var.region
     window_days    = var.window_days
     bucket_arn     = aws_s3_bucket.files.arn
-    bucket_key_arn = aws_kms_key.files.arn
+    bucket_key_arn = local.files_key_arn
     vault_arn      = aws_backup_vault.database.arn
-    vault_key_arn  = aws_kms_key.database.arn
+    vault_key_arn  = local.vault_key_arn
     observer_arn   = aws_iam_role.observer.arn
   }
+}
+
+output "external_deployment_keys" {
+  description = "Referenced keys for the operator's saved-plan check."
+  value       = { for role, arn in module.external_keys.arns : "recovery_${role}" => arn }
 }

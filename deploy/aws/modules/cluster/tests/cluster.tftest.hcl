@@ -45,7 +45,7 @@ run "kubernetes_secrets_are_encrypted_with_a_rotated_key_of_their_own" {
     error_message = "Kubernetes Secrets should be envelope-encrypted."
   }
   assert {
-    condition     = aws_kms_key.secrets.enable_key_rotation
+    condition     = aws_kms_key.secrets[0].enable_key_rotation
     error_message = "The Secrets key should rotate."
   }
 }
@@ -56,7 +56,7 @@ run "every_control_plane_log_is_kept_encrypted" {
     error_message = "All five control-plane logs should be on, the audit log above all."
   }
   assert {
-    condition     = aws_cloudwatch_log_group.cluster.kms_key_id == aws_kms_key.logs.arn && aws_cloudwatch_log_group.cluster.retention_in_days == 365
+    condition     = aws_cloudwatch_log_group.cluster.kms_key_id == aws_kms_key.logs[0].arn && aws_cloudwatch_log_group.cluster.retention_in_days == 365
     error_message = "Control-plane logs should be encrypted and kept a year."
   }
 }
@@ -118,7 +118,7 @@ run "node_disks_are_encrypted_with_their_own_key" {
   assert {
     condition = alltrue(flatten([
       for t in aws_launch_template.node : [
-        for d in t.block_device_mappings : one(d.ebs).encrypted == "true" && one(d.ebs).kms_key_id == aws_kms_key.nodes.arn
+        for d in t.block_device_mappings : one(d.ebs).encrypted == "true" && one(d.ebs).kms_key_id == aws_kms_key.nodes[0].arn
       ]
     ]))
     error_message = "Every node disk should be encrypted with the node-disks key."
@@ -183,4 +183,65 @@ run "refuses_a_system_pool_of_one" {
     }
   }
   expect_failures = [var.node_pools]
+}
+
+
+run "externally_administered_keys_are_read_only" {
+  command = plan
+  variables {
+    kms_key_arns = {
+      secrets = "arn:aws:kms:eu-west-1:222222222222:key/11111111-1111-4111-8111-111111111111"
+      nodes   = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+      logs    = "arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["secrets"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/11111111-1111-4111-8111-111111111111"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["nodes"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["logs"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  assert {
+    condition     = one(one(aws_eks_cluster.this.encryption_config).provider).key_arn == var.kms_key_arns.secrets
+    error_message = "The control plane uses the supplied secrets key."
+  }
+  assert {
+    condition     = alltrue([for node in aws_launch_template.node : alltrue([for mapping in node.block_device_mappings : one(mapping.ebs).kms_key_id == var.kms_key_arns.nodes])])
+    error_message = "All EKS node disks use the supplied disk key."
+  }
+  assert {
+    condition     = aws_cloudwatch_log_group.cluster.kms_key_id == var.kms_key_arns.logs
+    error_message = "The EKS log group uses its own supplied key."
+  }
+  assert {
+    condition     = length(aws_kms_key.secrets) == 0 && length(aws_kms_alias.secrets) == 0 && length(aws_kms_key.nodes) == 0 && length(aws_kms_alias.nodes) == 0 && length(aws_kms_key.logs) == 0 && length(aws_kms_alias.logs) == 0
+    error_message = "No cluster keys or aliases will enter state or be destroyed."
+  }
 }

@@ -192,6 +192,8 @@ RELEVANT: dict[str, tuple[str, ...]] = {
     "aws": (
         *SHARED,
         "deploy/aws/",
+        "docs/disaster-recovery.md",
+        "docs/adr/0356-aws-deployments-can-use-independently-managed-keys.md",
         "server/src/iki_server/runs/ec2.py",
         "server/src/iki_server/runs/ec2_fleet.py",
         "server/src/iki_server/runs/ec2_volumes.py",

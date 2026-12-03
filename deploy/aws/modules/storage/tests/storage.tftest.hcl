@@ -9,7 +9,7 @@ mock_provider "aws" {
     defaults = { account_id = "123456789012" }
   }
   mock_data "aws_partition" {
-    defaults = { partition = "aws" }
+    defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
   }
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
@@ -35,6 +35,9 @@ mock_provider "aws" {
 
 mock_provider "aws" {
   alias = "dr"
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
   mock_data "aws_region" {
     defaults = { region = "eu-central-1" }
   }
@@ -73,7 +76,7 @@ run "files_are_encrypted_with_keys_of_their_own" {
     error_message = "Files should be encrypted with the files key."
   }
   assert {
-    condition     = one(one(aws_s3_bucket_server_side_encryption_configuration.dr.rule).apply_server_side_encryption_by_default).kms_master_key_id == aws_kms_key.dr.arn
+    condition     = one(one(aws_s3_bucket_server_side_encryption_configuration.dr.rule).apply_server_side_encryption_by_default).kms_master_key_id == aws_kms_key.dr[0].arn
     error_message = "The copies should be encrypted with a key in the DR region."
   }
 }
@@ -101,7 +104,7 @@ run "every_version_is_replicated_to_the_dr_region" {
     error_message = "The files bucket should replicate to the copy."
   }
   assert {
-    condition     = aws_s3_bucket_replication_configuration.files.rule[0].destination[0].encryption_configuration[0].replica_kms_key_id == aws_kms_key.dr.arn
+    condition     = aws_s3_bucket_replication_configuration.files.rule[0].destination[0].encryption_configuration[0].replica_kms_key_id == aws_kms_key.dr[0].arn
     error_message = "Replicas should be encrypted with the DR region's key."
   }
   assert {
@@ -207,5 +210,80 @@ run "replication_metrics_do_not_require_time_control" {
   assert {
     condition     = length(aws_s3_bucket_replication_configuration.files.rule[0].destination[0].replication_time) == 0
     error_message = "Publishing metrics should not enable the RTC SLA."
+  }
+}
+
+
+run "externally_administered_keys_are_read_only" {
+  command = plan
+  variables {
+    kms_key_arns = {
+      files   = "arn:aws:kms:eu-west-1:222222222222:key/11111111-1111-4111-8111-111111111111"
+      replica = "arn:aws:kms:eu-central-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+    }
+    historical_file_key_arns = ["arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"]
+  }
+  override_data {
+    target = module.external_files_keys.data.aws_kms_key.external["files"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/11111111-1111-4111-8111-111111111111"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_replica_key.data.aws_kms_key.external["replica"]
+    values = {
+      arn         = "arn:aws:kms:eu-central-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  override_data {
+    target = module.external_files_keys.data.aws_kms_key.external["arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+  assert {
+    condition     = one(one(aws_s3_bucket_server_side_encryption_configuration.files.rule).apply_server_side_encryption_by_default).kms_master_key_id == var.kms_key_arns.files
+    error_message = "Current writes use the supplied primary key."
+  }
+  assert {
+    condition     = one(one(aws_s3_bucket_server_side_encryption_configuration.dr.rule).apply_server_side_encryption_by_default).kms_master_key_id == var.kms_key_arns.replica && aws_s3_bucket_replication_configuration.files.rule[0].destination[0].encryption_configuration[0].replica_kms_key_id == var.kms_key_arns.replica
+    error_message = "Replica copies and writes use the supplied remote key."
+  }
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.replication.statement : s.resources if s.sid == "Decrypt"]) == setunion(toset([var.kms_key_arns.files]), var.historical_file_key_arns)
+    error_message = "Replication may decrypt new and retained versions with their original keys."
+  }
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.replication.statement : s.resources if s.sid == "Encrypt"]) == toset([var.kms_key_arns.replica])
+    error_message = "Replication can write using only the supplied remote key."
+  }
+  assert {
+    condition     = one(flatten([for s in data.aws_iam_policy_document.replication.statement : [for c in s.condition : c.values if c.variable == "kms:ViaService"] if s.sid == "Encrypt"])) == "s3.eu-central-1.amazonaws.com"
+    error_message = "Only S3 in the replica Region may use the remote key."
+  }
+  assert {
+    condition = one([
+      for s in data.aws_iam_policy_document.replication.statement : toset(s.actions) if s.sid == "Encrypt"
+    ]) == toset(["kms:Encrypt", "kms:GenerateDataKey", "kms:Decrypt"])
+    error_message = "S3 needs decrypt permission to check the replica bucket key's integrity."
+  }
+  assert {
+    condition     = length(aws_kms_key.files) == 0 && length(aws_kms_alias.files) == 0 && length(aws_kms_key.dr) == 0 && length(aws_kms_alias.dr) == 0
+    error_message = "No storage keys or aliases will enter state or be destroyed."
   }
 }

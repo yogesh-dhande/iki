@@ -391,38 +391,70 @@ tofu output -raw backend_hcl > ../production/backend-r1.hcl
 
 ### 3. The infrastructure
 
-Find the database's replicated backups, and the latest moment they reach:
+Use the recovery Region and credentials that work there. Identify the
+replicated database backups by the saved RDS resource ID and select the
+backup ARN, its restore window, and its exact KMS key. Save the replica
+bucket's default KMS key and look up each key required by the file and
+receipt versions chosen for that recovery point. These reads go to the
+destination Region.
 
 ```console
-aws rds describe-db-instance-automated-backups --db-instance-identifier iki-production \
-  --query 'DBInstanceAutomatedBackups[0].[DBInstanceAutomatedBackupsArn,RestoreWindow.LatestTime]'
+aws rds describe-db-instance-automated-backups --region "$DR_REGION" \
+  --dbi-resource-id "$SOURCE_DBI_RESOURCE_ID" \
+  --query 'DBInstanceAutomatedBackups[].[DBInstanceAutomatedBackupsArn,RestoreWindow,KmsKeyId]'
+aws s3api get-bucket-encryption --region "$DR_REGION" --bucket "$REPLICA_BUCKET"
+aws s3api head-object --region "$DR_REGION" --bucket "$REPLICA_BUCKET" \
+  --key "$OBJECT_KEY" --version-id "$OBJECT_VERSION" --query '[VersionId,SSEKMSKeyId]'
 ```
 
-Copy `terraform.tfvars` to `recovery.tfvars`, and change:
+Copy `terraform.tfvars` to `recovery.tfvars` and change the name and
+Regions. Recheck each supplied role ARN. Use the selected backup and
+bucket keys under `recovery`. Any other active role in the recovery
+Region and its new replica Region needs a key in its own Region.
 
 ```hcl
 name            = "iki-production-r1"
-region          = "eu-central-1"       # the DR region
-dr_region       = "eu-north-1"         # where this deployment's own copies go
+region          = "eu-central-1"       # the old DR Region
+dr_region       = "eu-north-1"         # where the new copies go
 zones           = ["eu-central-1a", "eu-central-1b", "eu-central-1c"]
 certificate_arn = "arn:aws:acm:eu-central-1:…"
 
 recovery = {
-  name                 = "iki-production"   # the lost deployment
+  name                 = "iki-production"
   database_backups_arn = "arn:aws:rds:eu-central-1:…:auto-backup:ab-…"
-  # restore_time       = "2026-11-16T09:41:00Z"   # unset: the latest it can
+  database_key_arn     = "arn:aws:kms:eu-central-1:…:key/…"
+  files_key_arn        = "arn:aws:kms:eu-central-1:…:key/…"
+  # restore_time = "2026-11-16T09:41:00Z"  # omit to restore to the last available time
+  # historical_file_key_arns = ["arn:aws:kms:eu-central-1:…:key/…"]
 }
 ```
+
+Ask the key owner to authorize the recovery operator's access to the
+backup and object keys, and the restored deployment's pod and replication
+roles' use of the file keys. Keep any historical keys required by selected
+versions available with decrypt permission through S3. RDS PITR uses
+the selected backup's key. The saved-plan check reads its ARN from the
+destination's backup metadata. For a separately administered,
+retention-locked snapshot, record the copied snapshot's key in the
+recovery account and use the [account-loss procedure](#recovering-after-loss-of-source-credentials).
+See the [AWS deployment key permissions](../deploy/aws/production/README.md#existing-aws-kms-keys).
 
 ```console
 cd deploy/aws/production
 tofu init -reconfigure -backend-config=backend-r1.hcl
-tofu apply -var-file=recovery.tfvars
+umask 077
+tofu plan -var-file=recovery.tfvars -out=recovery.tfplan
+python3 ../modules/key-reference/check_plan.py recovery.tfplan \
+  --file-version "$REPLICA_BUCKET" "$OBJECT_KEY" "$OBJECT_VERSION"
+tofu apply recovery.tfplan
+unlink recovery.tfplan
 ```
 
-About 40 minutes, as a first apply is. Keep `recovery` set for as long as
-this deployment runs: it's how its state knows the database was restored
-and the bucket taken on, not made.
+Repeat `--file-version` with exact version IDs to verify access to the
+selected object and receipt versions and their original keys. Use the
+later recovery verification to check all bytes against the restored
+database. Keep `recovery` set while this deployment runs so subsequent
+plans retain the restored database and adopted bucket.
 
 ### 4. Secrets and the database's roles
 
@@ -516,7 +548,9 @@ Replication before claiming coverage.
    Create an isolated replacement database and an empty versioned destination
    files bucket. Keep source aliases and file prefixes in the recovery record.
 2. On AWS, list completed recovery points in the locked vault and restore the
-   selected RDS snapshot with AWS Backup. Obtain the cutoff from the retained
+   selected RDS snapshot with AWS Backup. Record the copied snapshot's KMS key
+   and confirm the recovery identity can use it through RDS in the vault Region.
+   Obtain the cutoff from the retained
    RDS snapshot's `SnapshotDatabaseTime`, or its original snapshot creation
    time when the former is unavailable. Record the recovery point ARN, the
    cutoff and the observed lag. On GCP, find the Cloud SQL data source in the
