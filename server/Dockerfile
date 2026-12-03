@@ -215,12 +215,14 @@ RUN apt-get $APT_RETRY update \
 COPY --from=build /opt/iki/venv /opt/iki/venv
 COPY --from=build /opt/iki/wasm /opt/iki/wasm
 COPY --from=build /opt/iki/static /opt/iki/static
+# Keep the immutable build identity out of the sandbox's environment.
+RUN printf '%s\n' "$IKI_BUILD_REVISION" > /opt/iki/build-revision \
+ && chmod 0444 /opt/iki/build-revision
 ENV PATH=/opt/iki/venv/bin:$PATH \
     IKI_STATIC_ROOT=/opt/iki/static \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PSYCOPG_IMPL=c \
-    IKI_BUILD_REVISION=${IKI_BUILD_REVISION}
+    PSYCOPG_IMPL=c
 LABEL org.opencontainers.image.title="iki-server" \
       org.opencontainers.image.source="https://github.com/yogesh-dhande/iki" \
       org.opencontainers.image.licenses="Apache-2.0"
