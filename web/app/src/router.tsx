@@ -267,8 +267,8 @@ const computeWorkersRoute = createRoute({
     tier: search.tier ?? "all",
     state: search.state ?? "all",
   }),
-  // Shown with what it lists, so nothing read late moves what's drawn. A Compute admin's
-  // reads only; each section says in place what it couldn't read.
+  // A Compute admin's reads only, each asked once; each section says in place what it
+  // couldn't read.
   loader: async ({ context, deps }) => {
     const [me, { loadWorkers }] = await Promise.all([
       context.queryClient.query(meQuery),

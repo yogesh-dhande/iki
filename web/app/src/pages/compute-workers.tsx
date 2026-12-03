@@ -16,6 +16,7 @@
 import { unwrap, type Schemas } from "@ikisci/sdk";
 import {
   queryOptions,
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useSuspenseQuery,
@@ -111,16 +112,18 @@ export function workerAuditHref(worker: { id: string }): string {
 
 /** What the page reads before it's shown, so nothing read late moves what's drawn. Each
  * section says in place what it couldn't read. */
+/** Waits only for the tokens, drawn with the form to make one; starts every other read the
+ * page makes, so each is asked once, but draws without them: they're all below the form, and
+ * a slow list of workers mustn't keep anyone from making a token. */
 export async function loadWorkers(
   queryClient: QueryClient,
   filter: Omit<WorkerFilter, "revoked">,
 ): Promise<void> {
-  await Promise.all([
-    queryClient.infiniteQuery(registrationsQuery),
-    queryClient.infiniteQuery(workersQuery({ ...filter, revoked: false })),
-    queryClient.query(pendingWorkersQuery),
-    queryClient.query(fleetQuery),
-  ]).catch(() => undefined);
+  const noop = () => undefined;
+  void queryClient.infiniteQuery(workersQuery({ ...filter, revoked: false })).catch(noop);
+  void queryClient.query(pendingWorkersQuery).catch(noop);
+  void queryClient.query(fleetQuery).catch(noop);
+  await queryClient.infiniteQuery(registrationsQuery).catch(noop);
 }
 
 export function ComputeWorkersPage() {
@@ -193,14 +196,23 @@ function Workers() {
   };
   const me = useSuspenseQuery(meQuery).data;
   const [revoked, setRevoked] = useState(false);
-  const found = useInfiniteQuery(workersQuery({ tier, state, revoked }));
+  // A new filter keeps the list it had until the filtered one comes, so it isn't swapped
+  // for "Loading workers…" and back under the pointer.
+  const found = useInfiniteQuery({
+    ...workersQuery({ tier, state, revoked }),
+    placeholderData: keepPreviousData,
+  });
   const pending = useQuery(pendingWorkersQuery);
   const [deciding, setDeciding] = useState<{ worker: Worker; decision: Decision } | undefined>();
   const [changing, setChanging] = useState<Worker | undefined>();
   const waiting = pending.data?.items.length ?? 0;
 
   return (
-    <section className="card card-wide" aria-labelledby="workers">
+    <section
+      className="card card-wide"
+      aria-labelledby="workers"
+      aria-busy={found.isPlaceholderData}
+    >
       <h2 className="section-title" id="workers">
         Workers
       </h2>
