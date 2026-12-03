@@ -1,0 +1,281 @@
+"""PostgreSQL state that must survive a database-scoped copy."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Annotated, Any, cast
+
+from django.db import connection
+from psycopg import sql
+from pydantic import BaseModel, ConfigDict, Field
+
+from iki_server.core import read_only, recovery_mode
+from iki_server.core.models import UsageJournal, UsagePage
+from iki_server.core.snapshots import snapshot
+from iki_server.usage import journal
+
+if TYPE_CHECKING:
+    from django.db.backends.postgresql.base import DatabaseWrapper
+
+
+class CutoverError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class EvidenceModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class TableEvidence(EvidenceModel):
+    rows: int
+    sha256: Digest
+    definition: Digest
+
+
+class SequenceEvidence(EvidenceModel):
+    last_value: int
+    is_called: bool
+    definition: Digest
+
+
+class JournalEvidence(EvidenceModel):
+    deployment_id: str
+    final_cursor: str
+    first_page: Digest
+    final_page: Digest
+
+
+class DatabaseState(EvidenceModel):
+    tables: dict[str, TableEvidence]
+    sequences: dict[str, SequenceEvidence]
+    functions: Digest
+    views: Digest
+    usage: JournalEvidence
+
+
+def digest(value: Any) -> str:  # noqa: ANN401 - JSON evidence and database catalog tuples
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+@contextmanager
+def read_snapshot(timeout: int) -> Iterator[None]:
+    with snapshot(), connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT set_config('statement_timeout', %s, true), "
+            "set_config('lock_timeout', '5s', true)",
+            [f"{timeout}s"],
+        )
+        cursor.execute(
+            "SELECT set_config('transaction_timeout', %s, true) "
+            "WHERE current_setting('server_version_num')::integer >= 170000",
+            [f"{timeout}s"],
+        )
+        cursor.execute("SET LOCAL TIME ZONE 'UTC'")
+        cursor.execute("SET LOCAL DateStyle = 'ISO, YMD'")
+        cursor.execute("SET LOCAL IntervalStyle = 'iso_8601'")
+        cursor.execute("SET LOCAL bytea_output = 'hex'")
+        cursor.execute("SET LOCAL extra_float_digits = 3")
+        cursor.execute("SET LOCAL search_path = pg_catalog, public")
+        cursor.execute("SET LOCAL row_security = off")
+        yield
+
+
+def require_fence(*, isolated: bool = True) -> None:
+    """Check the durable database fence and, during copying, the scoped writer drain."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_is_in_recovery(), current_setting('default_transaction_read_only'), "
+            "EXISTS (SELECT 1 FROM pg_db_role_setting s "
+            "JOIN pg_database d ON d.oid = s.setdatabase "
+            "WHERE d.datname = current_database() AND s.setrole = 0 "
+            "AND 'default_transaction_read_only=on' = ANY(s.setconfig))"
+        )
+        replica, session_read_only, database_read_only = cursor.fetchone()
+        if replica:
+            raise CutoverError("not_primary", "Connect directly to the primary for this database.")
+        if session_read_only != "on" or not database_read_only:
+            raise CutoverError(
+                "database_not_fenced",
+                "Set the database's default_transaction_read_only to on and reconnect.",
+            )
+        cursor.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_prepared_xacts WHERE database = current_database())"
+        )
+        if cursor.fetchone()[0]:
+            raise CutoverError(
+                "prepared_transactions", "Resolve this database's prepared transactions first."
+            )
+        if isolated:
+            cursor.execute("SELECT pg_stat_clear_snapshot()")
+            cursor.execute(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+                "AND backend_type NOT IN ('walsender', 'autovacuum worker')"
+            )
+            if count := cursor.fetchone()[0]:
+                raise CutoverError(
+                    "sessions_active",
+                    f"Drain the {count} other session(s) on this database and retry.",
+                )
+    if not (read_only.reason() and recovery_mode.active()):
+        raise CutoverError(
+            "deployment_not_paused", "Enable audited read-only mode and recovery mode first."
+        )
+
+
+def _definition(oid: int) -> str:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, "
+            "a.attidentity, a.attgenerated, pg_get_expr(d.adbin, a.attrelid), "
+            "c.collname FROM pg_attribute a "
+            "LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+            "LEFT JOIN pg_collation c ON c.oid = a.attcollation "
+            "WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum",
+            [oid],
+        )
+        columns = cursor.fetchall()
+        cursor.execute(
+            "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
+            'WHERE conrelid = %s ORDER BY conname COLLATE "C"',
+            [oid],
+        )
+        constraints = cursor.fetchall()
+        cursor.execute(
+            'SELECT pg_get_indexdef(indexrelid) COLLATE "C" AS definition, indisvalid '
+            "FROM pg_index WHERE indrelid = %s ORDER BY definition",
+            [oid],
+        )
+        indexes = cursor.fetchall()
+        cursor.execute(
+            "SELECT pg_get_triggerdef(oid), tgenabled FROM pg_trigger "
+            'WHERE tgrelid = %s AND NOT tgisinternal ORDER BY tgname COLLATE "C"',
+            [oid],
+        )
+        triggers = cursor.fetchall()
+        cursor.execute(
+            "SELECT relkind, relrowsecurity, relforcerowsecurity, pg_get_expr(relpartbound, oid), "
+            "pg_get_partkeydef(oid) FROM pg_class WHERE oid = %s",
+            [oid],
+        )
+        relation = cursor.fetchone()
+    return digest([columns, constraints, indexes, triggers, relation])
+
+
+def _table(name: str, oid: int) -> TableEvidence:
+    # Sorting composite output pairs each SQL NULL with its field and keeps row order,
+    # collation and tuple identifiers out of the comparison.
+    hasher = hashlib.sha256()
+    rows = 0
+    postgres = cast("DatabaseWrapper", connection)
+    with postgres.chunked_cursor() as cursor:
+        cursor.execute(
+            sql.SQL('SELECT ROW(item.*)::text COLLATE "C" FROM ONLY {} AS item ORDER BY 1')
+            .format(sql.Identifier("public", name))
+            .as_string()
+        )
+        while batch := cursor.fetchmany(1024):
+            for (row,) in batch:
+                encoded = row.encode("utf-8")
+                hasher.update(len(encoded).to_bytes(8, "big"))
+                hasher.update(encoded)
+            rows += len(batch)
+    return TableEvidence(rows=rows, sha256=hasher.hexdigest(), definition=_definition(oid))
+
+
+def _sequence(name: str, oid: int) -> SequenceEvidence:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("SELECT last_value, is_called FROM {}")
+            .format(
+                sql.Identifier("public", name),
+            )
+            .as_string(),
+        )
+        last_value, is_called = cursor.fetchone()
+        cursor.execute(
+            "SELECT format_type(seqtypid, NULL), seqstart, seqincrement, seqmax, "
+            "seqmin, seqcache, seqcycle FROM pg_sequence WHERE seqrelid = %s",
+            [oid],
+        )
+        definition = digest(cursor.fetchone())
+    return SequenceEvidence(last_value=last_value, is_called=is_called, definition=definition)
+
+
+def usage() -> JournalEvidence:
+    try:
+        stream = UsageJournal.objects.get(pk=1)
+        first = journal.read()
+        terminal = journal.read(stream.tail)
+        if stream.tail:
+            last = UsagePage.objects.get(pk=stream.tail)
+            final = journal.read(last.previous)
+            if final["next_cursor"] != stream.tail or not final["records"]:
+                raise journal.CursorUnavailable()
+        else:
+            final = first
+        if terminal["records"] or terminal["next_cursor"] != stream.tail:
+            raise journal.CursorUnavailable()
+    except (UsageJournal.DoesNotExist, UsagePage.DoesNotExist, journal.CursorUnavailable) as error:
+        raise CutoverError(
+            "usage_cursor_unavailable",
+            "The saved usage journal cannot replay its final cursor.",
+        ) from error
+    return JournalEvidence(
+        deployment_id=str(stream.deployment_id),
+        final_cursor=stream.tail,
+        first_page=digest(first),
+        final_page=digest(final),
+    )
+
+
+def capture() -> DatabaseState:
+    """Compare only this database. Always call within a repeatable-read snapshot."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT c.relname, c.oid, c.relkind, c.relpersistence FROM pg_class c "
+            "JOIN pg_namespace n ON c.relnamespace = n.oid WHERE n.nspname = 'public' "
+            "AND c.relkind IN ('r', 'p', 'S', 'f', 'm') ORDER BY c.relname COLLATE \"C\""
+        )
+        relations = cursor.fetchall()
+        cursor.execute(
+            'SELECT pg_get_functiondef(p.oid) COLLATE "C" AS definition FROM pg_proc p '
+            "JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = 'public' "
+            "AND p.prokind IN ('f', 'p', 'w') ORDER BY definition"
+        )
+        functions = digest(cursor.fetchall())
+        cursor.execute(
+            "SELECT n.nspname, c.relname, pg_get_viewdef(c.oid), c.reloptions "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname IN ('public', 'iki_views') AND c.relkind = 'v' "
+            'ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C"'
+        )
+        views = digest(cursor.fetchall())
+    tables, sequences = {}, {}
+    for name, oid, kind, persistence in relations:
+        if persistence == "u" and (name, kind) in {
+            ("iki_rate_limit", "r"),
+            ("iki_rate_limit_id_seq", "S"),
+        }:
+            continue  # transient rate limit counters are deliberately reset by a copy
+        if kind in {"f", "m"} or persistence != "p":
+            raise CutoverError(
+                "unsupported_relation",
+                f"Cutover cannot verify the data of public.{name}.",
+            )
+        if kind == "S":
+            sequences[name] = _sequence(name, oid)
+        else:
+            tables[name] = _table(name, oid)
+    return DatabaseState(
+        tables=tables, sequences=sequences, functions=functions, views=views, usage=usage()
+    )
