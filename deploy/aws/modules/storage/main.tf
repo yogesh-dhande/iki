@@ -471,25 +471,31 @@ data "aws_iam_policy_document" "replication" {
       variable = "kms:ViaService"
       values   = ["s3.${local.region}.${data.aws_partition.here.dns_suffix}"]
     }
-    condition {
-      test     = "StringLike"
-      variable = "kms:EncryptionContext:aws:s3:arn"
-      values   = [local.bucket_arn, "${local.bucket_arn}/*"]
+    dynamic "condition" {
+      for_each = var.kms_key_arns.files != null || length(local.historical_key_arns) > 0 ? [1] : []
+      content {
+        test     = "StringLike"
+        variable = "kms:EncryptionContext:aws:s3:arn"
+        values   = [local.bucket_arn, "${local.bucket_arn}/*"]
+      }
     }
   }
   statement {
     sid       = "Encrypt"
-    actions   = ["kms:Encrypt", "kms:GenerateDataKey", "kms:Decrypt"]
+    actions   = var.kms_key_arns.replica == null ? ["kms:Encrypt", "kms:GenerateDataKey"] : ["kms:Encrypt", "kms:GenerateDataKey", "kms:Decrypt"]
     resources = [local.replica_key_arn]
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
       values   = ["s3.${data.aws_region.dr.region}.${data.aws_partition.here.dns_suffix}"]
     }
-    condition {
-      test     = "StringLike"
-      variable = "kms:EncryptionContext:aws:s3:arn"
-      values   = [aws_s3_bucket.dr.arn, "${aws_s3_bucket.dr.arn}/*"]
+    dynamic "condition" {
+      for_each = var.kms_key_arns.replica == null ? [] : [1]
+      content {
+        test     = "StringLike"
+        variable = "kms:EncryptionContext:aws:s3:arn"
+        values   = [aws_s3_bucket.dr.arn, "${aws_s3_bucket.dr.arn}/*"]
+      }
     }
   }
   dynamic "statement" {

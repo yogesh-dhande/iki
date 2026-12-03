@@ -18,6 +18,7 @@ KEY_RESOURCES = {
     "aws_kms_alias",
 }
 PROTECTED_DATA = {
+    "aws_backup_vault",
     "aws_db_instance",
     "aws_s3_bucket",
     "aws_s3_bucket_server_side_encryption_configuration",
@@ -240,6 +241,10 @@ def check(
         _verify_recovery(plan, keys, region)
     if versions and not region:
         raise ReadinessError("The plan must specify the Region for version reads.")
+    if plan.get("variables", {}).get("recovery", {}).get("value"):
+        adopted_bucket = _outputs(plan["planned_values"], "files_bucket")
+        if any(bucket != adopted_bucket for bucket, _, _ in versions):
+            raise ReadinessError("Read the exact versions from the bucket selected for recovery.")
     for bucket, key, version in versions:
         _verify_version(region, keys, bucket, key, version)
 

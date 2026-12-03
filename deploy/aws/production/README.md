@@ -87,6 +87,10 @@ location). Keep key and alias administration with the owner.
 | `eks_secrets`                            | `region`    | The identity creating the cluster needs `kms:DescribeKey` and `kms:CreateGrant` on this key for EKS. Follow the EKS API guidance for its grant conditions. [EKS envelope encryption](https://docs.aws.amazon.com/eks/latest/userguide/enable-kms.html)                                                                                                                                                                                     |
 | `eks_nodes`                              | `region`    | Allow the deployment's EC2 Auto Scaling service-linked role to use the key for EBS volumes and to create the needed grants. The key administrator arranges cross-account grants before launch. [Auto Scaling EBS permissions](https://docs.aws.amazon.com/autoscaling/ec2/userguide/key-policy-requirements-EBS-encryption.html)                                                                                                           |
 
+Record `tofu output -json regional_recovery_keys`, the database's
+`DbiResourceId` and the replica bucket ID in the recovery record.
+Confirm the keys on the actual backup and version when you recover.
+
 Use separate keys for roles with different administrators or permissions.
 The check confirms the operator can describe each key. Validate
 service-mediated permissions in an authorized drill with the same roles

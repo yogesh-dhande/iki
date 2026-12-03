@@ -277,6 +277,12 @@ run "externally_administered_keys_are_read_only" {
     error_message = "Only S3 in the replica Region may use the remote key."
   }
   assert {
+    condition = one([
+      for s in data.aws_iam_policy_document.replication.statement : toset(s.actions) if s.sid == "Encrypt"
+    ]) == toset(["kms:Encrypt", "kms:GenerateDataKey", "kms:Decrypt"])
+    error_message = "S3 needs decrypt permission to check the replica bucket key's integrity."
+  }
+  assert {
     condition     = length(aws_kms_key.files) == 0 && length(aws_kms_alias.files) == 0 && length(aws_kms_key.dr) == 0 && length(aws_kms_alias.dr) == 0
     error_message = "No storage keys or aliases will enter state or be destroyed."
   }
