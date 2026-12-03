@@ -250,7 +250,13 @@ def deploy(namespace: str, server: str, worker: str, inventory: list[dict[str, A
         timeout=660,
     )
     token = command(
-        namespace, "create_registration_token", "--tier", "backend", "--label", "Activation"
+        namespace,
+        "create_registration_token",
+        "--tier",
+        "backend",
+        "--label",
+        "Activation",
+        "--auto-approve",
     )
     secret(namespace, "iki-worker-registration", {"token": token.strip()})
     apply(

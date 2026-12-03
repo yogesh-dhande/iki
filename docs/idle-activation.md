@@ -99,6 +99,13 @@ signal. See the [HTTP Add-on's metrics reference](https://keda.sh/http-add-on/0.
 
 ## Managed backend workers
 
+For unattended registration, create a dedicated backend registration token
+with `iki-server create_registration_token --tier backend --label "Managed backend pool" --auto-approve`
+and store it in the deployment's worker registration Secret. Each pod still
+uses its own [machine key](adr/0348-workers-prove-possession-of-a-machine-key.md).
+Preserve the worker's original scheme and host through the proxy so its
+signed requests match their destination.
+
 Build the worker image with the deployment's plugins using
 `iki deploy build --workers`. Derive the exact code and environments from
 that image and refresh the values when changing the image.
