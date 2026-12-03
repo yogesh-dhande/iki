@@ -465,18 +465,36 @@ fn windows_service(settings: PathBuf) -> Result<(), String> {
     }
 
     iki_worker_client::windows_service::dispatch(move |stop| {
-        let contents = fs::read(settings).map_err(|error| error.to_string())?;
-        let config: ServiceSettings =
-            serde_json::from_slice(&contents).map_err(|error| error.to_string())?;
-        if token::load_any(&config.state_file).is_none_or(|worker| worker.id.is_empty()) {
-            register(
-                &config.state_file,
-                &config.server,
-                &config.name,
-                Some(&config.token_file),
-            )?;
+        while !stop.load(Ordering::Relaxed) {
+            let contents = match fs::read(&settings) {
+                Ok(contents) => contents,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    std::thread::sleep(DEBOUNCE);
+                    continue;
+                }
+                Err(error) => return Err(error.to_string()),
+            };
+            let config: ServiceSettings =
+                serde_json::from_slice(&contents).map_err(|error| error.to_string())?;
+            if token::load_any(&config.state_file).is_none_or(|worker| worker.id.is_empty()) {
+                if !config
+                    .token_file
+                    .try_exists()
+                    .map_err(|error| error.to_string())?
+                {
+                    std::thread::sleep(DEBOUNCE);
+                    continue;
+                }
+                register(
+                    &config.state_file,
+                    &config.server,
+                    &config.name,
+                    Some(&config.token_file),
+                )?;
+            }
+            return run(&config.state_file, stop);
         }
-        run(&config.state_file, stop)
+        Ok(())
     })
 }
 

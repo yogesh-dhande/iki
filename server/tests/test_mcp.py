@@ -420,6 +420,16 @@ async def test_a_token_for_the_mcp_server_works_its_tools(world: World) -> None:
 # --- Reading ------------------------------------------------------------------------------------
 
 
+async def test_the_worker_fleet_limit_is_an_operator_setting(world: World) -> None:
+    operator = await token_for(world, "org_admin", scope="read admin")
+    compute = await token_for(world, "compute_admin", scope="read admin")
+    assert data(await tool(compute, "get_worker_fleet"))["max_self_hosted"] is None
+    assert (await tool(compute, "set_worker_fleet_limit", max_self_hosted=2))["isError"]
+    changed = data(await tool(operator, "set_worker_fleet_limit", max_self_hosted=2))
+    assert changed["max_self_hosted"] == 2
+    assert data(await tool(compute, "get_worker_fleet")) == changed
+
+
 async def test_team_tools_preview_and_apply_as_the_signed_in_person(world: World) -> None:
     team = str(world.team.pk)
     maintainer = str(world.users["team_member"].pk)

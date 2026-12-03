@@ -189,13 +189,15 @@ and your compute admins to review changes, with `CODEOWNERS` if you use it.
   [GCP deployment guide](../gcp/production/README.md#3-the-clusters-controllers)
 - Point Argo CD or Flux at each deployment: the Iki chart at the version in
   `iki.yaml`, with `values.yaml` and `image.yaml` as value files.
-- Once Iki is up, a Compute admin makes a backend-tier registration token
-  in Compute settings (or an operator runs `iki-server
-create_registration_token --tier backend --label ...` in a web pod). Store it in the `iki-worker-registration` Secret
+- Once Iki is up, a Compute admin makes a backend-tier registration token.
+  For unattended replacement pods, explicitly opt into auto-approval by
+  running `iki-server create_registration_token --tier backend --auto-approve --label ...`
+  in a web pod. Store it in the `iki-worker-registration` Secret
   (key `token`, ideally through your secrets manager) and turn on
-  `backendWorkers` in `values.yaml`. The worker pods hold only that token:
-  no database credentials, no cloud role, and a network policy that lets
-  them reach just the server and object storage. Say where those are: your
+  `backendWorkers` in `values.yaml`. When upgrading from bearer worker
+  registrations, issue and stage the new bootstrap token before restarting
+  the pool. The worker pods use it to enroll their own keys and reach the
+  server and object storage through the deployment's network policy. Say where those are: your
   load balancer's own addresses (or your ingress controller's pods) in
   `networkPolicy.egress.server.to`, and your object storage's in
   `networkPolicy.egress.objectStorage.to`. The chart won't render workers

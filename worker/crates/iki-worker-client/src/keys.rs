@@ -400,6 +400,18 @@ mod tests {
     use super::*;
     use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires an unlocked worker Keychain"]
+    fn keychain_reopens_the_registered_key() -> Result<(), KeyError> {
+        let (location, original) = Key::generate(true)?;
+        assert!(matches!(location, KeyLocation::Keychain { .. }));
+        let reopened = Key::open(&location);
+        location.delete();
+        assert_eq!(original.fingerprint(), reopened?.fingerprint());
+        Ok(())
+    }
+
     #[test]
     fn software_fallback_reopens_the_same_key_and_proves_possession() -> Result<(), KeyError> {
         let (location, first) = Key::generate(false)?;

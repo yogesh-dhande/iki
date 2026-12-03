@@ -454,18 +454,19 @@ an administrator at `C:\ProgramData\Iki\Worker\settings.json`.
 Stage the registration token at the configured path. The MSI gives
 the virtual account read access to the configuration and modify access
 to its private state directory. Give the service account access to the
-instrument output. Start it with `Start-Service IkiWorker` after
-provisioning. Use the reported key fingerprint to approve it, then remove
-the staged bootstrap file after the registration state is present. The
-build is at `install/windows/build.ps1`.
+instrument output. The service starts during installation and waits for
+the configuration and token files. To see the fingerprint after
+enrollment, set `IKI_WORKER_STATE` to the configured state file in an
+administrator's PowerShell session and run `iki-collector status` from
+the installation directory. Once the state file exists, remove the
+staged bootstrap file. The build is at `install/windows/build.ps1`.
 
 ### Worker approval UI handoff
 
 Compute → Workers already shows pending, rejected, and quarantined states,
 key fingerprints, key age, last contact, version, and duplicate-key reports.
-Pending rows should expose hostname, operating system, source IP, and labels
-to compare with `iki-worker status`. Add **Approve** and **Reject** actions
-using the corresponding worker endpoints. An approval confirmation should
+Pending rows expose hostname, operating system, source IP, and labels.
+Add **Approve** and **Reject** actions using the worker endpoints. An approval confirmation should
 show the exact public fingerprint. On a registration token, expose the
 audited auto-approve setting and **Approve pending workers** using
 `POST /api/v1/compute/registration-tokens/{token_id}/approve-workers`.

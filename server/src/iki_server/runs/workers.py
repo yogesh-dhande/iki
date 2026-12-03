@@ -475,11 +475,7 @@ def register(
             current.expires_at is not None and current.expires_at <= now
         ):
             raise worker_auth.ProofError
-        admission = (
-            WorkerAdmission.APPROVED
-            if current.auto_approve or enrollment is None
-            else WorkerAdmission.PENDING
-        )
+        admission = WorkerAdmission.APPROVED if current.auto_approve else WorkerAdmission.PENDING
         if enrollment is not None:
             previous = Worker.objects.filter(
                 key_fingerprint=enrollment.received.key.fingerprint,
@@ -595,9 +591,13 @@ def quarantine_silent() -> int:
     cutoff = timezone.now() - timedelta(days=days)
     with transaction.atomic():
         stale = list(
-            _approved_self_hosted()
-            .select_for_update(skip_locked=True)
-            .filter(last_seen_at__lt=cutoff)
+            Worker.objects.select_for_update(skip_locked=True)
+            .filter(
+                admission=WorkerAdmission.APPROVED,
+                revoked_at__isnull=True,
+                last_seen_at__lt=cutoff,
+            )
+            .exclude(key_fingerprint="")
             .order_by("last_seen_at", "pk")[:100]
         )
         for worker in stale:

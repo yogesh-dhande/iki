@@ -11,7 +11,7 @@ from django.test import override_settings
 from django.utils import timezone
 from org_world import World, build_world
 from test_api_entities import api_as
-from test_workers import ROOMY, WorkerClient
+from test_workers import ROOMY, WorkerClient, registration
 
 from iki_server.audit.models import AuditEvent
 from iki_server.runs import worker_auth, workers
@@ -169,6 +169,17 @@ def test_revocation_key_duplication_and_quarantine() -> None:
     assert pc.exchange().status_code == 403
     workers.revoke_worker(worker, by=world.users["compute_admin"])
     assert pc.exchange().status_code == 401
+
+
+def test_silent_backend_registration_is_quarantined_too() -> None:
+    world = build_world()
+    pod, _ = enroll(registration(world))
+    assert pod.exchange().status_code == 200
+    Worker.objects.filter(pk=pod.credential).update(
+        last_seen_at=timezone.now() - timedelta(days=31)
+    )
+    assert workers.quarantine_silent() == 1
+    assert pod.exchange().status_code == 403
 
 
 def test_collection_key_cannot_lease_and_compute_key_cannot_collect(

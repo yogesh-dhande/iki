@@ -201,6 +201,10 @@ function WorkerRow({
     <tr>
       <th scope="row">
         {worker.name}
+        {worker.hostname && worker.hostname !== worker.name ? (
+          <span className="cell-meta">{worker.hostname}</span>
+        ) : null}
+        {worker.source_ip ? <span className="cell-meta">{worker.source_ip}</span> : null}
         <span className="cell-meta">
           iki-worker {worker.version}
           {worker.operating_system ? ` · ${worker.operating_system}` : ""}

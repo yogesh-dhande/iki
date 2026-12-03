@@ -56,7 +56,7 @@ to the registration.
 An Organization Admin can bound the number of approved self-hosted workers.
 The cap defaults to off. Registration and approval share an admission lock.
 Lowering the cap leaves previously approved workers and their attempts in
-place. A silent self-hosted worker can be quarantined, and a key heard from
+place. A silent worker can be quarantined, and a key heard from
 two host identifiers in the same contact window is flagged for review.
 
 ## Consequences

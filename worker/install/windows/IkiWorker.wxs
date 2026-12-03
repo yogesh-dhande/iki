@@ -12,7 +12,7 @@
                           Type="ownProcess" Start="auto" ErrorControl="normal"
                           Account="NT SERVICE\IkiWorker"
                           Arguments='service "[CommonAppDataFolder]Iki\Worker\settings.json"' />
-          <ServiceControl Id="StopRemoveWorker" Name="IkiWorker" Stop="both" Remove="uninstall" Wait="yes" />
+          <ServiceControl Id="StopRemoveWorker" Name="IkiWorker" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
