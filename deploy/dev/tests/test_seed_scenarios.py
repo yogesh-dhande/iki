@@ -54,7 +54,9 @@ def test_check_runs_product_then_selected_fixtures(
 
     seed.route.assert_called_once_with(18000, 18080, 18081)
     if fixtures:
-        seed.academic_sign_in.assert_called_once_with((18000, 18080), 18081)
+        seed.academic_sign_in.assert_called_once_with(
+            (18000, 18080), 18081, seed.provisioning.return_value
+        )
     else:
         seed.academic_sign_in.assert_not_called()
 

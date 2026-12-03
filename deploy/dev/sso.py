@@ -696,7 +696,7 @@ class Scim:
         return str(created["id"])
 
 
-def provisioning(admin: requests.Session) -> None:
+def provisioning(admin: requests.Session) -> Scim:
     """SCIM: the Org Admin turns it on, the IdP pushes people and a group, access follows."""
     page = post(admin, f"{IKI}/admin/sign-in/", {"action": "create_token"})
     token = re.search(r'id="scim-token">([^<]+)<', page.text)
@@ -737,6 +737,7 @@ def provisioning(admin: requests.Session) -> None:
     scim("DELETE", f"/Groups/{group['id']}")
     sign_in_as("alice")
     ok("reactivated over SCIM, alice signs in again")
+    return scim
 
 
 def api_call(
@@ -1315,7 +1316,7 @@ def browser_hosts(ports: tuple[int, int], shibboleth_port: int = 8081) -> str:
     )
 
 
-def academic_sign_in(ports: tuple[int, int], campus_port: int) -> None:
+def academic_sign_in(ports: tuple[int, int], campus_port: int, scim: Scim) -> None:
     """Sign in through the real campus IdP and sign an entry with its existing SSO session."""
     from playwright.sync_api import Page, sync_playwright
 
@@ -1349,6 +1350,20 @@ def academic_sign_in(ports: tuple[int, int], campus_port: int) -> None:
         entry = created(
             ada, project, NOTEBOOK_ENTRY, {"title": "Campus research", "entry_kind": "experiment"}
         )
+        bea_id = scim.user("bea@campus.iki.test")
+        scim(
+            "PATCH",
+            f"/Users/{bea_id}",
+            {
+                "Operations": [
+                    {
+                        "op": "Replace",
+                        "path": "externalId",
+                        "value": "pairwise-id:iki-pair-bea@campus.iki.test",
+                    }
+                ]
+            },
+        )
         password = secret("shibboleth-dev", "password")
 
         def at_campus(page: Page, username: str) -> None:
@@ -1366,12 +1381,16 @@ def academic_sign_in(ports: tuple[int, int], campus_port: int) -> None:
                 if username == "bea":
                     page.wait_for_url(f"{IKI}/projects/")
                     me = page.evaluate("async () => (await fetch('/api/v1/me')).json()")
-                    if (me["name"], me["email"]) != ("Bea Researcher", "bea@campus.iki.test"):
-                        fail("Bea’s account did not receive the name and email from Shibboleth")
+                    if (me["id"], me["name"], me["email"]) != (
+                        bea_id,
+                        "Bea Researcher",
+                        "bea@campus.iki.test",
+                    ):
+                        fail("Shibboleth did not link Bea’s profile to the provisioned account")
                 else:
                     page.get_by_text("Ask campus IT to release", exact=False).wait_for()
                 page.context.close()
-            ok("Chromium signed in with Shibboleth pairwise-id and explained the no-mail release")
+            ok("Chromium linked Bea by Shibboleth pairwise-id and explained the no-mail release")
 
             page = chromium.new_page()
             record_url = f"{IKI}/entities/{entry['hrid']}/"
@@ -7965,7 +7984,7 @@ def main() -> None:
         admin = set_up(args.admin)
     if args.check:
         project = check("alice", admin, (args.iki_port, args.keycloak_port))
-        provisioning(admin)
+        scim = provisioning(admin)
         rest_api(admin)
         webhooks(admin)
         certify_dev_signatures(admin)
@@ -7994,7 +8013,7 @@ def main() -> None:
         oauth(admin)
         saml()
         if args.fixtures:
-            academic_sign_in((args.iki_port, args.keycloak_port), args.shibboleth_port)
+            academic_sign_in((args.iki_port, args.keycloak_port), args.shibboleth_port, scim)
 
 
 if __name__ == "__main__":
