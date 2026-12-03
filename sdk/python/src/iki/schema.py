@@ -564,14 +564,21 @@ class BackupAlertOut(TypedDict):
 
 class BackupHealthOut(TypedDict):
     alerts: list[BackupAlertOut]
+    expected_recovery_window_days: int | None
     #: Provider-reported backup failures in the last 24 hours.
     failed_backups: int | None
     file_replication: Literal['measured', 'unavailable', 'unknown']
     file_replication_lag_seconds: int | None
     last_restore_drill_at: str | None
     latest_restorable_at: str | None
+    locked_backup_age_seconds: int | None
+    locked_backup_at: str | None
+    locked_backup_interval_seconds: int | None
+    locked_files_lag_seconds: int | None
     observed_at: str | None
     pitr: Literal['enabled', 'disabled', 'unknown']
+    #: Shortest observed protection window across the locked files and database.
+    recovery_window_days: int | None
     restore_drill_age_seconds: int | None
     source: str
 
@@ -2407,13 +2414,15 @@ class FileFormatOut(TypedDict):
 
 
 class FileOriginOut(TypedDict):
-    #: How it was added: uploaded, uploaded by a run's worker for its results, registered where it already was, or imported with a bundle from another deployment.
+    #: How it was added: uploaded, uploaded by a run's worker for its results, registered from a bucket, or imported with a bundle from another deployment.
     kind: Literal['upload', 'run', 'registration', 'import']
+    recovery: NotRequired[Literal['locked', 'warned', 'copied'] | None]
+    recovery_warning: NotRequired[str | None]
     #: The run that made it, if you can read the run.
     run: RunRef | None
-    #: Where a registered file is, such as s3://lab/x.csv.
+    #: The source URI of a registered file, such as s3://lab/x.csv.
     uri: str | None
-    #: The object version a registered file is pinned to.
+    #: The source object version, if it has one.
     version: str | None
 
 
@@ -7411,10 +7420,12 @@ class RegistrationOut(TypedDict):
     name: str
     #: Where it was added. Null if you can't see it.
     project: str | None
+    recovery: NotRequired[Literal['locked', 'warned', 'copied'] | None]
+    recovery_warning: NotRequired[str | None]
     size: int
     state: Literal['checking', 'scanning', 'ready', 'failed']
     uri: str
-    #: The object version the file is pinned to.
+    #: The original object version, if it has one.
     version: str
 
 

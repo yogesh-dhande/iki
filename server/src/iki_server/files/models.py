@@ -367,7 +367,7 @@ class RegistrationState(models.TextChoices):
 
 
 class Registration(models.Model):
-    """A file registered where it already is: one version of an object in an approved bucket."""
+    """A file added from an approved bucket, with its original object identity."""
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
@@ -383,7 +383,13 @@ class Registration(models.Model):
     #: When its data was acquired, as whoever registered it said (ADR 0177).
     acquired_at = models.CharField(max_length=40, blank=True, default="", db_default="")
     storage_uri = models.TextField(db_comment="Such as s3://lab-data/runs/plate-7.csv.")
-    object_version = models.CharField(max_length=1024, db_comment="The version it's pinned to.")
+    object_version = models.CharField(max_length=1024, db_comment="The original object version.")
+    source_etag = models.TextField(blank=True, default="", db_default="")
+    recovery = models.CharField(max_length=16, blank=True, default="", db_default="")
+    recovery_warning = models.TextField(blank=True, default="", db_default="")
+    checked_blob = models.ForeignKey(
+        Blob, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     expected_sha256 = models.CharField(max_length=64, blank=True, default="", db_default="")
     size = models.BigIntegerField(db_comment="Bytes, as the store reported them.")
     state = models.CharField(
@@ -399,7 +405,7 @@ class Registration(models.Model):
 
     class Meta:
         db_table = "iki_registration"
-        db_table_comment = "Files registered in place: an object version, read to learn its hash."
+        db_table_comment = "Files registered from an approved bucket, pinned or copied."
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["created_by", "id"], name="iki_registration_by_user"),
             models.Index(
@@ -411,7 +417,10 @@ class Registration(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(condition=Q(size__gte=0), name="iki_registration_size"),
             models.CheckConstraint(
-                condition=~Q(object_version="") & ~Q(object_version="null"),
+                condition=(
+                    (~Q(object_version="") & ~Q(object_version="null"))
+                    | (Q(recovery="copied") & ~Q(source_etag=""))
+                ),
                 name="iki_registration_version",
             ),
             models.CheckConstraint(

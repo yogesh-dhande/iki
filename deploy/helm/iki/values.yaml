@@ -240,9 +240,11 @@ files:
   # account needs storage.buckets.get, storage.objects.get and
   # storage.objects.list). Each bucket must keep versions: a registered file is
   # pinned to one version of its object. The pods' IAM role needs
-  # s3:GetObject, s3:GetObjectVersion, s3:GetBucketVersioning,
+  # s3:GetObject, s3:GetObjectVersion, s3:GetBucketVersioning, s3:GetObjectRetention,
   # s3:GetBucketLocation and s3:ListBucket there.
   registerLocations: []
+  # warn and refuse retain pinned external versions. copy keeps the bytes in Iki.
+  registrationPolicy: warn
   # Buckets whose objects are now in another, old name to new (ADR 0099),
   # such as iki-files-use1: iki-files-usw2 once restored in the replica's
   # region. Records naming the old bucket are read from the new one; the
@@ -459,6 +461,8 @@ backupHealth:
   destination: ""
   replicaRegion: ""
   rule: ""
+  recoveryWindowDays: 0
+  recoveryCopy: null
   serviceAccountAnnotations: {}
   schedule: "*/2 * * * *"
   resources:

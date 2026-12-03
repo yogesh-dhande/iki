@@ -43,7 +43,7 @@ ALLOWED_HOSTS: list[str] = env.list("IKI_ALLOWED_HOSTS")
 #: Name of this deployment (for example ``prod`` or ``dev``). Attached to logs and traces.
 IKI_ENVIRONMENT: str = env.str("IKI_ENVIRONMENT")
 IKI_RECOVERY_KEY_VERSIONS: dict[str, str] = env.json("IKI_RECOVERY_KEY_VERSIONS", default={})
-IKI_BACKUP_HEALTH: dict[str, str] = env.json("IKI_BACKUP_HEALTH", default={})
+IKI_BACKUP_HEALTH: dict[str, Any] = env.json("IKI_BACKUP_HEALTH", default={})
 IKI_VERSION: str = __version__
 try:
     IKI_BUILD_REVISION = Path("/opt/iki/build-revision").read_text(encoding="ascii").strip()
@@ -935,9 +935,21 @@ for _alias in env.list("IKI_FILES_BUCKET_ALIASES", default=[]):
             "iki-files-use1=iki-files-usw2"
         )
     IKI_FILES_BUCKET_ALIASES[_pair.group(1)] = _pair.group(2)
-#: Where files may be registered in place, rather than uploaded: ``s3://bucket/prefix/``
-#: entries (``gs://`` on Cloud Storage). Each bucket must keep versions; Iki pins each
-#: file to its version.
+#: The window external registrations must cover, and what to do when they cannot.
+IKI_RECOVERY_WINDOW_DAYS = env.int("IKI_RECOVERY_WINDOW_DAYS", default=0)
+IKI_FILES_REGISTRATION_POLICY = env.str("IKI_FILES_REGISTRATION_POLICY", default="warn")
+if not 0 <= IKI_RECOVERY_WINDOW_DAYS <= 35:
+    raise environ.ImproperlyConfigured("IKI_RECOVERY_WINDOW_DAYS must be between 0 and 35.")
+if IKI_FILES_REGISTRATION_POLICY not in ("warn", "refuse", "copy"):
+    raise environ.ImproperlyConfigured(
+        "IKI_FILES_REGISTRATION_POLICY must be warn, refuse or copy."
+    )
+if IKI_FILES_REGISTRATION_POLICY == "refuse" and IKI_RECOVERY_WINDOW_DAYS == 0:
+    raise environ.ImproperlyConfigured(
+        "The refuse policy needs a positive IKI_RECOVERY_WINDOW_DAYS."
+    )
+
+#: Where files may be registered: ``s3://bucket/prefix/`` entries (``gs://`` on Cloud Storage).
 IKI_FILES_REGISTER_LOCATIONS: list[str] = []
 for _location in env.list("IKI_FILES_REGISTER_LOCATIONS", default=[]):
     import re as _re

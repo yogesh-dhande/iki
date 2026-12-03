@@ -265,3 +265,46 @@ run "pods_reach_s3_only_at_its_endpoints_ranges" {
     error_message = "Pods should reach object storage at the S3 gateway endpoint's ranges, and nowhere else on the internet."
   }
 }
+
+run "recovery_copies_keep_hourly_database_snapshots" {
+  command = plan
+  variables {
+    recovery_copies = {
+      account_id     = "222222222222"
+      bucket_arn     = "arn:aws:s3:::iki-test-recovery-222222222222"
+      bucket_key_arn = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-2222-2222-222222222222"
+      observer_arn   = "arn:aws:iam::222222222222:role/iki-test-read-locked-backups"
+      region         = "eu-west-2"
+      vault_arn      = "arn:aws:backup:eu-west-2:222222222222:backup-vault:iki-test-recovery"
+      vault_key_arn  = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-2222-2222-222222222222"
+      window_days    = 35
+    }
+    dr_region = "eu-west-2"
+  }
+  assert {
+    condition     = one(aws_backup_plan.recovery[0].rule).schedule == "cron(15 * ? * * *)"
+    error_message = "AWS Backup should start one retained snapshot copy every hour."
+  }
+  assert {
+    condition     = one(one(one(aws_backup_plan.recovery[0].rule).copy_action).lifecycle).delete_after == 35
+    error_message = "The locked snapshot copies must cover the production PITR window."
+  }
+}
+
+run "refuses_shorter_recovery_copy_window" {
+  command = plan
+  variables {
+    recovery_copies = {
+      account_id     = "222222222222"
+      bucket_arn     = "arn:aws:s3:::iki-test-recovery-222222222222"
+      bucket_key_arn = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-2222-2222-222222222222"
+      observer_arn   = "arn:aws:iam::222222222222:role/iki-test-read-locked-backups"
+      region         = "eu-west-2"
+      vault_arn      = "arn:aws:backup:eu-west-2:222222222222:backup-vault:iki-test-recovery"
+      vault_key_arn  = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-2222-2222-222222222222"
+      window_days    = 34
+    }
+    dr_region = "eu-west-2"
+  }
+  expect_failures = [var.recovery_copies]
+}

@@ -67,6 +67,8 @@ postgres_at_start=$(postgres_run)
 # What the live deployment holds, just before the backup begins.
 check iki --sample 50 >"$work/live.json" || fail "the live deployment doesn't pass check_restore: $(cat "$work/live.json")"
 pass "the live deployment passes check_restore"
+recovery_fixture iki file-cutoff >/dev/null
+pass "materialized the file version at the database cutoff and carried its later receipt"
 usage iki "" >"$work/usage-live.json"
 fixture=$(recovery_fixture iki stage | tail -1)
 

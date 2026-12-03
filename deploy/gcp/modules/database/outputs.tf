@@ -42,5 +42,5 @@ output "deletion_protection" {
 
 output "recovery_days" {
   description = "The configured point-in-time recovery window, in days."
-  value       = one(one(google_sql_database_instance.this.settings).backup_configuration).transaction_log_retention_days
+  value       = var.vaulted_backups ? var.backup_retention_days : one(one(google_sql_database_instance.this.settings).backup_configuration).transaction_log_retention_days
 }

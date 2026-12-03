@@ -39,10 +39,17 @@ output "helm_values" {
       prefix  = var.files_prefix
     }
     backupHealth = {
-      provider = "gcp"
-      project  = var.project_id
-      database = module.database.instance
-      rule     = var.turbo_replication ? "turbo" : ""
+      provider           = "gcp"
+      project            = var.project_id
+      database           = module.database.instance
+      rule               = var.turbo_replication ? "turbo" : ""
+      recoveryWindowDays = try(var.recovery_copies.window_days, 0)
+      recoveryCopy = var.vaulted_backups ? {
+        bucket          = var.recovery_copies.files_bucket
+        vault           = var.recovery_copies.vault
+        plan            = var.recovery_copies.plan
+        intervalSeconds = 21600
+      } : null
       serviceAccountAnnotations = {
         "iam.gke.io/gcp-service-account" = module.access.backup_health_service_account
       }

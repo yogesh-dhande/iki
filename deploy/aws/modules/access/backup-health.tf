@@ -30,6 +30,14 @@ data "aws_iam_policy_document" "backup_health" {
       values   = [var.backup_health.replica_region]
     }
   }
+  dynamic "statement" {
+    for_each = var.backup_health.recovery_observer_arn == null ? [] : [var.backup_health.recovery_observer_arn]
+    content {
+      sid       = "ReadTheLockedVaultThroughItsObserver"
+      actions   = ["sts:AssumeRole"]
+      resources = [statement.value]
+    }
+  }
 }
 
 resource "aws_iam_role" "backup_health" {

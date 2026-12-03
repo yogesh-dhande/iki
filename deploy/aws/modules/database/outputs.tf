@@ -18,6 +18,11 @@ output "arn" {
   value       = aws_db_instance.this.arn
 }
 
+output "kms_key_arn" {
+  description = "The database key, used to encrypt the AWS Backup source vault."
+  value       = aws_kms_key.database.arn
+}
+
 output "master_secret_arn" {
   description = "The Secrets Manager secret RDS keeps the master user's password in. Only the bootstrap that creates Iki's roles reads it."
   value       = one(aws_db_instance.this.master_user_secret[*].secret_arn)

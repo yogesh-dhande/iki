@@ -455,7 +455,33 @@ def head(bucket_name: str, key: str, version: str = "") -> dict[str, Any] | None
         "size": int(found.size or 0),
         "version": str(found.generation or ""),
         "media_type": found.content_type or "",
+        "etag": found.etag or "",
     }
+
+
+def locked_until(bucket_name: str, key: str, version: str) -> datetime | None:
+    try:
+        bucket = clients().client.get_bucket(bucket_name)
+        if not bucket.retention_policy_locked:
+            return None
+        found = bucket.get_blob(key, generation=int(version))
+    except (google_errors.Forbidden, google_errors.NotFound):
+        return None
+    return found.retention_expiration_time if found is not None else None
+
+
+def stage_registration(storage_uri: str, version: str, etag: str, target: str) -> None:
+    from iki_server.files import storage
+
+    bucket_name, key = storage.split_uri(storage_uri)
+    source = _blob(bucket_name, key, version)
+    if source is None:
+        raise StorageError(404, "NoSuchVersion", f"{key} has no version {version!r}.")
+    into, token = _ours().blob(target), None
+    while True:
+        token, _, _ = into.rewrite(source, token=token, if_source_generation_match=int(version))
+        if token is None:
+            return
 
 
 def copy(source: str, target: str) -> None:
@@ -553,6 +579,8 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
         exists,
         versioned,
         head,
+        locked_until,
+        stage_registration,
         copy,
         download_file,
         upload_file,

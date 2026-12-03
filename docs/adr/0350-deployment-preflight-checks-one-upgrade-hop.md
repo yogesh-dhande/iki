@@ -1,4 +1,4 @@
-# 0349. Deployment preflight checks one upgrade hop
+# 0350. Deployment preflight checks one upgrade hop
 
 - Status: Accepted
 - Date: 2026-12-03
