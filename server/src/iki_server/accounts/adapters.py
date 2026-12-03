@@ -27,13 +27,14 @@ from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.http import HttpRequest
 from django.shortcuts import render
 
-from iki_server.accounts import linking, live_capture
+from iki_server.accounts import google_workspace, linking, live_capture
 from iki_server.accounts.models import (
     IdentityProvider,
     Kind,
     User,
     claim_placeholder,
 )
+from iki_server.accounts.oidc import is_shared_entra_issuer
 from iki_server.audit import log as audit
 from iki_server.http import same_origin_redirects
 from iki_server.web.read_only import refused as read_only_refused
@@ -187,6 +188,12 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         )
         if provider is None:  # pragma: no cover - allauth only calls us for a listed app
             raise sign_in_error(request, "unknown_provider")
+        if not provider.is_saml and is_shared_entra_issuer(provider.issuer):
+            raise sign_in_error(request, "entra_tenant_required")
+        if provider.is_google_workspace_oidc:
+            claims = (sociallogin.account.extra_data or {}).get("id_token") or {}
+            if not google_workspace.permits_domain(provider.google_workspace_domains, claims):
+                raise sign_in_error(request, "google_workspace_domain")
         why = getattr(request, "iki_read_only_sign_in", "")
         if why:
             if not provider.is_enabled or not sociallogin.is_existing:

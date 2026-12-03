@@ -36,7 +36,6 @@ import structlog
 from allauth.core.internal import httpkit
 from allauth.socialaccount.internal import jwtkit
 from allauth.socialaccount.providers.oauth2.client import OAuth2Error
-from allauth.socialaccount.providers.openid_connect import views as oidc_views
 from allauth.socialaccount.providers.openid_connect.views import OpenIDConnectOAuth2Adapter
 from allauth.socialaccount.providers.saml import views as saml_views
 from allauth.socialaccount.providers.saml.utils import build_saml_config, prepare_django_request
@@ -52,7 +51,7 @@ from onelogin.saml2.errors import OneLogin_Saml2_Error
 from onelogin.saml2.response import OneLogin_Saml2_Response
 from onelogin.saml2.utils import OneLogin_Saml2_Utils
 
-from iki_server.accounts import live_capture
+from iki_server.accounts import google_workspace, live_capture
 from iki_server.accounts.models import IdentityProvider, SigningAssurance
 from iki_server.accounts.signing import SigningPolicy
 from iki_server.core import read_only
@@ -208,7 +207,7 @@ def oidc_callback(request: HttpRequest, provider_id: str) -> HttpResponse:
             return _oidc_finish(request, provider_id, entry)
     with read_only.background_window() as why:
         request.iki_read_only_sign_in = why  # type: ignore[attr-defined]
-        return oidc_views.callback(request, provider_id)  # type: ignore[no-any-return]
+        return google_workspace.oidc_callback(request, provider_id)
 
 
 def _oidc_finish(request: HttpRequest, provider_id: str, entry: dict[str, Any]) -> HttpResponse:

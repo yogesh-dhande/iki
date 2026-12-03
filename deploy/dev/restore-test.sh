@@ -14,6 +14,9 @@ kc() { kubectl --context "$CONTEXT" -n "$NS" "$@"; }
 pass() { printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
 psql_() { kc exec "$DB_POD" -c postgres -- psql -v ON_ERROR_STOP=1 -qtAX "$@"; }
+postgres_run() {
+  kc get pod "$DB_POD" -o jsonpath='{.metadata.uid}{"/"}{.status.containerStatuses[?(@.name=="postgres")].restartCount}'
+}
 
 work=$(mktemp -d)
 drop() { psql_ -c "DROP DATABASE IF EXISTS $RESTORED WITH (FORCE)" >/dev/null 2>&1 || true; }
@@ -39,6 +42,8 @@ usage() {
 
 echo "Iki restore test"
 kc rollout status deploy/iki-web --timeout=180s >/dev/null
+postgres_at_start=$(postgres_run)
+[[ "$postgres_at_start" =~ ^[^/]+/[0-9]+$ ]] || fail "could not identify the running Postgres container"
 
 # What the live deployment holds, just before the backup begins.
 check iki --sample 50 >"$work/live.json" || fail "the live deployment doesn't pass check_restore: $(cat "$work/live.json")"
@@ -63,11 +68,7 @@ pass "backed the database up ($size bytes)"
 
 drop
 psql_ -c "CREATE DATABASE $RESTORED OWNER iki"
-# The restore builds indexes beside a running deployment in a 1 GiB database pod.
-# Keep memory for index builds bounded in the restore connection.
-kc exec -i "$DB_POD" -c postgres -- \
-  env 'PGOPTIONS=-c maintenance_work_mem=16MB -c max_parallel_maintenance_workers=0' \
-  pg_restore --exit-on-error --dbname="$RESTORED" <"$work/iki.dump"
+kc exec -i "$DB_POD" -c postgres -- pg_restore --exit-on-error --dbname="$RESTORED" <"$work/iki.dump"
 pass "restored it into $RESTORED in $(($(date +%s) - started)) seconds"
 
 usage "$RESTORED" "" >"$work/usage-restored.json"
@@ -178,6 +179,7 @@ pass "backup health records the drill and reports the dev database has no point-
 
 # Exercise the same guarded migration command as the Helm hook, as the dev migrator.
 # Feed its database URL directly into the pod alongside the verified evidence.
+migration_rc=0
 # shellcheck disable=SC2016 # expanded by the pod's shell
 {
   kc get secret iki-db-app -o jsonpath='{.data.uri}' | base64 -d
@@ -192,7 +194,9 @@ pass "backup health records the drill and reports the dev database has no point-
     cat >"$evidence"
     iki-server migrate_deployment --require-recovery --deployment-image "$1" \
       --recovery-evidence "$evidence"
-  ' sh "$image" >"$work/migration.log" 2>&1 ||
-  fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
+  ' sh "$image" >"$work/migration.log" 2>&1 || migration_rc=$?
+[[ "$(postgres_run)" == "$postgres_at_start" ]] || fail "Postgres restarted during the restore drill"
+[[ "$migration_rc" -eq 0 ]] || fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
 grep -q 'Deployment audit record' "$work/migration.log" || fail "migration had no audit record"
 pass "migration ran from the verified point and recorded the attempt"
+pass "Postgres stayed up throughout the restore drill"
