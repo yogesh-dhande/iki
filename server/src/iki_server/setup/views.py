@@ -226,7 +226,9 @@ def _oidc_provider(
                 form.add_error("issuer", str(error))
             else:
                 provider = existing or IdentityProvider(
-                    protocol=Protocol.OIDC, issuer=data["issuer"], provider_id=provider_id
+                    protocol=Protocol.OIDC,
+                    issuer=data["issuer"],
+                    provider_id=provider_id if current is None else new_provider_id(),
                 )
                 provider.display_name = data["display_name"]
                 provider.client_id = data["client_id"]
@@ -335,7 +337,6 @@ def _saved(request: HttpRequest, provider: IdentityProvider, policy: SigningPoli
         "identity_provider_saved",
         provider_id=provider.provider_id,
         protocol=provider.protocol,
-        issuer=provider.issuer,
     )
     return redirect("setup:verify")
 

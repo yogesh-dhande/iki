@@ -203,6 +203,25 @@ def test_recovery_reconfigures_sign_in(client: Browser, fake_idp: FakeIdP) -> No
     assert org_roles(User.objects.get(email="rosalind@example.com")) == {OrgRole.ORG_ADMIN}
 
 
+def test_recovery_with_a_new_oidc_issuer_uses_a_distinct_provider(
+    client: Browser, fake_idp: FakeIdP
+) -> None:
+    complete_setup(client, fake_idp, ADMIN)
+    previous = IdentityProvider.objects.get(is_enabled=True)
+    fake_idp.issuer_path = "/realms/replacement"
+
+    operator = Browser()
+    response = complete_setup(operator, fake_idp, SCIENTIST, recover=True)
+
+    assert path_of(response) == "/setup/done/"
+    replacement = IdentityProvider.objects.get(is_enabled=True)
+    assert replacement.issuer == fake_idp.issuer
+    assert replacement.provider_id != previous.provider_id
+    previous.refresh_from_db()
+    assert not previous.is_enabled
+    assert org_roles(User.objects.get(email="rosalind@example.com")) == {OrgRole.ORG_ADMIN}
+
+
 def test_setup_link_needs_a_base_url(settings: object) -> None:
     with pytest.raises(CommandError, match="IKI_PUBLIC_URL"):
         call_command("setup_link")

@@ -15,6 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from iki_server.accounts import live_capture
 from iki_server.accounts.models import IdentityProvider
 from iki_server.setup import bootstrap
 from iki_server.setup.models import Installation
@@ -104,6 +105,8 @@ def saml_acs(request: HttpRequest, organization_slug: str) -> HttpResponse:
     """Where the identity provider posts SAML responses (allauth's ACS), rate limited."""
     if not acs_limiter.allow(client_key(request)):
         return _rate_limited(request)
+    if live_capture.armed():
+        live_capture.record("saml", live_capture.saml_shape(request.POST.get("SAMLResponse", "")))
     return saml_views.acs(request, organization_slug=organization_slug)  # type: ignore[no-any-return]
 
 
