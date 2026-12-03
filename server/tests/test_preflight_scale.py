@@ -15,7 +15,7 @@ from iki_server.plugins import preflight
 from iki_server.plugins.preflight_types import Report
 from iki_spec.model import EntityType, Field, Rule
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.bulk_rows]
 
 SAMPLE = "acme/protein.Sample"
 ROWS = 200_000
