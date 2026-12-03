@@ -220,9 +220,8 @@ fn version_line() -> String {
 
 const USAGE: &str = "\
 Usage: iki-worker register --url <server> --token-file <path> [--name NAME]
-                                   Register this machine as a self-hosted worker, with a
-                                   token a Compute admin made for its teams, and keep its
-                                   own token for iki-worker start
+                                   Enroll a machine key with a registration token that
+                                   a Compute admin made for this worker.
        iki-worker status           Print the worker's key fingerprint
        iki-worker deregister       Take this machine's worker off its server
        iki-worker verify <release.tar.gz> <release.tar.gz.sigstore.json> --version V
@@ -266,7 +265,9 @@ Set in the environment:
   IKI_URL                  The server, such as https://iki.example.com (once
                            registered with register, the one it registered with)
   IKI_REGISTRATION_TOKEN   From Compute → Workers, to register with
-  IKI_WORKER_STATE         A file to keep the worker's own token in across restarts
+  IKI_REGISTRATION_TOKEN_FILE
+                           Path to the registration token, when supplied in a file
+  IKI_WORKER_STATE         The worker's registration and key location across restarts
                            (after register, ~/.config/iki/worker.json unless set)
   IKI_PLUGINS_DIR          Each plugin's code, in a directory named for it. Unless set,
                            the worker fetches the server's and builds their environments
