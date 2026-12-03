@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: Action
+name: read_collected_csv
+label: Check a collected CSV
+params:
+  file: { type: file, label: Plate read, required: true, media_types: [iki/core.csv] }
+runs_on: { tier: backend, environment: collection }
+command: [python, ./scripts/read_collected_csv.py]
+artifacts: { keep: [read-receipt.txt] }
+metrics:
+  bytes_read: { label: Bytes read }
+timeout: 1m

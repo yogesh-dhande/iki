@@ -12,6 +12,7 @@ homepage.workspace = true
 [dependencies]
 flate2.workspace = true
 iki-protocol.workspace = true
+iki-worker-client.workspace = true
 rustix.workspace = true
 rustls.workspace = true
 serde.workspace = true

@@ -32,16 +32,29 @@ from django.http import (
     StreamingHttpResponse,
 )
 from django.views.decorators.csrf import csrf_exempt
-from ninja import Field, NinjaAPI, Schema, Status
+from ninja import Field, NinjaAPI, Query, Schema, Status
 from ninja.errors import AuthenticationError, HttpError, ValidationError
 from ninja.security import HttpBearer
 from pydantic import field_validator
 
+from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem, from_validation, response
 from iki_server.api.security import ANONYMOUS_LIMIT, _limit
+from iki_server.core import read_only, recovery_mode
 from iki_server.entities import registry
+from iki_server.files import instrument_collection as collection
 from iki_server.files import scan_state, storage
 from iki_server.files import services as files
+from iki_server.files.collection_config import (
+    CollectionHealthIn,
+    CollectionObservation,
+    CollectionPartsIn,
+    CollectionPreviewIn,
+    CollectionTrackedSourcePage,
+    CollectionTransferIn,
+    CollectionTransferOut,
+    CollectionWorkerRule,
+)
 from iki_server.files.models import Upload, UploadState
 from iki_server.org.services import Refused
 from iki_server.realtime.views import db
@@ -62,6 +75,8 @@ from iki_server.runs import (
 from iki_server.runs.models import Launch, RegistrationToken, Worker
 from iki_server.usage import execution as usage_execution
 from iki_server.web.ratelimit import RateLimiter, client_key
+from iki_server.web.read_only import problem as read_only_problem
+from iki_server.web.read_only import recovery_problem
 
 #: The longest a lease request waits for a job.
 MAX_WAIT = 30.0
@@ -92,8 +107,12 @@ class RegistrationAuth(HttpBearer):
 class WorkerAuth(HttpBearer):
     """A worker's own token."""
 
+    def __init__(self, *, collection_only: bool = False) -> None:
+        super().__init__()
+        self.collection_only = collection_only
+
     def authenticate(self, request: HttpRequest, token: str) -> Worker | None:
-        worker = workers.authenticate(f"Bearer {token}")
+        worker = workers.authenticate(f"Bearer {token}", collection_only=self.collection_only)
         if worker is None:
             _refuse(request)
             return None
@@ -253,6 +272,7 @@ class WorkerIn(Schema):
 
 
 class RegisterIn(WorkerIn):
+    collection_only: bool = False
     name: str = Field(
         min_length=1, max_length=200, description="Its host or pod name, for people to tell it by."
     )
@@ -291,6 +311,10 @@ def register(request: HttpRequest, payload: RegisterIn) -> Any:  # noqa: ANN401
         "capacity": payload.capacity.model_dump(),
         "plugins": _plugins(payload),
     }
+    if payload.collection_only != (isinstance(auth, RegistrationToken) and auth.collection_only):
+        raise Problem(403, "This registration token is for a different worker capability.")
+    if payload.collection_only and payload.plugins:
+        raise Refused("A collection worker cannot register compute plugins.", field="plugins")
     if isinstance(auth, Launch):
         template = catalog.compute().templates.get(auth.template)
         if template is None:
@@ -1050,12 +1074,17 @@ def _authenticate(request: HttpRequest) -> Worker:
 
 
 def _lease(worker: Worker) -> dict[str, Any] | None:
-    # A machine started for a setup build runs that, and nothing else (ADR 0075).
-    if worker.launch_id is not None and worker.launch is not None and worker.launch.setup_id:
-        setup = setups.lease(worker)
-        return setup[1] if setup is not None else None
-    found = queue.lease(worker)
-    return found[1] if found is not None else None
+    with recovery_mode.window() as paused, read_only.background_window() as why:
+        if why:
+            raise read_only_problem(why)
+        if paused:
+            raise recovery_problem(paused)
+        # A machine started for a setup build runs that, and nothing else (ADR 0075).
+        if worker.launch_id is not None and worker.launch is not None and worker.launch.setup_id:
+            setup = setups.lease(worker)
+            return setup[1] if setup is not None else None
+        found = queue.lease(worker)
+        return found[1] if found is not None else None
 
 
 def _wait(request: HttpRequest) -> float:
@@ -1213,7 +1242,10 @@ async def lease(request: HttpRequest) -> HttpResponseBase:
     loop_time = asyncio.get_running_loop().time
     deadline = loop_time() + wait
     while True:
-        found = await db(_lease, worker)
+        try:
+            found = await db(_lease, worker)
+        except Problem as problem:
+            return response(problem)
         if found is not None:
             reply = HttpResponse(
                 json.dumps(found, separators=(",", ":")), content_type="application/json"
@@ -1227,3 +1259,93 @@ async def lease(request: HttpRequest) -> HttpResponseBase:
     reply = HttpResponse(status=204)
     reply["Cache-Control"] = "no-store"
     return reply
+
+
+# --- Instrument file collection ----------------------------------------------------------------
+
+collection_auth = WorkerAuth(collection_only=True)
+
+
+class CollectionPartOut(Schema):
+    number: int
+    size: int
+    url: str
+
+
+@api.get("/collection/rules", response=list[CollectionWorkerRule], auth=collection_auth)
+def collection_rules(request: HttpRequest) -> list[dict[str, Any]]:
+    return collection.assigned(_worker(request))
+
+
+@api.post("/collection/rules/{rule_id}/health", response={204: None}, auth=collection_auth)
+def collection_health(
+    request: HttpRequest, rule_id: UUID, payload: CollectionHealthIn
+) -> Status[None]:
+    collection.heartbeat(_worker(request), rule_id, payload)
+    return Status(204, None)
+
+
+@api.get(
+    "/collection/rules/{rule_id}/sources",
+    response=CollectionTrackedSourcePage,
+    auth=collection_auth,
+)
+def collection_sources(
+    request: HttpRequest,
+    rule_id: UUID,
+    version: int,
+    params: Query[PageParams],
+) -> dict[str, Any]:
+    return page(collection.tracked(_worker(request), rule_id, version), params)
+
+
+@api.post(
+    "/collection/rules/{rule_id}/observe", response=CollectionTransferOut, auth=collection_auth
+)
+def collection_observe(
+    request: HttpRequest, rule_id: UUID, payload: CollectionObservation
+) -> dict[str, Any]:
+    return collection.observe(_worker(request), rule_id, payload)
+
+
+@api.post(
+    "/collection/rules/{rule_id}/files/{item_id}/parts",
+    response=list[CollectionPartOut],
+    auth=collection_auth,
+)
+def collection_parts(
+    request: HttpRequest,
+    rule_id: UUID,
+    item_id: UUID,
+    payload: CollectionPartsIn,
+) -> list[dict[str, Any]]:
+    item = collection.uploading(_worker(request), rule_id, item_id, payload.version)
+    if item.upload is None or item.upload.state != UploadState.PENDING:
+        return []
+    return collection.parts(item.upload, payload.numbers)
+
+
+@api.post(
+    "/collection/rules/{rule_id}/files/{item_id}/complete",
+    response=CollectionTransferOut,
+    auth=collection_auth,
+)
+def collection_complete(
+    request: HttpRequest,
+    rule_id: UUID,
+    item_id: UUID,
+    payload: CollectionTransferIn,
+) -> dict[str, Any]:
+    item = collection.uploading(_worker(request), rule_id, item_id, payload.version)
+    if item.upload is not None:
+        item.upload = files.complete(item.upload)
+    item.refresh_from_db()
+    return collection.transfer(item)
+
+
+@api.post("/collection/rules/{rule_id}/preview", response={204: None}, auth=collection_auth)
+def collection_preview(
+    request: HttpRequest, rule_id: UUID, payload: CollectionPreviewIn
+) -> Status[None]:
+    collection.preview_report(_worker(request), rule_id, payload)
+    return Status(204, None)

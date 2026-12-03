@@ -40,7 +40,7 @@ from iki_server.accounts.models import (
     User,
     new_provider_id,
 )
-from iki_server.accounts.oidc import DiscoveryError, discover
+from iki_server.accounts.oidc import CILOGON_ISSUER, CILOGON_PROVIDER_ID, DiscoveryError, discover
 from iki_server.accounts.signing import SigningPolicy, active_provider
 from iki_server.accounts.signing_forms import SigningAssuranceForm
 from iki_server.audit import log as audit
@@ -195,18 +195,31 @@ def identity_provider(request: HttpRequest) -> HttpResponse:
 def _oidc_provider(
     request: HttpRequest, current: IdentityProvider | None, signing_form: SigningAssuranceForm
 ) -> HttpResponse:
-    provider_id = (
-        current.provider_id
-        if current
-        else request.session.setdefault(_PENDING_PROVIDER_ID, new_provider_id())
+    cilogon = (
+        request.POST.get("issuer", "").strip() == CILOGON_ISSUER
+        if request.method == "POST"
+        else request.GET.get("provider") == "cilogon"
     )
+    if cilogon:
+        current = IdentityProvider.objects.filter(
+            protocol=Protocol.OIDC, issuer=CILOGON_ISSUER
+        ).first()
+    if current:
+        provider_id = current.provider_id
+    elif cilogon and not IdentityProvider.objects.filter(provider_id=CILOGON_PROVIDER_ID).exists():
+        provider_id = CILOGON_PROVIDER_ID
+    else:
+        provider_id = request.session.setdefault(_PENDING_PROVIDER_ID, new_provider_id())
     initial = (
         {
             "display_name": current.display_name,
             "issuer": current.issuer,
+            "google_workspace_domains": ", ".join(current.google_workspace_domains),
             "client_id": current.client_id,
         }
         if current
+        else {"display_name": "CILogon", "issuer": CILOGON_ISSUER}
+        if cilogon
         else {}
     )
     form = IdentityProviderForm(
@@ -235,6 +248,7 @@ def _oidc_provider(
                 if data["client_secret"]:
                     provider.client_secret = data["client_secret"]
                 provider.token_auth_method = metadata.token_auth_method
+                provider.google_workspace_domains = data["google_workspace_domains"]
                 provider.authorization_endpoint = metadata.authorization_endpoint
                 if existing:
                     provider.save(
@@ -243,12 +257,16 @@ def _oidc_provider(
                             "client_id",
                             "client_secret_encrypted",
                             "token_auth_method",
+                            "google_workspace_domains",
                             "authorization_endpoint",
                             "updated_at",
                         ]
                     )
                 else:
                     provider.save()
+                if provider.is_google_workspace_oidc:
+                    # Recovery must prove the saved domains with a fresh Google callback.
+                    request.session.pop(LOGIN_PROVIDER_SESSION_KEY, None)
                 return _saved(request, provider, signing_form.cleaned_data["policy"])
     return _render(
         request,
@@ -258,6 +276,7 @@ def _oidc_provider(
             "form": form,
             "signing_form": signing_form,
             "protocol": Protocol.OIDC,
+            "cilogon": cilogon or (current is not None and current.issuer == CILOGON_ISSUER),
             "redirect_uri": _redirect_uri(request, provider_id),
         },
         status=400 if form.errors or signing_form.errors else 200,
@@ -275,18 +294,24 @@ def _saml_provider(
     form = SamlProviderForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid() and signing_form.is_valid():
         data = form.cleaned_data
+        metadata_source = "metadata_url" if data["metadata_url"] else "metadata_xml"
+        read = saml.fetch_metadata if data["metadata_url"] else saml.parse_metadata
         try:
-            metadata = (
-                saml.fetch_metadata(data["metadata_url"])
-                if data["metadata_url"]
-                else saml.parse_metadata(data["metadata_xml"])
+            metadata = read(
+                data[metadata_source],
+                aggregate_entity_id=data["aggregate_entity_id"],
+                federation_certificate=data["federation_certificate"],
             )
-        except DiscoveryError as error:
-            form.add_error("metadata_url" if data["metadata_url"] else "metadata_xml", str(error))
-        else:
             existing = IdentityProvider.objects.filter(
                 protocol=Protocol.SAML, issuer=metadata.entity_id
             ).first()
+            if existing and existing.saml_scopes and not metadata.scopes:
+                raise DiscoveryError(
+                    "This provider’s metadata must still declare its shibmd:Scope."
+                )
+        except DiscoveryError as error:
+            form.add_error(metadata_source, str(error))
+        else:
             provider = existing or IdentityProvider(
                 protocol=Protocol.SAML,
                 issuer=metadata.entity_id,
@@ -297,6 +322,7 @@ def _saml_provider(
             provider.saml_certificate = metadata.certificate
             provider.saml_certificate_expires_at = metadata.certificate_expires_at
             provider.saml_metadata_url = data["metadata_url"] or ""
+            provider.saml_scopes = list(metadata.scopes)
             provider.client_id, provider.client_secret_encrypted = "", ""
             provider.token_auth_method = TokenAuthMethod.CLIENT_SECRET_BASIC
             if existing:
@@ -307,6 +333,7 @@ def _saml_provider(
                         "saml_certificate",
                         "saml_certificate_expires_at",
                         "saml_metadata_url",
+                        "saml_scopes",
                         "client_id",
                         "client_secret_encrypted",
                         "token_auth_method",

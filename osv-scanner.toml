@@ -208,7 +208,33 @@ version = "1.1.20251105"
 ecosystem = "PyPI"
 license.override = ["BSD-3-Clause"]
 
+# The instrument collector and its shared client inherit the workspace license.
+[[PackageOverrides]]
+name = "iki-collector"
+ecosystem = "crates.io"
+license.override = ["Apache-2.0"]
+
+[[PackageOverrides]]
+name = "iki-worker-client"
+ecosystem = "crates.io"
+license.override = ["Apache-2.0"]
+
+# winx, cap-std's Windows filesystem support, carries the LLVM exception to Apache-2.0.
+[[PackageOverrides]]
+name = "winx"
+version = "0.36.4"
+ecosystem = "crates.io"
+license.override = ["Apache-2.0"]
+
 # --- License exceptions --------------------------------------------------------
+
+# notify's cross-platform filesystem watcher carries the CC0 public-domain dedication.
+[[PackageOverrides]]
+name = "notify"
+version = "8.2.0"
+ecosystem = "crates.io"
+license.ignore = true
+
 # psycopg (LGPL-3.0) is the PostgreSQL driver Django supports; there is no
 # non-LGPL alternative. Iki uses it unmodified as a dynamically imported
 # library, which LGPL permits in Apache-2.0 software, and images ship its

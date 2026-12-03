@@ -40,7 +40,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db import close_old_connections
 
-from iki_server.core import addresses
+from iki_server.core import addresses, read_only, recovery_mode
 from iki_server.runs import api_gateway, egress
 
 logger = structlog.get_logger("iki.egress")
@@ -61,6 +61,7 @@ REASONS = {
     400: "Bad Request",
     403: "Forbidden",
     407: "Proxy Authentication Required",
+    409: "Conflict",
     429: "Too Many Requests",
     502: "Bad Gateway",
 }
@@ -258,6 +259,16 @@ class Proxy:
             await self._refuse(writer, refusal)
             return
         authorization = request.headers.get("proxy-authorization")
+        if await _db(read_only.reason):
+            await self._refuse(
+                writer, Refused(409, "deployment_read_only: Iki is in read-only mode.")
+            )
+            return
+        if await _db(recovery_mode.reason):
+            await self._refuse(
+                writer, Refused(409, "deployment_recovery_mode: Iki is in recovery mode.")
+            )
+            return
         try:
             if request.method != "CONNECT":
                 parts = urlsplit(request.target)
@@ -406,6 +417,8 @@ class Proxy:
                 return
             held = await _db(egress.still_held, tunnel.job_id, authorization, setup=tunnel.setup)
             if not held:
+                return
+            if await _db(read_only.reason) or await _db(recovery_mode.reason):
                 return
 
     async def refuse(

@@ -31,6 +31,7 @@ from iki_server.api.folders import (
 )
 from iki_server.api.graph import FollowedName
 from iki_server.api.inspection import InspectionPickIn
+from iki_server.api.instrument_collection import CollectionRuleControl
 from iki_server.api.notebook_templates import (
     NotebookTemplateChanges,
     NotebookTemplateIn,
@@ -60,6 +61,7 @@ from iki_server.api.schemas import TeamRoleName
 from iki_server.bundles.inspection import MAX_RECORDS as MAX_INSPECTION_RECORDS
 from iki_server.entities.folders import DeleteMode
 from iki_server.entities.record_exports import MAX_RECORDS
+from iki_server.files.collection_config import CollectionLinkTarget, CollectionRuleConfig
 from iki_server.files.listing import Sort as FileSort
 from iki_server.graph import queries
 from iki_server.mcp.api import Query, call, path, web_url
@@ -789,6 +791,137 @@ def build() -> MCPServer:
         )
         runs = await call("GET", f"{where}/runs", query={"limit": limit, "cursor": runs_cursor})
         return answer({"file": file, "samples": samples, "records": records, "runs": runs})
+
+    @server.tool(annotations=READ, title="List instrument collection rules")
+    async def list_collection_rules(
+        project: UUID,
+        cursor: str | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+    ) -> CallToolResult:
+        """As project Admin, read the rules and their current health."""
+        where = path("/projects/{p}/collection-rules", p=str(project))
+        return answer(await call("GET", where, query={"cursor": cursor, "limit": limit}))
+
+    @server.tool(annotations=READ, title="Get instrument collection rule")
+    async def get_collection_rule(project: UUID, rule: UUID) -> CallToolResult:
+        """Read the current configuration, heartbeat, last collection, backlog and error."""
+        where = path("/projects/{p}/collection-rules/{r}", p=str(project), r=str(rule))
+        return answer(await call("GET", where))
+
+    @server.tool(annotations=ADD, title="Create instrument collection rule")
+    async def create_collection_rule(project: UUID, config: CollectionRuleConfig) -> CallToolResult:
+        """Set up collection from an instrument folder a worker already permits locally."""
+        where = path("/projects/{p}/collection-rules", p=str(project))
+        return answer(await call("POST", where, body=config.model_dump(mode="json")))
+
+    @server.tool(annotations=CHANGE, title="Update instrument collection rule")
+    async def update_collection_rule(
+        project: UUID,
+        rule: UUID,
+        version: int,
+        config: CollectionRuleConfig,
+    ) -> CallToolResult:
+        """Publish a new edition if version is current. Set config.enabled=false to stop it."""
+        where = path("/projects/{p}/collection-rules/{r}", p=str(project), r=str(rule))
+        return answer(
+            await call(
+                "PUT", where, body={"version": version, "config": config.model_dump(mode="json")}
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read collection rule history")
+    async def list_collection_rule_versions(
+        project: UUID,
+        rule: UUID,
+        cursor: str | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+    ) -> CallToolResult:
+        """Read the rule's immutable configurations and who published each."""
+        where = path("/projects/{p}/collection-rules/{r}/versions", p=str(project), r=str(rule))
+        return answer(await call("GET", where, query={"cursor": cursor, "limit": limit}))
+
+    @server.tool(annotations=READ, title="List collected instrument files")
+    async def list_collected_files(
+        project: UUID,
+        rule: UUID,
+        unmatched: bool = False,
+        acquisition: UUID | None = None,
+        cursor: str | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+    ) -> CallToolResult:
+        """Find collected evidence or list unmatched files for manual linking."""
+        where = path("/projects/{p}/collection-rules/{r}/files", p=str(project), r=str(rule))
+        return answer(
+            await call(
+                "GET",
+                where,
+                query={
+                    "unmatched": unmatched,
+                    "acquisition": str(acquisition) if acquisition else None,
+                    "cursor": cursor,
+                    "limit": limit,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="List collection source flags")
+    async def list_collection_flags(
+        project: UUID,
+        rule: UUID,
+        cursor: str | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+    ) -> CallToolResult:
+        """List changed or missing sources, including the previous and observed checksums."""
+        where = path("/projects/{p}/collection-rules/{r}/flags", p=str(project), r=str(rule))
+        return answer(await call("GET", where, query={"cursor": cursor, "limit": limit}))
+
+    @server.tool(annotations=READ, title="Read a file’s collection evidence")
+    async def get_file_collection(project: UUID, file_id: FileId) -> CallToolResult:
+        """Read the collection rule edition, worker, times, checksum and links for a file."""
+        where = path("/projects/{p}/files/{f}/collection", p=str(project), f=str(file_id))
+        return answer(await call("GET", where))
+
+    @server.tool(annotations=ADD, title="Link a collected file")
+    async def link_collected_file(
+        project: UUID,
+        collection: UUID,
+        target: CollectionLinkTarget,
+    ) -> CallToolResult:
+        """Link an unmatched collection to one run or record in its project."""
+        where = path("/projects/{p}/collected-files/{c}/link", p=str(project), c=str(collection))
+        return answer(await call("POST", where, body=target.model_dump(mode="json")))
+
+    @server.tool(annotations=CHANGE, title="Control an instrument collection rule")
+    async def control_collection_rule(
+        project: UUID,
+        rule: UUID,
+        control: CollectionRuleControl,
+    ) -> CallToolResult:
+        """Approve, request a dry run, start or stop collection."""
+        where = path("/projects/{p}/collection-rules/{r}/control", p=str(project), r=str(rule))
+        return answer(await call("POST", where, body=control.model_dump(mode="json")))
+
+    @server.tool(annotations=READ, title="Read collection preview")
+    async def list_collection_preview(
+        project: UUID,
+        rule: UUID,
+        cursor: str | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+    ) -> CallToolResult:
+        """Read the dry-run file inventory, acquisition grouping and proposed links."""
+        where = path("/projects/{p}/collection-rules/{r}/preview", p=str(project), r=str(rule))
+        return answer(await call("GET", where, query={"cursor": cursor, "limit": limit}))
+
+    @server.tool(annotations=READ, title="List collected acquisitions")
+    async def list_collection_acquisitions(
+        project: UUID,
+        rule: UUID,
+        cursor: str | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+    ) -> CallToolResult:
+        """Read the acquisition groups the rule collected."""
+        where = path("/projects/{p}/collection-rules/{r}/acquisitions", p=str(project), r=str(rule))
+        return answer(await call("GET", where, query={"cursor": cursor, "limit": limit}))
 
     @server.tool(annotations=READ, title="Get a file download link")
     async def get_file_download_link(file_id: FileId) -> CallToolResult:

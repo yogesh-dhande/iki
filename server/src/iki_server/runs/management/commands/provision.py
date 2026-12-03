@@ -23,6 +23,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import close_old_connections
 
 from iki_server import health
+from iki_server.core import read_only, recovery_mode
 from iki_server.observability.telemetry import configure_telemetry
 from iki_server.runs import provisioner, queue
 from iki_server.runs.ec2 import Boto3Ec2
@@ -146,7 +147,8 @@ class Loop:
 
     def _round(self) -> None:
         try:
-            started, ended = provisioner.tick(self.machines)
+            with recovery_mode.window() as paused, read_only.background_window() as why:
+                started, ended = (0, 0) if paused or why else provisioner.tick(self.machines)
             if started or ended:
                 logger.info("provisioner_round", started=started, ended=ended)
         except Exception:

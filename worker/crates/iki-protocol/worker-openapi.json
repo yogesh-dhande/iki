@@ -219,6 +219,702 @@
         "title": "CheckpointIn",
         "type": "object"
       },
+      "CollectionGrouping": {
+        "properties": {
+          "by": {
+            "enum": [
+              "folder",
+              "prefix"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "separator": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Separator"
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "title": "CollectionGrouping",
+        "type": "object"
+      },
+      "CollectionHealthIn": {
+        "properties": {
+          "backlog": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Backlog",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Error",
+            "type": "string"
+          },
+          "folder_missing": {
+            "default": false,
+            "title": "Folder Missing",
+            "type": "boolean"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "CollectionHealthIn",
+        "type": "object"
+      },
+      "CollectionLinkRule": {
+        "properties": {
+          "content_field": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sample_id",
+                  "plate_id",
+                  "run_name"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Field"
+          },
+          "entity_type": {
+            "anyOf": [
+              {
+                "maxLength": 112,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Type"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "from_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "name",
+                  "folder"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Path"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern"
+          }
+        },
+        "title": "CollectionLinkRule",
+        "type": "object"
+      },
+      "CollectionObservation": {
+        "properties": {
+          "changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
+          "modified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified At"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "relative_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "maximum": 9223372036854775807,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "relative_path",
+          "observed_at"
+        ],
+        "title": "CollectionObservation",
+        "type": "object"
+      },
+      "CollectionPartOut": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "size",
+          "url"
+        ],
+        "title": "CollectionPartOut",
+        "type": "object"
+      },
+      "CollectionPartsIn": {
+        "properties": {
+          "numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Numbers",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "numbers"
+        ],
+        "title": "CollectionPartsIn",
+        "type": "object"
+      },
+      "CollectionPreviewFile": {
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "csv_prefix": {
+            "anyOf": [
+              {
+                "maxLength": 22000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csv Prefix"
+          },
+          "modified_at": {
+            "format": "date-time",
+            "title": "Modified At",
+            "type": "string"
+          },
+          "relative_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "size": {
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "relative_path",
+          "size",
+          "complete",
+          "modified_at"
+        ],
+        "title": "CollectionPreviewFile",
+        "type": "object"
+      },
+      "CollectionPreviewIn": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionPreviewFile"
+            },
+            "maxItems": 16,
+            "title": "Files",
+            "type": "array"
+          },
+          "finished": {
+            "default": false,
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "preview_id": {
+            "format": "uuid",
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "reset": {
+            "default": false,
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "preview_id"
+        ],
+        "title": "CollectionPreviewIn",
+        "type": "object"
+      },
+      "CollectionRuleConfig": {
+        "properties": {
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "const": "all",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.",
+            "title": "Effective From"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "exclude": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "folder": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Folder",
+            "type": "string"
+          },
+          "grouping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionGrouping"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Include",
+            "type": "array"
+          },
+          "instrument": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Instrument",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9]([a-z0-9._-]{0,48}[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "linking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionLinkRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "marker_suffix": {
+            "anyOf": [
+              {
+                "pattern": "^\\.[a-zA-Z0-9_.-]{1,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker Suffix"
+          },
+          "mode": {
+            "default": "upload",
+            "enum": [
+              "upload",
+              "in_place"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "object_prefix": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Prefix"
+          },
+          "quiet_seconds": {
+            "default": 3600,
+            "maximum": 2592000,
+            "minimum": 60,
+            "title": "Quiet Seconds",
+            "type": "integer"
+          },
+          "stable_seconds": {
+            "default": 10,
+            "maximum": 3600,
+            "minimum": 1,
+            "title": "Stable Seconds",
+            "type": "integer"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          }
+        },
+        "required": [
+          "instrument",
+          "folder"
+        ],
+        "title": "CollectionRuleConfig",
+        "type": "object"
+      },
+      "CollectionTrackedSource": {
+        "properties": {
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relative_path",
+          "observed_at"
+        ],
+        "title": "CollectionTrackedSource",
+        "type": "object"
+      },
+      "CollectionTrackedSourcePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionTrackedSource"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "CollectionTrackedSourcePage",
+        "type": "object"
+      },
+      "CollectionTransferIn": {
+        "properties": {
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "CollectionTransferIn",
+        "type": "object"
+      },
+      "CollectionTransferOut": {
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "part_size": {
+            "default": 0,
+            "title": "Part Size",
+            "type": "integer"
+          },
+          "size": {
+            "default": 0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "missing",
+              "pending",
+              "checking",
+              "scanning",
+              "ready",
+              "failed",
+              "retry",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "title": "CollectionTransferOut",
+        "type": "object"
+      },
+      "CollectionWorkerRule": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/CollectionRuleConfig"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "preview_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Id"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config",
+          "started_at",
+          "effective_from",
+          "preview_id"
+        ],
+        "title": "CollectionWorkerRule",
+        "type": "object"
+      },
       "CompleteIn": {
         "properties": {
           "execution": {
@@ -666,6 +1362,32 @@
         "title": "OutputErrorOut",
         "type": "object"
       },
+      "PageParams": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "PageParams",
+        "type": "object"
+      },
       "PartOut": {
         "properties": {
           "number": {
@@ -823,6 +1545,11 @@
         "properties": {
           "capacity": {
             "$ref": "#/components/schemas/Capacity"
+          },
+          "collection_only": {
+            "default": false,
+            "title": "Collection Only",
+            "type": "boolean"
           },
           "name": {
             "description": "Its host or pod name, for people to tell it by.",
@@ -1546,6 +2273,345 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/worker/v1/collection/rules": {
+      "get": {
+        "operationId": "iki_server_api_worker_collection_rules",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionWorkerRule"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Rules"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/files/{item_id}/complete": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_complete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionTransferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionTransferOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Complete"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/files/{item_id}/parts": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_parts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionPartsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionPartOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Parts"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/health": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_health",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionHealthIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Health"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/observe": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_observe",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionObservation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionTransferOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Observe"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/preview": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Preview"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/sources": {
+      "get": {
+        "operationId": "iki_server_api_worker_collection_sources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionTrackedSourcePage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Sources"
+      }
+    },
     "/worker/v1/deregister": {
       "post": {
         "description": "Revokes this worker's token, when it shuts down for good. Jobs it still holds are\ninterrupted, and retried elsewhere if their action allows.",

@@ -1,0 +1,9 @@
+{% extends "web/card_base.html" %}
+{% block title %}Iki is read only{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Changes are paused</h1>
+  <p>You can still read, search, and export records.</p>
+  <p><a class="button" href="{% url 'home' %}">Back to Iki</a></p>
+</section>
+{% endblock %}

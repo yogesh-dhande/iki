@@ -233,6 +233,8 @@ class IdentityProvider(models.Model):
     #: SAML single sign-on URL. Sign-in forms post to Iki, which redirects
     #: here, so the CSP form-action must allow this origin.
     authorization_endpoint = models.URLField(max_length=500)
+    #: Allowed ID-token hosted domains when the OIDC issuer is Google.
+    google_workspace_domains = models.JSONField(default=list, blank=True)
     # SAML
     #: The identity provider's signing certificate (PEM). Responses must be
     #: signed with its key; it changes only through the setup wizard.
@@ -240,6 +242,8 @@ class IdentityProvider(models.Model):
     saml_certificate_expires_at = models.DateTimeField(null=True, blank=True)
     #: Where the metadata was read from, if it came from a URL. Informational.
     saml_metadata_url = models.URLField(max_length=1000, blank=True)
+    #: Literal shibmd:Scope domains pinned from the IdP's metadata during setup.
+    saml_scopes = models.JSONField(default=list, blank=True)
     signing_assurance = models.CharField(
         max_length=16, choices=SigningAssurance.choices, default=SigningAssurance.RE_SIGN_IN
     )
@@ -269,6 +273,12 @@ class IdentityProvider(models.Model):
     @property
     def is_saml(self) -> bool:
         return self.protocol == Protocol.SAML
+
+    @property
+    def is_google_workspace_oidc(self) -> bool:
+        from iki_server.accounts.google_workspace import is_google
+
+        return not self.is_saml and is_google(self.issuer)
 
     @property
     def client_secret(self) -> str:
@@ -301,6 +311,8 @@ class IdentityProvider(models.Model):
         """
         from allauth.socialaccount.models import SocialApp
 
+        from iki_server.accounts.oidc import discovery_url, scopes
+
         if self.is_saml:
             from iki_server.accounts import saml
 
@@ -318,10 +330,11 @@ class IdentityProvider(models.Model):
             client_id=self.client_id,
             secret=self.client_secret,
             settings={
-                "server_url": self.issuer,
+                "server_url": discovery_url(self.issuer),
+                "scope": scopes(self.issuer),
                 "oauth_pkce_enabled": True,
                 "token_auth_method": self.token_auth_method,
-                "fetch_userinfo": True,
+                "fetch_userinfo": not self.is_google_workspace_oidc,
             },
         )
 

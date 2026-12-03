@@ -1572,6 +1572,22 @@ def file(suffix: str = "", body: Any = None, *, draft: bool = False) -> Build:
     return build
 
 
+COLLECTION_CONFIG = {"instrument": "Reader", "folder": "/instrument/output", "label": "reader"}
+
+
+def collection_rule(suffix: str = "", body: Any = None) -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.files import instrument_collection
+        from iki_server.files.collection_config import CollectionRuleConfig
+
+        rule = instrument_collection.configure(
+            w.project, w.users["admin"], CollectionRuleConfig.model_validate(COLLECTION_CONFIG)
+        )
+        return f"/projects/{w.project.pk}/collection-rules/{rule.pk}{suffix}", body
+
+    return build
+
+
 def file_actions(w: World) -> tuple[Any, ...]:
     path, body = file("/actions")(w)
     return f"{path}?project_id={w.project.pk}", body
@@ -2512,6 +2528,81 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/files/{file_id}/actions", file_actions, visible(200, org_admin=403)),
     ("GET", "/files/{file_id}/content", file("/content"), readers(302)),
     ("GET", "/files/{file_id}/content-url", file("/content-url"), readers(200)),
+    (
+        "GET",
+        "/projects/{project_id}/collection-rules",
+        project("/collection-rules"),
+        visible(403, admin=200),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/collection-rules",
+        project("/collection-rules", COLLECTION_CONFIG),
+        visible(403, admin=200),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/collection-rules/{rule_id}",
+        collection_rule(),
+        visible(403, admin=200),
+    ),
+    (
+        "PUT",
+        "/projects/{project_id}/collection-rules/{rule_id}",
+        collection_rule(body={"version": 1, "config": {**COLLECTION_CONFIG, "quiet_seconds": 90}}),
+        visible(403, admin=200),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/collection-rules/{rule_id}/versions",
+        collection_rule("/versions"),
+        visible(403, admin=200),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/collection-rules/{rule_id}/files",
+        collection_rule("/files"),
+        visible(403, admin=200),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/collection-rules/{rule_id}/flags",
+        collection_rule("/flags"),
+        visible(403, admin=200),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/collection-rules/{rule_id}/preview",
+        collection_rule("/preview"),
+        visible(403, admin=200),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/collection-rules/{rule_id}/acquisitions",
+        collection_rule("/acquisitions"),
+        visible(403, admin=200),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/collection-rules/{rule_id}/control",
+        collection_rule("/control", {"change": "approve", "version": 1}),
+        row(403, compute_admin=200),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/files/{file_id}/collection",
+        project("/files/00000000-0000-0000-0000-000000000001/collection"),
+        visible(403, admin=404),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/collected-files/{item_id}/link",
+        project(
+            "/collected-files/00000000-0000-0000-0000-000000000001/link",
+            {"entity_id": "00000000-0000-0000-0000-000000000001"},
+        ),
+        visible(403, admin=404),
+    ),
     # Notifications are each person's own: nobody else's are found.
     ("GET", "/notifications", fixed("/notifications"), row(200)),
     ("GET", "/notifications/summary", fixed("/notifications/summary"), row(200)),

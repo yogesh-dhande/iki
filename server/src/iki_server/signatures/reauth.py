@@ -36,7 +36,6 @@ import structlog
 from allauth.core.internal import httpkit
 from allauth.socialaccount.internal import jwtkit
 from allauth.socialaccount.providers.oauth2.client import OAuth2Error
-from allauth.socialaccount.providers.openid_connect import views as oidc_views
 from allauth.socialaccount.providers.openid_connect.views import OpenIDConnectOAuth2Adapter
 from allauth.socialaccount.providers.saml import views as saml_views
 from allauth.socialaccount.providers.saml.utils import build_saml_config, prepare_django_request
@@ -52,11 +51,13 @@ from onelogin.saml2.errors import OneLogin_Saml2_Error
 from onelogin.saml2.response import OneLogin_Saml2_Response
 from onelogin.saml2.utils import OneLogin_Saml2_Utils
 
-from iki_server.accounts import live_capture
+from iki_server.accounts import live_capture, oidc, saml
 from iki_server.accounts.models import IdentityProvider, SigningAssurance
 from iki_server.accounts.signing import SigningPolicy
+from iki_server.core import read_only
 from iki_server.signatures import services
 from iki_server.signatures.models import Signing
+from iki_server.web.read_only import refused as read_only_refused
 
 logger = structlog.get_logger("iki.signatures")
 
@@ -158,7 +159,7 @@ def _oidc_start(
         "client_id": app.client_id,
         "redirect_uri": adapter.get_callback_url(request, app),
         "response_type": "code",
-        "scope": "openid profile email",
+        "scope": " ".join(oidc.scopes(provider.issuer)),
         "state": state,
         "nonce": nonce,
         "code_challenge": challenge.rstrip(b"=").decode(),
@@ -198,10 +199,15 @@ def oidc_callback(request: HttpRequest, provider_id: str) -> HttpResponse:
         and _waiting(request).get(state, {}).get("protocol") == "oidc"
         and request.user.is_authenticated
     ):
-        entry = _take(request, state)
-        assert entry is not None  # noqa: S101 - just checked
-        return _oidc_finish(request, provider_id, entry)
-    return oidc_views.callback(request, provider_id)  # type: ignore[no-any-return]
+        with read_only.write_window() as why:
+            if why:
+                return read_only_refused(request, why)
+            entry = _take(request, state)
+            assert entry is not None  # noqa: S101 - just checked
+            return _oidc_finish(request, provider_id, entry)
+    with read_only.background_window() as why:
+        request.iki_read_only_sign_in = why  # type: ignore[attr-defined]
+        return oidc.callback(request, provider_id)
 
 
 def _oidc_finish(request: HttpRequest, provider_id: str, entry: dict[str, Any]) -> HttpResponse:
@@ -272,7 +278,7 @@ def _oidc_evidence(
         claims = jwtkit.verify_and_decode(
             credential=id_token,
             keys_url=config["jwks_uri"],
-            issuer=config["issuer"],
+            issuer=provider.issuer,
             audience=app.client_id,
             lookup_kid=jwtkit.lookup_kid_jwk,
             verify_signature=True,
@@ -398,10 +404,20 @@ def saml_finish(request: HttpRequest, organization_slug: str) -> HttpResponse:
             state = posted.POST.get("RelayState", "")
             entry = _waiting(request).get(state)
             if entry is not None and entry.get("protocol") == "saml":
-                acs.delete()
-                _take(request, state)
-                return _saml_finish(request, posted, entry)
-    return saml_views.finish_acs(request, organization_slug=organization_slug)  # type: ignore[no-any-return]
+                with read_only.write_window() as why:
+                    if why:
+                        return read_only_refused(request, why)
+                    acs.delete()
+                    _take(request, state)
+                    return _saml_finish(request, posted, entry)
+    with read_only.background_window() as why:
+        request.iki_read_only_sign_in = why  # type: ignore[attr-defined]
+        try:
+            return saml_views.finish_acs(request, organization_slug=organization_slug)  # type: ignore[no-any-return]
+        except saml.IdentityError as error:
+            return render(
+                request, "accounts/sign_in_error.html", {"reason": error.reason}, status=403
+            )
 
 
 def _saml_finish(request: HttpRequest, posted: HttpRequest, entry: dict[str, Any]) -> HttpResponse:
@@ -447,10 +463,16 @@ def _saml_evidence(
         )
     contexts: list[str | None] = auth.get_last_authn_contexts() or []
     social = provider.to_social_app().get_provider(posted)
+    try:
+        subject = social.extract_uid(auth)
+    except saml.IdentityError:
+        raise services.Failure(
+            "invalid", "The identity provider did not send a valid SAML subject.", counts=True
+        ) from None
     return services.Evidence(
         protocol="saml",
         issuer=provider.issuer,
-        subject=str(social.extract_uid(auth)),
+        subject=str(subject),
         authenticated_at=dt.datetime.fromtimestamp(auth.authn_instant, dt.UTC),
         context=contexts[0] if len(contexts) == 1 and isinstance(contexts[0], str) else "",
     )

@@ -740,6 +740,31 @@ def at_idp(api: Api, idp: FakeIdP, started: dict[str, Any], /, **claims: Any) ->
     return answer
 
 
+def test_google_workspace_oidc_cannot_be_used_for_signing(lab: World, oidc: FakeIdP) -> None:
+    IdentityProvider.objects.filter(is_enabled=True).update(
+        issuer="https://accounts.google.com", google_workspace_domains=["example.com"]
+    )
+    api = api_as(lab, "editor")
+    ref = lot(lab)["id"]
+    reviewed = api.get(f"/entities/{ref}")
+    answer = api.post(
+        f"/entities/{ref}/signatures",
+        {
+            "field": "status",
+            "state": "in_review",
+            "reason": "Ready",
+            "acknowledge": True,
+            "return_to": f"/entities/{ref}",
+        },
+        headers={"If-Match": reviewed["ETag"]},
+    )
+    assert answer.status_code == 409, answer.content
+    assert (
+        "Google Workspace over OpenID Connect can’t be used for Part 11 signing"
+        in (answer.json()["detail"])
+    )
+
+
 def test_signing_signs_in_again_at_the_identity_provider(lab: World, oidc: FakeIdP) -> None:
     made = lot(lab)
     api = api_as(lab, "editor")
@@ -1133,8 +1158,13 @@ def test_an_unlock_says_why(world: World) -> None:
     assert services.locked_out(editor)
 
 
-def test_saml_signing_forces_authentication(lab: World, saml_idp: Any, settings: Any) -> None:
+@pytest.mark.parametrize("academic", [False, True], ids=["legacy", "academic"])
+def test_saml_signing_forces_authentication(lab: World, saml_idp: Any, academic: bool) -> None:
     from fake_saml_idp import FakeSamlIdP, _cert_b64
+
+    from iki_server.accounts.saml import SUBJECT_ID
+
+    scope = "campus.example.edu"
 
     IdentityProvider.objects.all().delete()
     SocialAccount.objects.all().delete()
@@ -1144,11 +1174,13 @@ def test_saml_signing_forces_authentication(lab: World, saml_idp: Any, settings:
         issuer=saml_idp.entity_id,
         authorization_endpoint=saml_idp.sso_url,
         saml_certificate=_cert_b64(saml_idp.cert),
+        saml_scopes=[scope] if academic else [],
         is_enabled=True,
         enabled_at=timezone.now(),
     )
     ready(lab, found)
-    SocialAccount.objects.filter(user=lab.users["editor"]).update(uid="editor@example.com")
+    editor_uid = f"subject-id:editor@{scope}" if academic else "editor@example.com"
+    SocialAccount.objects.filter(user=lab.users["editor"]).update(uid=editor_uid)
     made = lot(lab)
     api = api_as(lab, "editor")
 
@@ -1159,7 +1191,12 @@ def test_saml_signing_forces_authentication(lab: World, saml_idp: Any, settings:
         request = FakeSamlIdP.read_request(go["Location"])
         assert request.force_authn is True
         assert request.contexts == tuple(IdentityProvider.objects.get(pk=found.pk).signing_contexts)
-        response = saml_idp.respond(request, name_id=kw.pop("name_id", "editor@example.com"), **kw)
+        name_id = kw.pop("name_id", "editor@example.com")
+        if academic:
+            subject = f"{name_id.split('@')[0]}@{scope}"
+            kw["attributes"] = {SUBJECT_ID: subject}
+            name_id = "generated-transient"
+        response = saml_idp.respond(request, name_id=name_id, **kw)
         acs = api.browser.post(
             "/accounts/saml/sso/acs/",
             {"SAMLResponse": response, "RelayState": request.relay_state},

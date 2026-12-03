@@ -31,6 +31,7 @@ from iki_server.api import (
     graph,
     helm,
     inspection,
+    instrument_collection,
     lists,
     me,
     notebook_templates,
@@ -152,6 +153,7 @@ for module in (
     files,
     bundles,
     inspection,
+    instrument_collection,
     notifications,
     webhooks,
 ):

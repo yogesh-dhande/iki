@@ -14,6 +14,9 @@ kc() { kubectl --context "$CONTEXT" -n "$NS" "$@"; }
 pass() { printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
 psql_() { kc exec "$DB_POD" -c postgres -- psql -v ON_ERROR_STOP=1 -qtAX "$@"; }
+postgres_run() {
+  kc get pod "$DB_POD" -o jsonpath='{.metadata.uid}{"/"}{.status.containerStatuses[?(@.name=="postgres")].restartCount}'
+}
 
 work=$(mktemp -d)
 drop() { psql_ -c "DROP DATABASE IF EXISTS $RESTORED WITH (FORCE)" >/dev/null 2>&1 || true; }
@@ -37,13 +40,34 @@ usage() {
     "$1" "$2" | tail -1
 }
 
+# Work on the named copy using the normal deployment identity.
+db_command() {
+  local db=$1
+  shift
+  # shellcheck disable=SC2016 # expanded by the pod's shell
+  kc exec deploy/iki-web -c web -- sh -c \
+    'IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$0" IKI_DB_POOL=false exec iki-server "$@"' \
+    "$db" "$@"
+}
+
+recovery_fixture() {
+  # shellcheck disable=SC2016 # expanded by the pod's shell
+  kc exec -i deploy/iki-web -c web -- sh -c \
+    'IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$0" IKI_DB_POOL=false \
+     IKI_DEV_RECOVERY_STEP="$1" IKI_DEV_RECOVERY_FIXTURE="$2" exec iki-server shell' \
+    "$1" "$2" "${3:-}" <"$(dirname "$0")/recovery_fixture.py"
+}
+
 echo "Iki restore test"
 kc rollout status deploy/iki-web --timeout=180s >/dev/null
+postgres_at_start=$(postgres_run)
+[[ "$postgres_at_start" =~ ^[^/]+/[0-9]+$ ]] || fail "could not identify the running Postgres container"
 
 # What the live deployment holds, just before the backup begins.
 check iki --sample 50 >"$work/live.json" || fail "the live deployment doesn't pass check_restore: $(cat "$work/live.json")"
 pass "the live deployment passes check_restore"
 usage iki "" >"$work/usage-live.json"
+fixture=$(recovery_fixture iki stage | tail -1)
 
 image_id=$(kc get pods -l app.kubernetes.io/component=web \
   -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="web")].imageID}')
@@ -60,11 +84,15 @@ kc exec "$DB_POD" -c postgres -- pg_dump --format=custom --dbname=iki >"$work/ik
 size=$(wc -c <"$work/iki.dump" | tr -d ' ')
 [ "$size" -gt 0 ] || fail "pg_dump wrote nothing"
 pass "backed the database up ($size bytes)"
+recovery_fixture iki release "$fixture"
+pass "a worker and a webhook receiver completed work after the database snapshot"
 
 drop
 psql_ -c "CREATE DATABASE $RESTORED OWNER iki"
 kc exec -i "$DB_POD" -c postgres -- pg_restore --exit-on-error --dbname="$RESTORED" <"$work/iki.dump"
 pass "restored it into $RESTORED in $(($(date +%s) - started)) seconds"
+check "$RESTORED" --restored-at "$point" --operator deploy/dev >"$work/restored.json" ||
+  fail "the fenced restore doesn't pass check_restore: $(cat "$work/restored.json")"
 
 usage "$RESTORED" "" >"$work/usage-restored.json"
 saved_cursor=$(python3 - "$work/usage-live.json" "$work/usage-restored.json" <<'PY_USAGE'
@@ -95,7 +123,6 @@ pass "the restore keeps the usage identity and previously available cursors"
 
 
 # Every file's size, and a sample's bytes against their SHA-256.
-check "$RESTORED" >"$work/restored.json" || fail "the restore doesn't pass check_restore: $(cat "$work/restored.json")"
 check "$RESTORED" --hashes --sample 20 >"$work/hashed.json" || fail "the restore's files don't match their SHA-256: $(cat "$work/hashed.json")"
 pass "the restore passes check_restore, files' sizes and a sample's SHA-256 too"
 
@@ -153,6 +180,17 @@ if evidence["files_checked"] < 1:
 EOF2
 pass "verified a recovery point from the restored database and its file versions"
 
+db_command "$RESTORED" recovery_mode reconcile --operator deploy/dev --reason "Inspect the restored copy"
+unresolved=$(recovery_fixture "$RESTORED" verify "$fixture" | tail -1)
+resume=(recovery_mode disable --operator deploy/dev
+  --reason "Dispose of the test copy after proving the completed work will not repeat")
+while IFS= read -r item; do
+  if [[ -n "$item" ]]; then resume+=(--accept "$item"); fi
+done < <(python3 -c 'import json, sys; print("\n".join(json.loads(sys.argv[1])))' "$unresolved")
+db_command "$RESTORED" "${resume[@]}"
+recovery_fixture "$RESTORED" resumed "$fixture"
+pass "reconciled the worker and webhook without repeating them, then resumed the queue"
+
 # A real migration command must stop before doing any work without evidence.
 if kc exec deploy/iki-web -c web -- iki-server migrate_deployment --no-grant \
   --require-recovery --deployment-image "$image" >"$work/refused.log" 2>&1; then
@@ -174,6 +212,7 @@ pass "backup health records the drill and reports the dev database has no point-
 
 # Exercise the same guarded migration command as the Helm hook, as the dev migrator.
 # Feed its database URL directly into the pod alongside the verified evidence.
+migration_rc=0
 # shellcheck disable=SC2016 # expanded by the pod's shell
 {
   kc get secret iki-db-app -o jsonpath='{.data.uri}' | base64 -d
@@ -188,7 +227,9 @@ pass "backup health records the drill and reports the dev database has no point-
     cat >"$evidence"
     iki-server migrate_deployment --require-recovery --deployment-image "$1" \
       --recovery-evidence "$evidence"
-  ' sh "$image" >"$work/migration.log" 2>&1 ||
-  fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
+  ' sh "$image" >"$work/migration.log" 2>&1 || migration_rc=$?
+[[ "$(postgres_run)" == "$postgres_at_start" ]] || fail "Postgres restarted during the restore drill"
+[[ "$migration_rc" -eq 0 ]] || fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
 grep -q 'Deployment audit record' "$work/migration.log" || fail "migration had no audit record"
 pass "migration ran from the verified point and recorded the attempt"
+pass "Postgres stayed up throughout the restore drill"

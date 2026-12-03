@@ -1,0 +1,35 @@
+# Put Iki in read-only mode
+
+For a maintenance window, an operator with access to the deployment runs
+`iki-server read_only_mode` inside it. Give the name of the person or
+automation responsible for the change. Iki records the operator and reason
+in its audit log and displays the active reason on its pages.
+
+```sh
+kubectl -n iki exec deploy/iki-web -c web -- iki-server read_only_mode enable \
+  --operator "Release engineering" --reason "Validating the December deployment"
+kubectl -n iki exec deploy/iki-web -c web -- iki-server read_only_mode status
+kubectl -n iki exec deploy/iki-web -c web -- iki-server read_only_mode disable \
+  --operator "Release engineering" --reason "Validation complete"
+```
+
+After the enable command returns, new changes through Iki are refused with
+the problem code `deployment_read_only`. This applies to web changes, REST,
+MCP tools, SCIM provisioning, and worker results. The command waits for
+application requests and background tasks that already have write admission.
+Scheduled triggers retain their due time. The runner resumes queued work
+when writes reopen. Workers that lose their lease follow the normal
+recovery path after the window.
+
+People with an account can still sign in, read, search, and create and download exports,
+including bundles and inspection packs. Sign-in and token renewal, audit
+evidence, export housekeeping, and data protection such as backup health
+collection and retention checks continue. The banner shows the reason on
+the next page load.
+
+Recovery mode has its own switch and audit trail. During recovery you
+can enable read-only mode as well to refuse record changes. For a
+database restore or storage cutover, use the fencing procedure in
+[Disaster recovery](disaster-recovery.md). Direct database or bucket access
+and upload URLs already issued to clients are controlled outside Iki's
+write admission.

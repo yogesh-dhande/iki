@@ -63,6 +63,12 @@ export function SignedOut() {
 }
 
 export function Layout() {
+  const readOnlyReason = document.querySelector<HTMLMetaElement>(
+    'meta[name="iki-read-only-reason"]',
+  )?.content;
+  const recoveryReason = document.querySelector<HTMLMetaElement>(
+    'meta[name="iki-recovery-reason"]',
+  )?.content;
   const me = useQuery(meQuery).data;
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const narrow = useMatches({ select: (matches) => matches.some((m) => m.staticData.narrow) });
@@ -84,6 +90,16 @@ export function Layout() {
       {/* The bar across the top of the column, then the page, which fills the bar. */}
       <main id="main" className="app-main" tabIndex={-1}>
         <TopBarFrame>
+          {recoveryReason && (
+            <div className="read-only-banner" role="status">
+              <strong>Recovery mode</strong> {recoveryReason}
+            </div>
+          )}
+          {readOnlyReason && (
+            <div className="read-only-banner" role="status">
+              <strong>Read-only mode</strong> {readOnlyReason}
+            </div>
+          )}
           <div className={narrow ? "page-body page-narrow" : "page-body page-wide"}>
             <SignedOut />
             <MessagesProvider>

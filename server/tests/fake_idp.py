@@ -105,9 +105,12 @@ class FakeIdP:
         self, form: dict[str, str], authorization: str | None
     ) -> tuple[int, dict[str, Any]]:
         self.token_requests.append(form)
-        if not authorization or not authorization.startswith("Basic "):
+        if authorization and authorization.startswith("Basic "):
+            client_id, _, secret = base64.b64decode(authorization[6:]).decode().partition(":")
+        elif "client_secret_post" in self.discovery()["token_endpoint_auth_methods_supported"]:
+            client_id, secret = form.get("client_id", ""), form.get("client_secret", "")
+        else:
             return 401, {"error": "invalid_client"}
-        client_id, _, secret = base64.b64decode(authorization[6:]).decode().partition(":")
         if (client_id, secret) != (self.client_id, self.client_secret):
             return 401, {"error": "invalid_client"}
         pending = self.codes.pop(form.get("code", ""), None)

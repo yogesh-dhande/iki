@@ -149,12 +149,14 @@ networkPolicy:
       to:
         - podSelector:
             matchLabels: { app.kubernetes.io/name: otel-lgtm }
-    # Keycloak runs in the cluster, on plain HTTP.
+    # Both development identity providers run in the cluster, on plain HTTP.
     identityProvider:
-      ports: [8080]
+      ports: [8080, 8081]
       to:
         - podSelector:
             matchLabels: { app.kubernetes.io/name: keycloak }
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: shibboleth }
     email:
       ports: [1025]
       to:

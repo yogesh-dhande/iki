@@ -1611,6 +1611,18 @@ main.admin-main {
   display: contents;
 }
 
+.read-only-banner {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--warning-bg);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.read-only-banner strong {
+  margin-inline-end: 0.5rem;
+}
+
 /* Text people typed with line breaks, shown as they typed it. */
 .preserve-lines {
   white-space: pre-line;

@@ -517,6 +517,26 @@ jobs:
               sh worker/crates/iki-writer/build-writer.sh test "${toml%/Cargo.toml}"
             done'
 
+  collector-windows:
+    name: Instrument collector on Windows
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Test the collection worker
+        run: cargo test --locked -p iki-collector
+
   server-wasm:
     name: Build server Wasm
     needs: changes

@@ -34,6 +34,13 @@ logger = structlog.get_logger("iki.audit")
 
 #: Every action Iki records, with how the audit page describes it.
 ACTIONS: dict[str, str] = {
+    "deployment.read_only_enabled": "Turned on read-only mode",
+    "deployment.read_only_disabled": "Turned off read-only mode",
+    "deployment.recovery_mode_enabled": "Turned on recovery mode",
+    "deployment.recovery_mode_disabled": "Turned off recovery mode",
+    "deployment.recovery_evidence_checked": "Checked outside evidence for recovery",
+    "deployment.recovery_item_settled": "Settled work during recovery",
+    "deployment.recovery_replay_held": "Held work from replay after recovery",
     "setup.link_created": "Created a setup link",
     "setup.bootstrap_invited": "Invited the first administrator through operator bootstrap",
     "setup.completed": "Finished setup",
@@ -118,6 +125,14 @@ ACTIONS: dict[str, str] = {
     "bundle.imported": "Imported a bundle's entities, with their history, from another deployment",
     "bundle.import_failed": "Tried to import a bundle from another deployment, and nothing changed",
     "bundle.signing_key_trusted": "Trusted another deployment's signing key that a bundle brought",
+    "collection.rule_configured": "Configured an instrument collection rule",
+    "collection.rule_approve": "Approved an instrument collection rule",
+    "collection.rule_preview": "Requested an instrument collection dry run",
+    "collection.rule_start": "Started an instrument collection rule",
+    "collection.rule_stop": "Stopped an instrument collection rule",
+    "collection.source_flagged": "Flagged a changed or missing instrument file",
+    "collection.collected": "Collected an instrument file",
+    "collection.linked": "Linked a collected instrument file",
     "file.added": "Added a file",
     "file.download_link_issued": "Issued a file download link",
     "file.quarantined": "Quarantined content after a malware finding",

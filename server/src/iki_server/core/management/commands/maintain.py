@@ -31,6 +31,7 @@ from django.utils import timezone
 from iki_server.accounts.models import UserSession
 from iki_server.amounts import stock_alerts
 from iki_server.bundles import exports as bundle_exports
+from iki_server.core import read_only, recovery_mode
 from iki_server.entities import app_drafts, record_exports
 from iki_server.files import drafts, scan_recovery
 from iki_server.files import services as files
@@ -52,27 +53,39 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature
+        with recovery_mode.window() as paused:
+            if paused:
+                self.stdout.write("Maintenance is paused during recovery.")
+                return
+            self._maintain()
+
+    def _maintain(self) -> None:
         sessions, _ = UserSession.objects.filter(expire_date__lt=timezone.now()).delete()
         counters = ratelimit.prune()
-        apps = oauth_maintenance.prune()
         tasks = task_maintenance.prune()
         deliveries = webhook_maintenance.prune()
-        lapsed_webhooks = webhook_maintenance.lapse()
-        uploads = files.expire()
-        registrations = files.expire_registrations()
-        scans = scan_recovery.recover()
-        approvals_expired = approvals.expire()
         artifacts_deleted = artifacts.delete_expired()
         checkpoints_deleted = checkpoints.delete_stale()
         draft_files = drafts.prune()
-        app_drafts_deleted = app_drafts.prune()
         bundles = bundle_exports.expire()
         record_files = record_exports.expire()
         interrupted_exports = record_exports.interrupted()
-        detached = queue.end_detached()
-        tombstoned = purge.tombstone_due()
-        sheets = spreadsheets.expire()
-        alerts = stock_alerts.send_alerts()
+        with read_only.background_window() as why:
+            if why:
+                apps = lapsed_webhooks = uploads = registrations = scans = 0
+                approvals_expired = app_drafts_deleted = detached = tombstoned = sheets = alerts = 0
+            else:
+                apps = oauth_maintenance.prune()
+                lapsed_webhooks = webhook_maintenance.lapse()
+                uploads = files.expire()
+                registrations = files.expire_registrations()
+                scans = scan_recovery.recover()
+                approvals_expired = approvals.expire()
+                app_drafts_deleted = app_drafts.prune()
+                detached = queue.end_detached()
+                tombstoned = purge.tombstone_due()
+                sheets = spreadsheets.expire()
+                alerts = stock_alerts.send_alerts()
         logger.info(
             "maintenance_done",
             expired_sessions=sessions,

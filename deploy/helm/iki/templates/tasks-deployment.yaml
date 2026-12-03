@@ -9,7 +9,7 @@ metadata:
     {{- include "iki.labels" . | nindent 4 }}
     app.kubernetes.io/component: tasks
 spec:
-  replicas: {{ ternary 0 .Values.tasks.replicas .Values.recoveryMode }}
+  replicas: {{ ternary 0 .Values.tasks.replicas (and .Values.recoveryMode .Values.recoveryVerificationOnly) }}
   revisionHistoryLimit: 5
   selector:
     matchLabels:
@@ -41,6 +41,7 @@ spec:
       # Running tasks get graceSeconds to finish; any still running are
       # retried by another runner once their lease runs out.
       terminationGracePeriodSeconds: {{ add .Values.tasks.graceSeconds 15 }}
+      {{- include "iki.recoveryInit" . | nindent 6 }}
       containers:
         - name: tasks
           image: {{ include "iki.image" . }}

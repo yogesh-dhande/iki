@@ -48,6 +48,8 @@ IKI = "http://localhost:8000"
 WEB = {"target": "deploy/iki-web"}
 ISSUER = "http://keycloak.iki.localhost:8080/realms/iki"
 SAML_METADATA = f"{ISSUER}/protocol/saml/descriptor"
+SHIBBOLETH = "http://shibboleth.iki.localhost:8081"
+SHIBBOLETH_METADATA = SHIBBOLETH + "/idp/shibboleth"
 #: Mailpit's API (``--mailpit-port``), where the dev cluster's email lands.
 MAILPIT = {"url": "http://127.0.0.1:8025"}
 #: The dev webhook receiver (``--webhook-port``), which lists what it was sent.
@@ -195,9 +197,13 @@ def report_maintenance_memory(name: str) -> None:
     )
 
 
-def route(iki_port: int, keycloak_port: int) -> None:
-    """Sends connections for Iki's and Keycloak's public URLs to local ports."""
-    routes = {("localhost", 8000): iki_port, ("keycloak.iki.localhost", 8080): keycloak_port}
+def route(iki_port: int, keycloak_port: int, shibboleth_port: int = 8081) -> None:
+    """Send connections for the public dev URLs to local ports."""
+    routes = {
+        ("localhost", 8000): iki_port,
+        ("keycloak.iki.localhost", 8080): keycloak_port,
+        ("shibboleth.iki.localhost", 8081): shibboleth_port,
+    }
     original = urllib3.util.connection.create_connection
 
     def create_connection(address: tuple[str, int], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
@@ -295,10 +301,14 @@ def totp(username: str) -> str:
     each code once, so a second sign-in within the same 30 seconds waits for the next code,
     as a person at their authenticator app would."""
     seed = base64.b32decode(secret("keycloak-dev-otp", f"IKI_DEV_OTP_{username.upper()}"))
-    window = int(time.time()) // 30
-    while window <= _OTP_WINDOWS.get(username, -1):
-        time.sleep(30 - time.time() % 30 + 0.05)
-        window = int(time.time()) // 30
+    while True:
+        now = time.time()
+        window = int(now) // 30
+        remaining = 30 - now % 30
+        # Leave time for the browser and Keycloak to receive the code.
+        if window > _OTP_WINDOWS.get(username, -1) and remaining >= 5:
+            break
+        time.sleep(remaining + 0.05)
     _OTP_WINDOWS[username] = window
     digest = hmac.digest(seed, window.to_bytes(8, "big"), "sha1")
     offset = digest[-1] & 15
@@ -328,6 +338,27 @@ def keycloak_sign_in(
     return response
 
 
+def shibboleth_sign_in(
+    session: requests.Session, response: requests.Response, username: str
+) -> requests.Response:
+    if not response.url.startswith(SHIBBOLETH) or 'name="j_username"' not in response.text:
+        fail(f"expected Shibboleth’s login page, got {response.url} (HTTP {response.status_code})")
+    action, inputs = form(response)
+    response = session.post(
+        action,
+        data={
+            **inputs,
+            "j_username": username,
+            "j_password": secret("shibboleth-dev", "password"),
+            "_eventId_proceed": "",
+        },
+    )
+    if not response.url.startswith(SHIBBOLETH) or "SAMLResponse" not in response.text:
+        fail(f"Shibboleth did not return a SAML response (HTTP {response.status_code})")
+    action, inputs = form(response)
+    return session.post(action, data=inputs)
+
+
 def setup_link() -> str:
     try:
         out = kubectl("exec", WEB["target"], "-c", "web", "--", "iki-server", "setup_link")
@@ -343,7 +374,7 @@ def setup_link() -> str:
     return match.group(2)
 
 
-def set_up(admin: str, protocol: str = "oidc") -> requests.Session:
+def set_up(admin: str, protocol: str = "oidc", *, campus: bool = False) -> requests.Session:
     """Runs the wizard; returns the admin's signed-in browser."""
     session = browser()
     response = submit(session, f"{IKI}/setup/", {"token": setup_link()}, form_id="setup-token-form")
@@ -351,8 +382,12 @@ def set_up(admin: str, protocol: str = "oidc") -> requests.Session:
         response = submit(session, response.url, {"organization_name": "Development"})
     if urlsplit(response.url).path != "/setup/identity-provider/":
         fail(f"wizard went to {response.url} after the setup link (HTTP {response.status_code})")
+    name = "Shibboleth" if campus else "Keycloak"
     if protocol == "saml":
-        details = {"display_name": "Keycloak", "metadata_url": SAML_METADATA}
+        details = {
+            "display_name": name,
+            "metadata_url": SHIBBOLETH_METADATA if campus else SAML_METADATA,
+        }
     else:
         details = {
             "display_name": "Keycloak",
@@ -371,16 +406,17 @@ def set_up(admin: str, protocol: str = "oidc") -> requests.Session:
         errors = re.findall(r'class="field-error"[^>]*>([^<]+)', response.text)
         fail(f"identity provider step failed: {errors or response.status_code}")
     if protocol == "saml":
-        ok("wizard read Keycloak's SAML metadata in the cluster and pinned its certificate")
+        ok(f"wizard read {name}'s SAML metadata in the cluster and pinned its certificate")
     else:
         ok("wizard checked Keycloak's discovery document from inside the cluster")
-    response = keycloak_sign_in(session, submit(session, response.url), admin)
+    sign_in = shibboleth_sign_in if campus else keycloak_sign_in
+    response = sign_in(session, submit(session, response.url), admin)
     if urlsplit(response.url).path != "/setup/complete/":
-        fail(f"after signing in at Keycloak, landed on {response.url}")
+        fail(f"after signing in at {name}, landed on {response.url}")
     response = submit(session, response.url)
     if urlsplit(response.url).path != "/setup/done/" or "Iki is ready" not in response.text:
         fail(f"finishing setup landed on {response.url}")
-    ok(f"setup finished through Keycloak ({protocol.upper()}); {admin} is an Org Admin")
+    ok(f"setup finished through {name} ({protocol.upper()}); {admin} is an Org Admin")
     return session
 
 
@@ -675,7 +711,7 @@ class Scim:
         return str(created["id"])
 
 
-def provisioning(admin: requests.Session) -> None:
+def provisioning(admin: requests.Session) -> Scim:
     """SCIM: the Org Admin turns it on, the IdP pushes people and a group, access follows."""
     page = post(admin, f"{IKI}/admin/sign-in/", {"action": "create_token"})
     token = re.search(r'id="scim-token">([^<]+)<', page.text)
@@ -716,6 +752,7 @@ def provisioning(admin: requests.Session) -> None:
     scim("DELETE", f"/Groups/{group['id']}")
     sign_in_as("alice")
     ok("reactivated over SCIM, alice signs in again")
+    return scim
 
 
 def api_call(
@@ -1285,12 +1322,122 @@ def saml() -> None:
     set_up("bob")
 
 
-def browser_hosts(ports: tuple[int, int]) -> str:
+def browser_hosts(ports: tuple[int, int], shibboleth_port: int = 8081) -> str:
     iki_port, keycloak_port = ports
     return (
         f"--host-resolver-rules=MAP localhost:8000 127.0.0.1:{iki_port}, "
-        f"MAP keycloak.iki.localhost:8080 127.0.0.1:{keycloak_port}"
+        f"MAP keycloak.iki.localhost:8080 127.0.0.1:{keycloak_port}, "
+        f"MAP shibboleth.iki.localhost:8081 127.0.0.1:{shibboleth_port}"
     )
+
+
+def academic_sign_in(ports: tuple[int, int], campus_port: int, scim: Scim) -> None:
+    """Sign in through the real campus IdP and sign an entry with its existing SSO session."""
+    from playwright.sync_api import Page, sync_playwright
+
+    try:
+        ada = set_up("ada", protocol="saml", campus=True)
+        profile = api_call(ada, "GET", "/me").json()
+        if (profile["name"], profile["email"]) != ("Ada Researcher", "ada@campus.iki.test"):
+            fail("Shibboleth displayName and mail did not reach Ada’s account")
+        created_team = api_call(ada, "POST", "/teams", {"name": f"Campus {secrets.token_hex(4)}"})
+        if created_team.status_code != 201:
+            fail(f"creating a campus team answered HTTP {created_team.status_code}")
+        team_id = created_team.json()["id"]
+        membership = api_call(ada, "PUT", f"/teams/{team_id}/members/{profile['id']}")
+        if membership.status_code != 200:
+            fail(f"joining the campus team answered HTTP {membership.status_code}")
+        created_project = api_call(
+            ada, "POST", "/projects", {"team": team_id, "name": "Campus notebook"}
+        )
+        if created_project.status_code != 201:
+            fail(f"creating a campus project answered HTTP {created_project.status_code}")
+        project = created_project.json()
+        give_lab_roles(ada, project, NOTEBOOK_ROLES["author"], email="ada@campus.iki.test")
+        choose_review(
+            ada,
+            project,
+            NOTEBOOK_ENTRY,
+            "author_signed",
+            procedure=NOTEBOOK_REVIEW,
+            binding=NOTEBOOK_ROLES,
+        )
+        entry = created(
+            ada, project, NOTEBOOK_ENTRY, {"title": "Campus research", "entry_kind": "experiment"}
+        )
+        bea_id = scim.user("bea@campus.iki.test")
+        scim(
+            "PATCH",
+            f"/Users/{bea_id}",
+            {
+                "Operations": [
+                    {
+                        "op": "Replace",
+                        "path": "externalId",
+                        "value": "pairwise-id:iki-pair-bea@campus.iki.test",
+                    }
+                ]
+            },
+        )
+        password = secret("shibboleth-dev", "password")
+
+        def at_campus(page: Page, username: str) -> None:
+            page.locator('[name="j_username"]').fill(username)
+            page.locator('[name="j_password"]').fill(password)
+            page.locator('[name="_eventId_proceed"]').click()
+
+        with sync_playwright() as playwright:
+            chromium = playwright.chromium.launch(args=[browser_hosts(ports, campus_port)])
+            for username in ("bea", "tess"):
+                page = chromium.new_page()
+                page.goto(f"{IKI}/projects/")
+                page.get_by_role("button", name="Continue with Shibboleth").click()
+                at_campus(page, username)
+                if username == "bea":
+                    page.wait_for_url(f"{IKI}/projects/")
+                    me = page.evaluate("async () => (await fetch('/api/v1/me')).json()")
+                    if (me["id"], me["name"], me["email"]) != (
+                        bea_id,
+                        "Bea Researcher",
+                        "bea@campus.iki.test",
+                    ):
+                        fail("Shibboleth did not link Bea’s profile to the provisioned account")
+                else:
+                    page.get_by_text("Ask campus IT to release", exact=False).wait_for()
+                page.context.close()
+            ok("Chromium linked Bea by Shibboleth pairwise-id and explained the no-mail release")
+
+            page = chromium.new_page()
+            record_url = f"{IKI}/entities/{entry['hrid']}/"
+            page.goto(record_url)
+            page.get_by_role("button", name="Continue with Shibboleth").click()
+            at_campus(page, "ada")
+            page.get_by_role("button", name="Sign: Authorship", exact=True).click()
+            dialog = page.get_by_role("alertdialog", name=f"Sign {entry['hrid']}: Authorship")
+            dialog.get_by_text("Next, Shibboleth asks you to sign in again.").wait_for()
+            agree = dialog.get_by_role("checkbox", name="I agree", exact=True)
+            if agree.count():
+                agree.check()
+            started = time.time()
+            dialog.get_by_role("button", name="Sign in again to sign").click()
+            # The browser still has Ada's Shibboleth session. ForceAuthn makes it prompt again.
+            at_campus(page, "ada")
+            page.wait_for_url(re.compile(r"[?&]signing="))
+            chromium.close()
+
+        result = api_call(ada, "GET", f"/entities/{entry['id']}/signatures?verify=true").json()
+        [signature] = result["signatures"]
+        evidence = signature["authentication"]
+        if (
+            evidence["protocol"] != "saml"
+            or evidence["assurance"] != "re_sign_in"
+            or datetime.fromisoformat(evidence["authenticated_at"]).timestamp() < started - 60
+            or not signature["verification"]["valid"]
+        ):
+            fail("the campus notebook signature lacks verified fresh SAML evidence")
+        ok("Chromium prompted again at Shibboleth and the notebook signature verified")
+    finally:
+        set_up("bob")
 
 
 def in_a_browser(user: str, ports: tuple[int, int]) -> None:
@@ -2928,7 +3075,9 @@ def sign_in_browser(hrid: str, username: str, ports: tuple[int, int]) -> None:
         page.locator("#password").fill(password)
         page.locator("#kc-login").click()
         otp = page.locator("#kc-otp-login-form")
-        otp.locator("#otp").fill(totp(username))
+        code = otp.locator("#otp")
+        code.wait_for()
+        code.fill(totp(username))
         otp.locator("#kc-login").click()
         page.wait_for_url(re.compile(r"[?&]signing="))
         page.get_by_text(f"You signed {hrid}. Its Status is In review now.").wait_for()
@@ -4446,9 +4595,11 @@ PUC19 = (
 POLYLINKER = PUC19[389:455]
 
 
-def give_lab_roles(alice: requests.Session, project: dict[str, Any], *roles: str) -> None:
+def give_lab_roles(
+    alice: requests.Session, project: dict[str, Any], *roles: str, email: str = "alice@iki.test"
+) -> None:
     members = api_call(alice, "GET", f"/projects/{project['id']}/members?limit=100").json()
-    grant = next(m for m in members["items"] if (m["user"] or {}).get("email") == "alice@iki.test")
+    grant = next(m for m in members["items"] if (m["user"] or {}).get("email") == email)
     held = {r["role"] for r in grant["lab_roles"]}
     given = api_call(
         alice,
@@ -4457,7 +4608,7 @@ def give_lab_roles(alice: requests.Session, project: dict[str, Any], *roles: str
         {"roles": sorted(held.union(roles))},
     )
     if given.status_code != 200:
-        fail(f"giving alice {', '.join(roles)} answered HTTP {given.status_code}")
+        fail(f"giving {email} {', '.join(roles)} answered HTTP {given.status_code}")
 
 
 #: Core's result review, whose slots the shared lab roles play (ADRs 0301, 0304).
@@ -7817,6 +7968,205 @@ def product_scenarios(
     whole_plasmid(alice, project)
 
 
+def instrument_collection(
+    alice: requests.Session, bob: requests.Session, project: dict[str, Any]
+) -> None:
+    """A marker-completed BMG-style export passes through the real collector to a file trigger."""
+    plates = matching_records(
+        alice, project, "iki/plate_assays.AssayPlate", "name", public_plate.PLATE_NAME
+    )
+    if not plates:
+        fail("the product seed did not leave a plate for the instrument collection check")
+    plate = plates[0]
+    me = api_call(bob, "GET", "/me").json()
+    roles = me["org_roles"]
+    roles_path = f"/users/{me['id']}/org-roles"
+    if "compute_admin" not in roles:
+        api_call(bob, "PUT", roles_path, {"roles": [*roles, "compute_admin"]}).raise_for_status()
+    label = f"reader-{secrets.token_hex(5)}"
+    base = f"/projects/{project['id']}"
+    trigger = "fixtures/worker_execution.read_collected_csv"
+    rule_path = ""
+    registration_id = ""
+    scratch = Path("/tmp")  # noqa: S108 - pod-local emptyDir
+    root = str(scratch / "instrument-output")
+    collector_log = str(scratch / "collector.log")
+    config = {
+        "instrument": "Fixture plate reader",
+        "label": label,
+        "folder": root,
+        "marker_suffix": ".done",
+        "effective_from": "all",
+        "include": ["**/*.csv"],
+        "grouping": {"by": "folder"},
+        "linking": {
+            "from_path": "name",
+            "pattern": "{id}.csv",
+            "entity_type": "iki/plate_assays.AssayPlate",
+            "content_field": "plate_id",
+        },
+    }
+    try:
+        token = api_call(
+            bob,
+            "POST",
+            "/compute/registration-tokens",
+            {
+                "label": label,
+                "tier": "self_hosted",
+                "collection_only": True,
+                "teams": [project["team"]["id"]],
+                "projects": [project["id"]],
+                "labels": [label],
+            },
+        )
+        token.raise_for_status()
+        registration = token.json()
+        registration_id = registration["id"]
+        rule = api_call(alice, "POST", f"{base}/collection-rules", config)
+        rule.raise_for_status()
+        rule_path = f"{base}/collection-rules/{rule.json()['id']}"
+        control = f"{rule_path}/control"
+        api_call(bob, "POST", control, {"version": 1, "change": "approve"}).raise_for_status()
+        api_call(alice, "POST", f"{base}/triggers/{trigger}/enable").raise_for_status()
+
+        template = json.loads(kubectl("get", "deploy", "iki-worker", "-o", "json"))["spec"][
+            "template"
+        ]
+        pod = {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {"name": label, **template["metadata"]},
+            "spec": template["spec"],
+        }
+        pod["spec"]["restartPolicy"] = "Never"
+        worker = pod["spec"]["containers"][0]
+        worker["command"] = ["sleep", "240"]
+        worker["args"] = []
+        worker["env"] = [
+            setting
+            for setting in worker["env"]
+            if setting["name"] in {"IKI_URL", "IKI_ALLOW_HTTP", "SSL_CERT_FILE"}
+        ]
+        worker["env"] += [
+            {"name": "IKI_WORKER_STATE", "value": str(scratch / "collector.json")},
+        ]
+        kubectl("create", "-f", "-", stdin=json.dumps(pod))
+        kubectl("wait", "--for=condition=Ready", f"pod/{label}", "--timeout=90s")
+        kubectl("exec", label, "--", "mkdir", "-p", f"{root}/run")
+        name = f"{root}/run/export.csv"
+        export = (
+            f"User: Fixture Operator,Path: MARS,Test run no.: 12,Plate ID: {plate['hrid']}\n"
+            "Test name: Fixture plate QC,Date: 03/03/2016,Time: 12:16\n"
+            "Well,Reading\nA1,1.25\n"
+        )
+        kubectl("exec", "-i", label, "--", "sh", "-c", 'cat > "$1"', "sh", name, stdin=export)
+        kubectl(
+            "exec",
+            "-i",
+            label,
+            "--",
+            "sh",
+            "-c",
+            'exec iki-collector register "$IKI_URL" "$1"',
+            "sh",
+            label,
+            stdin=registration["token"],
+        )
+        kubectl(
+            "exec",
+            label,
+            "--",
+            "sh",
+            "-c",
+            'iki-collector start >"$1" 2>&1 </dev/null &',
+            "sh",
+            collector_log,
+        )
+        deadline = time.monotonic() + 130
+        while not api_call(alice, "GET", rule_path).json()["preview_at"]:
+            if time.monotonic() >= deadline:
+                details = kubectl("exec", label, "--", "cat", collector_log)
+                fail(f"collector did not finish its dry run: {details}")
+            time.sleep(1)
+        [preview] = every(alice, f"{rule_path}/preview")
+        summary = api_call(alice, "GET", f"{rule_path}/preview").json()
+        if (
+            preview["entity_id"] != plate["id"]
+            or preview["acquisition"] != "run"
+            or summary["on_or_after"] != 1
+        ):
+            fail("the collection dry run did not resolve the file's plate and acquisition")
+        api_call(
+            alice,
+            "POST",
+            control,
+            {"version": 1, "change": "start"},
+        ).raise_for_status()
+        while api_call(alice, "GET", rule_path).json()["backlog"] == 0:
+            if time.monotonic() >= deadline:
+                fail("the collector did not report the incomplete plate export")
+            time.sleep(1)
+        if every(alice, f"{rule_path}/files"):
+            fail("the incomplete plate export was collected before its marker")
+        kubectl("exec", label, "--", "touch", f"{name}.done")
+        while not (collected := every(alice, f"{rule_path}/files")):
+            if time.monotonic() >= deadline:
+                health = api_call(alice, "GET", rule_path).json()
+                fail(f"the plate export never became a file: {health}")
+            time.sleep(1)
+        [evidence] = collected
+        file_id = evidence["file_id"]
+        file = api_call(alice, "GET", f"/files/{file_id}").json()
+        if (
+            evidence["link"]["entity_id"] != plate["id"]
+            or not evidence["acquisition_id"]
+            or file["sha256"] != hashlib.sha256(export.encode()).hexdigest()
+            or file["facts"]["protocol"]["value"] != "Fixture plate QC"
+            or kubectl("exec", label, "--", "cat", name) != export
+        ):
+            fail(
+                "the collection did not keep the original, its plate link, and its reader metadata"
+            )
+        deadline = time.monotonic() + 130
+        while True:
+            firings = every(alice, f"{base}/trigger-firings?trigger={quote(trigger, safe='')}")
+            found = [f for f in firings if f["file_id"] == file_id and f["run"] is not None]
+            if found:
+                response = api_call(alice, "GET", f"/runs/{found[0]['run']['id']}")
+                response.raise_for_status()
+                run = response.json()
+                if run["status"] == "succeeded":
+                    if run["metrics"].get("bytes_read") != len(export.encode()):
+                        fail("the file-triggered action did not read the preserved bytes")
+                    break
+                if run["status"] in {"failed", "cancelled", "timed_out", "rejected", "declined"}:
+                    fail(f"the file-triggered run ended {run['status']}: {run['error']}")
+            if time.monotonic() >= deadline:
+                fail("the collected file did not complete its configured format trigger")
+            time.sleep(1)
+        ok(
+            "the collector preserved the plate export, read its metadata, "
+            "linked it and fired its trigger"
+        )
+    finally:
+        if rule_path:
+            api_call(
+                alice, "PUT", rule_path, {"version": 1, "config": {**config, "enabled": False}}
+            )
+        api_call(alice, "POST", f"{base}/triggers/{trigger}/disable")
+        if registration_id:
+            api_call(
+                bob,
+                "POST",
+                f"/compute/registration-tokens/{registration_id}/revoke",
+                {"workers": True},
+            )
+        if "compute_admin" not in roles:
+            api_call(bob, "PUT", roles_path, {"roles": roles})
+        kubectl("delete", "pod", label, "--ignore-not-found", "--wait=false")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="run the sign-in and product checks")
@@ -7827,6 +8177,7 @@ def main() -> None:
     parser.add_argument("--admin", default="bob", help="Keycloak user who finishes setup")
     parser.add_argument("--iki-port", type=int, default=8000)
     parser.add_argument("--keycloak-port", type=int, default=8080)
+    parser.add_argument("--shibboleth-port", type=int, default=8081)
     parser.add_argument("--mailpit-port", type=int, default=8025)
     parser.add_argument("--webhook-port", type=int, default=8090)
     parser.add_argument("--lims-port", type=int, default=8091)
@@ -7842,14 +8193,14 @@ def main() -> None:
     RECEIVER["url"] = f"http://127.0.0.1:{args.webhook_port}"
     LIMS["url"] = f"http://127.0.0.1:{args.lims_port}"
     FOLDCLOUD_REQUESTS["url"] = f"http://127.0.0.1:{args.foldcloud_port}/requests"
-    route(args.iki_port, args.keycloak_port)
+    route(args.iki_port, args.keycloak_port, args.shibboleth_port)
     if args.operator_bootstrap and browser().get(f"{IKI}/login/").status_code == 503:
         admin = operator_set_up(args.admin)
     else:
         admin = set_up(args.admin)
     if args.check:
         project = check("alice", admin, (args.iki_port, args.keycloak_port))
-        provisioning(admin)
+        scim = provisioning(admin)
         rest_api(admin)
         webhooks(admin)
         certify_dev_signatures(admin)
@@ -7875,8 +8226,11 @@ def main() -> None:
             foldcloud(alice, project)
             containers(alice, project)
             plugin_export(alice, project)
+            instrument_collection(alice, admin, project)
         oauth(admin)
         saml()
+        if args.fixtures:
+            academic_sign_in((args.iki_port, args.keycloak_port), args.shibboleth_port, scim)
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ from iki_server.api.graph import FollowedName
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.runs import Tier
-from iki_server.api.schemas import EventSelectorOut, Page, PersonRef
+from iki_server.api.schemas import EventSelectorOut, Page, PersonRef, TriggerEvent
 from iki_server.entities import access, selectors
 from iki_server.org import permissions
 from iki_server.org.models import Project
@@ -32,9 +32,6 @@ from iki_server.runs.models import ProjectTrigger, TriggerFiring
 from iki_spec.model import Trigger
 
 router = Router(tags=["triggers"])
-
-#: What fires a trigger (ADR 0311).
-Event = Literal["created", "registered", "changed", "received", "schedule", "file_added"]
 
 
 class RelatedOut(Schema):
@@ -50,11 +47,12 @@ class TriggerOut(EventSelectorOut):
     plugin: str
     label: str
     description: str | None
-    on: list[Event] = Field(  # type: ignore[assignment]
+    on: list[TriggerEvent] = Field(  # type: ignore[assignment]
         description="What fires it (ADR 0311): a record of its type made (`created`), "
         "registered as a new registry entry (`registered`, ADR 0115) or edited or set to "
         "another state (`changed`), any of those listed; a request of its type sent to the "
-        "project as a service (`received`, ADR 0232); or its schedule (`schedule`)."
+        "project as a service (`received`, ADR 0232); its schedule (`schedule`); or a "
+        "file added in its format (`file_added`)."
     )
     runs_as_account: bool = Field(
         False,
@@ -367,7 +365,7 @@ class FiringOut(Schema):
     id: UUID
     trigger: str = Field(description="The trigger's qualified name.")
     label: str
-    event: Event
+    event: TriggerEvent
     file_id: UUID | None = Field(None, description="The visible file that fired the trigger.")
     entity: FiredEntityOut | None = Field(
         description="The visible entity its run takes: the one whose change fired it, or one "

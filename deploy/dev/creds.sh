@@ -14,6 +14,8 @@ Keycloak       http://keycloak.iki.localhost:8080   admin / $(get keycloak-dev K
     bob        $(get keycloak-dev-otp IKI_DEV_OTP_BOB)
     carol      $(get keycloak-dev-otp IKI_DEV_OTP_CAROL)
   client       iki-web                 secret   $(get keycloak-dev IKI_DEV_OIDC_CLIENT_SECRET)
+Shibboleth     http://shibboleth.iki.localhost:8081/idp/shibboleth
+  users        ada, bea, tess  password $(get shibboleth-dev password)
 Grafana        http://localhost:3300   admin / $(get grafana-dev admin-password)
 S3 (SeaweedFS) http://localhost:8333   bucket iki
   access key   $(get seaweedfs-s3 access-key)

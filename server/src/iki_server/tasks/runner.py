@@ -36,7 +36,8 @@ from django.utils.json import normalize_json
 from opentelemetry import metrics, trace
 
 from iki_server import health
-from iki_server.core import backup_health
+from iki_server.core import backup_health, read_only, recovery_mode
+from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import imports as runs_imports
 from iki_server.runs import overview as runs_overview
@@ -78,6 +79,17 @@ LONGEST_RETRY = timedelta(hours=1)
 #: Kept per failed attempt, so one runaway error can't bloat the row.
 TRACEBACK_LIMIT = 8000
 
+# These materialize reads or preserve recovery evidence. Other tasks default
+# to waiting until background writes are admitted again.
+READ_ONLY_TASKS = frozenset(
+    {
+        "iki_server.core.recovery_receipts.publish",
+        "iki_server.bundles.exports.write_export",
+        "iki_server.bundles.inspection.write",
+        "iki_server.entities.record_exports.write_record_export",
+    }
+)
+
 
 def backoff(attempt: int) -> timedelta:
     """30s, 60s, 2m, 4m, ... up to an hour, with ±20% jitter so retries spread out."""
@@ -113,17 +125,17 @@ class Runner:
     def claim(self) -> TaskRecord | None:
         """Leases the best ready task, or returns None if there is none."""
         now = timezone.now()
-        with transaction.atomic():
-            record = (
-                TaskRecord.objects.select_for_update(skip_locked=True)
-                .filter(
-                    queue_name__in=self.queues,
-                    status=TaskResultStatus.READY,
-                    run_after__lte=now,
-                )
-                .order_by("-priority", "run_after")
-                .first()
+        with (
+            recovery_mode.window() as paused,
+            read_only.background_window() as why,
+            transaction.atomic(),
+        ):
+            ready = TaskRecord.objects.select_for_update(skip_locked=True).filter(
+                queue_name__in=self.queues, status=TaskResultStatus.READY, run_after__lte=now
             )
+            if why or paused:
+                ready = ready.filter(task_path__in=READ_ONLY_TASKS)
+            record = ready.order_by("-priority", "run_after").first()
             if record is None:
                 return None
             record.status = TaskResultStatus.RUNNING
@@ -150,8 +162,32 @@ class Runner:
         """Runs one claimed attempt and records how it went."""
         if record.lease_token is None:
             raise ValueError("Only claimed tasks can run.")
+        window = (
+            contextlib.nullcontext("")
+            if record.task_path in READ_ONLY_TASKS
+            else recovery_mode.window()
+        )
+        read_window = (
+            contextlib.nullcontext("")
+            if record.task_path in READ_ONLY_TASKS
+            else read_only.background_window()
+        )
+        with window as paused, read_window as why:
+            if paused or why:
+                # Mode changed after claim. The task keeps its original schedule and retry budget.
+                self._finish(
+                    record,
+                    status=TaskResultStatus.READY,
+                    attempts=record.attempts - 1,
+                    worker_ids=record.worker_ids[:-1],
+                    started_at=record.started_at if record.attempts > 1 else None,
+                )
+                return
+            self._run(record, record.lease_token)
+
+    def _run(self, record: TaskRecord, token: uuid.UUID) -> None:
         with self._lock:
-            self.running[record.pk] = record.lease_token
+            self.running[record.pk] = token
         log = logger.bind(**record.summary())
         started = time.monotonic()
         outcome = "failed"
@@ -255,7 +291,9 @@ class Runner:
         """Returns attempts whose lease ran out to the queue (or fails them, at the limit)."""
         now = timezone.now()
         recovered = 0
-        with transaction.atomic():
+        with recovery_mode.window() as paused, transaction.atomic():
+            if paused:
+                return 0
             expired = TaskRecord.objects.select_for_update(skip_locked=True).filter(
                 status=TaskResultStatus.RUNNING, lease_expires_at__lt=now
             )[:100]
@@ -350,6 +388,7 @@ class Runner:
             # launch their run was lost.
             self._sweep("triggers_scheduled", runs_triggers.tick)
             self._sweep("triggers_recovered", runs_triggers.recover)
+            self._sweep("instrument_collection_quiet", instrument_collection.quiet_rules)
         # Bulk imports whose runner went away (ADR 0056), and spreadsheets' previews (0178).
         self._sweep("imports_recovered", runs_imports.recover)
         self._sweep("spreadsheet_imports_recovered", spreadsheets.recover)
@@ -361,7 +400,10 @@ class Runner:
     def _sweep(done: str, sweep: Callable[[], int]) -> None:
         """Runs one sweep, and logs how many it ended as `done`, or why it failed."""
         try:
-            count = sweep()
+            with recovery_mode.window() as paused, read_only.background_window() as why:
+                if paused or why:
+                    return
+                count = sweep()
             if count:
                 logger.info(done, count=count)
         except Exception:

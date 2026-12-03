@@ -18,18 +18,24 @@ Responses are checked strictly (ADR 0026):
 
 import base64
 import binascii
+import hashlib
+import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from tempfile import TemporaryFile
+from typing import TYPE_CHECKING, Any, BinaryIO
 
+from allauth.socialaccount.providers.saml.provider import SAMLProvider
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from django.conf import settings
 from django.utils import timezone
+from lxml import etree  # type: ignore[import-untyped]
+from onelogin.saml2.auth import OneLogin_Saml2_Auth
 from onelogin.saml2.constants import OneLogin_Saml2_Constants
-from onelogin.saml2.idp_metadata_parser import OneLogin_Saml2_IdPMetadataParser
 
-from iki_server.accounts.oidc import DiscoveryError, check_url, fetch
+from iki_server.accounts import federation
+from iki_server.accounts.oidc import DiscoveryError, check_url, fetch, open_document
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import IdentityProvider
@@ -37,7 +43,6 @@ if TYPE_CHECKING:
 #: SAML attribute names Iki reads, first match wins. They cover the standard
 #: OIDs and the names Microsoft Entra ID, Okta and Keycloak send by default.
 ATTRIBUTE_MAPPING: dict[str, list[str]] = {
-    "uid": ["urn:oasis:names:tc:SAML:attribute:subject-id"],
     "email": [
         "urn:oid:0.9.2342.19200300.100.1.3",
         "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
@@ -73,6 +78,97 @@ ATTRIBUTE_MAPPING: dict[str, list[str]] = {
 }
 
 MIN_RSA_BITS = 2048
+SUBJECT_ID = "urn:oasis:names:tc:SAML:attribute:subject-id"
+PAIRWISE_ID = "urn:oasis:names:tc:SAML:attribute:pairwise-id"
+EPPN = ("urn:oid:1.3.6.1.4.1.5923.1.1.1.6", "eduPersonPrincipalName")
+AFFILIATION = ("urn:oid:1.3.6.1.4.1.5923.1.1.1.9", "eduPersonScopedAffiliation")
+SCOPE_TAG = "{urn:mace:shibboleth:metadata:1.0}Scope"
+_DOMAIN_LABEL = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+_SUBJECT_LOCAL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9=-]{0,126}")
+
+
+class IdentityError(Exception):
+    """A signed response does not identify an eligible SAML subject."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _scoped_value(value: str, scopes: list[str]) -> str:
+    local, sep, scope = value.strip(" \t\n\r").partition("@")
+    if not local or not sep or scope not in scopes:
+        raise IdentityError("saml_scope")
+    return local
+
+
+def academic_subject(attributes: dict[str, list[str]], scopes: list[str]) -> str | None:
+    """Check the scope of each academic claim and choose a non-reassignable subject."""
+    for name in (*EPPN, *AFFILIATION):
+        for value in attributes.get(name, []):
+            _scoped_value(value, scopes)
+
+    subjects: dict[str, str] = {}
+    for name in (SUBJECT_ID, PAIRWISE_ID):
+        if name not in attributes:
+            continue
+        values = attributes[name]
+        if len(values) != 1:
+            raise IdentityError("saml_subject")
+        value = values[0].strip(" \t\n\r")
+        local = _scoped_value(value, scopes)
+        if not _SUBJECT_LOCAL.fullmatch(local) or len(value.split("@")[1]) > 127:
+            raise IdentityError("saml_subject")
+        subjects[name] = value.lower()
+
+    for name in (SUBJECT_ID, PAIRWISE_ID):
+        if name in subjects:
+            value = subjects[name]
+            # SocialAccount.uid is limited to 191 characters. Keep its namespaces
+            # separate from one another and from a legacy NameID.
+            prefix = name.rsplit(":", 1)[1]
+            uid = f"{prefix}:{value}"
+            return (
+                uid
+                if len(uid) <= 191
+                else f"{prefix}:sha256:{hashlib.sha256(value.encode()).hexdigest()}"
+            )
+
+    if scopes or any(name in attributes for name in (*EPPN, *AFFILIATION)):
+        raise IdentityError("saml_subject")
+    return None
+
+
+class SamlProvider(SAMLProvider):  # type: ignore[misc]
+    def extract_uid(self, data: OneLogin_Saml2_Auth) -> str:
+        uid = academic_subject(data.get_attributes(), self.app.settings["scopes"])
+        if uid is not None:
+            return uid
+        return str(super().extract_uid(data) or "")
+
+    def extract_common_fields(self, data: OneLogin_Saml2_Auth) -> dict[str, Any]:
+        fields: dict[str, Any] = super().extract_common_fields(data)
+        if self.app.settings["scopes"]:
+            attributes: dict[str, list[str]] = data.get_attributes()
+            # A NameID can contain a reassignable login name. Only an actual
+            # mail attribute can supply the profile email in academic SAML.
+            emails = next(
+                (attributes[key] for key in ATTRIBUTE_MAPPING["email"] if attributes.get(key)),
+                [],
+            )
+            verified = next(
+                (
+                    attributes[key]
+                    for key in ATTRIBUTE_MAPPING["email_verified"]
+                    if attributes.get(key)
+                ),
+                [],
+            )
+            fields["email"] = emails[0] if emails else ""
+            fields["email_verified"] = len(emails) == 1 and (
+                len(verified) == 1 and verified[0].lower() == "true"
+            )
+        return fields
 
 
 @dataclass(frozen=True)
@@ -82,6 +178,7 @@ class IdpMetadata:
     certificate: str
     """PEM."""
     certificate_expires_at: datetime
+    scopes: tuple[str, ...]
 
 
 def _pem(der: bytes) -> str:
@@ -113,25 +210,35 @@ def _certificate(b64: str) -> tuple[str, datetime]:
     return _pem(der), expires
 
 
-def parse_metadata(xml: str | bytes) -> IdpMetadata:
-    """Reads an identity provider's SAML metadata. Errors are safe to show."""
-    try:
-        parsed = OneLogin_Saml2_IdPMetadataParser.parse(
-            xml, required_sso_binding=OneLogin_Saml2_Constants.BINDING_HTTP_REDIRECT
-        )
-    except Exception:
-        raise DiscoveryError("That isn't valid SAML metadata XML.") from None
-    idp: dict[str, Any] = parsed.get("idp") or {}
-    entity_id = idp.get("entityId")
-    sso_url = (idp.get("singleSignOnService") or {}).get("url")
-    if not entity_id:
+def parse_metadata(
+    xml: str | bytes | BinaryIO, *, aggregate_entity_id: str = "", federation_certificate: str = ""
+) -> IdpMetadata:
+    """Read an IdP descriptor, or verify an aggregate and select one IdP from it."""
+    md, ds = federation.MD, federation.DS
+    entity = federation.xml_root(xml)
+    if aggregate_entity_id:
+        entity = federation.select_entity(entity, aggregate_entity_id, federation_certificate)
+    entity_id = entity.get("entityID")
+    role = entity.find(f"{md}IDPSSODescriptor")
+    if entity.tag != federation.ENTITY or not entity_id or role is None:
         raise DiscoveryError("The metadata doesn't describe a SAML identity provider.")
+
+    binding = OneLogin_Saml2_Constants.BINDING_HTTP_REDIRECT
+    endpoint = role.find(f"{md}SingleSignOnService[@Binding='{binding}']")
+    sso_url = endpoint.get("Location") if endpoint is not None else None
     if not sso_url:
         raise DiscoveryError(
             "The metadata has no single sign-on URL with the HTTP-Redirect binding."
         )
-    signing = idp.get("x509cert") or next(
-        iter((idp.get("x509certMulti") or {}).get("signing", [])), None
+    signing = next(
+        (
+            cert.text
+            for key in role.findall(f"{md}KeyDescriptor")
+            if key.get("use") in (None, "signing")
+            for cert in key.findall(f"{ds}KeyInfo/{ds}X509Data/{ds}X509Certificate")
+            if cert.text
+        ),
+        None,
     )
     if not signing:
         raise DiscoveryError("The metadata has no signing certificate.")
@@ -139,29 +246,71 @@ def parse_metadata(xml: str | bytes) -> IdpMetadata:
     check_url(sso_url, allow_http=not settings.HTTPS, what="single sign-on URL", allow_query=True)
     if len(entity_id) > 500:
         raise DiscoveryError("The provider's entity ID is too long.")
-    return IdpMetadata(
-        entity_id=entity_id,
-        sso_url=sso_url,
-        certificate=certificate,
-        certificate_expires_at=expires,
-    )
+    if len(sso_url) > 500:
+        raise DiscoveryError("The provider's single sign-on URL is too long.")
+    scopes = _metadata_scopes(entity, role, required=bool(aggregate_entity_id))
+    return IdpMetadata(entity_id, sso_url, certificate, expires, scopes)
 
 
-def fetch_metadata(url: str) -> IdpMetadata:
+def _metadata_scopes(
+    entity: etree._Element, role: etree._Element, *, required: bool
+) -> tuple[str, ...]:
+    tags = [
+        tag
+        for node in (entity, role)
+        for tag in node.findall(f"{federation.MD}Extensions/{SCOPE_TAG}")
+    ]
+    scopes = set()
+    for tag in tags:
+        if tag.get("regexp", "false") not in ("false", "0"):
+            continue
+        value = (tag.text or "").strip()
+        if len(value) > 253 or not all(
+            _DOMAIN_LABEL.fullmatch(label) for label in value.split(".")
+        ):
+            raise DiscoveryError("The provider's metadata declares an invalid literal scope.")
+        scopes.add(value)
+    if (required or tags) and not scopes:
+        raise DiscoveryError(
+            "The identity provider's metadata must declare a literal shibmd:Scope."
+        )
+    return tuple(sorted(scopes))
+
+
+def fetch_metadata(
+    url: str, *, aggregate_entity_id: str = "", federation_certificate: str = ""
+) -> IdpMetadata:
     check_url(url, allow_http=not settings.HTTPS, what="metadata URL", allow_query=True)
-    body = fetch(
-        url,
-        accept="application/samlmetadata+xml, application/xml, text/xml",
-        what="metadata document",
-        redirect_hint="Enter the metadata URL the identity provider shows for this app.",
-    )
-    return parse_metadata(body)
+    accept = "application/samlmetadata+xml, application/xml, text/xml"
+    redirect_hint = "Enter the final URL published by the identity provider or federation."
+    if not aggregate_entity_id:
+        return parse_metadata(
+            fetch(url, accept=accept, what="metadata document", redirect_hint=redirect_hint)
+        )
+    # Production federation documents can exceed 100 MB. Avoid retaining an
+    # in-memory copy alongside libxml's tree while the signature is checked.
+    with TemporaryFile() as file:
+        with open_document(url, accept=accept, redirect_hint=redirect_hint) as response:
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if file.tell() + len(chunk) > federation.MAX_AGGREGATE_BYTES:
+                    raise DiscoveryError(
+                        "The federation metadata is too large. Use the federation’s signed "
+                        "per-entity metadata URL."
+                    )
+                file.write(chunk)
+        file.seek(0)
+        return parse_metadata(
+            file,
+            aggregate_entity_id=aggregate_entity_id,
+            federation_certificate=federation_certificate,
+        )
 
 
 def app_settings(provider: "IdentityProvider") -> dict[str, Any]:
     """allauth's settings for a SAML provider: Iki's strict defaults."""
     return {
         "attribute_mapping": ATTRIBUTE_MAPPING,
+        "scopes": provider.saml_scopes,
         "idp": {
             "entity_id": provider.issuer,
             "sso_url": provider.authorization_endpoint,
@@ -181,3 +330,36 @@ def app_settings(provider: "IdentityProvider") -> dict[str, Any]:
             "allow_single_label_domains": not settings.HTTPS,
         },
     }
+
+
+def sp_metadata(entity_id: str, acs_url: str) -> bytes:
+    """Public SP registration metadata, including before any IdP is enabled."""
+    md = federation.MD
+    assertion = "{urn:oasis:names:tc:SAML:2.0:assertion}"
+    entity_attributes = "{urn:oasis:names:tc:SAML:metadata:attribute}"
+    entity = etree.Element(
+        federation.ENTITY,
+        nsmap={"md": md[1:-1], "mdattr": entity_attributes[1:-1], "saml": assertion[1:-1]},
+        entityID=entity_id,
+    )
+    extensions = etree.SubElement(entity, md + "Extensions")
+    attributes = etree.SubElement(extensions, entity_attributes + "EntityAttributes")
+    requirement = etree.SubElement(
+        attributes, assertion + "Attribute", Name="urn:oasis:names:tc:SAML:profiles:subject-id:req"
+    )
+    etree.SubElement(requirement, assertion + "AttributeValue").text = "any"
+    sp = etree.SubElement(
+        entity,
+        md + "SPSSODescriptor",
+        protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol",
+        AuthnRequestsSigned="false",
+        WantAssertionsSigned="true",
+    )
+    etree.SubElement(
+        sp,
+        md + "AssertionConsumerService",
+        Binding=OneLogin_Saml2_Constants.BINDING_HTTP_POST,
+        Location=acs_url,
+        index="1",
+    )
+    return etree.tostring(entity, encoding="UTF-8", xml_declaration=True)  # type: ignore[no-any-return]

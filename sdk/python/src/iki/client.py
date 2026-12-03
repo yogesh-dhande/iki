@@ -44,6 +44,17 @@ if TYPE_CHECKING:
         AttemptLogOut,
         BackupHealthOut,
         BudgetOut,
+        CollectedFileOut,
+        CollectionAcquisitionOut,
+        CollectionFlagOut,
+        CollectionLinkOut,
+        CollectionLinkTarget,
+        CollectionPreviewEntryOut,
+        CollectionPreviewPage,
+        CollectionRuleConfig,
+        CollectionRuleControl,
+        CollectionRuleOut,
+        CollectionRuleVersionOut,
         ContentUrlOut,
         CostSummaryOut,
         CreatedOut,
@@ -2368,6 +2379,151 @@ def _ref(ref: str | Mapping[str, Any]) -> str:
 
 class Files(_Part):
     """Browse project files, follow their use in records and runs, and add or download them."""
+
+    def _collection_rules_path(self, project: str | Mapping[str, Any]) -> str:
+        return _path("/projects/{p}/collection-rules", p=self._client._project_id(project))
+
+    def collection_rules(
+        self,
+        project: str | Mapping[str, Any],
+        *,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[CollectionRuleOut]:
+        """List the instrument rules and their heartbeat, collection time, backlog and error."""
+        return _pages(self._client, self._collection_rules_path(project), limit=limit)
+
+    def collection_rule(self, project: str | Mapping[str, Any], rule_id: str) -> CollectionRuleOut:
+        """Read a rule's current edition and health."""
+        path = self._collection_rules_path(project) + _path("/{r}", r=rule_id)
+        return cast("CollectionRuleOut", self._client.request("GET", path))
+
+    def create_collection_rule(
+        self, project: str | Mapping[str, Any], config: CollectionRuleConfig
+    ) -> CollectionRuleOut:
+        """Create an instrument rule as a project Admin."""
+        return cast(
+            "CollectionRuleOut",
+            self._client.request("POST", self._collection_rules_path(project), json=config),
+        )
+
+    def update_collection_rule(
+        self,
+        project: str | Mapping[str, Any],
+        rule_id: str,
+        version: int,
+        config: CollectionRuleConfig,
+    ) -> CollectionRuleOut:
+        """Publish a new edition if ``version`` is current. Set enabled=False to stop the rule."""
+        path = self._collection_rules_path(project) + _path("/{r}", r=rule_id)
+        return cast(
+            "CollectionRuleOut",
+            self._client.request("PUT", path, json={"version": version, "config": config}),
+        )
+
+    def collection_rule_versions(
+        self,
+        project: str | Mapping[str, Any],
+        rule_id: str,
+        *,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[CollectionRuleVersionOut]:
+        """List a rule's immutable editions and who configured them."""
+        path = self._collection_rules_path(project) + _path("/{r}/versions", r=rule_id)
+        return _pages(self._client, path, limit=limit)
+
+    def collected_files(
+        self,
+        project: str | Mapping[str, Any],
+        rule_id: str,
+        *,
+        unmatched: bool = False,
+        acquisition: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[CollectedFileOut]:
+        """List collected evidence, optionally only files that still need a link."""
+        path = self._collection_rules_path(project) + _path("/{r}/files", r=rule_id)
+        return _pages(
+            self._client, path, {"unmatched": unmatched, "acquisition": acquisition}, limit=limit
+        )
+
+    def collection_flags(
+        self,
+        project: str | Mapping[str, Any],
+        rule_id: str,
+        *,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[CollectionFlagOut]:
+        """Read a rule's source changes and disappearances with their checksums."""
+        path = self._collection_rules_path(project) + _path("/{r}/flags", r=rule_id)
+        return _pages(self._client, path, limit=limit)
+
+    def file_collection(self, project: str | Mapping[str, Any], file_id: str) -> CollectedFileOut:
+        """Read the worker, source, rule edition and link for a collected file."""
+        path = _path(
+            "/projects/{p}/files/{f}/collection", p=self._client._project_id(project), f=file_id
+        )
+        return cast("CollectedFileOut", self._client.request("GET", path))
+
+    def link_collected_file(
+        self,
+        project: str | Mapping[str, Any],
+        collection_id: str,
+        target: CollectionLinkTarget,
+    ) -> CollectionLinkOut:
+        """Link an unmatched collection to an existing record or run in this project."""
+        path = _path(
+            "/projects/{p}/collected-files/{c}/link",
+            p=self._client._project_id(project),
+            c=collection_id,
+        )
+        return cast("CollectionLinkOut", self._client.request("POST", path, json=target))
+
+    def control_collection_rule(
+        self,
+        project: str | Mapping[str, Any],
+        rule_id: str,
+        control: CollectionRuleControl,
+    ) -> CollectionRuleOut:
+        """Approve, preview, start or stop a collection rule edition."""
+        path = self._collection_rules_path(project) + _path("/{r}/control", r=rule_id)
+        return cast("CollectionRuleOut", self._client.request("POST", path, json=control))
+
+    def collection_preview(
+        self,
+        project: str | Mapping[str, Any],
+        rule_id: str,
+        *,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[CollectionPreviewEntryOut]:
+        """List an inventory's candidate files, prospective acquisitions and target links."""
+        path = self._collection_rules_path(project) + _path("/{r}/preview", r=rule_id)
+        return _pages(self._client, path, limit=limit)
+
+    def collection_preview_page(
+        self,
+        project: str | Mapping[str, Any],
+        rule_id: str,
+        *,
+        limit: int = DEFAULT_LIMIT,
+        cursor: str | None = None,
+    ) -> CollectionPreviewPage:
+        """Read one dry-run page with its effective date and file counts."""
+        path = self._collection_rules_path(project) + _path("/{r}/preview", r=rule_id)
+        return cast(
+            "CollectionPreviewPage",
+            self._client.request("GET", path, params={"limit": limit, "cursor": cursor}),
+        )
+
+    def collection_acquisitions(
+        self,
+        project: str | Mapping[str, Any],
+        rule_id: str,
+        *,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[CollectionAcquisitionOut]:
+        """List the instrument acquisitions the rule grouped."""
+        path = self._collection_rules_path(project) + _path("/{r}/acquisitions", r=rule_id)
+        return _pages(self._client, path, limit=limit)
 
     def _filters(
         self,

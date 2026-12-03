@@ -164,6 +164,18 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "list_lab_list_options",
         "find_files",
         "get_file",
+        "list_collection_rules",
+        "get_collection_rule",
+        "create_collection_rule",
+        "update_collection_rule",
+        "list_collection_rule_versions",
+        "list_collected_files",
+        "list_collection_flags",
+        "get_file_collection",
+        "link_collected_file",
+        "control_collection_rule",
+        "list_collection_preview",
+        "list_collection_acquisitions",
         "get_file_download_link",
         "list_entity_types",
         "describe_entity_type",
@@ -330,6 +342,10 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "run_workflow",
         "cancel_workflow_run",
         "rerun_workflow_run",
+        "create_collection_rule",
+        "update_collection_rule",
+        "link_collected_file",
+        "control_collection_rule",
         # These make retained files, though they change no record.
         "export_entities",
         "export_inspection",
@@ -2016,6 +2032,31 @@ async def test_backup_health_requires_an_org_admin_with_read_and_admin_scopes(wo
         token = await token_for(world, principal, scope=scopes)
         refused = await tool(token, "get_backup_health")
         assert refused.get("isError") is True, refused
+
+
+async def test_read_only_preserves_reads_and_refuses_changes_through_mcp(world: World) -> None:
+    from iki_server.core import read_only
+    from iki_server.core.models import UsageJournal
+
+    await UsageJournal.objects.aget_or_create(pk=1)
+    token = await token_for(world)
+    operator = await token_for(world, "compute_admin", scope="usage:read")
+    await sync_to_async(read_only.set_mode)(
+        enabled=True, explanation="Deployment validation", operator="Operators"
+    )
+    assert data(await tool(token, "whoami"))["name"] == world.users["editor"].name
+    refused = error(
+        await tool(
+            token,
+            "create_entity",
+            type="acme/protein.Protein",
+            project=str(world.project.pk),
+            values={"sequence": "MKT"},
+        )
+    )
+    assert "deployment_read_only" in refused
+    assert "Deployment validation" in refused
+    assert data(await tool(operator, "get_usage"))["schema"] == "iki.usage/v1"
 
 
 async def test_usage_tool_requires_the_deployment_scope(world: World) -> None:

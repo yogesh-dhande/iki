@@ -147,7 +147,7 @@ database secrets at the clone and refresh them in Kubernetes. Use the
 [earlier file versions](../../../docs/disaster-recovery.md#recover-earlier-file-versions)
 in the same bucket where needed and
 [verify the restore before resuming writes](../../../docs/disaster-recovery.md#verify-before-resuming-writes).
-Use `--set recoveryMode=true` if you need Helm to update the web Deployment's
+Use `--set recoveryMode=true,recoveryVerificationOnly=true` if you need Helm to update the web Deployment's
 configuration for the check.
 
 ### Recovering from a lost region
@@ -180,7 +180,7 @@ decided, when each step started and ended, and what `check_restore` said.
    `deploy/gcp/scripts/recover-secrets.sh <project> iki-production iki-production-r1 "$(out database_address)"`,
    then `eval "$(out put_secrets)"`, which sets a new `postgres` password. The database's roles came with it.
 6. **The cluster's controllers and Iki** follow steps 3 and 5 above, with
-   the CA Secret from `create_database_roles`. Add `--set recoveryMode=true`
+   the CA Secret from `create_database_roles`. Add `--set recoveryMode=true,recoveryVerificationOnly=true`
    to the Helm install and defer the commands that need running web pods.
    The file records still name the same bucket.
 7. [Recover earlier file versions](../../../docs/disaster-recovery.md#recover-earlier-file-versions)

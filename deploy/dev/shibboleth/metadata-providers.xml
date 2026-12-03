@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<MetadataProvider xmlns="urn:mace:shibboleth:2.0:metadata"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="urn:mace:shibboleth:2.0:metadata http://shibboleth.net/schema/idp/shibboleth-metadata.xsd"
+    id="DevMetadata" xsi:type="ChainingMetadataProvider">
+  <MetadataProvider id="Iki" xsi:type="FilesystemMetadataProvider"
+      metadataFile="%{idp.home}/metadata/iki-sp.xml"/>
+</MetadataProvider>

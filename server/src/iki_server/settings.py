@@ -28,6 +28,9 @@ from iki_spec.lockfile import repository
 
 env = environ.Env()
 
+# Helm can hold work closed independently of the server's recorded recovery session.
+IKI_RECOVERY_MODE_REASON = env("IKI_RECOVERY_MODE_REASON", default="").strip()
+
 BASE_DIR = Path(__file__).resolve().parent
 
 # --- Core -------------------------------------------------------------------
@@ -358,6 +361,7 @@ MIDDLEWARE = [
     "iki_server.audit.log.AuditContextMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "iki_server.accounts.session_policy.SessionPolicyMiddleware",
+    "iki_server.web.read_only.read_only_middleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -623,6 +627,10 @@ SOCIALACCOUNT_AUTO_SIGNUP = True
 SOCIALACCOUNT_LOGIN_ON_GET = False  # starting a sign-in takes a POST with a CSRF token
 SOCIALACCOUNT_EMAIL_AUTHENTICATION = False  # never link accounts by email
 SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
+SOCIALACCOUNT_PROVIDERS = {
+    "saml": {"provider_class": "iki_server.accounts.saml.SamlProvider"},
+    "openid_connect": {"provider_class": "iki_server.accounts.oidc.IkiOIDCProvider"},
+}
 SOCIALACCOUNT_STORE_TOKENS = False
 SOCIALACCOUNT_REQUESTS_TIMEOUT = 10
 SOCIALACCOUNT_OPENID_CONNECT_URL_PREFIX = "oidc"

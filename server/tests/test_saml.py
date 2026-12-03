@@ -186,6 +186,23 @@ def test_the_email_can_come_from_an_email_format_name_id(set_up: FakeSamlIdP) ->
     assert User.objects.filter(email="grace@example.com").exists()
 
 
+def test_google_custom_saml_app_default_signs_the_assertion(set_up: FakeSamlIdP) -> None:
+    browser, request = start_sign_in(Browser())
+    response = post_saml_response(
+        browser,
+        set_up.respond(
+            request,
+            name_id="grace@workspace.example.edu",
+            name_id_format=EMAIL_FORMAT,
+            sign_assertion=True,
+            sign_response=False,
+        ),
+        request.relay_state,
+    )
+    assert path_of(response) == "/"
+    assert User.objects.filter(email="grace@workspace.example.edu").exists()
+
+
 def test_the_same_subject_signs_into_the_same_account_and_profile_follows(
     set_up: FakeSamlIdP,
 ) -> None:
@@ -286,8 +303,8 @@ def test_single_logout_isnt_offered(set_up: FakeSamlIdP) -> None:
     assert Browser().get("/accounts/saml/sso/sls/").status_code == 404
 
 
-def test_saml_endpoints_404_without_a_saml_provider(client: Browser) -> None:
-    assert client.get("/accounts/saml/sso/metadata/").status_code == 404
+def test_saml_login_404s_without_a_saml_provider(client: Browser) -> None:
+    assert client.get("/accounts/saml/sso/login/").status_code == 404
 
 
 def test_posting_responses_is_rate_limited(set_up: FakeSamlIdP) -> None:

@@ -13,7 +13,7 @@ mod bundles;
 mod checkpoint;
 mod config;
 mod files;
-mod globs;
+use iki_protocol::globs;
 mod host;
 mod job;
 mod local;

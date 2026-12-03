@@ -27,15 +27,17 @@ from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.http import HttpRequest
 from django.shortcuts import render
 
-from iki_server.accounts import linking, live_capture
+from iki_server.accounts import google_workspace, linking, live_capture
 from iki_server.accounts.models import (
     IdentityProvider,
     Kind,
     User,
     claim_placeholder,
 )
+from iki_server.accounts.oidc import CILOGON_ISSUER, is_shared_entra_issuer
 from iki_server.audit import log as audit
 from iki_server.http import same_origin_redirects
+from iki_server.web.read_only import refused as read_only_refused
 
 logger = structlog.get_logger("iki.accounts")
 
@@ -116,6 +118,13 @@ def _identity(sociallogin: SocialLogin, data: dict[str, Any] | None = None) -> I
         vouched = linking.from_saml(str(sociallogin.account.uid or ""), data, email, provider)
     else:
         claims = _claims(sociallogin)
+        if provider is not None and provider.issuer == CILOGON_ISSUER:
+            # Check ownership of the selected address only against the broker's ID token.
+            token = (sociallogin.account.extra_data or {}).get("id_token") or {}
+            claims["sub"] = sociallogin.account.uid
+            claims["email_verified"] = token.get("email_verified") is True and claims.get(
+                "email"
+            ) == token.get("email")
         email = User.objects.normalize_email(str(claims.get("email") or "")).strip()
         vouched = linking.from_oidc(claims, provider) if provider is not None else linking.Vouched()
     identity = Identity(email=email, name=display_name(claims), vouched=vouched)
@@ -186,6 +195,19 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         )
         if provider is None:  # pragma: no cover - allauth only calls us for a listed app
             raise sign_in_error(request, "unknown_provider")
+        if not provider.is_saml and is_shared_entra_issuer(provider.issuer):
+            raise sign_in_error(request, "entra_tenant_required")
+        if provider.is_google_workspace_oidc:
+            claims = (sociallogin.account.extra_data or {}).get("id_token") or {}
+            if not google_workspace.permits_domain(provider.google_workspace_domains, claims):
+                raise sign_in_error(request, "google_workspace_domain")
+        why = getattr(request, "iki_read_only_sign_in", "")
+        if why:
+            if not provider.is_enabled or not sociallogin.is_existing:
+                raise ImmediateHttpResponse(read_only_refused(request, why))
+            # Existing people can sign in. Refresh their profile on a later sign-in.
+            request.session[LOGIN_PROVIDER_SESSION_KEY] = str(provider.pk)
+            return
         identity = _identity(sociallogin)
         if not provider.is_saml and live_capture.armed():
             shape = sociallogin.account.extra_data or {}
@@ -200,7 +222,8 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             )
         email, name = identity.email, identity.name
         if not email:
-            raise sign_in_error(request, "no_email")
+            academic = provider.saml_scopes or provider.issuer == CILOGON_ISSUER
+            raise sign_in_error(request, "academic_no_email" if academic else "no_email")
         invitation = bootstrap.pending(request) if not provider.is_enabled else None
         if invitation is not None and invitation.provider_id == provider.pk:
             refusal = bootstrap.claim(request, invitation, sociallogin, email=email, name=name)

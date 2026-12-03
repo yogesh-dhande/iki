@@ -38,18 +38,8 @@ from urllib.parse import urlsplit
 from django.db.models import Q
 
 from iki_server.accounts.models import IdentityProvider, User
+from iki_server.accounts.oidc import ENTRA_HOSTS
 
-#: The hosts of Microsoft Entra ID's issuers and SAML entity IDs, in each of its clouds.
-ENTRA_HOSTS = frozenset(
-    {
-        "login.microsoftonline.com",
-        "login.microsoftonline.us",
-        "login.partner.microsoftonline.cn",
-        "login.chinacloudapi.cn",
-        "sts.windows.net",
-        "sts.chinacloudapi.cn",
-    }
-)
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 MatchedBy = Literal["external_id", "user_name", "email"]
@@ -99,6 +89,8 @@ def from_saml(
     """``data`` is the response's attributes as :data:`~iki_server.accounts.saml.ATTRIBUTE_MAPPING`
     maps them."""
     ids = {subject} if subject else set()
+    if provider.saml_scopes:
+        return Vouched(ids=frozenset(ids), email_verified=truthy(data.get("email_verified")))
     tenant = entra_tenant(provider.issuer)
     in_tenant = tenant is not None and str(data.get("tenant_id") or "").lower() == tenant
     if in_tenant and data.get("object_id"):

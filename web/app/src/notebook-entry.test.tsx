@@ -149,7 +149,9 @@ describe("a notebook entry's page", () => {
       "MethodSeeded 2e5 HEK293 cells per well.",
     );
     expect(within(doc).getByRole("checkbox", { name: "Done: Thaw cells" })).toBeChecked();
-    expect(within(doc).getByRole("status")).toHaveTextContent("All saved.");
+    await waitFor(() => {
+      expect(within(doc).getByRole("status")).toHaveTextContent("All saved.");
+    });
     // The document and its place in the notebook have their own sections; Values has the rest.
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent("Body");
     expect(screen.getByRole("region", { name: "In the notebook" })).toBeInTheDocument();

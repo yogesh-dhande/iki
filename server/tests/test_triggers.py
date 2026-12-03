@@ -12,6 +12,7 @@ from org_world import World
 from structlog.testing import capture_logs
 from test_api_entities import api_as, create, patch
 from test_oauth import bearer, signed_in_token
+from test_project_files import add
 from test_runs import COMPUTE, launch, protein
 from test_workers import WorkerClient, keep_connection, worker, world
 
@@ -259,6 +260,32 @@ def test_a_new_entity_fires_a_run_as_the_admin(world: World) -> None:
     # A person's own runs say nothing of triggers.
     own = launch(api_as(world, "editor"), world.project, {"protein": kit["id"]})
     assert own.json()["trigger"] is None
+
+
+def test_a_run_page_reports_a_file_trigger(world: World) -> None:
+    kit = protein(api_as(world, "editor"), world.project, "kit")
+    csv = add(world.project, "plate.csv", "text/csv")
+    run_id = launch(api_as(world, "editor"), world.project, {"protein": kit["id"]}).json()["id"]
+    ActionRun.objects.filter(pk=run_id).update(via=Via.TRIGGER)
+    trigger = ProjectTrigger.objects.create(
+        project=world.project,
+        trigger="acme/protein.read_collected_csv",
+        enabled_by=world.users["admin"],
+        enabled_at=timezone.now(),
+    )
+    TriggerFiring.objects.create(
+        trigger=trigger,
+        event="file_added",
+        file=csv,
+        run_id=run_id,
+        state=FiringState.LAUNCHED,
+        fired_at=timezone.now(),
+    )
+
+    shown = api_as(world, "viewer").get(f"/runs/{run_id}")
+    assert shown.status_code == 200, shown.content
+    assert shown.json()["trigger"]["event"] == "file_added"
+    assert shown.json()["trigger"]["entity"] is None
 
 
 def test_trigger_history_names_the_firing_record_according_to_current_access(world: World) -> None:
@@ -993,3 +1020,54 @@ def test_turning_a_scheduled_trigger_off_stops_its_schedule(world: World) -> Non
     assert off.json()["next_run_at"] is None
     assert ProjectTrigger.objects.get(trigger=NIGHTLY).next_run_at is None
     assert triggers.tick(timezone.now() + timedelta(days=2)) == 0
+
+
+def test_scheduled_trigger_keeps_its_due_time_until_writes_resume(world: World) -> None:
+    from iki_server.core import read_only
+
+    scheduled_on(world, robot(world))
+    row = due(world)
+    at = row.next_run_at
+    assert at is not None
+    read_only.set_mode(enabled=True, explanation="Deployment validation", operator="Operators")
+    assert triggers.tick(at) == 0
+    assert due(world).next_run_at == at
+    assert not TriggerFiring.objects.exists()
+    read_only.set_mode(enabled=False, explanation="Validated", operator="Operators")
+    assert triggers.tick(at) == 1
+    assert TriggerFiring.objects.get().scheduled_for == at
+
+
+def test_schedules_wait_during_recovery(world: World) -> None:
+    from iki_server.core import recovery_mode
+
+    scheduled_on(world, robot(world))
+    at = due(world).next_run_at
+    assert at is not None
+    recovery_mode.enable(explanation="Recovery checks", operator="Operators")
+    assert triggers.tick(at) == 0
+    assert due(world).next_run_at == at
+    assert not TriggerFiring.objects.exists()
+    recovery_mode.disable(explanation="Checked", operator="Operators")
+    assert triggers.tick(at) == 1
+
+
+def test_an_accepted_missed_schedule_cannot_generate_a_duplicate(world: World) -> None:
+    from iki_server.core import recovery_mode, recovery_reconcile
+
+    scheduled_on(world, robot(world))
+    row = due(world)
+    row.next_run_at = timezone.now() - timedelta(minutes=1)
+    row.save(update_fields=["next_run_at"])
+    session = recovery_mode.enable(
+        restored_at=timezone.now(), explanation="Reviewing the schedule", operator="Operators"
+    )
+    recovery_reconcile.reconcile(operator="Operators", explanation="Checking the scheduler logs")
+    item = session.items.get(object_id=row.pk)
+    recovery_mode.disable(
+        operator="Operators", explanation="Skip the unverified interval", accept={item.pk}
+    )
+    assert triggers.tick() == 0
+    assert not TriggerFiring.objects.exists()
+    following = due(world).next_run_at
+    assert following is not None and following > timezone.now()
