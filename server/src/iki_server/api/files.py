@@ -239,8 +239,10 @@ class FileOriginOut(Schema):
         description="The source URI of a registered file, such as s3://lab/x.csv."
     )
     version: str | None = Field(description="The source object version, if it has one.")
-    recovery: Literal["locked", "warned", "copied"] | None = None
-    recovery_warning: str | None = None
+    recovery: Literal["locked", "warned", "copied"] | None = Field(
+        None, exclude_if=lambda value: value is None
+    )
+    recovery_warning: str | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class SampleOut(Schema):
@@ -439,8 +441,10 @@ class RegistrationOut(RegistrationStatusOut):
     uri: str
     version: str = Field(description="The original object version, if it has one.")
     size: int
-    recovery: Literal["locked", "warned", "copied"] | None = None
-    recovery_warning: str | None = None
+    recovery: Literal["locked", "warned", "copied"] | None = Field(
+        None, exclude_if=lambda value: value is None
+    )
+    recovery_warning: str | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class Page_RegistrationOut_(Page[RegistrationOut | RegistrationStatusOut]):  # noqa: N801
