@@ -45,6 +45,8 @@ class FakeIdP:
     #: Who signs in when a real browser comes to the authorization endpoint; None, and
     #: tests play the browser (:meth:`authorize`).
     browser_claims: dict[str, Any] | None = None
+    #: Some providers return a distinct set of claims at the UserInfo endpoint.
+    userinfo_claims: dict[str, Any] | None = None
     #: Each authorization request's query, as the browser brought it.
     authorizations: list[dict[str, str]] = field(default_factory=list)
     key: rsa.RSAPrivateKey = field(
@@ -134,7 +136,9 @@ class FakeIdP:
             headers={"kid": "test"},
         )
         access_token = secrets.token_urlsafe(16)
-        self.tokens[access_token] = pending.claims
+        self.tokens[access_token] = (
+            dict(self.userinfo_claims) if self.userinfo_claims is not None else pending.claims
+        )
         return 200, {
             "access_token": access_token,
             "token_type": "Bearer",

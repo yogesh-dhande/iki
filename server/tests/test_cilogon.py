@@ -68,6 +68,16 @@ def test_wizard_shows_the_exact_redirect_uri_for_a_new_cilogon_client(client: Br
     assert "org.cilogon.userinfo" in page
 
 
+def test_cilogon_callback_stays_distinct_from_an_existing_provider(
+    client: Browser, cilogon: FakeIdP
+) -> None:
+    IdentityProvider.objects.create(
+        display_name="Another provider", issuer="https://oidc.example.edu", provider_id="cilogon"
+    )
+    assert path_of(complete_setup(client, cilogon, CLAIMS)) == "/setup/done/"
+    assert IdentityProvider.objects.get(issuer=CILOGON_ISSUER).provider_id != "cilogon"
+
+
 def test_cilogon_sign_in_maps_profile_and_keeps_the_broker_subject(
     client: Browser, cilogon: FakeIdP
 ) -> None:

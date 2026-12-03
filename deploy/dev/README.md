@@ -94,6 +94,12 @@ then `IKI_DEV_FIXTURES=1 make dev-e2e`. Use a fresh cluster when returning
 to the product profile. `make dev-down` deletes the current dev cluster and
 its data.
 
+## Real identity providers
+
+The [live identity-provider checks](../live/idp/README.md) use a dedicated
+Okta or Entra test account and a browser against this dev cluster. The opt-in
+SCIM check uses a temporary tunnel to the token-protected dev SCIM endpoint.
+
 ## What runs
 
 | Component                        | Local URL                                             | Notes                                                                                     |

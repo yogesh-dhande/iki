@@ -206,7 +206,7 @@ def _oidc_provider(
         ).first()
     if current:
         provider_id = current.provider_id
-    elif cilogon:
+    elif cilogon and not IdentityProvider.objects.filter(provider_id=CILOGON_PROVIDER_ID).exists():
         provider_id = CILOGON_PROVIDER_ID
     else:
         provider_id = request.session.setdefault(_PENDING_PROVIDER_ID, new_provider_id())
@@ -241,9 +241,7 @@ def _oidc_provider(
                 provider = existing or IdentityProvider(
                     protocol=Protocol.OIDC,
                     issuer=data["issuer"],
-                    provider_id=CILOGON_PROVIDER_ID
-                    if data["issuer"] == CILOGON_ISSUER
-                    else provider_id,
+                    provider_id=provider_id if current is None else new_provider_id(),
                 )
                 provider.display_name = data["display_name"]
                 provider.client_id = data["client_id"]
@@ -366,7 +364,6 @@ def _saved(request: HttpRequest, provider: IdentityProvider, policy: SigningPoli
         "identity_provider_saved",
         provider_id=provider.provider_id,
         protocol=provider.protocol,
-        issuer=provider.issuer,
     )
     return redirect("setup:verify")
 
