@@ -215,3 +215,7 @@ chart with those values (`tests/helm-values.yaml`) and
 fails there. OpenTofu's tests can't import, so a recovery's imports are
 checked only for the names they expect; the database and storage modules'
 tests check adopting what they import.
+
+## Idle activation
+
+See [Wake idle web and managed workers](../../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.

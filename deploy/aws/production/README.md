@@ -168,3 +168,7 @@ region after losing this one, and the drills that prove both.
 chart's values it writes. The chart's own tests render the chart with
 those values (`tests/helm-values.yaml`) and `values-production.yaml`, so a
 change to either that the chart can't take fails there.
+
+## Idle activation
+
+See [Wake idle web and managed workers](../../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.

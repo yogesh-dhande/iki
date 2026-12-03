@@ -46,7 +46,8 @@ also says how far the data reaches. Run it before anyone signs in.
 ## Fence the deployment
 
 Use the affected cluster's context. Pause any automation or operators that
-can restart Iki or apply migrations. Fence direct database and bucket
+can restart Iki or apply migrations. If using [idle activation](idle-activation.md#upgrades-maintenance-and-recovery),
+close its public routes and fence its external scaling controllers first. Fence direct database and bucket
 writers outside Iki, and stop self-hosted workers and any of this
 deployment's run machines still active on the VM tier. Keep the fence in
 place until the restore passes verification. In a regional outage, isolate

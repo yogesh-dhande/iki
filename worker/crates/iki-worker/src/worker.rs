@@ -386,15 +386,19 @@ fn warn_about(config: &Config, local: Option<&plugins::Have>) {
     }
 }
 
-/// Runs until SIGTERM or SIGINT, or after one job with `once`. Stopping stops the job's
-/// command too (SIGTERM, then SIGKILL after 10 seconds) and reports it `interrupted`, so
-/// it can be retried elsewhere.
+/// Runs until SIGTERM or SIGINT, or after one job with `once`. Managed workers can drain
+/// on SIGTERM. An interrupt stops the command and reports it so it can be retried.
 pub fn start(config: &Config, once: bool) -> Result<(), String> {
     between::guard_memory();
     let interrupted = Arc::new(AtomicBool::new(false));
+    let stopping = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
-        signal_hook::flag::register(signal, Arc::clone(&interrupted))
+        signal_hook::flag::register(signal, Arc::clone(&stopping))
             .map_err(|error| format!("Couldn't watch for signals: {error}"))?;
+        if signal == signal_hook::consts::SIGINT || !config.drain_on_sigterm {
+            signal_hook::flag::register(signal, Arc::clone(&interrupted))
+                .map_err(|error| format!("Couldn't watch for signals: {error}"))?;
+        }
     }
     let local = config
         .plugins_dir
@@ -410,14 +414,14 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
         return Err(failed);
     }
     if let Some(settings) = for_cluster(&api, config, ephemeral)? {
-        return serve_cluster(&api, config, settings, listed, have, tried, &interrupted);
+        return serve_cluster(&api, config, settings, listed, have, tried, &stopping);
     }
     let lease = format!("{}?wait={LEASE_WAIT}", paths::LEASE);
     let mut failures = 0;
     let mut outcome = Ok(());
     let mut idle_since = std::time::Instant::now();
     say::info("Waiting for jobs.", &[("server", &config.url)]);
-    while !interrupted.load(Ordering::SeqCst) {
+    while !stopping.load(Ordering::SeqCst) {
         match api.post::<_, serde_json::Value>(&lease, &serde_json::json!({})) {
             Ok(Some(raw)) => {
                 failures = 0;
@@ -433,7 +437,7 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
                     outcome = Err(revoked(config));
                     break;
                 }
-                if once {
+                if once || stopping.load(Ordering::SeqCst) {
                     break;
                 }
                 if let Some(stop) = ready_for_next(&api, config, &listed, &mut have) {
@@ -444,7 +448,8 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
             }
             Ok(None) => {
                 failures = 0;
-                if done_idling(&api, config, &listed, idle_since) {
+                if stopping.load(Ordering::SeqCst) || done_idling(&api, config, &listed, idle_since)
+                {
                     break;
                 }
                 if synced.elapsed() >= RESYNC_EVERY {
@@ -479,7 +484,7 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
                     "Couldn't lease; trying again.",
                     &[("detail", &error), ("in_seconds", &wait.as_secs())],
                 );
-                pause(wait, &interrupted);
+                pause(wait, &stopping);
             }
         }
     }

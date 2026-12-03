@@ -268,3 +268,12 @@ The dev cluster is deliberately close to production:
 
 Keycloak runs with a writable root filesystem, because its dev mode
 builds itself on start.
+
+## Idle activation
+
+See [Wake idle web and managed workers](../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.
+
+Run `IKI_DEV_ACTIVATION=1 make dev-ci` in a disposable kind cluster to check
+two independent deployments with KEDA, including cold-start timeout and
+normal sign-in, read-only writes, and a scheduled backend job that finishes
+during worker drain.

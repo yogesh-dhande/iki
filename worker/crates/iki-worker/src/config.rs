@@ -40,6 +40,8 @@ pub struct Config {
     pub image: Option<InImage>,
     /// `IKI_WORKER_IDLE_EXIT`: stop after this long without a job.
     pub idle_exit: Option<Duration>,
+    /// `IKI_WORKER_DRAIN_ON_SIGTERM`: finish the current lease before stopping.
+    pub drain_on_sigterm: bool,
     /// `IKI_WORKER_CLEAN_DIR`: a directory that holds only what jobs leave, such as a
     /// pod's scratch volume. A worker that runs one job after another empties it after
     /// each, so the next starts clean (ADR 0062). If its cache is in there too, it
@@ -314,6 +316,7 @@ impl Config {
                 )?)),
             },
             clean_dir,
+            drain_on_sigterm: flag("IKI_WORKER_DRAIN_ON_SIGTERM"),
         })
     }
 }

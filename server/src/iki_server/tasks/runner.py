@@ -28,7 +28,7 @@ from typing import Any, ClassVar
 
 import psycopg
 import structlog
-from django.db import close_old_connections, connection, transaction
+from django.db import DatabaseError, InterfaceError, close_old_connections, connection, transaction
 from django.tasks import TaskContext, TaskResultStatus
 from django.tasks.signals import task_finished, task_started
 from django.utils import timezone
@@ -39,6 +39,7 @@ from iki_server import health
 from iki_server.core import backup_health, read_only, recovery_mode
 from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
+from iki_server.runs import demand as worker_demand
 from iki_server.runs import imports as runs_imports
 from iki_server.runs import overview as runs_overview
 from iki_server.runs import queue as runs_queue
@@ -109,6 +110,7 @@ def _error(error: BaseException) -> dict[str, str]:
 class Runner:
     queues: list[str]
     concurrency: int = 4
+    backend_pool: tuple[dict[str, Any], list[dict[str, Any]]] | None = None
     worker_id: str = field(default_factory=lambda: f"runner-{uuid.uuid4().hex[:12]}")
     #: Attempts running in this process: task ID → fencing token.
     running: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
@@ -520,6 +522,9 @@ class _HealthHandler(BaseHTTPRequestHandler):
     routes: ClassVar[set[str]] = {health.LIVE_PATH, health.READY_PATH}
 
     def do_GET(self) -> None:
+        if self.path == worker_demand.PATH and self.server.runner.backend_pool is not None:
+            self._backend_demand(*self.server.runner.backend_pool)
+            return
         if self.path not in self.routes:
             self._answer(404, {"status": "not_found"})
             return
@@ -535,6 +540,17 @@ class _HealthHandler(BaseHTTPRequestHandler):
         self._answer(
             200 if healthy else 503, {"status": "ok" if healthy else "fail", "checks": checks}
         )
+
+    def _backend_demand(self, capacity: dict[str, Any], plugins: list[dict[str, Any]]) -> None:
+        try:
+            queued = worker_demand.backend_demand(capacity, plugins)
+        except (DatabaseError, InterfaceError):
+            logger.exception("worker_demand_unavailable", worker_class="backend")
+            self._answer(503, {"status": "unavailable"})
+        else:
+            self._answer(200, {"queued": queued})
+        finally:
+            close_old_connections()
 
     def _answer(self, status: int, body: dict[str, Any]) -> None:
         payload = json.dumps(body).encode()

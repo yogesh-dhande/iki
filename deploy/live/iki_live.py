@@ -1266,6 +1266,21 @@ def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:
 
 def check_recovery_mode(tools: Tools) -> None:
     """Use the production command and database to pause and release a queued task."""
+    # A regular cloud install must not expose the optional autoscaler endpoint.
+    tools.kubectl(
+        "-n",
+        "iki",
+        "exec",
+        "deploy/iki-tasks",
+        "-c",
+        "tasks",
+        "--",
+        "python",
+        "-c",
+        "import requests; a = requests.get("
+        "'http://127.0.0.1:8001/worker-demand/v1/backend', timeout=5); "
+        "assert a.status_code == 404, a.text",
+    )
     operator = "live-harness"
     queue = f"live-recovery-{secrets.token_hex(8)}"
     prefix = ("-n", "iki", "exec", "deploy/iki-web", "-c", "web", "--", "iki-server")
