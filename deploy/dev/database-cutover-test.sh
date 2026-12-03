@@ -135,8 +135,35 @@ digest=$(kc get pod "$ops" -o jsonpath='{.status.containerStatuses[0].imageID}')
 image="iki-server@sha256:${digest##*sha256:}"
 [[ $image =~ @sha256:[a-f0-9]{64}$ ]]
 
+wait_for_session() {
+  local side=$1 database=$2 application=$3
+  for _ in $(seq 1 30); do
+    if [[ $(query "$side" postgres -c "SELECT count(*) FROM pg_stat_activity
+      WHERE datname='$database' AND application_name='$application'") == 1 ]]; then
+      return
+    fi
+    sleep 1
+  done
+  echo "Fixture session $application did not connect to $database" >&2
+  return 1
+}
+after_drain() {
+  local rc
+  for _ in $(seq 1 15); do
+    rc=0
+    "$@" >"$work/drain-result.json" || rc=$?
+    if (( rc == 0 )) || ! jq -e '.reasons[0].code == "sessions_active"' \
+      "$work/drain-result.json" >/dev/null; then
+      cat "$work/drain-result.json"
+      return "$rc"
+    fi
+    sleep 2
+  done
+  cat "$work/drain-result.json"
+  return "$rc"
+}
 verify() {
-  run "$to" "$to_db" database_cutover verify --seal "/tmp/cutover-$from-seal.json" \
+  after_drain run "$to" "$to_db" database_cutover verify --seal "/tmp/cutover-$from-seal.json" \
     --copy-reference "kind://$from/$from_db" --replayed-through "$1"
 }
 preview_destination() {
@@ -224,13 +251,7 @@ recovery.finish(None, '$image')
   pg_command "$from" env PGAPPNAME=iki-cutover-late-writer psql -XqtA -U postgres -d "$from_db" \
     -c 'BEGIN; SELECT pg_sleep(120)' >"$work/late.log" 2>&1 &
   late=$!
-  for _ in $(seq 1 30); do
-    if [[ $(query "$from" postgres -c "SELECT count(*) FROM pg_stat_activity
-      WHERE datname='$from_db' AND application_name='iki-cutover-late-writer'") == 1 ]]; then
-      break
-    fi
-    sleep 1
-  done
+  wait_for_session "$from" "$from_db" iki-cutover-late-writer
   fence "$from" "$from_db"
   assert_failed sessions_active "$work/late.json" run "$from" "$from_db" database_cutover seal \
     --operator deploy/dev --recovery-evidence "/tmp/cutover-$from-point.json" \
@@ -296,12 +317,18 @@ WHERE p.prosecdef AND n.nspname IN ('public', 'iki_views')
 \gexec
 SQL
   fence "$to" "$to_db"
+  # Leave a short-lived read session open over the start of verification.
+  pg_command "$to" env PGAPPNAME=iki-cutover-draining-reader psql -XqtA -U postgres -d "$to_db" \
+    -c 'SELECT pg_sleep(10)' >"$work/reader.log" 2>&1 &
+  local draining_reader=$!
+  wait_for_session "$to" "$to_db" iki-cutover-draining-reader
   verify "$position" >"$work/approval.json" ||
     { cat "$work/approval.json" >&2; return 1; }
+  wait "$draining_reader"
   jq -e '.verdict == "passed" and .approval != null' "$work/approval.json" >/dev/null
   preview_destination
 
-  run "$from" "$from_db" database_cutover rollback --seal "/tmp/cutover-$from-seal.json" \
+  after_drain run "$from" "$from_db" database_cutover rollback --seal "/tmp/cutover-$from-seal.json" \
     --destination-stayed-fenced >"$work/rollback.json" ||
     { cat "$work/rollback.json" >&2; return 1; }
   jq -e '.verdict == "passed" and .operation == "rollback"' "$work/rollback.json" >/dev/null
