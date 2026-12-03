@@ -194,8 +194,9 @@ class Command(BaseCommand):
                 )
         except bootstrap.BootstrapRefusedError as error:
             raise CommandError(str(error)) from None
+        admin = "Administrator" if convert else "First administrator"
         action = "switch to SSO" if convert else "complete setup"
         self.stdout.write(
-            f"Administrator invited until {invitation.expires_at.isoformat()}. "
+            f"{admin} invited until {invitation.expires_at.isoformat()}. "
             f"They can open Iki's sign-in page to {action}."
         )

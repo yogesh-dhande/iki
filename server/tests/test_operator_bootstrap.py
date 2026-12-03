@@ -63,6 +63,7 @@ def test_oidc_invites_only_the_declared_subject_and_completes_setup(
 ) -> None:
     with structlog.testing.capture_logs() as logs, django_capture_on_commit_callbacks(execute=True):
         output = stage(oidc_config)
+        assert output.startswith("First administrator invited until ")
         invitation = BootstrapInvitation.objects.get()
         assert invitation.subject_hash != ADMIN["sub"]
         assert invitation.expires_at <= timezone.now() + timedelta(minutes=30)
