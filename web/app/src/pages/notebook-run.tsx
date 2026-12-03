@@ -66,7 +66,11 @@ export function outcomesOf(run: ProtocolRun, names: Names): Map<string, Outcome>
  * reading the draft again, as each outcome makes a revision of the entry. */
 function useRecord(entryId: string, draft: DraftSnapshot, controller: DraftController) {
   const client = useQueryClient();
-  const send = async (make: (revision: number) => Promise<ProtocolRun>) => {
+  // A step shows its outcome as soon as Iki answers, while the entry is still read again:
+  // the next outcome, from any step, waits its turn for that.
+  const send = (make: (revision: number) => Promise<ProtocolRun>) =>
+    controller.inTurn(() => attempt(make));
+  const attempt = async (make: (revision: number) => Promise<ProtocolRun>) => {
     for (let tries = 0; ; tries++) {
       try {
         const run = await make(controller.getSnapshot().revision);

@@ -76,7 +76,7 @@ import { browserZone } from "./time-zone";
 import { nameableQuery } from "./people";
 import { registriesQuery } from "./registries";
 import { SearchPicker, type Matches } from "./search-picker";
-import { progressLabel, upload, uploadError, type Progress } from "./uploads";
+import { discardDraftUpload, progressLabel, upload, uploadError, type Progress } from "./uploads";
 import { Button } from "./ui";
 
 export interface InputProps {
@@ -1235,6 +1235,8 @@ function FileInput({
     }
     const controller = new AbortController();
     transfer.current = controller;
+    // The file this one takes the place of, if this form uploaded it, leaves Files in time.
+    if (picked?.id) void discardDraftUpload(picked.id);
     onChange({ id: "", hrid: "", title: file.name, uploading: true });
     try {
       const made = await upload(
@@ -1244,6 +1246,7 @@ function FileInput({
         controller.signal,
         allowed,
         acquiredAt,
+        { draft: true },
       );
       onChange({ id: made.id, hrid: "", title: made.name, size: made.size });
       refreshFor(client, "files uploaded");
@@ -1355,6 +1358,7 @@ function FileInput({
                 label={`Remove ${chosen.title}`}
                 onClick={() => {
                   setProblem(null);
+                  void discardDraftUpload(chosen.id);
                   onChange(emptyDraft(field));
                 }}
               >
@@ -1400,6 +1404,7 @@ function FileInput({
         onChoose={([file]) => {
           if (!file) return;
           setProblem(null);
+          if (chosen && chosen.id !== file.id) void discardDraftUpload(chosen.id);
           onChange({ id: file.id, hrid: "", title: file.name, size: file.size });
         }}
         onUpload={([file], acquiredAt) => {
@@ -1522,6 +1527,8 @@ function ListInput(props: InputProps) {
               }
               onClick={() => {
                 setTooMany(null);
+                const removed = files ? (d as Picked | null)?.id : undefined;
+                if (removed) void discardDraftUpload(removed);
                 change(latest.current.filter((_, i) => i !== index));
                 focusItem(Math.max(0, index - 1));
               }}

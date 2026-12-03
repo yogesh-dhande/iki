@@ -25,6 +25,7 @@ import {
   columnHeading,
   emptyRow,
   hasUnits,
+  inputUnits,
   MAX_COLUMNS,
   MAX_ROWS,
   newRowId,
@@ -34,6 +35,7 @@ import {
   problemsOf,
   submissionText,
   submittedRows,
+  unitSymbol,
   withColumns,
   type Capture,
   type FieldTarget,
@@ -94,15 +96,25 @@ function renderType(choice: TypeChoice) {
 /** The fields chosen as columns, in order, each quantity with the unit its cells are read
  * in; and the fields not chosen, to add. A field that can't be set from a cell says why. */
 export function ColumnPicker({
+  type,
+  types: given,
   fields,
   value,
   onChange,
 }: {
+  /** The record type the table makes, whose fields say how each unit is written. */
+  type: string;
+  /** The installed types: the entry's, where none are given. */
+  types?: readonly EntityType[];
   fields: readonly FieldTarget[];
   value: readonly ResultColumn[];
   onChange: (columns: ResultColumn[]) => void;
 }) {
   const id = useId();
+  const context = useEntryContext();
+  const types = given ?? context?.types ?? [];
+  // Each unit chosen by its code, and shown as people write it: µg/mL, not ug/mL.
+  const symbol = (field: string, code: string) => unitSymbol(inputUnits(types, type, field), code);
   const byName = new Map(fields.map((f) => [f.name, f]));
   const chosen = new Set(value.map((c) => c.field));
   const rest = fields.filter((f) => !chosen.has(f.name));
@@ -153,12 +165,14 @@ export function ColumnPicker({
                         onChange(value.map((c, i) => (i === index ? { ...c, unit } : c)));
                       }}
                     >
-                      <option value="">{field?.unit ?? "The type’s unit"}</option>
+                      <option value="">
+                        {field?.unit ? symbol(column.field, field.unit) : "The type’s unit"}
+                      </option>
                       {(field?.units ?? [])
                         .filter((u) => u !== field?.unit)
                         .map((u) => (
                           <option key={u} value={u}>
-                            {u}
+                            {symbol(column.field, u)}
                           </option>
                         ))}
                     </select>
@@ -302,7 +316,13 @@ export function NewTableDialog({
       />
       {type && read.isPending ? <Loading label="Reading its fields…" /> : null}
       {type && read.data ? (
-        <ColumnPicker fields={fields} value={shown} onChange={setColumns} />
+        <ColumnPicker
+          type={type.id}
+          types={types}
+          fields={fields}
+          value={shown}
+          onChange={setColumns}
+        />
       ) : null}
     </ConfirmDialog>
   );
@@ -337,7 +357,12 @@ function EditColumnsDialog({
     >
       <p>What’s typed in a column you keep stays with it.</p>
       {read.data ? (
-        <ColumnPicker fields={read.data.fields} value={columns} onChange={setColumns} />
+        <ColumnPicker
+          type={table.type}
+          fields={read.data.fields}
+          value={columns}
+          onChange={setColumns}
+        />
       ) : (
         <Loading label="Reading its fields…" />
       )}
@@ -428,7 +453,9 @@ export function ResultTableView({
           <tr>
             {table.columns.map((column) => (
               <th key={column.field} scope="col">
-                {column.unit ? `${label(column.field)} (${column.unit})` : label(column.field)}
+                {column.unit
+                  ? `${label(column.field)} (${unitSymbol(inputUnits(types, table.type, column.field), column.unit)})`
+                  : label(column.field)}
               </th>
             ))}
             {capture ? <th scope="col">Record</th> : null}
@@ -752,7 +779,11 @@ export function ResultTableInput({
               </th>
               {table.columns.map((column) => (
                 <th key={column.field} scope="col">
-                  {columnHeading(column, fields.get(column.field))}
+                  {columnHeading(
+                    column,
+                    fields.get(column.field),
+                    inputUnits(types, table.type, column.field),
+                  )}
                   {fields.get(column.field)?.required ? <span aria-hidden="true"> *</span> : null}
                 </th>
               ))}
