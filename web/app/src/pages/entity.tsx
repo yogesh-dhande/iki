@@ -1183,7 +1183,9 @@ export function EntityOverview() {
           {!entity.archived ? <EntityHolds entity={entity} /> : null}
           {type?.result ? <ResultNote entity={entity} type={type} /> : null}
           {type && sides ? <EntityRequest entity={entity} type={type} /> : null}
-          {!entity.archived ? <EntityState entity={entity} type={type} /> : null}
+          {!entity.archived ? (
+            <EntityState entity={entity} type={type} drawn={page.review_flow} />
+          ) : null}
           <EntityLocation entity={entity} type={type} />
           <EntityAmount entity={entity} type={type} types={types} />
           {!entity.archived && type ? <EntityWork entity={entity} type={type} /> : null}

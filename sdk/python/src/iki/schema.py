@@ -7060,6 +7060,8 @@ class RecordPageOut(TypedDict):
     #: Readable links within one step, including those beyond the rail preview.
     linked_count: int | None
     record: EntityOut
+    #: A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one.
+    review_flow: TypeFlowOut | None
     signatures: SignaturesOut
     type: EntityTypeOut | None
     watch: WatchOut | None

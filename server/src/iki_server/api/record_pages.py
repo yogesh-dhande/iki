@@ -10,6 +10,7 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api import (
     apps,
+    common,
     entities,
     folders,
     graph,
@@ -29,6 +30,7 @@ from iki_server.entities import folders as filing
 from iki_server.entities.models import Entity
 from iki_server.notifications import watches
 from iki_server.org import permissions
+from iki_server.org.permissions import Action
 from iki_spec.components import EVERY_RECORD
 
 router = Router(tags=["record pages"])
@@ -83,6 +85,11 @@ class RecordPageOut(Schema):
     )
     signatures: signatures.SignaturesOut
     filing: RecordFilingOut
+    review_flow: entities.TypeFlowOut | None = Field(
+        description="A reviewed record's type flow, drawn for the review flow it's pinned to in "
+        "its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. "
+        "Null for a record that isn't pinned to one."
+    )
 
 
 def _record(me: User, ref: str, params: RecordPageParams) -> Entity:
@@ -97,6 +104,22 @@ def _record(me: User, ref: str, params: RecordPageParams) -> Entity:
         if project_id is None:
             raise Problem(404, "There’s no such project, or you can’t see it.")
     return entities._find(me, ref, project_id)
+
+
+def _review_flow(me: User, entity: Entity, record: dict[str, Any]) -> dict[str, Any] | None:
+    """Its states and header badges name a reviewed record's states as its pinned flow does
+    ("QA released"): read with the page, so they're right as it's drawn, not a moment later."""
+    procedure = record["values"].get("review_procedure")
+    flow = record["values"].get("review_flow")
+    found = entities._types().get(entity.type)
+    if found is None or not isinstance(procedure, str) or not isinstance(flow, str):
+        return None
+    owner = record["owner_project"]
+    try:
+        readable = common.project(me, owner.pk, Action.PROJECT_READ) if owner else None
+        return entities.type_flow(entity.type, found.label or found.name, readable, procedure, flow)
+    except Problem:
+        return None
 
 
 def _component_tabs(me: User, entity: Entity) -> list[dict[str, str]]:
@@ -195,6 +218,7 @@ def record_page(
         "audit_count": entity.revision + (entry["revision"] if entry else 0),
         "lineage_preview": preview,
         "signatures": signatures.record_signatures(me, entity),
+        "review_flow": _review_flow(me, entity, record),
         "filing": {
             "placements": folders.placement_paths(
                 list(filing.placements(me, entity).order_by("pk"))

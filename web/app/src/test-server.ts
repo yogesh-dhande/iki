@@ -146,6 +146,20 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
         ? get<{ items: Schemas["ProjectOut"][] }>("/api/v1/projects", defaultLimit)
         : undefined,
     ]);
+  // A reviewed record's flow, as `GET …/flow` draws it for its pin.
+  const procedure = record.values["review_procedure"];
+  const flow = record.values["review_flow"];
+  const reviewFlow =
+    typeof procedure === "string" && typeof flow === "string"
+      ? await get<Schemas["TypeFlowOut"]>(
+          `/api/v1/entity-types/${record.type}/flow`,
+          new URLSearchParams({
+            ...(record.owner_project ? { project: record.owner_project.id } : {}),
+            procedure,
+            flow,
+          }),
+        )
+      : undefined;
   const tabs = await Promise.all(
     entityTabs(record.type, types?.items ?? [], components?.items ?? []).map(async (tab) => {
       if (tab.slot.type === "iki/core.Entity") {
@@ -184,6 +198,7 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
       signatures && !(signatures instanceof Response)
         ? signatures
         : { signatures: [], missing: [] },
+    review_flow: reviewFlow && !(reviewFlow instanceof Response) ? reviewFlow : null,
     filing: {
       placements: placements?.items ?? [],
       projects: (record.projects ?? []).filter((ref) =>

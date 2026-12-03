@@ -21929,6 +21929,8 @@ export interface components {
              */
             linked_count: number | null;
             record: components["schemas"]["EntityOut"];
+            /** @description A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one. */
+            review_flow: components["schemas"]["TypeFlowOut"] | null;
             signatures: components["schemas"]["SignaturesOut"];
             type: components["schemas"]["EntityTypeOut"] | null;
             watch: components["schemas"]["WatchOut"] | null;
