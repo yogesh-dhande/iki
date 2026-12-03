@@ -145,6 +145,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     assert [t["name"] for t in listed] == [
         "whoami",
         "get_backup_health",
+        "get_usage",
         "list_work_items",
         "get_review_assignments",
         "list_eligible_reviewers",

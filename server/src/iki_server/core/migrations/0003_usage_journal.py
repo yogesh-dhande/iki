@@ -19,6 +19,7 @@ def open_journal(apps: StateApps, schema: BaseDatabaseSchemaEditor) -> None:
 class Migration(migrations.Migration):
     dependencies = [
         ("iki_core", "0002_backup_health"),
+        ("iki_entities", "0002_history_append_only"),
     ]
 
     operations = [
