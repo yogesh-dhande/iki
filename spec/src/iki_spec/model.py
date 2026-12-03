@@ -1346,7 +1346,7 @@ class StateMove:
 #: state, sent to a service as a request, or one of its results released back.
 RECORD_EVENTS = ("created", "registered", "changed")
 #: The events a trigger selects (ADR 0311): a record's, a request's arrival, or its schedule.
-TRIGGER_EVENTS = (*RECORD_EVENTS, "received", "schedule")
+TRIGGER_EVENTS = (*RECORD_EVENTS, "received", "schedule", "file_added")
 #: The events a type's notification selects (ADR 0312).
 NOTIFICATION_EVENTS = ("created", "changed", "received", "released")
 #: The events whose trigger's runs are launched as a service account the Admin who turns
@@ -2636,9 +2636,17 @@ class Trigger:
     #: A lab's own metadata about it, by name (ADR 0293): kept and shown, never acted on.
     annotations: dict[str, str] = field(default_factory=dict)
 
+    #: The recognised format and the action parameter that takes a new file.
+    format: str = ""
+    file_param: str = ""
+
     @property
     def qualified_name(self) -> str:
         return f"{self.plugin}.{self.name}"
+
+    @property
+    def file_added(self) -> bool:
+        return self.when.on == ("file_added",)
 
     @property
     def scheduled(self) -> bool:

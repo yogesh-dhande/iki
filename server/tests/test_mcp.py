@@ -193,6 +193,12 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "save_notebook_draft",
         "get_notebook_references",
         "list_notebook_mentions",
+        "preview_notebook_working_tables",
+        "attach_notebook_file",
+        "list_file_actions",
+        "list_notebook_file_records",
+        "list_notebook_file_sources",
+        "list_notebook_template_starters",
         "get_notebook_result_columns",
         "check_notebook_result_table",
         "get_notebook_result_table",
@@ -293,6 +299,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "change_folder_placements",
         "delete_folder",
         "save_notebook_draft",
+        "attach_notebook_file",
         "submit_notebook_result_table",
         "checkpoint_notebook",
         "start_notebook_from",
@@ -556,6 +563,59 @@ async def test_tools_see_only_what_the_grant_allows(world: World) -> None:
     assert "(404" in error(await tool(token, "get_entity", ref=secret["hrid"]))
     projects = data(await tool(token, "list_projects", member=True))
     assert other.name not in {p["name"] for p in projects["items"]}
+
+
+async def test_notebook_working_and_file_tools_share_the_draft_contract(world: World) -> None:
+    from uuid import uuid4
+
+    from test_notebook_entries import AUTHOR, choose, fixture_file, make
+    from test_signatures import ready
+    from test_states import roles
+
+    def prepare() -> tuple[str, str]:
+        roles(world, editor=(AUTHOR,))
+        ready(world)
+        choose(world, "author_signed")
+        entry = make(world, title="Readings with a working table")
+        file = fixture_file(world, "text/plain", "a")
+        return entry["id"], str(file.pk)
+
+    ref, file = await sync_to_async(prepare)()
+    token = await token_for(world, "editor", scope="read write")
+    draft = data(await tool(token, "get_notebook_draft", ref=ref))
+    attached = data(
+        await tool(
+            token,
+            "attach_notebook_file",
+            ref=ref,
+            revision=draft["revision"],
+            attachment={"edit": draft["edit"], "file": file, "caption": "Instrument trace"},
+        )
+    )
+    assert attached["body"][0]["file"] == file
+    working = [
+        {
+            "kind": "working_table",
+            "working_table": {
+                "columns": [{"name": "n", "label": "Number", "formula": "sum(2, 3)"}],
+                "rows": [{"id": str(uuid4()), "cells": {}}],
+            },
+        }
+    ]
+    checked = data(
+        await tool(token, "preview_notebook_working_tables", ref=ref, document={"blocks": working})
+    )
+    assert checked["blocks"][0]["working_table"]["rows"][0]["cells"] == {"n": 5}
+    sources = data(
+        await tool(
+            token,
+            "list_notebook_file_records",
+            ref=ref,
+            draft=True,
+            block_id=attached["body"][0]["block_id"],
+        )
+    )
+    assert sources["items"] == []
 
 
 async def test_notebook_protocol_tools_use_the_published_method_and_pinned_step(

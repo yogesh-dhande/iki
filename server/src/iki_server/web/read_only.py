@@ -17,7 +17,8 @@ from iki_server.core import read_only
 _READ_POST = re.compile(
     r"/api/v1/(?:entities/search|components/.+/entities|helm/read|apps/check|"
     r"entity-exports|projects/[^/]+/(?:bundles|inspection-exports|sheet-edits/check)|"
-    r"notebook-entries/[^/]+/result-tables/check|storage/scan/resolve|storage/labels|"
+    r"notebook-entries/[^/]+/(?:result-tables/check|working-tables/preview)|"
+    r"storage/scan/resolve|storage/labels|"
     r"starters/.+/preview|plugins/.+/preflight|teams/[^/]+/members/[^/]+/preview|"
     r"receipts/[^/]+/put-away/(?:preview|placeable))"
     r"|/worker/v1/(?:watch|jobs/[^/]+/(?:watch|files/[^/]+|checkpoints/[^/]+/download))"
