@@ -331,8 +331,8 @@ function RevisionValues({
   owner,
   entryId,
 }: {
-  detail: RevisionDetail;
   entryId: string | undefined;
+  detail: RevisionDetail;
   type: EntityType | undefined;
   owner: { slug: string } | null | undefined;
 }) {
@@ -390,7 +390,12 @@ function RevisionValues({
             document={{ revision: detail.number }}
             body={(values["body"] ?? []) as ServerBlock[]}
           >
-            <NotebookDocument body={(values["body"] ?? []) as ServerBlock[]} />
+            <NotebookDocument
+              body={(values["body"] ?? []) as ServerBlock[]}
+              fileContext={
+                entryId ? { entry: entryId, draft: false, revision: detail.number } : undefined
+              }
+            />
           </WithReferences>
         </div>
       ) : null}

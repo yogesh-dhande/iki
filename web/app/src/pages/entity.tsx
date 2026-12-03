@@ -860,6 +860,18 @@ function Details({
     ...(overview?.projects.items ?? []),
     ...(projectCursor ? (more.projects.data ?? []) : []),
   ];
+  const notebookSources = useQuery({
+    queryKey: ["notebook-file-sources", ref],
+    enabled:
+      origins.some((origin) => Boolean(origin.file)) || making.some((item) => Boolean(item.run)),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/entities/{ref}/notebook-file-sources", {
+          signal,
+          params: { path: { ref } },
+        }),
+      ),
+  });
   const carried = signatures.signatures.filter((s) => s.status === "carried");
   const entry = entity.entry;
   const also = projects.filter((p) => !p.owner);
@@ -980,6 +992,39 @@ function Details({
                 {origins.map((o, index) => (
                   <li key={index}>
                     <ImportedFrom origin={o} />
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        ) : null}
+        {notebookSources.data?.items.length ? (
+          <>
+            <dt className="rail-wide">Notebook sources</dt>
+            <dd className="rail-wide">
+              <ul className="value-list">
+                {notebookSources.data.items.map((source) => (
+                  <li key={`${source.entry_id}:${source.block_id}:${source.file_id}`}>
+                    {source.revision === null ? (
+                      <Link
+                        to="/entities/$ref/"
+                        params={{ ref: source.entry_hrid }}
+                        hash={`block-${source.block_id}`}
+                      >
+                        {source.entry_hrid} · file block
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/entities/$ref/revisions/$number/"
+                        params={{
+                          ref: source.entry_hrid,
+                          number: String(source.revision),
+                        }}
+                        hash={`block-${source.block_id}`}
+                      >
+                        {source.entry_hrid} · revision {source.revision}
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>

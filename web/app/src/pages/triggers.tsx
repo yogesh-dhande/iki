@@ -106,6 +106,7 @@ function firedBy(
   type: EntityType | undefined,
   types?: EntityType[],
 ): string {
+  if (trigger.on.includes("file_added")) return `Each new ${trigger.format || "matching"} file`;
   if (trigger.on.includes("schedule")) return `Each time its schedule comes round`;
   if (trigger.on.includes("received")) return `Each ${typeLabel} another project sends`;
   const phrases = trigger.on.map((event) => {
@@ -141,6 +142,7 @@ const EVENT_WORDS: Record<Firing["event"], string> = {
   changed: "changed",
   received: "arrived",
   schedule: "was scheduled",
+  file_added: "was added",
 };
 
 const EDGE_WORDS: Record<string, string> = {
@@ -184,11 +186,11 @@ export function ProjectTriggers() {
       <h2 className="section-title">Triggers</h2>
       <p className="muted">
         A trigger runs one of a plugin’s actions by itself when entities in {project.name} are
-        created or change, when another project sends it a request, or on a schedule. It’s off until
-        one of the project’s Admins turns it on, and its runs are launched as that Admin, or for a
-        schedule or a request as the service account they choose; those on the container and VM
-        tiers wait for the Admin’s approval. What a triggered run changes never fires a trigger, so
-        triggers can’t set each other off.
+        created or change, when a file is added, when another project sends it a request, or on a
+        schedule. It’s off until one of the project’s Admins turns it on, and its runs are launched
+        as that Admin, or for a schedule or a request as the service account they choose; those on
+        the container and VM tiers wait for the Admin’s approval. What a triggered run changes never
+        fires a trigger, so triggers can’t set each other off.
       </p>
       {triggers.isPending ? <Loading label="Loading triggers…" /> : null}
       {triggers.error ? <ProblemAlert problem={problemOf(triggers.error)} /> : null}
@@ -737,6 +739,12 @@ function Firings({ project, triggers }: { project: Project; triggers: ProjectTri
                         EVENT_WORDS[f.event]
                       )}
                     </>
+                  ) : f.file_id ? (
+                    <Link to="/files/$id/" params={{ id: f.file_id }}>
+                      File added
+                    </Link>
+                  ) : f.event === "file_added" ? (
+                    "A file was added"
                   ) : f.event === "schedule" ? (
                     <>
                       Scheduled for <RelativeTime value={f.scheduled_for ?? f.created_at} />

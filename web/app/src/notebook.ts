@@ -106,10 +106,15 @@ export type Block = Keyed &
     | { kind: "table"; table: Schemas["NotebookResultTable"] }
     | Omit<Schemas["MentionBlock"], "block_id">
     | Omit<Schemas["RecordBlock"], "block_id">
+    | Omit<Schemas["WorkingTableBlock"], "block_id">
+    | Omit<Schemas["WorkingValuesBlock"], "block_id">
   );
 export type BlockKind = Block["kind"];
 /** The kinds this editor inserts into a document. */
-export type WrittenKind = Exclude<BlockKind, "step" | "prompt" | "table" | "mention" | "record">;
+export type WrittenKind = Exclude<
+  BlockKind,
+  "step" | "prompt" | "table" | "mention" | "record" | "working_table" | "working_values"
+>;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -297,6 +302,10 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
         };
       case "table":
         return { key, ...id, kind: "table", table: b.table };
+      case "working_table":
+        return { key, ...id, kind: b.kind, working_table: b.working_table };
+      case "working_values":
+        return { key, ...id, kind: b.kind, working_values: b.working_values };
       case "mention":
         return { key, ...id, kind: "mention", record_id: b.record_id };
       case "record":
@@ -350,6 +359,8 @@ export function blockProblem(block: Block): string | null {
       return null;
     case "step":
     case "table":
+    case "working_table":
+    case "working_values":
     case "mention":
     case "record":
       return null;
@@ -403,6 +414,10 @@ export function serialize(block: Block): ServerBlock {
       };
     case "table":
       return { ...id, kind: "table", table: block.table };
+    case "working_table":
+      return { ...id, kind: block.kind, working_table: block.working_table };
+    case "working_values":
+      return { ...id, kind: block.kind, working_values: block.working_values };
     case "mention":
       return { ...id, kind: "mention", record_id: block.record_id };
     case "record":
@@ -490,6 +505,8 @@ const KIND_LABEL: Record<BlockKind, string> = {
   table: "Result table",
   mention: "Record mention",
   record: "Record",
+  working_table: "Working table",
+  working_values: "Named working values",
 };
 
 function clip(text: string, length = 48): string {

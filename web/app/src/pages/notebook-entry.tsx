@@ -246,6 +246,7 @@ function WritableEntry({
         draft={draft}
         controller={controller}
         projectId={entity.owner_project?.id ?? ""}
+        fileContext={{ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }}
         title={entity.title}
         actions={actions}
         types={types}
@@ -326,6 +327,12 @@ function ReadOnlyEntry({
         >
           <NotebookDocument
             body={body ?? []}
+            fileContext={{
+              entry: entity.id,
+              draft: readsDraft && !entity.locked,
+              revision: entity.revision,
+              project: entity.owner_project ?? undefined,
+            }}
             {...(pinned ? { outcomes: pinned.outcomes } : {})}
             empty={
               type?.name === "iki/core.NotebookEntry"

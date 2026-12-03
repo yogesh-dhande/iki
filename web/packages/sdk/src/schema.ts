@@ -1624,6 +1624,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/notebook-file-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the notebook file blocks that supplied an imported record */
+        get: operations["iki_server_api_notebooks_list_notebook_file_sources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/notebook-source": {
         parameters: {
             query?: never;
@@ -2523,6 +2540,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{file_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List available actions that accept a file
+         * @description Return matching file parameters for actions the caller can launch in this project.
+         */
+        get: operations["iki_server_api_notebooks_list_file_actions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{file_id}/content": {
         parameters: {
             query?: never;
@@ -3317,6 +3354,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notebook-entries/{ref}/file-blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attach or replace a project file
+         * @description Attach an existing file ID. To upload new bytes, use the project's normal upload,
+         *     wait for its file ID, then attach it here. Attaching never starts format triggers.
+         */
+        post: operations["iki_server_api_notebooks_attach_notebook_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the records imported from a notebook block's file
+         * @description Read live import results for an open draft or the pins from a numbered revision.
+         */
+        get: operations["iki_server_api_notebooks_list_notebook_file_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notebook-entries/{ref}/protocol-run": {
         parameters: {
             query?: never;
@@ -3530,6 +3608,27 @@ export interface paths {
          *     source entry revision and which protocol version this copy selected.
          */
         post: operations["iki_server_api_notebooks_start_notebook_from"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-entries/{ref}/working-tables/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Calculate working table values without saving
+         * @description Send working tables and named values together. Copy the calculated cells into
+         *     the draft. A signing checkpoint verifies them again against its own revision pins.
+         */
+        post: operations["iki_server_api_notebooks_preview_notebook_working_tables"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4613,6 +4712,23 @@ export interface paths {
          *     project keeps: a template has no entry to ask. A field with why_not cannot be selected.
          */
         get: operations["iki_server_api_notebooks_get_project_result_columns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/notebook/template-starters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List starters for a project's notebook template library */
+        get: operations["iki_server_api_notebook_templates_list_notebook_template_starters"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11767,9 +11883,14 @@ export interface components {
             /**
              * File
              * Format: uuid
-             * @description An uploaded file ID.
+             * @description An existing project file, including an in-place registration.
              */
             file: string;
+            /**
+             * File Records
+             * @description Import results pinned by Iki.
+             */
+            file_records?: components["schemas"]["NotebookRecordPin"][] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -12254,7 +12375,12 @@ export interface components {
              * Event
              * @enum {string}
              */
-            event: "created" | "registered" | "changed" | "received" | "schedule";
+            event: "created" | "registered" | "changed" | "received" | "schedule" | "file_added";
+            /**
+             * File Id
+             * @description The visible file that fired the trigger.
+             */
+            file_id?: string | null;
             /** Fired At */
             fired_at: string | null;
             /**
@@ -15621,7 +15747,7 @@ export interface components {
              * Body
              * @description The entire document, in order. Preserve the block IDs you received.
              */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /**
              * Edit
              * @description The draft version you read.
@@ -15843,7 +15969,7 @@ export interface components {
              * Body
              * @description Reusable blocks. Starting a run supplies the effective method separately.
              */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /**
              * Included
              * @description Categories of content carried into this new entry.
@@ -15896,7 +16022,7 @@ export interface components {
         /** NotebookDraftOut */
         NotebookDraftOut: {
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /** @description Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120). */
             correction: components["schemas"]["NotebookCorrectionOut"] | null;
             /**
@@ -16053,6 +16179,89 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** NotebookFileAction */
+        NotebookFileAction: {
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Params */
+            params: string[];
+        };
+        /** NotebookFileAttach */
+        NotebookFileAttach: {
+            /**
+             * Block Id
+             * @description Replace the file in this block and keep its caption.
+             */
+            block_id?: string | null;
+            /**
+             * Caption
+             * @description Required when adding a block.
+             */
+            caption?: string | null;
+            /**
+             * Edit
+             * @description The saved draft edit. Use zero for a new entry.
+             */
+            edit: number;
+            /**
+             * File
+             * Format: uuid
+             */
+            file: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** NotebookFileSource */
+        NotebookFileSource: {
+            /**
+             * Block Id
+             * Format: uuid
+             */
+            block_id: string;
+            /** Edit */
+            edit: number;
+            /** Entry Hrid */
+            entry_hrid: string;
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /** Revision */
+            revision: number | null;
+        };
+        /** NotebookImportedRecord */
+        NotebookImportedRecord: {
+            /**
+             * Entry Revision
+             * @description Set by Iki.
+             */
+            entry_revision?: number | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /**
+             * Record Revision
+             * @description Set by Iki.
+             */
+            record_revision: number;
+            /** Type */
+            type: string;
+        };
         /** NotebookLiftOut */
         NotebookLiftOut: {
             /**
@@ -16156,6 +16365,24 @@ export interface components {
              * @constant
              */
             selection: "current_effective";
+        };
+        /** NotebookRecordPin */
+        NotebookRecordPin: {
+            /**
+             * Entry Revision
+             * @description Set by Iki.
+             */
+            entry_revision?: number | null;
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /**
+             * Record Revision
+             * @description Set by Iki.
+             */
+            record_revision: number;
         };
         /** NotebookReferenceFile */
         NotebookReferenceFile: {
@@ -16301,7 +16528,7 @@ export interface components {
             /** Base Revision */
             base_revision: number;
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /** Changes */
             changes: components["schemas"]["NotebookBlockChangeOut"][];
             /**
@@ -16529,7 +16756,7 @@ export interface components {
              * Body
              * @description Replace the ordered body. Preserve kept block IDs.
              */
-            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[] | null;
+            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[] | null;
             /** Entry Kind */
             entry_kind?: ("note" | "experiment") | null;
             /**
@@ -16545,7 +16772,7 @@ export interface components {
         /** NotebookTemplateEdition */
         NotebookTemplateEdition: {
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /**
              * Entry Kind
              * @enum {string}
@@ -16570,7 +16797,7 @@ export interface components {
              * Body
              * @description Ordered reusable blocks with blank answers and result rows. Omit to use the stock document for the selected kind.
              */
-            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[] | null;
+            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[] | null;
             /**
              * Entry Kind
              * @default note
@@ -16588,6 +16815,11 @@ export interface components {
              */
             protocol?: string | null;
             sharing?: components["schemas"]["NotebookSharing"] | null;
+            /**
+             * Starter
+             * @description Populate a new template draft with a stock working table document. Publish the edition through the project's template approval flow before starting entries.
+             */
+            starter?: ("dilution_series" | "pcr_master_mix" | "sample_normalisation") | null;
             /** Title */
             title: string;
         };
@@ -16606,7 +16838,7 @@ export interface components {
              */
             availability: "active" | "retired";
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /** Can Manage */
             can_manage: boolean;
             /**
@@ -16661,7 +16893,7 @@ export interface components {
              * Body
              * @description Replace the ordered body. Preserve kept block IDs.
              */
-            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[] | null;
+            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[] | null;
             /** Entry Kind */
             entry_kind?: ("note" | "experiment") | null;
             /**
@@ -16698,6 +16930,16 @@ export interface components {
             kind: "created" | "edited" | "archived" | "restored" | "migrated" | "state_changed";
             /** Number */
             number: number;
+        };
+        /** NotebookTemplateStarter */
+        NotebookTemplateStarter: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "dilution_series" | "pcr_master_mix" | "sample_normalisation";
+            /** Title */
+            title: string;
         };
         /** NotebookTemplateSummary */
         NotebookTemplateSummary: {
@@ -16753,6 +16995,11 @@ export interface components {
             revision: number;
             /** Title */
             title: string;
+        };
+        /** NotebookWorkingPreview */
+        NotebookWorkingPreview: {
+            /** Blocks */
+            blocks: (components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
         };
         /** NotificationActor */
         NotificationActor: {
@@ -17928,6 +18175,36 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[NotebookFileAction] */
+        Page_NotebookFileAction_: {
+            /** Items */
+            items: components["schemas"]["NotebookFileAction"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[NotebookFileSource] */
+        Page_NotebookFileSource_: {
+            /** Items */
+            items: components["schemas"]["NotebookFileSource"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[NotebookImportedRecord] */
+        Page_NotebookImportedRecord_: {
+            /** Items */
+            items: components["schemas"]["NotebookImportedRecord"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[NotebookMentionOut] */
         Page_NotebookMentionOut_: {
             /** Items */
@@ -17962,6 +18239,16 @@ export interface components {
         Page_NotebookTemplateRevision_: {
             /** Items */
             items: components["schemas"]["NotebookTemplateRevision"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[NotebookTemplateStarter] */
+        Page_NotebookTemplateStarter_: {
+            /** Items */
+            items: components["schemas"]["NotebookTemplateStarter"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -20300,6 +20587,16 @@ export interface components {
              */
             field: string[];
             /**
+             * File Param
+             * @default
+             */
+            file_param: string;
+            /**
+             * Format
+             * @default
+             */
+            format: string;
+            /**
              * From
              * @description With one field: only when it changed from one of these. Empty for any.
              */
@@ -20327,7 +20624,7 @@ export interface components {
              * On
              * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).
              */
-            on: ("created" | "registered" | "changed" | "received" | "schedule")[];
+            on: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
             /** Params */
             params: {
                 [key: string]: unknown;
@@ -20492,7 +20789,7 @@ export interface components {
              */
             before_step: string | null;
             /** Block */
-            block: components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"];
+            block: components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"];
         };
         /** ProtocolRunDifference */
         ProtocolRunDifference: {
@@ -27423,7 +27720,7 @@ export interface components {
              * @description What fired it (ADR 0311).
              * @enum {string}
              */
-            event: "created" | "registered" | "changed" | "received" | "schedule";
+            event: "created" | "registered" | "changed" | "received" | "schedule" | "file_added";
             /**
              * Label
              * @description Its label, or its name once it's no longer installed.
@@ -27474,6 +27771,16 @@ export interface components {
              */
             field: string[];
             /**
+             * File Param
+             * @default
+             */
+            file_param: string;
+            /**
+             * Format
+             * @default
+             */
+            format: string;
+            /**
              * From
              * @description With one field: only when it changed from one of these. Empty for any.
              */
@@ -27494,7 +27801,7 @@ export interface components {
              * On
              * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).
              */
-            on: ("created" | "registered" | "changed" | "received" | "schedule")[];
+            on: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
             /** Params */
             params: {
                 [key: string]: unknown;
@@ -29212,6 +29519,102 @@ export interface components {
              * @description The step's ID in the workflow.
              */
             step: string;
+        };
+        /** WorkingColumn */
+        WorkingColumn: {
+            /**
+             * Formula
+             * @description Arithmetic over row names, entry values or record fields. Functions are sum, mean, sd (sample standard deviation) and round (half to even).
+             */
+            formula?: string | null;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Planned
+             * @description Name of the planned column to compare with this actual column.
+             */
+            planned?: string | null;
+            /** Unit */
+            unit?: string | null;
+        };
+        /** WorkingRecord */
+        WorkingRecord: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+        };
+        /** WorkingRow */
+        WorkingRow: {
+            /** Cells */
+            cells: {
+                [key: string]: number | components["schemas"]["WorkingRecord"] | null;
+            };
+            /**
+             * Differences
+             * @description Actual minus planned in the actual column's unit.
+             */
+            differences?: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Client-generated stable row ID.
+             */
+            id: string;
+            /** Pins */
+            pins?: {
+                [key: string]: components["schemas"]["NotebookRecordPin"];
+            } | null;
+        };
+        /** WorkingTable */
+        WorkingTable: {
+            /** Columns */
+            columns: components["schemas"]["WorkingColumn"][];
+            /** Rows */
+            rows: components["schemas"]["WorkingRow"][];
+        };
+        /** WorkingTableBlock */
+        WorkingTableBlock: {
+            /**
+             * Block Id
+             * @description Returned by Iki. Preserve it for a kept block and omit it for a new one.
+             */
+            block_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "working_table";
+            working_table: components["schemas"]["WorkingTable"];
+        };
+        /** WorkingValue */
+        WorkingValue: {
+            /** Unit */
+            unit?: string | null;
+            /** Value */
+            value: number | null;
+        };
+        /** WorkingValuesBlock */
+        WorkingValuesBlock: {
+            /**
+             * Block Id
+             * @description Returned by Iki. Preserve it for a kept block and omit it for a new one.
+             */
+            block_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "working_values";
+            /** Working Values */
+            working_values: {
+                [key: string]: components["schemas"]["WorkingValue"];
+            };
         };
     };
     responses: {
@@ -35599,6 +36002,83 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_notebooks_list_notebook_file_sources: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookFileSource_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_notebooks_get_notebook_result_source: {
         parameters: {
             query?: never;
@@ -39401,6 +39881,84 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_notebooks_list_file_actions: {
+        parameters: {
+            query: {
+                project_id: string;
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookFileAction_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_files_download_file: {
         parameters: {
             query?: never;
@@ -42957,6 +43515,198 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_notebooks_attach_notebook_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotebookFileAttach"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookDraftOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_list_notebook_file_records: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                revision?: number | null;
+                draft?: boolean;
+            };
+            header?: never;
+            path: {
+                ref: string;
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookImportedRecord_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_protocols_get_notebook_protocol_run: {
         parameters: {
             query?: {
@@ -43781,6 +44531,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotebookStartOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_preview_notebook_working_tables: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotebookWorkingPreview"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookWorkingPreview"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -49245,6 +50082,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotebookResultColumnsOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebook_templates_list_notebook_template_starters: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookTemplateStarter_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
