@@ -54,8 +54,8 @@ def apply(namespace: str, *objects: dict[str, Any]) -> None:
     kc(namespace, "apply", "-f", "-", stdin=yaml.safe_dump_all(objects))
 
 
-def helm(namespace: str, *args: str, stdin: str | None = None) -> None:
-    run("helm", "--kube-context", sso.CONTEXT, "-n", namespace, *args, stdin=stdin)
+def helm(namespace: str, *args: str, stdin: str | None = None, timeout: int = 300) -> None:
+    run("helm", "--kube-context", sso.CONTEXT, "-n", namespace, *args, stdin=stdin, timeout=timeout)
 
 
 def install_keda() -> None:
@@ -244,8 +244,10 @@ def deploy(namespace: str, server: str, worker: str, inventory: list[dict[str, A
         "-",
         "--wait",
         "--timeout",
-        "4m",
+        "10m",
         stdin=yaml.safe_dump(values),
+        # Each empty database installs all of the fixture image's plugins.
+        timeout=660,
     )
     token = command(
         namespace, "create_registration_token", "--tier", "backend", "--label", "Activation"
