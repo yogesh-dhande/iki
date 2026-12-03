@@ -560,14 +560,21 @@ class BackupAlertOut(TypedDict):
 
 class BackupHealthOut(TypedDict):
     alerts: list[BackupAlertOut]
+    expected_recovery_window_days: int | None
     #: Provider-reported backup failures in the last 24 hours.
     failed_backups: int | None
     file_replication: Literal['measured', 'unavailable', 'unknown']
     file_replication_lag_seconds: int | None
     last_restore_drill_at: str | None
     latest_restorable_at: str | None
+    locked_backup_age_seconds: int | None
+    locked_backup_at: str | None
+    locked_backup_interval_seconds: int | None
+    locked_files_lag_seconds: int | None
     observed_at: str | None
     pitr: Literal['enabled', 'disabled', 'unknown']
+    #: Shortest observed protection window across the locked files and database.
+    recovery_window_days: int | None
     restore_drill_age_seconds: int | None
     source: str
 

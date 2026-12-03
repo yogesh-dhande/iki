@@ -8903,6 +8903,8 @@ export interface components {
         BackupHealthOut: {
             /** Alerts */
             alerts: components["schemas"]["BackupAlertOut"][];
+            /** Expected Recovery Window Days */
+            expected_recovery_window_days: number | null;
             /**
              * Failed Backups
              * @description Provider-reported backup failures in the last 24 hours.
@@ -8919,6 +8921,14 @@ export interface components {
             last_restore_drill_at: string | null;
             /** Latest Restorable At */
             latest_restorable_at: string | null;
+            /** Locked Backup Age Seconds */
+            locked_backup_age_seconds: number | null;
+            /** Locked Backup At */
+            locked_backup_at: string | null;
+            /** Locked Backup Interval Seconds */
+            locked_backup_interval_seconds: number | null;
+            /** Locked Files Lag Seconds */
+            locked_files_lag_seconds: number | null;
             /** Observed At */
             observed_at: string | null;
             /**
@@ -8926,6 +8936,11 @@ export interface components {
              * @enum {string}
              */
             pitr: "enabled" | "disabled" | "unknown";
+            /**
+             * Recovery Window Days
+             * @description Shortest observed protection window across the locked files and database.
+             */
+            recovery_window_days: number | null;
             /** Restore Drill Age Seconds */
             restore_drill_age_seconds: number | null;
             /** Source */

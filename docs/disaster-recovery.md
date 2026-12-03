@@ -479,3 +479,75 @@ For a drill with a recovery marker and a verified file manifest, record
 the result on its source deployment with
 `iki-server record_restore_drill --evidence evidence.json --operator "$OPERATOR"`.
 Record it before running a subsequent migration.
+
+## Recovering after loss of source credentials
+
+Use separate administrators and credentials for the AWS recovery account or
+Google Cloud recovery project. Keep the recovery infrastructure state, release
+image and plugin lock, application decryption-key versions, and the recovery
+bucket and vault identifiers available to those administrators. Copy signing
+and decryption material through the deployment's approved secrets escrow.
+Retain each source decryption key version while any retained record or backup
+depends on it.
+
+| Case                                                                  | Database recovery point                                                          | Target and evidence                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AWS everyday and regional recovery                                    | Native or replicated RDS PITR                                                    | Five minutes. Check the latest restorable time in Backup Health.                                                                                                                                                                             |
+| AWS source credentials lost                                           | Completed snapshot in the independent AWS Backup vault                           | One hour. The hourly schedule has a start window, and completion, copy delays or maintenance can extend actual data loss. Backup Health alerts when the source snapshot is older than one hour.                                              |
+| Google Cloud everyday and project-loss recovery with enhanced backups | Cloud SQL PITR through the independently administered plan and vault data source | Five minutes for PITR. A six-hour snapshot cadence supplies anchors. Backup Health also reports snapshot age and alerts at six hours. If transaction logs are unavailable, recover the selected retained snapshot and report its actual age. |
+
+Allow for the file copy lag when choosing a point. The S3 recovery rule uses
+replication time control. The GCP copy job starts every five minutes and writes
+a watermark after copying the observed source generations. A lag sample or
+watermark helps select a candidate restore. The verified hash and receipt
+checks establish that the selected point is complete. Versions that had
+already disappeared when replication was enabled need independent evidence or
+an existing backup. Existing S3 versions must be backfilled using Batch
+Replication before claiming coverage.
+
+1. Use the independent credentials and fence source traffic and dispatch.
+   Create an isolated replacement database and an empty versioned destination
+   files bucket. Keep source aliases and file prefixes in the recovery record.
+2. On AWS, list completed recovery points in the locked vault and restore the
+   selected RDS snapshot with AWS Backup. Obtain the cutoff from the retained
+   RDS snapshot's `SnapshotDatabaseTime`, or its original snapshot creation
+   time when the former is unavailable. Record the recovery point ARN, the
+   cutoff and the observed lag. On GCP, find the Cloud SQL data source in the
+   recovery vault and perform `pointInTimeRestore` from that data source at
+   the requested RFC 3339 time. Use the recovery administrators' permissions
+   and grant the replacement SQL service identity cryptographic use of the
+   appropriate key. [AWS Backup restore](https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-rds.html)
+   and [Cloud SQL vaulted PITR](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/pitr#perform_a_pitr_using_the_backup_vault).
+3. With the recovery credentials, materialize the matching durable object
+   versions. Run one of these from the released server environment with the
+   correct AWS region or Google credentials. Supply the original configured
+   file prefix if there was one.
+
+   ```sh
+   python -m iki_server.core.recovery_files s3-restore LOCKED_BUCKET EMPTY_BUCKET --cutoff "$RECOVERY_TIME"
+   python -m iki_server.core.recovery_files gcs-restore LOCKED_BUCKET EMPTY_BUCKET --cutoff "$RECOVERY_TIME"
+   ```
+
+   For each file key the command copies the newest version at or before the
+   cutoff. It also carries the later receipt entries to the replacement bucket
+   so recovery mode can reconcile effects that took place after the database
+   point. The production credentials have no write access to the replacement
+   bucket. Set the restored chart's file bucket, alias the former primary
+   bucket, and retain the prefix. External in-place registrations continue to
+   use their original bucket and version. Verify them with `--external`.
+
+4. Follow the [verified recovery and upgrade procedure](#prepare-a-recovery-point-for-an-upgrade)
+   and [recovery-mode instructions](#verify-before-resuming-writes). Match
+   all owned and external files to the database with `check_restore --hashes
+--external --restored-at "$RECOVERY_TIME" --operator "$OPERATOR"`. Treat a missing or
+   mismatched object as a failed recovery point. Finish receipt reconciliation
+   and resolve uncertain effects before resuming scheduling and delivery.
+
+For new instrument registrations, set `files.registrationPolicy` to `warn`,
+`refuse`, or `copy`. With `warn` and a configured window, a pinned version
+without enough confirmed retention is flagged on the registration and file.
+`refuse` requires a configured window and sends the operator to upload a copy
+when the lock cannot be verified. `copy` retains Iki-owned bytes and shows the
+source on the file page. A previously registered file keeps its original
+registration decision. Check the existing catalog before relying on an
+instrument bucket's retained data.

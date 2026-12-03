@@ -48,6 +48,36 @@ def test_collection_freshness_and_independent_alerts(
     assert backup_health.status().observed_at is None
 
 
+@pytest.mark.django_db
+def test_locked_copy_lag_and_short_retention_alert_independently_of_pitr(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = timezone.now()
+    settings.IKI_BACKUP_HEALTH = {
+        "provider": "aws",
+        "recoveryWindowDays": 35,
+        "recoveryCopy": {"intervalSeconds": 3600},
+    }
+    monkeypatch.setattr(backup_health, "_aws", Mock(return_value=(("enabled", now), 0, None)))
+    locked = Mock(return_value=backup_health.LockedReading(30, now - timedelta(hours=2), 4))
+    monkeypatch.setattr(backup_health, "_aws_locked", locked)
+    backup_health.collect()
+    status = backup_health.status()
+    assert status.pitr == "enabled"
+    assert status.recovery_window_days == 30 and status.expected_recovery_window_days == 35
+    assert status.locked_backup_at == now - timedelta(hours=2)
+    assert (status.locked_backup_age_seconds or 0) >= 7200
+    assert status.locked_backup_interval_seconds == 3600
+    assert status.locked_files_lag_seconds == 4
+    assert {"locked_backup_lag", "recovery_window_short"} <= {s.code for s in status.alerts}
+
+    locked.return_value = backup_health.LockedReading(35, now - timedelta(minutes=20), 901)
+    backup_health.collect()
+    status = backup_health.status()
+    assert "locked_files_lag" in {s.code for s in status.alerts}
+    assert {"locked_backup_lag", "recovery_window_short"}.isdisjoint(s.code for s in status.alerts)
+
+
 def test_aws_telemetry_is_scoped_and_a_failed_read_stays_unknown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

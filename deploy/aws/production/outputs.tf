@@ -35,12 +35,20 @@ output "helm_values" {
       bucketAliases = local.lost == null ? {} : { (local.lost.files) = module.storage.bucket }
     }
     backupHealth = {
-      provider      = "aws"
-      database      = var.name
-      region        = var.region
-      destination   = module.storage.dr_bucket
-      replicaRegion = module.storage.dr_region
-      rule          = "everything-to-${module.storage.dr_region}"
+      provider           = "aws"
+      database           = var.name
+      region             = var.region
+      destination        = module.storage.dr_bucket
+      replicaRegion      = module.storage.dr_region
+      rule               = "everything-to-${module.storage.dr_region}"
+      recoveryWindowDays = try(var.recovery_copies.window_days, 0)
+      recoveryCopy = var.recovery_copies == null ? null : {
+        bucket          = split(":::", var.recovery_copies.bucket_arn)[1]
+        vault           = var.recovery_copies.vault_arn
+        observer        = var.recovery_copies.observer_arn
+        databaseArn     = module.database.arn
+        intervalSeconds = 3600
+      }
     }
     # An ALB, made by the AWS Load Balancer Controller: HTTPS only, TLS 1.2 or later,
     # sending straight to web pods' addresses, dropping malformed headers.

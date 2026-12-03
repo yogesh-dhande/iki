@@ -57,3 +57,13 @@ variable "replication_metrics" {
   type        = bool
   default     = false
 }
+
+variable "recovery_copy" {
+  description = "The separately administered S3 bucket and its encryption key."
+  type = object({
+    bucket_arn = string
+    key_arn    = string
+    region     = string
+  })
+  default = null
+}

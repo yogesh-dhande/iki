@@ -21,6 +21,7 @@ from opentelemetry.metrics import CallbackOptions, Observation
 from iki_server.audit.models import AuditEvent
 from iki_server.core import recovery
 from iki_server.core.models import BackupHealth
+from iki_server.core.recovery_files import WATERMARKS
 from iki_server.google_http import credential_request, restrict_google_session
 
 logger = structlog.get_logger("iki.backup")
@@ -39,6 +40,15 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
     "file_replication_unknown": ("warning", "File replication lag is unavailable."),
     "file_replication_lag": ("warning", "File replication lag exceeds 15 minutes."),
     "restore_drill_due": ("warning", "A verified restore drill is due."),
+    "recovery_window_short": ("critical", "The locked recovery window is shorter than configured."),
+    "recovery_window_unknown": ("critical", "The locked recovery window could not be verified."),
+    "locked_backup_unknown": ("critical", "No completed locked database copy could be verified."),
+    "locked_backup_lag": (
+        "critical",
+        "The newest locked database copy is older than its interval.",
+    ),
+    "locked_files_unknown": ("warning", "Locked file replication could not be verified."),
+    "locked_files_lag": ("critical", "Locked file replication exceeds 15 minutes."),
 }
 
 Pitr = Literal["enabled", "disabled", "unknown"]
@@ -68,7 +78,20 @@ class Health:
     file_replication_lag_seconds: int | None
     last_restore_drill_at: datetime | None
     restore_drill_age_seconds: int | None
+    recovery_window_days: int | None
+    expected_recovery_window_days: int | None
+    locked_backup_at: datetime | None
+    locked_backup_age_seconds: int | None
+    locked_backup_interval_seconds: int | None
+    locked_files_lag_seconds: int | None
     alerts: list[Signal]
+
+
+@dataclass(frozen=True)
+class LockedReading:
+    days: int | None = None
+    point: datetime | None = None
+    file_lag: int | None = None
 
 
 def _read[T](name: str, reader: Callable[[], T], fallback: T) -> T:
@@ -87,7 +110,30 @@ def _aware(value: str | datetime) -> datetime:
     return value
 
 
-def _aws(config: dict[str, str], now: datetime) -> Reading:
+def _replica_lag(
+    client: Any,  # noqa: ANN401 - CloudWatch client
+    source: str,
+    target: str,
+    rule: str,
+    now: datetime,
+) -> int | None:
+    values = client.get_metric_statistics(
+        Namespace="AWS/S3",
+        MetricName="ReplicationLatency",
+        Dimensions=[
+            {"Name": "SourceBucket", "Value": source},
+            {"Name": "DestinationBucket", "Value": target},
+            {"Name": "RuleId", "Value": rule},
+        ],
+        StartTime=now - FILES_TARGET,
+        EndTime=now,
+        Period=60,
+        Statistics=["Maximum"],
+    )["Datapoints"]
+    return int(max(values, key=lambda point: point["Timestamp"])["Maximum"]) if values else None
+
+
+def _aws(config: dict[str, Any], now: datetime) -> Reading:
     client_config = Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2})
     rds = boto3.client("rds", region_name=config["region"], config=client_config)
     database = config["database"]
@@ -118,22 +164,7 @@ def _aws(config: dict[str, str], now: datetime) -> Reading:
     def lag() -> int | None:
         # S3 publishes replication latency where the replica is.
         cw = boto3.client("cloudwatch", region_name=config["replicaRegion"], config=client_config)
-        values = cw.get_metric_statistics(
-            Namespace="AWS/S3",
-            MetricName="ReplicationLatency",
-            Dimensions=[
-                {"Name": "SourceBucket", "Value": config["bucket"]},
-                {"Name": "DestinationBucket", "Value": config["destination"]},
-                {"Name": "RuleId", "Value": config["rule"]},
-            ],
-            StartTime=now - FILES_TARGET,
-            EndTime=now,
-            Period=60,
-            Statistics=["Maximum"],
-        )["Datapoints"]
-        if not values:
-            return None
-        return int(max(values, key=lambda point: point["Timestamp"])["Maximum"])
+        return _replica_lag(cw, config["bucket"], config["destination"], config["rule"], now)
 
     return (
         _read("database", window, UNKNOWN_WINDOW),
@@ -142,7 +173,7 @@ def _aws(config: dict[str, str], now: datetime) -> Reading:
     )
 
 
-def _google(config: dict[str, str], now: datetime) -> Reading:
+def _google(config: dict[str, Any], now: datetime) -> Reading:
     credentials, _ = google.auth.default(
         scopes=["https://www.googleapis.com/auth/cloud-platform"], request=credential_request()
     )
@@ -161,8 +192,23 @@ def _google(config: dict[str, str], now: datetime) -> Reading:
             return body
 
         def window() -> Window:
-            backup = get(base)["settings"].get("backupConfiguration", {})
-            if not backup.get("pointInTimeRecoveryEnabled"):
+            copy = config.get("recoveryCopy")
+            if copy:
+                enabled = (
+                    int(
+                        get(f"https://backupdr.googleapis.com/v1/{copy['plan']}").get(
+                            "logRetentionDays", 0
+                        )
+                    )
+                    > 0
+                )
+            else:
+                enabled = (
+                    get(base)["settings"]
+                    .get("backupConfiguration", {})
+                    .get("pointInTimeRecoveryEnabled")
+                )
+            if not enabled:
                 return "disabled", None
             latest = get(f"{base}/getLatestRecoveryTime").get("latestRecoveryTime")
             return "enabled", _aware(latest) if latest else None
@@ -203,7 +249,155 @@ def _google(config: dict[str, str], now: datetime) -> Reading:
         )
 
 
-def _revision(config: dict[str, str]) -> str:
+def _aws_locked(config: dict[str, Any], now: datetime) -> LockedReading:
+    copy = config["recoveryCopy"]
+    region = config["replicaRegion"]
+    client_config = Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2})
+    sts = boto3.client("sts", region_name=config["region"], config=client_config)
+    temporary = sts.assume_role(
+        RoleArn=copy["observer"], RoleSessionName="iki-backup-health", DurationSeconds=900
+    )["Credentials"]
+    isolated = boto3.Session(
+        aws_access_key_id=temporary["AccessKeyId"],
+        aws_secret_access_key=temporary["SecretAccessKey"],
+        aws_session_token=temporary["SessionToken"],
+        region_name=region,
+    )
+    backup = isolated.client("backup", config=client_config)
+    vault_name = copy["vault"].rsplit(":", 1)[-1]
+    vault = backup.describe_backup_vault(BackupVaultName=vault_name)
+    locked = vault.get("Locked") and (
+        vault.get("LockDate") is not None and _aware(vault["LockDate"]) <= now
+    )
+
+    def window() -> int | None:
+        if not locked:
+            return None
+        rds = boto3.client("rds", region_name=config["region"], config=client_config)
+        [instance] = rds.describe_db_instances(DBInstanceIdentifier=config["database"])[
+            "DBInstances"
+        ]
+        files = isolated.client("s3", config=client_config).get_object_lock_configuration(
+            Bucket=copy["bucket"]
+        )["ObjectLockConfiguration"]
+        retention = files.get("Rule", {}).get("DefaultRetention", {})
+        if files.get("ObjectLockEnabled") != "Enabled" or retention.get("Mode") != "COMPLIANCE":
+            return None
+        days = retention.get("Days") or 365 * retention.get("Years", 0)
+        return min(
+            int(days), int(instance["BackupRetentionPeriod"]), int(vault["MinRetentionDays"])
+        )
+
+    def latest() -> datetime | None:
+        if not locked:
+            return None
+        pages = backup.get_paginator("list_recovery_points_by_backup_vault").paginate(
+            BackupVaultName=vault_name, ByResourceArn=copy["databaseArn"]
+        )
+        found = max(
+            (rp for page in pages for rp in page["RecoveryPoints"] if rp["Status"] == "COMPLETED"),
+            key=lambda rp: rp["CreationDate"],
+            default=None,
+        )
+        if found is None:
+            return None
+        [snapshot] = isolated.client("rds", config=client_config).describe_db_snapshots(
+            DBSnapshotIdentifier=found["RecoveryPointArn"]
+        )["DBSnapshots"]
+        return _aware(snapshot["OriginalSnapshotCreateTime"])
+
+    def lag() -> int | None:
+        cw = boto3.client("cloudwatch", region_name=region, config=client_config)
+        return _replica_lag(cw, config["bucket"], copy["bucket"], "locked-recovery", now)
+
+    return LockedReading(
+        _read("locked_window", window, None),
+        _read("locked_snapshot", latest, None),
+        _read("locked_replication", lag, None),
+    )
+
+
+def _google_locked(config: dict[str, Any], now: datetime) -> LockedReading:
+    copy = config["recoveryCopy"]
+    service = "https://backupdr.googleapis.com/v1/"
+    credentials, _ = google.auth.default(
+        scopes=["https://www.googleapis.com/auth/cloud-platform"], request=credential_request()
+    )
+    with AuthorizedSession(  # type: ignore[no-untyped-call]
+        credentials, auth_request=credential_request(), refresh_timeout=5
+    ) as session:
+        restrict_google_session(session)
+
+        def get(url: str, params: dict[str, str] | None = None) -> dict[str, Any]:
+            response = session.get(url, params=params, timeout=(3, 5), allow_redirects=False)
+            response.raise_for_status()
+            result: dict[str, Any] = response.json()
+            return result
+
+        def pages(url: str, field: str, **params: str) -> Iterable[dict[str, Any]]:
+            while True:
+                result = get(url, params)
+                yield from result.get(field, [])
+                if not (token := result.get("nextPageToken")):
+                    return
+                params["pageToken"] = token
+
+        vault = get(service + copy["vault"])
+        effective = vault.get("effectiveTime")
+        locked = effective is not None and _aware(effective) <= now
+        bucket_url = f"https://storage.googleapis.com/storage/v1/b/{copy['bucket']}"
+
+        def window() -> int | None:
+            files = get(bucket_url)
+            retention = files.get("retentionPolicy", {})
+            if not locked or not retention.get("isLocked") or not files["versioning"]["enabled"]:
+                return None
+            plan = get(service + copy["plan"])
+            return min(
+                int(plan["logRetentionDays"]),
+                int(vault["backupMinimumEnforcedRetentionDuration"].removesuffix("s")) // 86400,
+                int(retention["retentionPeriod"]) // 86400,
+            )
+
+        def latest() -> datetime | None:
+            if not locked:
+                return None
+            database = f"projects/{config['project']}/instances/{config['database']}"
+            sources = pages(
+                f"{service}{copy['vault']}/dataSources",
+                "dataSources",
+                filter=f"dataSourceGcpResource.cloudSqlInstanceDatasourceProperties.name={database}",
+            )
+            return max(
+                (
+                    _aware(backup["consistencyTime"])
+                    for source in sources
+                    for backup in pages(f"{service}{source['name']}/backups", "backups")
+                    if backup["state"] == "ACTIVE"
+                    and _aware(backup["enforcedRetentionEndTime"]) > now
+                ),
+                default=None,
+            )
+
+        def lag() -> int | None:
+            recent = (now - timedelta(days=1)).isoformat()
+            markers = pages(
+                f"{bucket_url}/o", "items", prefix=WATERMARKS, startOffset=WATERMARKS + recent
+            )
+            last = max(
+                (_aware(marker["name"].removeprefix(WATERMARKS)) for marker in markers),
+                default=None,
+            )
+            return _age(now, last)
+
+        return LockedReading(
+            _read("locked_window", window, None),
+            _read("locked_snapshot", latest, None),
+            _read("locked_replication", lag, None),
+        )
+
+
+def _revision(config: dict[str, Any]) -> str:
     return sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
 
 
@@ -218,6 +412,11 @@ def collect() -> BackupHealth:
     elif provider == "disabled":
         reading = (("disabled", None), None, None)
     (pitr, latest), failed, lag = reading
+    locked = LockedReading()
+    if config.get("recoveryCopy"):
+        locked_reader = {"aws": _aws_locked, "gcp": _google_locked}.get(provider)
+        if locked_reader is not None:
+            locked = _read("locked_recovery", lambda: locked_reader(config, now), locked)
     row, _ = BackupHealth.objects.update_or_create(
         pk=1,
         defaults={
@@ -228,6 +427,9 @@ def collect() -> BackupHealth:
             "latest_restorable_at": latest,
             "failed_backups": failed,
             "file_replication_lag_seconds": lag,
+            "recovery_window_days": locked.days,
+            "locked_backup_at": locked.point,
+            "locked_files_lag_seconds": locked.file_lag,
         },
     )
     return row
@@ -246,6 +448,7 @@ def status() -> Health:
     pitr: Pitr = "disabled" if provider == "disabled" else "unknown"
     replication: Replication = "unknown" if config.get("rule") else "unavailable"
     latest, failed, lag = None, None, None
+    locked_at, locked_file_lag, effective_window = None, None, None
     if fresh and row:
         if row.pitr in ("enabled", "disabled"):
             pitr = cast("Pitr", row.pitr)
@@ -256,6 +459,9 @@ def status() -> Health:
         )
         if lag is not None:
             replication = "measured"
+        locked_at = row.locked_backup_at
+        locked_file_lag = row.locked_files_lag_seconds
+        effective_window = row.recovery_window_days
 
     drill = AuditEvent.objects.filter(action=recovery.DRILL).first()
     drill_at = _aware(drill.data["verified_at"]) if drill else None
@@ -277,6 +483,23 @@ def status() -> Health:
         active.append("file_replication_lag")
     if drill_age is None or drill_age > DRILL_TARGET.total_seconds():
         active.append("restore_drill_due")
+    copy = config.get("recoveryCopy")
+    expected_window = config.get("recoveryWindowDays") or None
+    locked_age = _age(now, locked_at)
+    interval = int(copy["intervalSeconds"]) if copy else None
+    if copy:
+        if effective_window is None:
+            active.append("recovery_window_unknown")
+        elif expected_window and effective_window < expected_window:
+            active.append("recovery_window_short")
+        if locked_age is None:
+            active.append("locked_backup_unknown")
+        elif interval and locked_age > interval:
+            active.append("locked_backup_lag")
+        if locked_file_lag is None:
+            active.append("locked_files_unknown")
+        elif locked_file_lag > FILES_TARGET.total_seconds():
+            active.append("locked_files_lag")
     alerts = [Signal(code, *ALERTS[code]) for code in active]
     return Health(
         provider,
@@ -288,6 +511,12 @@ def status() -> Health:
         lag,
         drill_at,
         drill_age,
+        effective_window,
+        expected_window,
+        locked_at,
+        locked_age,
+        interval,
+        locked_file_lag,
         alerts,
     )
 

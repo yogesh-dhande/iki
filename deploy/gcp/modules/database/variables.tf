@@ -165,3 +165,9 @@ variable "labels" {
   type        = map(string)
   default     = {}
 }
+
+variable "vaulted_backups" {
+  description = "Let the separately administered Backup and DR plan control backups and log retention."
+  type        = bool
+  default     = false
+}

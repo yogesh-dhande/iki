@@ -76,18 +76,20 @@ resource "google_sql_database_instance" "this" {
       server_certificate_rotation_mode = "AUTOMATIC_ROTATION_DURING_MAINTENANCE"
     }
 
-    backup_configuration {
-      enabled                        = true
-      start_time                     = var.backup_start_time
-      point_in_time_recovery_enabled = true
-      transaction_log_retention_days = var.backup_retention_days
-      # Daily backups are stored in the DR region, so they outlive this one.
-      location = var.backup_location
-      # One more daily backup than days of logs, as Cloud SQL requires: recovering to the
-      # oldest minute starts from the backup before it.
-      backup_retention_settings {
-        retained_backups = var.backup_retention_days + 1
-        retention_unit   = "COUNT"
+    dynamic "backup_configuration" {
+      for_each = var.vaulted_backups ? [] : [1]
+      content {
+        enabled                        = true
+        start_time                     = var.backup_start_time
+        point_in_time_recovery_enabled = true
+        transaction_log_retention_days = var.backup_retention_days
+        # Daily backups are stored in the DR region, so they outlive this one.
+        location = var.backup_location
+        # One more daily backup than days of logs, as Cloud SQL requires.
+        backup_retention_settings {
+          retained_backups = var.backup_retention_days + 1
+          retention_unit   = "COUNT"
+        }
       }
     }
 

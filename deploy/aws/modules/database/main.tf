@@ -31,6 +31,23 @@ data "aws_iam_policy_document" "account_key" {
       identifiers = [local.root]
     }
   }
+  dynamic "statement" {
+    for_each = var.recovery_account_id == null ? [] : [var.recovery_account_id]
+    content {
+      sid       = "AllowRecoveryAccountToReencryptSnapshots"
+      actions   = ["kms:Decrypt", "kms:DescribeKey", "kms:ReEncryptFrom"]
+      resources = ["*"]
+      principals {
+        type        = "AWS"
+        identifiers = ["arn:${local.partition}:iam::${statement.value}:root"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["rds.${local.region}.${data.aws_partition.here.dns_suffix}"]
+      }
+    }
+  }
 }
 
 # Data, snapshots, Performance Insights and the master password's secret.

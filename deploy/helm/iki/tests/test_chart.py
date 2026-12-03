@@ -2746,6 +2746,27 @@ def test_provider_access_is_exclusive_to_the_backup_collector() -> None:
     ]
 
 
+def test_locked_copy_requires_a_matched_window_and_provider_identifiers() -> None:
+    backup: dict[str, Any] = {
+        "provider": "aws",
+        "database": "iki-test",
+        "region": "eu-west-1",
+        "replicaRegion": "eu-west-2",
+        "recoveryCopy": {"bucket": "recovery", "vault": "vault", "intervalSeconds": 3600},
+    }
+    values = {"backupHealth": backup}
+    assert "at least 7" in render(values, ok=False)
+    backup["recoveryWindowDays"] = 35
+    assert "needs an observer role" in render(values, ok=False)
+    backup["recoveryCopy"].update(observer="observer", databaseArn="database")
+    job = named(manifests(values), "CronJob", "iki-backup-health")
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
+    observed = json.loads(env["IKI_BACKUP_HEALTH"])
+    assert observed["recoveryCopy"] == backup["recoveryCopy"]
+    assert observed["recoveryWindowDays"] == 35
+
+
 def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() -> None:
     name = "iki-operator-bootstrap"
     assert not any(doc["metadata"]["name"] == name for doc in manifests())

@@ -1242,6 +1242,33 @@ def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = Fals
     until(f"{provider} backup telemetry readable with the collector's identity", received, 900)
 
 
+def check_recovery_copies(tools: Tools, provider: str, window_days: int) -> None:
+    """Opt-in account-loss exercise. Call after provisioning and seeding the independent copy."""
+
+    def received() -> bool:
+        output = tools.shell(
+            "import json; from iki_server.core.backup_health import as_dict; "
+            "print(json.dumps(as_dict(), default=str))"
+        )
+        report = json.loads(output.strip().splitlines()[-1])
+        age = report["locked_backup_age_seconds"]
+        interval = report["locked_backup_interval_seconds"]
+        lag = report["locked_files_lag_seconds"]
+        return bool(
+            report["source"] == provider
+            and report["pitr"] == "enabled"
+            and report["expected_recovery_window_days"] == window_days
+            and report["recovery_window_days"] == window_days
+            and age is not None
+            and interval is not None
+            and age <= interval
+            and lag is not None
+            and lag <= 900
+        )
+
+    until(f"{provider} isolated backups meet retention and freshness targets", received, 900)
+
+
 def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:
     """Use the real Helm hook, then explicitly override on this disposable deployment."""
     with pytest.raises(AssertionError, match="pre-upgrade"):

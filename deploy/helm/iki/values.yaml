@@ -460,6 +460,7 @@ backupHealth:
   replicaRegion: ""
   rule: ""
   recoveryWindowDays: 0
+  recoveryCopy: null
   serviceAccountAnnotations: {}
   schedule: "*/2 * * * *"
   resources:

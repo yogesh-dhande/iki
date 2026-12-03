@@ -53,6 +53,7 @@ module "database" {
   allocated_storage_gib     = var.database.allocated_storage_gib
   max_allocated_storage_gib = var.database.max_allocated_storage_gib
   backup_retention_days     = var.database.backup_retention_days
+  recovery_account_id       = try(var.recovery_copies.account_id, null)
   deletion_protection       = var.deletion_protection
   restore_from = var.recovery == null ? null : {
     automated_backups_arn = var.recovery.database_backups_arn
@@ -67,8 +68,13 @@ module "storage" {
   name                = var.name
   prefix              = var.files_prefix
   replication_metrics = true
-  adopt               = local.lost == null ? null : { bucket = local.lost.copy, kms_key = local.lost.key }
-  tags                = var.tags
+  recovery_copy = var.recovery_copies == null ? null : {
+    bucket_arn = var.recovery_copies.bucket_arn
+    key_arn    = var.recovery_copies.bucket_key_arn
+    region     = var.recovery_copies.region
+  }
+  adopt = local.lost == null ? null : { bucket = local.lost.copy, kms_key = local.lost.key }
+  tags  = var.tags
 }
 
 module "secrets" {
@@ -108,11 +114,15 @@ module "fsx" {
 }
 
 module "access" {
-  source        = "../modules/access"
-  name          = var.name
-  cluster_name  = module.cluster.name
-  cluster_arn   = module.cluster.arn
-  backup_health = { database_arn = module.database.arn, replica_region = module.storage.dr_region }
+  source       = "../modules/access"
+  name         = var.name
+  cluster_name = module.cluster.name
+  cluster_arn  = module.cluster.arn
+  backup_health = {
+    database_arn          = module.database.arn
+    replica_region        = module.storage.dr_region
+    recovery_observer_arn = try(var.recovery_copies.observer_arn, null)
+  }
   files = {
     bucket_arn  = module.storage.bucket_arn
     kms_key_arn = module.storage.kms_key_arn
