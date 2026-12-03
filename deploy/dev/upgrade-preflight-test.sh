@@ -144,6 +144,7 @@ for run in 1 2; do
     cat "$work/report-$run.json" >&2
     exit 1
   fi
+  jq -es 'length == 1 and .[0].verdict == "approved"' "$work/report-$run.json" >/dev/null
 done
 if kc exec -i candidate -- iki-server migrate_deployment --no-grant --require-recovery \
   --deployment-image "$candidate_image" --deployment-preflight /dev/stdin \

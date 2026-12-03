@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import sys
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -1012,4 +1013,5 @@ LOGGING_CONFIG = None  # configure_logging() owns the logging setup
 configure_logging(
     level=env.str("IKI_LOG_LEVEL", default="INFO"),
     fmt=env.str("IKI_LOG_FORMAT", default="json"),
+    stream=sys.stderr if env.bool("IKI_LOG_TO_STDERR", default=False) else None,
 )

@@ -1,5 +1,9 @@
 """Read-only deployment reports and the gate that requires them."""
 
+import json
+import os
+import subprocess
+import sys
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
@@ -70,6 +74,55 @@ def proposal(monkeypatch: pytest.MonkeyPatch, settings: Any) -> upgrade.Deployme
             available_bytes=100_000_000_000, evidence="test meter"
         ),
     )
+
+
+def test_management_entry_point_keeps_startup_logs_off_stdout(tmp_path: Path) -> None:
+    settings = tmp_path / "preflight_command_settings.py"
+    settings.write_text(
+        "from iki_server.settings import *\n"
+        "import logging\n"
+        "logging.getLogger('test.preflight').warning('starting the preflight test')\n"
+    )
+    proposal = upgrade.DeploymentPreflightRequest(
+        source=upgrade.UpgradeBuild(
+            image_digest=SOURCE,
+            version=__version__,
+            build_revision=OLD_BUILD,
+            plugin_lockfile_sha256=SOURCE_LOCK,
+        ),
+        candidate_image_digest=TARGET,
+        candidate_plugin_lockfile_sha256=TARGET_LOCK,
+    )
+    request = tmp_path / "request.json"
+    request.write_text(proposal.model_dump_json())
+    command = subprocess.run(  # noqa: S603 - run the installed management entry point
+        [
+            sys.executable,
+            "-m",
+            "iki_server.manage",
+            "deployment_preflight",
+            "--request",
+            str(request),
+        ],
+        env={
+            **os.environ,
+            "DJANGO_SETTINGS_MODULE": settings.stem,
+            "PYTHONPATH": str(tmp_path),
+            "IKI_SECRET_KEY": "test-only-settings",
+            "IKI_ENCRYPTION_KEYS": "0000000000000000000000000000000000000000000=",
+            "IKI_ALLOWED_HOSTS": "localhost",
+            "IKI_ENVIRONMENT": "test",
+            "IKI_DATABASE_URL": "postgresql://unused@127.0.0.1:1/unused",
+            "IKI_DB_POOL": "false",
+            "IKI_LOG_LEVEL": "INFO",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert command.returncode == 2, command.stderr
+    assert json.loads(command.stdout)["verdict"] == "incomplete"
+    assert "starting the preflight test" in command.stderr
 
 
 def test_version_path_requires_each_intermediate_release() -> None:
