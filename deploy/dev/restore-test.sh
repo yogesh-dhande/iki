@@ -55,7 +55,11 @@ pass "backed the database up ($size bytes)"
 
 drop
 psql_ -c "CREATE DATABASE $RESTORED OWNER iki"
-kc exec -i "$DB_POD" -c postgres -- pg_restore --exit-on-error --dbname="$RESTORED" <"$work/iki.dump"
+# The restore builds indexes beside a running deployment in a 1 GiB database pod.
+# Keep memory for index builds bounded in the restore connection.
+kc exec -i "$DB_POD" -c postgres -- \
+  env 'PGOPTIONS=-c maintenance_work_mem=16MB -c max_parallel_maintenance_workers=0' \
+  pg_restore --exit-on-error --dbname="$RESTORED" <"$work/iki.dump"
 pass "restored it into $RESTORED in $(($(date +%s) - started)) seconds"
 
 # Every file's size, and a sample's bytes against their SHA-256.
