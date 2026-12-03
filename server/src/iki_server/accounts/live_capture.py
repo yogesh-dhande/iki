@@ -394,18 +394,24 @@ def filter_shape(value: str, *, group: bool = False) -> str:
     tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.-]*", grammar)
     if any(token.lower() not in FILTER_WORDS for token in tokens):
         return ""
-    return FILTER_VALUE.sub(
-        lambda match: (
-            f'"{EMAIL}"'
-            if "@" in match.group()
-            else f'"{GROUP_ID if group else USER_ID}"'
-            if re.fullmatch(r'"[a-fA-F0-9-]{36}"', match.group())
-            else '"Fixture Group"'
-            if group
-            else '"Fixture Value"'
-        ),
-        value,
-    )
+
+    def placeholder(match: re.Match[str]) -> str:
+        field = re.search(
+            r"([A-Za-z_][A-Za-z0-9_.]*)[ 	]+(?:eq|ne|co|sw|ew)[ 	]*$",
+            value[: match.start()],
+            re.I,
+        )
+        attribute = field.group(1).lower() if field else ""
+        if attribute == "externalid":
+            return f'"{GROUP_ID if group else OBJECT_ID}"'
+        if "@" in match.group():
+            return f'"{EMAIL}"'
+        if re.fullmatch(r'"[a-fA-F0-9-]{36}"', match.group()):
+            ident = GROUP_ID if group and attribute == "id" else USER_ID
+            return f'"{ident}"'
+        return '"Fixture Group"' if group else '"Fixture Value"'
+
+    return FILTER_VALUE.sub(placeholder, value)
 
 
 def scim_body(value: Any, key: str = "", *, group: bool = False) -> Any:  # noqa: ANN401

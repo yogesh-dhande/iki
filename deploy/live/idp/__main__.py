@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from .config import PROVIDERS, LiveIdpError, configure
+from .config import PROVIDERS, LiveIdpError, LiveIdpUnavailableError, configure
 from .entra import Entra
 from .okta import Okta
 
@@ -30,7 +30,10 @@ def main() -> int:
         elif args.scim:
             from .scim import check_dev_scim
 
-            check_dev_scim(args.provider, provider)
+            try:
+                check_dev_scim(args.provider, provider)
+            except LiveIdpUnavailableError as error:
+                sys.stdout.write(f"Skipped SCIM provisioning. {error}\n")
         else:
             from .browser import check_dev
 

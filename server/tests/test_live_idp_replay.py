@@ -329,5 +329,9 @@ def test_capture_redacts_unknown_claims_wire_secrets_and_identity_values() -> No
     assert safe_claims["amr"] == ["pwd", "mfa"]
     assert safe_body["Operations"][0] == {"op": "Replace", "path": "active", "value": "False"}
     assert safe_body["Operations"][1]["path"] == f'emails[value eq "{EMAIL}"]'
+    member = f'members[value eq "{TENANT_ID}"]'
+    assert capture.filter_shape(member, group=True) == f'members[value eq "{USER_ID}"]'
+    external = 'externalId eq "private-id"'
+    assert capture.filter_shape(external) == f'externalId eq "{OBJECT_ID}"'
     assert EMAIL_FORMAT in public
     assert has_signature(saml["children"][0])

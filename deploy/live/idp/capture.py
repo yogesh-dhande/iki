@@ -138,6 +138,20 @@ else:
                 self.events.append({"at": len(self.events), "kind": "oidc", "data": safe})
 
 
+def _check_group_overage(provider: str, events: list[dict[str, Any]]) -> None:
+    if provider != "entra":
+        return
+    for event in events:
+        if event["kind"] != "oidc":
+            continue
+        claims = event["data"].get("id_token", {})
+        source = claims.get("_claim_names", {}).get("groups")
+        if source and source in claims.get("_claim_sources", {}):
+            sys.stdout.write("Entra's ID token contained the groups overage reference.\n")
+            return
+    raise LiveIdpError("Entra's captured ID tokens did not contain the groups overage reference.")
+
+
 @contextmanager
 def dev_capture(
     provider: str,
@@ -159,6 +173,7 @@ def dev_capture(
             with suppress(LiveIdpError):
                 capture.known_claims(command)
             store(provider, "dev", capture.events)
+        _check_group_overage(provider, capture.events)
         return
     captured: list[dict[str, Any]] = []
     try:
@@ -166,3 +181,4 @@ def dev_capture(
             yield browser
     finally:
         store(provider, "dev", captured)
+    _check_group_overage(provider, captured)

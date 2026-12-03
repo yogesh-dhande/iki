@@ -60,7 +60,7 @@ Free signs in with the normal OIDC and SAML apps, provisions individual
 users, and uses the signed `auth_time` claim when forced OIDC authentication
 prompts for the password again. Conditional Access authentication contexts
 and automated group provisioning require P1 or higher and report a skip
-on Free. [Microsoft Entra licensing](https://learn.microsoft.com/en-us/entra/fundamentals/licensing) · [Microsoft OIDC optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference)
+on Free. [Microsoft Entra licensing](https://learn.microsoft.com/en-us/entra/id-governance/licensing-fundamentals) · [Microsoft OIDC optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference)
 
 For a licensed tenant, set `IKI_LIVE_ENTRA_P1=1` and use Azure CLI with
 `Policy.Read.All` and `Policy.ReadWrite.ConditionalAccess` as well.
