@@ -260,3 +260,10 @@ to restore a snapshot and the corresponding object versions.
 ## Idle activation
 
 See [Wake idle web and managed workers](../../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.
+
+## Upgrade preflight for stock images
+
+Deployments that use only built-in plugins can record an empty deployment lock
+with the verified published server image. Follow
+[Preflight an Iki upgrade](../../../docs/upgrade-preflight.md#deploy-with-only-the-built-in-plugins)
+for a fresh install or to reconcile the exact image already serving your database.

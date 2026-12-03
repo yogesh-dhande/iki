@@ -108,6 +108,17 @@ schema, and knows the app's role so it can grant it privileges.
 
 {{- define "iki.commonEnv" -}}
 {{- $ctx := .ctx | default . -}}
+{{- if and $ctx.Values.plugins.stockLockConfigMap (not $ctx.Values.image.digest) }}
+{{- fail "plugins.stockLockConfigMap requires image.digest" }}
+{{- end }}
+{{- if $ctx.Values.image.digest }}
+- name: IKI_DEPLOYMENT_IMAGE
+  value: {{ include "iki.image" $ctx | quote }}
+{{- end }}
+{{- if $ctx.Values.plugins.stockLockConfigMap }}
+- name: PYTHONPATH
+  value: /etc/iki/stock-plugins
+{{- end }}
 - name: IKI_ENVIRONMENT
   value: {{ $ctx.Values.environment | quote }}
 {{- if $ctx.Values.recoveryMode }}
@@ -388,6 +399,11 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
 {{- define "iki.volumeMounts" -}}
 - name: tmp
   mountPath: /tmp
+{{- if .Values.plugins.stockLockConfigMap }}
+- name: stock-lock
+  mountPath: /etc/iki/stock-plugins/iki_installed_plugins
+  readOnly: true
+{{- end }}
 {{- if .Values.database.caSecret.name }}
 - name: db-ca
   mountPath: /etc/iki/db-ca
@@ -404,6 +420,11 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
 - name: tmp
   emptyDir:
     sizeLimit: 64Mi
+{{- if .Values.plugins.stockLockConfigMap }}
+- name: stock-lock
+  configMap:
+    name: {{ .Values.plugins.stockLockConfigMap | quote }}
+{{- end }}
 {{- if .Values.database.caSecret.name }}
 - name: db-ca
   secret:

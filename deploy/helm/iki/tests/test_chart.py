@@ -2944,6 +2944,27 @@ def test_idle_activation_keeps_backup_observation_and_alerts_running() -> None:
     assert named(docs, "PrometheusRule", "iki-alerts")["spec"]["groups"]
 
 
+def test_stock_lock_requires_pinned_image() -> None:
+    assert "plugins.stockLockConfigMap requires image.digest" in render(
+        {"plugins": {"stockLockConfigMap": "stock-lock"}}, ok=False
+    )
+
+
+def test_stock_lock_is_loaded_by_the_app_and_migrator() -> None:
+    digest = "sha256:" + "a" * 64
+    docs = manifests({"image": {"digest": digest}, "plugins": {"stockLockConfigMap": "stock-lock"}})
+    for name, spec in pod_specs(docs):
+        volume = next(v for v in spec["volumes"] if v["name"] == "stock-lock")
+        assert volume["configMap"]["name"] == "stock-lock", name
+        for container in [*spec.get("initContainers", []), *spec["containers"]]:
+            env = {e["name"]: e.get("value") for e in container["env"]}
+            assert env["PYTHONPATH"] == "/etc/iki/stock-plugins", name
+            assert env["IKI_DEPLOYMENT_IMAGE"].endswith("@" + digest), name
+            mount = next(m for m in container["volumeMounts"] if m["name"] == "stock-lock")
+            assert mount["mountPath"] == "/etc/iki/stock-plugins/iki_installed_plugins", name
+            assert mount["readOnly"], name
+
+
 def test_cutover_approval_reconnects_only_the_fenced_web_pods() -> None:
     values = merged(
         CONTAINERS,
