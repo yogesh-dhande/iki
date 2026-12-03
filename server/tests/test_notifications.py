@@ -436,3 +436,13 @@ def test_the_inbox_is_the_web_apps_page(world: World) -> None:
     response = world.browser("viewer").get("/notifications/")
     assert response.status_code == 200
     assert 'id="root"' in response.content.decode()
+
+
+@pytest.mark.usefixtures("email_on")
+def test_recovery_pauses_test_email(world: World) -> None:
+    from iki_server.core import recovery_mode
+
+    recovery_mode.enable(operator="Operator", explanation="Checking the restored mail queue")
+    response = post(world.browser("org_admin"), "/admin/email/", {"action": "test"})
+    assert response.status_code == 409
+    assert not mail.outbox

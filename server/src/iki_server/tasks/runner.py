@@ -78,10 +78,11 @@ LONGEST_RETRY = timedelta(hours=1)
 #: Kept per failed attempt, so one runaway error can't bloat the row.
 TRACEBACK_LIMIT = 8000
 
-# These materialize read results into downloadable files. New background
-# tasks default to waiting for the deployment to become writable again.
+# These materialize reads or preserve recovery evidence. Other tasks default
+# to waiting until background writes are admitted again.
 READ_ONLY_TASKS = frozenset(
     {
+        "iki_server.core.recovery_receipts.publish",
         "iki_server.bundles.exports.write_export",
         "iki_server.bundles.inspection.write",
         "iki_server.entities.record_exports.write_record_export",

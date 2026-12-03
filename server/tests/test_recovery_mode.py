@@ -29,11 +29,11 @@ def test_worker_dispatch_and_reports_pause_until_recovery_ends() -> None:
     queued(world)
     enable()
     problem(first.lease(), 409, "deployment_recovery_mode")
-    problem(first.report(leased.json(), "complete", outputs={}), 409, "deployment_recovery_mode")
+    problem(first.report(leased.json(), "complete", output={}), 409, "deployment_recovery_mode")
     assert Job.objects.filter(state=JobState.QUEUED).count() == 1
 
     call_command("recovery_mode", "disable", "--reason", "Checked", "--operator", "Operator")
-    assert first.report(leased.json(), "complete", outputs={}).status_code == 200
+    assert first.report(leased.json(), "complete", output={}).status_code == 200
     assert first.lease().status_code == 200
 
 
@@ -81,3 +81,140 @@ def test_audited_recovery_and_read_only_are_independent() -> None:
     event = AuditEvent.objects.get(action="deployment.recovery_mode_disabled")
     assert event.data == {"operator": "Operator", "reason": "Checked"}
     problem(api.post("/entities", payload), 409, "deployment_read_only")
+
+
+@pytest.mark.usefixtures("s3")
+@pytest.mark.django_db(transaction=True)
+def test_reports_and_delivery_receipts_survive_a_database_rewind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.db import transaction
+    from django.utils import timezone
+
+    from iki_server.core import crypto, recovery_mode, recovery_reconcile
+    from iki_server.core.models import RecoveryKind, RecoveryOutcome
+    from iki_server.webhooks import sender, signing
+    from iki_server.webhooks.models import Delivery, DeliveryStatus, Webhook
+    from iki_server.webhooks.tasks import deliver
+
+    world = build_world()
+    queued(world)
+    registered = worker(world)
+    lease = registered.lease().json()
+    job = Job.objects.get()
+    hook = Webhook.objects.create(
+        url="https://example.test/hook",
+        events=["webhook.ping"],
+        secret=crypto.encrypt(signing.new_secret()),
+    )
+    delivery = Delivery.objects.create(
+        webhook=hook, message_id="msg_recovery", event="webhook.ping", payload={"type": "ping"}
+    )
+    sent = []
+
+    def post(url: str, body: bytes, headers: dict[str, str]) -> sender.Result:
+        sent.append(headers["webhook-id"])
+        return sender.Result(204, "", 1)
+
+    monkeypatch.setattr(sender, "post", post)
+    deliver.enqueue(str(delivery.pk))
+    with transaction.atomic():
+        assert registered.report(lease, "complete", output={}).status_code == 200
+        assert run_tasks() >= 1
+        assert Delivery.objects.get(pk=delivery.pk).status == DeliveryStatus.SUCCEEDED
+        transaction.set_rollback(True)
+
+    job.refresh_from_db()
+    delivery.refresh_from_db()
+    assert job.state in (JobState.LEASED, JobState.STAGING)
+    assert delivery.status == DeliveryStatus.PENDING
+    session = recovery_mode.enable(restored_at=timezone.now(), explanation=WHY, operator="Operator")
+    recovery_reconcile.reconcile(operator="Operator", explanation="Read durable receipts")
+    assert set(session.items.values_list("kind", "outcome")) == {
+        (RecoveryKind.JOB, RecoveryOutcome.DONE),
+        (RecoveryKind.WEBHOOK, RecoveryOutcome.DONE),
+    }
+    recovery_mode.disable(operator="Operator", explanation="Verified")
+    job.refresh_from_db()
+    delivery.refresh_from_db()
+    assert job.state == JobState.REJECTED
+    assert job.error and job.error["code"] == "recovery_replay_held"
+    assert delivery.status == DeliveryStatus.SUCCEEDED
+    assert registered.lease().status_code == 204
+    assert run_tasks() == 1
+    assert sent == ["msg_recovery"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_resume_requires_dispositions_and_releases_only_work_proven_safe() -> None:
+    from django.utils import timezone
+
+    from iki_server.core import recovery_mode, recovery_reconcile
+    from iki_server.core.models import RecoveryOutcome
+
+    world = build_world()
+    queued(world)
+    registered = worker(world)
+    lease = registered.lease().json()
+    first = Job.objects.get(pk=lease["job"]["id"])
+    queued(world)
+    second = Job.objects.exclude(pk=first.pk).get()
+    session = recovery_mode.enable(restored_at=timezone.now(), explanation=WHY, operator="Operator")
+    recovery_reconcile.reconcile(operator="Operator", explanation="No authoritative receipts")
+    assert session.items.filter(outcome=RecoveryOutcome.UNRESOLVED).count() == 2
+    with pytest.raises(ValueError, match="explicitly accepted"):
+        recovery_mode.disable(operator="Operator", explanation="Resume")
+    first_item = session.items.get(object_id=first.pk)
+    recovery_reconcile.settle(
+        first_item.pk,
+        RecoveryOutcome.NOT_DONE,
+        operator="Operator",
+        explanation="Worker never received the job",
+        evidence="worker allocation report 42",
+    )
+    second_item = session.items.get(object_id=second.pk)
+    with pytest.raises(ValueError, match="explicitly accepted"):
+        recovery_mode.disable(operator="Operator", explanation="Resume", accept={first_item.pk})
+    assert recovery_mode.reason() == WHY
+
+    recovery_mode.disable(
+        operator="Operator", explanation="Archive unknowns", accept={second_item.pk}
+    )
+    second.refresh_from_db()
+    assert second.state == JobState.REJECTED
+    assert registered.lease().json()["job"]["id"] == str(first.pk)
+    settled = AuditEvent.objects.get(
+        action="deployment.recovery_item_settled", data__object=str(second.pk)
+    )
+    assert settled.data["outcome"] == "accepted"
+    assert settled.data["reason"] == "Archive unknowns"
+
+
+def test_recovery_pauses_maintenance_before_any_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from iki_server.runs import artifacts
+
+    monkeypatch.setattr(artifacts, "delete_expired", lambda: pytest.fail("cleanup ran"))
+    enable()
+    call_command("maintain")
+
+
+def test_a_failed_restore_check_leaves_the_pause_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    from django.core.management import CommandError
+    from django.utils import timezone
+
+    from iki_server.core import recovery_mode, restore
+
+    point = timezone.now()
+
+    def check(**options: object) -> restore.Report:
+        assert options["restored_at"] == point
+        assert recovery_mode.reason() == "Verify restored data before resuming work."
+        result = restore.Check("Database schema")
+        result.problem("an expected migration is missing")
+        return restore.Report(checks=[result], data_until=None, counts={})
+
+    monkeypatch.setattr(restore, "check", check)
+    with pytest.raises(CommandError, match="isn't whole"):
+        call_command("check_restore", "--restored-at", point.isoformat(), "--operator", "Operator")
+    assert recovery_mode.reason()
+    assert restore.data_until(point) is None

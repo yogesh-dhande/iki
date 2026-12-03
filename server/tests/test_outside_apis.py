@@ -878,3 +878,27 @@ def test_a_park_that_isnt_one_of_its_apis_fails(world: World) -> None:
     assert answer.json()["run_status"] == RunStatus.FAILED
     assert "doesn't call" in answer.json()["message"]
     assert made.status_code == 201
+
+
+@pytest.mark.usefixtures("s3")
+def test_a_parked_outside_job_is_not_polled_again_after_recovery(world: World) -> None:
+    from iki_server.core import recovery_mode, recovery_receipts, recovery_reconcile
+    from iki_server.core.models import RecoveryKind, RecoveryOutcome
+
+    run, park = _parked(world)
+    before = timezone.now()
+    recovery_receipts.remember(
+        RecoveryKind.OUTSIDE_JOB, park.pk, reference=park.external_id, job_id=park.job_id
+    )
+    session = recovery_mode.enable(
+        restored_at=before, operator="Operator", explanation="Recovering the connector"
+    )
+    assert outside.take_due() == []
+    recovery_reconcile.reconcile(operator="Operator", explanation="Checking connector receipts")
+    assert session.items.get(object_id=park.pk).outcome == RecoveryOutcome.DONE
+    recovery_mode.disable(operator="Operator", explanation="Connector confirmed completion")
+    run.refresh_from_db()
+    park.refresh_from_db()
+    assert run.status == RunStatus.REJECTED
+    assert park.ended_at is not None
+    assert outside.take_due() == []

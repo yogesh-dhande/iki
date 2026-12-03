@@ -596,7 +596,23 @@
     },
     "recoveryMode": {
       "type": "boolean",
-      "description": "Suspend maintenance and stop Iki's writers while verifying a restore."
+      "description": "Pause maintenance, dispatch and all outgoing deliveries."
+    },
+    "recoveryReason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "\\S"
+    },
+    "recoveryOperator": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 254,
+      "pattern": "\\S"
+    },
+    "recoveryVerificationOnly": {
+      "type": "boolean",
+      "description": "Also stop web and task pods while preparing and verifying a restored copy."
     },
     "web": {
       "type": "object",

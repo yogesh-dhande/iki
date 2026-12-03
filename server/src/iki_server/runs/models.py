@@ -2554,6 +2554,7 @@ class ApiCall(models.Model):
     APPEND_ONLY = True
 
     id = models.BigAutoField(primary_key=True)
+    recovery_id = models.UUIDField(null=True, unique=True)
     run = models.ForeignKey(ActionRun, on_delete=models.PROTECT, related_name="api_calls")
     #: The attempt it was made for.
     job = models.ForeignKey(Job, on_delete=models.PROTECT, related_name="+")
