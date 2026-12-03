@@ -993,3 +993,19 @@ def test_turning_a_scheduled_trigger_off_stops_its_schedule(world: World) -> Non
     assert off.json()["next_run_at"] is None
     assert ProjectTrigger.objects.get(trigger=NIGHTLY).next_run_at is None
     assert triggers.tick(timezone.now() + timedelta(days=2)) == 0
+
+
+def test_scheduled_trigger_keeps_its_due_time_until_writes_resume(world: World) -> None:
+    from iki_server.core import read_only
+
+    scheduled_on(world, robot(world))
+    row = due(world)
+    at = row.next_run_at
+    assert at is not None
+    read_only.set_mode(enabled=True, explanation="Deployment validation", operator="Operators")
+    assert triggers.tick(at) == 0
+    assert due(world).next_run_at == at
+    assert not TriggerFiring.objects.exists()
+    read_only.set_mode(enabled=False, explanation="Validated", operator="Operators")
+    assert triggers.tick(at) == 1
+    assert TriggerFiring.objects.get().scheduled_for == at

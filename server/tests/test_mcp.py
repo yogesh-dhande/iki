@@ -2006,6 +2006,31 @@ async def test_backup_health_requires_an_org_admin_with_read_and_admin_scopes(wo
         assert refused.get("isError") is True, refused
 
 
+async def test_read_only_preserves_reads_and_refuses_changes_through_mcp(world: World) -> None:
+    from iki_server.core import read_only
+    from iki_server.core.models import UsageJournal
+
+    await UsageJournal.objects.aget_or_create(pk=1)
+    token = await token_for(world)
+    operator = await token_for(world, "compute_admin", scope="usage:read")
+    await sync_to_async(read_only.set_mode)(
+        enabled=True, explanation="Deployment validation", operator="Operators"
+    )
+    assert data(await tool(token, "whoami"))["name"] == world.users["editor"].name
+    refused = error(
+        await tool(
+            token,
+            "create_entity",
+            type="acme/protein.Protein",
+            project=str(world.project.pk),
+            values={"sequence": "MKT"},
+        )
+    )
+    assert "deployment_read_only" in refused
+    assert "Deployment validation" in refused
+    assert data(await tool(operator, "get_usage"))["schema"] == "iki.usage/v1"
+
+
 async def test_usage_tool_requires_the_deployment_scope(world: World) -> None:
     from iki_server.core.models import UsageJournal
 

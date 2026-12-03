@@ -27083,10 +27083,11 @@
         "type": "object"
       },
       "Plain409Problem": {
-        "description": "A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
+        "description": "A 409 problem that carries no more members: `deployment_read_only`: The deployment is in read-only mode.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
         "properties": {
           "code": {
             "enum": [
+              "deployment_read_only",
               "conflict",
               "review_assignment_changed",
               "reviewer_ineligible",
@@ -27982,6 +27983,7 @@
             "consent_required": "#/components/schemas/ConsentRequiredProblem",
             "count_unregistered_choice": "#/components/schemas/CountUnregisteredChoiceProblem",
             "csrf_failed": "#/components/schemas/Plain403Problem",
+            "deployment_read_only": "#/components/schemas/Plain409Problem",
             "file_not_scanned": "#/components/schemas/Plain409Problem",
             "file_quarantined": "#/components/schemas/Plain409Problem",
             "file_scanning": "#/components/schemas/Plain409Problem",
@@ -28062,6 +28064,9 @@
             "$ref": "#/components/schemas/Plain404Problem"
           },
           {
+            "$ref": "#/components/schemas/Plain409Problem"
+          },
+          {
             "$ref": "#/components/schemas/Plain405Problem"
           },
           {
@@ -28093,9 +28098,6 @@
           },
           {
             "$ref": "#/components/schemas/StaleNotebookDraftProblem"
-          },
-          {
-            "$ref": "#/components/schemas/Plain409Problem"
           },
           {
             "$ref": "#/components/schemas/RefusedProblem"
@@ -28268,6 +28270,7 @@
             "conflict": "#/components/schemas/Plain409Problem",
             "consent_required": "#/components/schemas/ConsentRequiredProblem",
             "count_unregistered_choice": "#/components/schemas/CountUnregisteredChoiceProblem",
+            "deployment_read_only": "#/components/schemas/Plain409Problem",
             "file_not_scanned": "#/components/schemas/Plain409Problem",
             "file_quarantined": "#/components/schemas/Plain409Problem",
             "file_scanning": "#/components/schemas/Plain409Problem",
@@ -28294,10 +28297,10 @@
         },
         "oneOf": [
           {
-            "$ref": "#/components/schemas/StaleNotebookDraftProblem"
+            "$ref": "#/components/schemas/Plain409Problem"
           },
           {
-            "$ref": "#/components/schemas/Plain409Problem"
+            "$ref": "#/components/schemas/StaleNotebookDraftProblem"
           },
           {
             "$ref": "#/components/schemas/RefusedProblem"

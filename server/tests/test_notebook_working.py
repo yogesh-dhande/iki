@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from api_client import Api, problem, seen
+from django.core.management import call_command
 from org_world import World, build_world
 from test_notebook_entries import (
     AUTHOR,
@@ -69,6 +70,17 @@ def blocks(record: str, *, result: float = 0) -> list[dict[str, Any]]:
             },
         },
     ]
+
+
+def test_working_table_preview_remains_available_in_read_only_mode(world: World) -> None:
+    api = Api(world.browser("editor"))
+    url = draft_path(make(world, title="Working concentrations"))
+    initial = response(api.get(url + "/draft"))
+    call_command("read_only_mode", "enable", "--reason", "Maintenance", "--operator", "Operator")
+
+    assert response(api.post(url + "/working-tables/preview", {"blocks": []})) == {"blocks": []}
+    problem(save(api, url, initial, []), 409, "deployment_read_only")
+    assert response(api.get(url + "/draft")) == initial
 
 
 def test_working_values_must_match_and_sign_the_pinned_snapshot(world: World) -> None:

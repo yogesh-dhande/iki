@@ -48,6 +48,22 @@ class BackupHealth(models.Model):
         db_table = "iki_backup_health"
 
 
+class DeploymentMode(models.Model):
+    """A deployment-wide maintenance reason. A blank reason permits writes."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    reason = models.CharField(max_length=1000, blank=True, default="")
+
+    class Meta:
+        db_table = "iki_deployment_mode"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=models.Q(id=1), name="iki_deployment_mode_singleton")
+        ]
+
+    def __str__(self) -> str:
+        return "Deployment"
+
+
 class UsageJournal(models.Model):
     """The identity and current tail of this deployment's usage journal."""
 

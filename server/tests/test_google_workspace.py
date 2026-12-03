@@ -140,11 +140,17 @@ def test_workspace_membership_comes_from_the_id_token(
     assert not User.objects.filter(email="bob@example.edu").exists()
 
 
+@pytest.mark.parametrize("read_only", [False, True])
 def test_existing_accounts_require_workspace_membership_again(
-    configured: IdentityProvider, google: FakeIdP
+    configured: IdentityProvider, google: FakeIdP, read_only: bool
 ) -> None:
+    if read_only:
+        call_command(
+            "read_only_mode", "enable", "--reason", "Maintenance", "--operator", "Operator"
+        )
     response = sign_in(Browser(), google, {**CLAIMS, "hd": None})
     assert response.status_code == 403
+    assert path_of(sign_in(Browser(), google, CLAIMS)) == "/"
     assert SocialAccount.objects.filter(provider=configured.provider_id, uid="subject-1").exists()
 
 
