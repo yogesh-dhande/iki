@@ -110,8 +110,6 @@ export function workerAuditHref(worker: { id: string }): string {
   return `/admin/audit/?${new URLSearchParams({ record_type: "worker", target: worker.id }).toString()}`;
 }
 
-/** What the page reads before it's shown, so nothing read late moves what's drawn. Each
- * section says in place what it couldn't read. */
 /** Waits only for the tokens, drawn with the form to make one; starts every other read the
  * page makes, so each is asked once, but draws without them: they're all below the form, and
  * a slow list of workers mustn't keep anyone from making a token. */
