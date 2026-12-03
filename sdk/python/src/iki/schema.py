@@ -2370,7 +2370,7 @@ class FileOriginOut(TypedDict):
     #: How it was added: uploaded, uploaded by a run's worker for its results, registered from a bucket, or imported with a bundle from another deployment.
     kind: Literal['upload', 'run', 'registration', 'import']
     recovery: NotRequired[Literal['locked', 'warned', 'copied'] | None]
-    recovery_warning: NotRequired[str]
+    recovery_warning: NotRequired[str | None]
     #: The run that made it, if you can read the run.
     run: RunRef | None
     #: The source URI of a registered file, such as s3://lab/x.csv.
@@ -7358,7 +7358,7 @@ class RegistrationOut(TypedDict):
     #: Where it was added. Null if you can't see it.
     project: str | None
     recovery: NotRequired[Literal['locked', 'warned', 'copied'] | None]
-    recovery_warning: NotRequired[str]
+    recovery_warning: NotRequired[str | None]
     size: int
     state: Literal['checking', 'scanning', 'ready', 'failed']
     uri: str

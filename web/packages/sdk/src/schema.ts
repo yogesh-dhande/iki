@@ -12729,11 +12729,8 @@ export interface components {
             kind: "upload" | "run" | "registration" | "import";
             /** Recovery */
             recovery?: ("locked" | "warned" | "copied") | null;
-            /**
-             * Recovery Warning
-             * @default
-             */
-            recovery_warning: string;
+            /** Recovery Warning */
+            recovery_warning?: string | null;
             /** @description The run that made it, if you can read the run. */
             run: components["schemas"]["RunRef"] | null;
             /**
@@ -22747,11 +22744,8 @@ export interface components {
             project: string | null;
             /** Recovery */
             recovery?: ("locked" | "warned" | "copied") | null;
-            /**
-             * Recovery Warning
-             * @default
-             */
-            recovery_warning: string;
+            /** Recovery Warning */
+            recovery_warning?: string | null;
             /** Size */
             size: number;
             /**

@@ -10963,9 +10963,15 @@
             "title": "Recovery"
           },
           "recovery_warning": {
-            "default": "",
-            "title": "Recovery Warning",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Warning"
           },
           "run": {
             "anyOf": [
@@ -35206,9 +35212,15 @@
             "title": "Recovery"
           },
           "recovery_warning": {
-            "default": "",
-            "title": "Recovery Warning",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Warning"
           },
           "size": {
             "title": "Size",

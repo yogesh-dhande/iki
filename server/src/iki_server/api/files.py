@@ -240,7 +240,7 @@ class FileOriginOut(Schema):
     )
     version: str | None = Field(description="The source object version, if it has one.")
     recovery: Literal["locked", "warned", "copied"] | None = None
-    recovery_warning: str = ""
+    recovery_warning: str | None = None
 
 
 class SampleOut(Schema):
@@ -440,7 +440,7 @@ class RegistrationOut(RegistrationStatusOut):
     version: str = Field(description="The original object version, if it has one.")
     size: int
     recovery: Literal["locked", "warned", "copied"] | None = None
-    recovery_warning: str = ""
+    recovery_warning: str | None = None
 
 
 class Page_RegistrationOut_(Page[RegistrationOut | RegistrationStatusOut]):  # noqa: N801
@@ -608,7 +608,7 @@ def _job_statuses(
                     uri=job.storage_uri,
                     version=job.object_version,
                     recovery=job.recovery or None,
-                    recovery_warning=job.recovery_warning,
+                    recovery_warning=job.recovery_warning or None,
                 )
         rows.append(row)
     return rows
@@ -1176,7 +1176,7 @@ def _origin(me: User, f: File) -> dict[str, Any]:
             "uri": registration.storage_uri,
             "version": registration.object_version,
             "recovery": registration.recovery or None,
-            "recovery_warning": registration.recovery_warning,
+            "recovery_warning": registration.recovery_warning or None,
         }
     return out
 
