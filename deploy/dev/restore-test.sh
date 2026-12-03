@@ -267,3 +267,5 @@ jq -S 'del(.capacity.database_bytes, .capacity.required_bytes, .approval)' \
   "$work/preflight-2.json" >"$work/preflight-2.stable"
 diff -u "$work/preflight-1.stable" "$work/preflight-2.stable"
 pass "deployment preflight agrees in successive read-only checks"
+
+"$(dirname "$0")/database-cutover-test.sh" "$work/iki.dump"

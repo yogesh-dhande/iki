@@ -281,6 +281,8 @@ the cell.
 deploy/dev/upgrade-preflight-test.sh "$SOURCE_IMAGE" "$CANDIDATE_IMAGE"
 ```
 
+The restore drill also runs the [database cutover](../../docs/database-cutover.md) in both directions between a database on the dev PostgreSQL instance and a disposable dedicated instance. It uses the seeded data and versioned objects, checks a neighboring database, and exercises write drain, copy drift, retry, readiness and rollback.
+
 ## Idle activation
 
 See [Wake idle web and managed workers](../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.

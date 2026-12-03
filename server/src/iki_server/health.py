@@ -13,6 +13,7 @@ logged on the server instead.
 """
 
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Literal
 
 import structlog
@@ -97,13 +98,27 @@ def check_database_role() -> CheckResult:
     return "ok"
 
 
+def check_database_cutover() -> CheckResult:
+    from iki_server.core import database_cutover
+
+    try:
+        database_cutover.ready(Path(settings.IKI_DATABASE_CUTOVER_REPORT))
+    except Exception:
+        logger.exception("readiness check failed", check="database_cutover")
+        return "fail"
+    return "ok"
+
+
 def readiness() -> dict[str, CheckResult]:
     database = check_database()
     # Skip the other checks when the database is down; they would only fail again.
     up = database == "ok"
     migrations: CheckResult = check_migrations() if up else "fail"
     role: CheckResult = check_database_role() if up else "fail"
-    return {"database": database, "migrations": migrations, "database_role": role}
+    checks = {"database": database, "migrations": migrations, "database_role": role}
+    if settings.IKI_DATABASE_CUTOVER_REPORT:
+        checks["database_cutover"] = check_database_cutover() if up else "fail"
+    return checks
 
 
 def _response(checks: dict[str, CheckResult]) -> JsonResponse:
