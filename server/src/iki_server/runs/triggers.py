@@ -41,7 +41,7 @@ from iki_server.accounts.models import Kind as UserKind
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import Via
-from iki_server.core import read_only, sweeps
+from iki_server.core import read_only, recovery_mode, sweeps
 from iki_server.entities import registry, search, selectors
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
@@ -525,8 +525,8 @@ def tick(now: datetime | None = None) -> int:
     now = now or timezone.now()
     done = 0
     installed = triggers()
-    with read_only.write_window() as why:
-        if why:
+    with recovery_mode.window() as paused, read_only.write_window() as why:
+        if paused or why:
             return 0
         due = list(
             ProjectTrigger.objects.select_for_update(skip_locked=True)

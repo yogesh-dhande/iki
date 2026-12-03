@@ -1262,3 +1262,46 @@ def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:
         "print(AuditEvent.objects.get(action='deployment.recovery_overridden').data['operator'])"
     )
     assert audit.strip().splitlines()[-1] == "live-harness", audit
+
+
+def check_recovery_mode(tools: Tools) -> None:
+    """Use the production command and database to pause and release a queued task."""
+    operator = "live-harness"
+    queue = f"live-recovery-{secrets.token_hex(8)}"
+    prefix = ("-n", "iki", "exec", "deploy/iki-web", "-c", "web", "--", "iki-server")
+    setup = (
+        "from iki_server.tasks.models import TaskRecord; "
+        "from iki_server.tasks.runner import Runner; "
+        f"queue = {queue!r}; rows = TaskRecord.objects.filter(queue_name=queue); "
+    )
+    tools.shell(
+        setup + "TaskRecord.objects.create(queue_name=queue, "
+        "task_path='iki_server.runs.tasks.fire_trigger')"
+    )
+    try:
+        tools.kubectl(
+            *prefix,
+            "recovery_mode",
+            "enable",
+            "--operator",
+            operator,
+            "--reason",
+            "Prove recovery pauses the queue",
+        )
+        tools.shell(
+            setup + "assert Runner(queues=[queue]).claim() is None; assert rows.get().attempts == 0"
+        )
+    finally:
+        tools.kubectl(
+            *prefix,
+            "recovery_mode",
+            "disable",
+            "--operator",
+            operator,
+            "--reason",
+            "Finish the disposable recovery check",
+        )
+        try:
+            tools.shell(setup + "assert Runner(queues=[queue]).claim().pk == rows.get().pk")
+        finally:
+            tools.shell(setup + "rows.delete()")

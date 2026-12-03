@@ -305,9 +305,13 @@ monitoring:
     # Labels the operator's ruleSelector matches, e.g. release: kube-prometheus-stack.
     labels: {}
 
-# During recovery, keep writers at zero and suspend maintenance while checking
-# the restored data. See docs/disaster-recovery.md before using this.
+# Pause workers, provisioners, maintenance and outgoing deliveries. The web and
+# task pods can serve reads and exports. See docs/disaster-recovery.md.
 recoveryMode: false
+recoveryReason: "Checking and reconciling deployment recovery"
+recoveryOperator: "Helm release operator"
+# Keep web and tasks at zero too while restoring the database and checking it.
+recoveryVerificationOnly: false
 
 web:
   replicas: 2

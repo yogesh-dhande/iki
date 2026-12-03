@@ -33,9 +33,11 @@ from typing import TYPE_CHECKING, Any
 
 import h11
 import structlog
+from asgiref.sync import sync_to_async
 from cryptography.hazmat.primitives import serialization
 
-from iki_server.core import read_only
+from iki_server.core import read_only, recovery_mode, recovery_receipts
+from iki_server.core.models import RecoveryKind
 from iki_server.runs import egress, outside
 from iki_spec import apis as spec_apis
 
@@ -78,6 +80,8 @@ def _now() -> datetime:
 async def _db[**P, R](function: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
     from iki_server.runs.egress_proxy import _db as call
 
+    if recovery_mode.in_async_window.get():
+        return await sync_to_async(function, thread_sensitive=True)(*args, **kwargs)
     return await call(function, *args, **kwargs)
 
 
@@ -303,6 +307,23 @@ class Gateway:
         name: str,
         request: h11.Request,
     ) -> _Upstream | None:
+        async with recovery_mode.async_window() as paused:
+            return await self._call_admitted(
+                proxy, client, reader, writer, upstream, tunnel, name, request, paused
+            )
+
+    async def _call_admitted(
+        self,
+        proxy: Proxy,
+        client: h11.Connection,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        upstream: _Upstream | None,
+        tunnel: Tunnel,
+        name: str,
+        request: h11.Request,
+        paused: str,
+    ) -> _Upstream | None:
         """One call: checked, sent on with the key, answered, recorded. Returns the
         connection to the API, to use again, or None if it can't be."""
         method = request.method.decode("ascii", "replace")
@@ -317,6 +338,11 @@ class Gateway:
 
         if await _db(read_only.reason):
             refuse(409, "deployment_read_only: Iki is in read-only mode.")
+            if upstream is not None:
+                _close(upstream.writer)
+            return None
+        if paused:
+            refuse(409, "deployment_recovery_mode: Iki is in recovery mode.")
             if upstream is not None:
                 _close(upstream.writer)
             return None
@@ -353,6 +379,22 @@ class Gateway:
             started_at=started,
             duration_ms=0,
         )
+        if method not in ("GET", "HEAD", "OPTIONS"):
+            call.recovery_id = uuid.uuid4()
+            key = next((value for header, value in headers if header == "idempotency-key"), "")
+            reference = f"{api.qualified_name} {method}"
+            if key:
+                reference += f" idempotency-key SHA-256 {hashlib.sha256(key.encode()).hexdigest()}"
+            await _db(
+                recovery_receipts.handoff,
+                RecoveryKind.OUTSIDE_WRITE,
+                call.recovery_id,
+                reference=reference,
+                result="started",
+                job_id=tunnel.job_id,
+            )
+        else:
+            reference = ""
         try:
             if upstream is None:
                 upstream = await self._open(proxy, tunnel.host)
@@ -443,6 +485,14 @@ class Gateway:
         call.model, call.version = found["model"], found["version"]
         call.parameters, call.usage = found["parameters"], found["usage"]
         call.charged = 200 <= answer.status_code < 300
+        if call.recovery_id is not None and call.charged:
+            await _db(
+                recovery_receipts.handoff,
+                RecoveryKind.OUTSIDE_WRITE,
+                call.recovery_id,
+                reference=reference,
+                job_id=tunnel.job_id,
+            )
         await _db(outside.record, call)
         logger.info(
             "egress.api_call",
@@ -450,6 +500,8 @@ class Gateway:
             api=api.qualified_name,
             method=method,
             status=answer.status_code,
+            recovery_id=str(call.recovery_id) if call.recovery_id is not None else None,
+            recovery_reference=reference,
         )
         if upstream is not None:
             state = upstream.connection
@@ -503,8 +555,11 @@ class Gateway:
                 await asyncio.wait_for(stop.wait(), POLL_IDLE)
 
     async def _act(self, proxy: Proxy, due: outside.Due) -> None:
-        if await _db(read_only.reason):
-            return
+        async with recovery_mode.async_window() as paused:
+            if not paused and not await _db(read_only.reason):
+                await self._act_admitted(proxy, due)
+
+    async def _act_admitted(self, proxy: Proxy, due: outside.Due) -> None:
         jobs = due.api.jobs
         assert jobs is not None  # noqa: S101 - only parks on APIs with jobs are due
         cancelling = due.what == "cancel"
@@ -527,7 +582,29 @@ class Gateway:
         if target.refused:
             call.error = target.refused[:500]
         else:
+            if cancelling:
+                call.recovery_id = uuid.uuid4()
+                await _db(
+                    recovery_receipts.handoff,
+                    RecoveryKind.OUTSIDE_WRITE,
+                    call.recovery_id,
+                    reference=f"Cancel {due.name} job {due.external_id}",
+                    result="started",
+                    job_id=due.job_id,
+                )
             answer, headers = await self._request(proxy, target, call)
+            if (
+                call.recovery_id is not None
+                and call.status is not None
+                and 200 <= call.status < 300
+            ):
+                await _db(
+                    recovery_receipts.handoff,
+                    RecoveryKind.OUTSIDE_WRITE,
+                    call.recovery_id,
+                    reference=f"Cancel {due.name} job {due.external_id}",
+                    job_id=due.job_id,
+                )
         if cancelling:
             await _db(outside.cancelled, due.park_id, call)
         else:

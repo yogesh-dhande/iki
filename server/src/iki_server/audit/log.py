@@ -36,6 +36,11 @@ logger = structlog.get_logger("iki.audit")
 ACTIONS: dict[str, str] = {
     "deployment.read_only_enabled": "Turned on read-only mode",
     "deployment.read_only_disabled": "Turned off read-only mode",
+    "deployment.recovery_mode_enabled": "Turned on recovery mode",
+    "deployment.recovery_mode_disabled": "Turned off recovery mode",
+    "deployment.recovery_evidence_checked": "Checked outside evidence for recovery",
+    "deployment.recovery_item_settled": "Settled work during recovery",
+    "deployment.recovery_replay_held": "Held work from replay after recovery",
     "setup.link_created": "Created a setup link",
     "setup.bootstrap_invited": "Invited the first administrator through operator bootstrap",
     "setup.completed": "Finished setup",

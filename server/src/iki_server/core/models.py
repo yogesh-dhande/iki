@@ -7,6 +7,8 @@ from django.db import models
 from django.db.models.functions import Now
 from django.utils import timezone
 
+from iki_server.core.ids import uuid7
+
 
 class RateLimitCounter(models.Model):
     """Requests counted against one limit in one fixed window, shared by every web pod.
@@ -118,3 +120,73 @@ class UsageStorageOpening(models.Model):
 
     class Meta:
         db_table = "iki_usage_storage_opening"
+
+
+class RecoverySession(models.Model):
+    """An operator's pause of work that could act on deployment state."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    reason = models.CharField(max_length=1000)
+    restored = models.BooleanField(default=False)
+    restored_at = models.DateTimeField(null=True)
+    evidence_checked_at = models.DateTimeField(null=True)
+    started_at = models.DateTimeField(db_default=Now())
+    ended_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_recovery_session"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                models.Value(1),
+                condition=models.Q(ended_at__isnull=True),
+                name="iki_one_recovery_session",
+            )
+        ]
+
+
+class RecoveryKind(models.TextChoices):
+    JOB = "job", "Worker attempt"
+    WEBHOOK = "webhook", "Webhook delivery"
+    EMAIL = "email", "Notification email"
+    OUTSIDE_JOB = "outside_job", "Outside job"
+    OUTSIDE_WRITE = "outside_write", "Outside write"
+    SETUP = "setup", "Environment setup"
+    WORKFLOW = "workflow", "Workflow continuation"
+    FIRING = "firing", "Queued trigger"
+    SCHEDULE = "schedule", "Missed schedule"
+
+
+class RecoveryOutcome(models.TextChoices):
+    UNRESOLVED = "unresolved", "Unresolved"
+    DONE = "done", "Already acted"
+    NOT_DONE = "not_done", "Safe to resume"
+    ACCEPTED = "accepted", "Accepted and held from replay"
+
+
+class RecoveryItem(models.Model):
+    """A potentially replayable effect and the evidence for its recovery decision."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    session = models.ForeignKey(RecoverySession, on_delete=models.PROTECT, related_name="items")
+    kind = models.CharField(max_length=20, choices=RecoveryKind.choices)
+    object_id = models.UUIDField()
+    # Receiver message ID, provider job ID or another correlation reference.
+    reference = models.CharField(max_length=254, blank=True, default="")
+    job_id = models.UUIDField(null=True)
+    outcome = models.CharField(
+        max_length=12, choices=RecoveryOutcome.choices, default=RecoveryOutcome.UNRESOLVED
+    )
+    evidence = models.CharField(max_length=254, blank=True, default="")
+    observed_at = models.DateTimeField(null=True)
+    settled_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_recovery_item"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["session", "kind", "object_id"], name="iki_recovery_item_once"
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["session", "outcome"], name="iki_recovery_item_outcome"),
+        ]

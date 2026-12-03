@@ -9,6 +9,8 @@ from typing import Any
 import structlog
 from django.tasks import TaskContext
 
+from iki_server.core import recovery_receipts
+from iki_server.core.models import RecoveryKind
 from iki_server.tasks import task
 from iki_server.tasks.backend import Retry
 from iki_server.webhooks import sender, services, signing
@@ -50,6 +52,8 @@ def deliver(context: TaskContext[Any, Any], delivery_id: str) -> str:
         services.secrets_for(webhook), delivery.message_id, int(time.time()), body
     )
     result = sender.post(webhook.url, body, headers)
+    if result.ok:
+        recovery_receipts.remember(RecoveryKind.WEBHOOK, delivery.pk, reference=delivery.message_id)
     services.record_attempt(delivery_id, result, final=final)
     logger.info(
         "webhook_attempt",

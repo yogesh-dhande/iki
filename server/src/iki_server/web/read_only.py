@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from typing import cast
 
 from asgiref.sync import async_to_sync, iscoroutinefunction, sync_to_async
@@ -10,7 +11,7 @@ from django.shortcuts import render
 from django.utils.decorators import sync_and_async_middleware
 
 from iki_server.api.problems import Problem, response
-from iki_server.core import read_only
+from iki_server.core import read_only, recovery_mode
 
 # These operations read data or create an export of it. Other POST operations
 # need admission, including upload part signing and callbacks from outside APIs.
@@ -32,7 +33,10 @@ _TRANSPORT_POST = re.compile(
 # A lease is checked each time a long poll actually tries to claim work.
 _WORKER_LEASE = "/worker/v1/lease"
 # Starting a signature or OAuth consent can write before returning a form.
-_WRITE_GET = re.compile(r"/(?:accounts/signing/[^/]+|oauth/authorize)/")
+_WRITE_GET = re.compile(
+    r"/(?:accounts/signing/[^/]+|oauth/authorize)/"
+    r"|/worker/v1/collection/rules(?:/[^/]+/sources)?"
+)
 
 
 def _requires_write(request: HttpRequest) -> bool:
@@ -54,6 +58,10 @@ def problem(why: str) -> Problem:
     )
 
 
+def recovery_problem(why: str) -> Problem:
+    return Problem(409, f"Iki is in recovery mode. {why}", code="deployment_recovery_mode")
+
+
 def refused(request: HttpRequest, why: str) -> HttpResponse:
     if request.path_info.startswith(("/api/", "/worker/", "/scim/")):
         return response(problem(why))
@@ -63,8 +71,23 @@ def refused(request: HttpRequest, why: str) -> HttpResponse:
 def _handle(
     get_response: Callable[[HttpRequest], HttpResponseBase], request: HttpRequest
 ) -> HttpResponseBase:
-    with read_only.background_window() as why:
-        return refused(request, why) if why else get_response(request)
+    # Worker mutations and outside callbacks may change work being reconciled.
+    window = (
+        recovery_mode.window()
+        if request.path_info.startswith(("/worker/", "/api/v1/outside-apis/callbacks/"))
+        or (request.path_info == "/admin/email/" and request.POST.get("action") == "test")
+        else nullcontext("")
+    )
+    with window as paused, read_only.background_window() as why:
+        if why:
+            return refused(request, why)
+        if paused:
+            if request.path_info == "/admin/email/":
+                return render(
+                    request, "web/recovery_mode.html", {"recovery_reason": paused}, status=409
+                )
+            return response(recovery_problem(paused))
+        return get_response(request)
 
 
 SyncView = Callable[[HttpRequest], HttpResponseBase]

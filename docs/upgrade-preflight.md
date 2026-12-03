@@ -2,7 +2,7 @@
 
 Run deployment preflight while the source is still serving traffic. Keep
 the resulting JSON with the change record for this hop. For the version rules
-and format, see [ADR 0347](adr/0347-deployment-preflight-checks-one-upgrade-hop.md).
+and format, see [ADR 0348](adr/0348-deployment-preflight-checks-one-upgrade-hop.md).
 
 ## Identify the two builds
 

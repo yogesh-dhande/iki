@@ -3,7 +3,7 @@ from typing import Any
 import structlog
 from django.http import HttpRequest
 
-from iki_server.core import read_only
+from iki_server.core import read_only, recovery_mode
 from iki_server.setup.models import Installation
 
 logger = structlog.get_logger("iki.web")
@@ -12,7 +12,11 @@ logger = structlog.get_logger("iki.web")
 def installation(request: HttpRequest) -> dict[str, object]:
     """``organization_name`` for page titles and headers. Read-only: no row is created."""
     name = Installation.objects.filter(pk=1).values_list("organization_name", flat=True).first()
-    return {"organization_name": name or "", "read_only_reason": read_only.reason()}
+    return {
+        "organization_name": name or "",
+        "read_only_reason": read_only.reason(),
+        "recovery_reason": recovery_mode.reason(),
+    }
 
 
 def search_palette(request: HttpRequest) -> dict[str, Any]:

@@ -119,13 +119,16 @@ still resolve those bytes. See [ADR 0342](adr/0342-discarded-draft-files-age-out
 
 ## Verify before resuming writes
 
-For a new recovery cluster, add `--set recoveryMode=true` to the normal
-Helm install. It leaves the web, task, worker and provisioner Deployments
-at zero, suspends maintenance and skips the migration hook. For an
-existing deployment, keep the fence in place and use the web Deployment
-with the image and settings that match the restored database. Check that
-the database address, storage bucket and any bucket aliases point to the
-recovery environment.
+For a new recovery cluster, set `recoveryMode=true` and
+`recoveryVerificationOnly=true` on the Helm install. The Deployments
+stay at zero, maintenance stays suspended and the migration hook is
+skipped. For an existing deployment, keep the fence in place and use
+the web Deployment with the image and settings that match the restored
+database. Check that the database address, storage bucket and any bucket
+aliases point to the recovery environment. Keep the independent
+`recovery-receipts/` prefix from the source deployment available.
+Set `RESTORE_TIME` to the timestamp selected when restoring the database
+and `OPERATOR` to the person or deployment identity running recovery.
 
 Run a one-off Job with the web Deployment's identity, environment and
 network policy. Its only command is the restore check. The Deployment
@@ -134,27 +137,62 @@ stays at zero.
 ```console
 set -euo pipefail
 kubectl -n iki get deploy iki-web -o json |
-  jq '{
+  jq --arg point "$RESTORE_TIME" --arg operator "$OPERATOR" '{
     apiVersion: "batch/v1", kind: "Job", metadata: {name: "iki-check-restore"},
     spec: {backoffLimit: 0, template: (.spec.template
       | .spec.restartPolicy = "Never"
       | .spec.containers = [.spec.containers[] | select(.name == "web")
           | del(.startupProbe, .livenessProbe, .readinessProbe, .lifecycle)
-          | .args = ["check_restore", "--external", "--hashes"]])}
+          | .args = ["check_restore", "--external", "--hashes",
+            "--restored-at", $point, "--operator", $operator]])}
   }' |
   kubectl -n iki create -f -
 kubectl -n iki wait --for=condition=complete job/iki-check-restore --timeout=4h
 kubectl -n iki logs job/iki-check-restore
 ```
 
-Save the Job's report, including its exit status and "Data until". If
-the Job fails or its report is incomplete, inspect the logs and keep
-writers stopped while correcting the restore. Delete the check Job
-after saving the report and before retrying or resuming. Run the normal
-Helm upgrade with the production values and `--set recoveryMode=false`
-only when the full check has passed. Confirm the expected replicas,
-maintenance schedule and traffic before resuming external writers. Keep
-the old deployment fenced after a regional cutover.
+The Job enables recovery mode and captures unresolved work before it
+checks the copy. Save the report and its exit status. Correct a failed
+check while the deployment remains fenced. Delete the check Job after
+saving its report and before retrying it. Retrying the same restore
+point preserves the recovery session and its decisions.
+
+Once the check passes, keep `recoveryMode=true` and clear
+`recoveryVerificationOnly` to make the web app and exports available
+during reconciliation. Set `recoveryReason` and `recoveryOperator` to
+the reason people should see and the responsible operator. The recovery
+banner and the separate read-only banner both appear after a page load.
+
+Run these commands inside a web pod using the restored database. The
+restored copy must remain isolated from source writers and workers.
+
+```console
+iki-server recovery_mode reconcile --operator "$OPERATOR" --reason "Compare outside receipts"
+iki-server recovery_mode status --json
+iki-server recovery_mode settle --item "$ITEM_ID" --outcome not_done \
+  --operator "$OPERATOR" --reason "Provider confirmed no effects" --evidence "$PROVIDER_REFERENCE"
+iki-server recovery_mode disable --operator "$OPERATOR" --reason "Verified the restored work"
+```
+
+Use `done` for proven outside effects and `not_done` when the operation
+can safely resume. Check the worker's attempt report, the webhook
+receiver's message ID, the mail provider's Message-ID, or the connector's
+external ID and idempotency record. Use a provider reference that can
+be checked again and keep secrets and payloads out of the audit reason.
+The receipt scan can be repeated as evidence arrives. A successful
+send outside may leave a local run without restored results. Iki
+records that decision and holds it from replay.
+
+If some outcomes remain unknown, inspect their IDs and pass one
+`--accept ITEM_ID` per item to `recovery_mode disable`, with the reason
+for accepting them. Accepted work stays held from replay. To allow
+specific work to resume, settle it as `not_done` after verifying the
+outside system. See [ADR 0347](adr/0347-recovery-reconciles-outside-effects-before-dispatch.md).
+
+Finally, run the normal Helm upgrade with `recoveryMode=false` and
+`recoveryVerificationOnly=false`. Confirm the expected replicas,
+maintenance schedule and traffic before resuming external writers.
+Keep the old deployment fenced after a regional cutover.
 
 ## Prepare a recovery point for an upgrade
 
@@ -399,7 +437,7 @@ already there, with their passwords, and stores this region's RDS CA.
 
 Install the controllers and Iki as in steps 3 and 5 of the
 [production runbook](../deploy/aws/production/README.md), adding
-`--set recoveryMode=true` to the Helm install and deferring the commands
+`--set recoveryMode=true,recoveryVerificationOnly=true` to the Helm install and deferring the commands
 that need running web pods. `helm_values` names the replica as the files
 bucket, with the lost bucket aliased to it. Keep DNS on its existing target.
 

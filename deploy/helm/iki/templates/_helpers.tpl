@@ -110,6 +110,10 @@ schema, and knows the app's role so it can grant it privileges.
 {{- $ctx := .ctx | default . -}}
 - name: IKI_ENVIRONMENT
   value: {{ $ctx.Values.environment | quote }}
+{{- if $ctx.Values.recoveryMode }}
+- name: IKI_RECOVERY_MODE_REASON
+  value: {{ $ctx.Values.recoveryReason | quote }}
+{{- end }}
 - name: IKI_RECOVERY_KEY_VERSIONS
   value: {{ $ctx.Values.migrate.recovery.keyVersions | toJson | quote }}
 - name: IKI_BACKUP_HEALTH
@@ -521,4 +525,27 @@ The iki-worker image run pods copy the binary from.
 {{- else -}}
 {{- printf "%s:%s" $w.repository ($w.tag | default .Chart.AppVersion) -}}
 {{- end -}}
+{{- end -}}
+
+
+{{- define "iki.recoveryInit" -}}
+{{- if and .Values.recoveryMode (not .Values.recoveryVerificationOnly) }}
+initContainers:
+  - name: enter-recovery
+    image: {{ include "iki.image" . }}
+    imagePullPolicy: {{ .Values.image.pullPolicy }}
+    args:
+      - recovery_mode
+      - enable
+      - --reason
+      - {{ .Values.recoveryReason | quote }}
+      - --operator
+      - {{ .Values.recoveryOperator | quote }}
+    env:
+      {{- include "iki.env" (dict "ctx" . "service" "iki-recovery" "poolMaxSize" 1) | nindent 6 }}
+    securityContext:
+      {{- include "iki.containerSecurityContext" . | nindent 6 }}
+    volumeMounts:
+      {{- include "iki.volumeMounts" . | nindent 6 }}
+{{- end }}
 {{- end -}}
