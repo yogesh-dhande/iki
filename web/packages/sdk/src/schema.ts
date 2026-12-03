@@ -3395,6 +3395,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the files a notebook file block has held
+         * @description Newest first: the file it holds in the saved draft, then each it held before it was
+         *     replaced. Each comes with the draft edit and first numbered revision that kept it.
+         */
+        get: operations["iki_server_api_notebooks_list_notebook_file_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notebook-entries/{ref}/protocol-run": {
         parameters: {
             query?: never;
@@ -3608,6 +3629,29 @@ export interface paths {
          *     source entry revision and which protocol version this copy selected.
          */
         post: operations["iki_server_api_notebooks_start_notebook_from"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-entries/{ref}/used-by": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the later notebook entries that used what an entry made
+         * @description The entries you can read that used a record this entry's result tables or file
+         *     blocks made, or a record made from one: by mentioning it, showing it as a record block,
+         *     naming it in a working table, drawing on it in their lineage or making a record from
+         *     it in a result table. Each lists the entry's records it used.
+         */
+        get: operations["iki_server_api_notebooks_list_notebook_used_by"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3917,6 +3961,28 @@ export interface paths {
          * @description Use the current approved edition and, if specified, the protocol's effective version.
          */
         post: operations["iki_server_api_notebook_templates_start_notebook_from_template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-working-units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the units a working table offers
+         * @description The units labs type amounts in, by what they measure. A working table calculates
+         *     with linear units only, so a temperature is offered in kelvin. Units of one kind
+         *     convert to each other; a planned column and its actual column take units of one kind.
+         */
+        get: operations["iki_server_api_notebooks_list_working_units"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -16300,6 +16366,31 @@ export interface components {
             /** Revision */
             revision: number | null;
         };
+        /** NotebookFileVersion */
+        NotebookFileVersion: {
+            /**
+             * Edit
+             * @description The draft edit that first saved it in the block.
+             */
+            edit: number;
+            /** @description Null if the caller can no longer read the file. */
+            file: components["schemas"]["NotebookVersionFile"] | null;
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /**
+             * Revision
+             * @description The first numbered revision that kept it, or null if none did yet.
+             */
+            revision: number | null;
+            /**
+             * Saved At
+             * Format: date-time
+             */
+            saved_at: string;
+        };
         /** NotebookImportedRecord */
         NotebookImportedRecord: {
             /**
@@ -16468,7 +16559,7 @@ export interface components {
             /**
              * Block Id
              * Format: uuid
-             * @description The block that holds it: a text block for a mention in text.
+             * @description The block that holds it: a text block for a mention in text, or a working table for a record in its cells.
              */
             block_id: string;
             /**
@@ -17055,6 +17146,61 @@ export interface components {
             revision: number;
             /** Title */
             title: string;
+        };
+        /** NotebookUsedByOut */
+        NotebookUsedByOut: {
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Title */
+            title: string;
+            /**
+             * Used
+             * @description What it used of the records the entry made, in the order they were made: at most 5.
+             */
+            used: components["schemas"]["NotebookUsedRecordOut"][];
+            /**
+             * Used Count
+             * @description How many of the records the entry made it used.
+             */
+            used_count: number;
+        };
+        /** NotebookUsedRecordOut */
+        NotebookUsedRecordOut: {
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /** NotebookVersionFile */
+        NotebookVersionFile: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Size
+             * @description Bytes.
+             */
+            size: number;
         };
         /** NotebookWorkingPreview */
         NotebookWorkingPreview: {
@@ -18255,6 +18401,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[NotebookFileVersion] */
+        Page_NotebookFileVersion_: {
+            /** Items */
+            items: components["schemas"]["NotebookFileVersion"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[NotebookImportedRecord] */
         Page_NotebookImportedRecord_: {
             /** Items */
@@ -18319,6 +18475,16 @@ export interface components {
         Page_NotebookTemplateSummary_: {
             /** Items */
             items: components["schemas"]["NotebookTemplateSummary"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[NotebookUsedByOut] */
+        Page_NotebookUsedByOut_: {
+            /** Items */
+            items: components["schemas"]["NotebookUsedByOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -21968,6 +22134,8 @@ export interface components {
             provenance: {
                 [key: string]: components["schemas"]["RevisionOut"];
             };
+            /** @description For a notebook entry, the first later entries you can read that used what it made: as `GET /notebook-entries/{ref}/used-by`. Null for other records. */
+            used_by?: components["schemas"]["Page_NotebookUsedByOut_"] | null;
         };
         /** RecordPageOut */
         RecordPageOut: {
@@ -29704,6 +29872,32 @@ export interface components {
              */
             kind: "working_table";
             working_table: components["schemas"]["WorkingTable"];
+        };
+        /** WorkingUnitKindOut */
+        WorkingUnitKindOut: {
+            /**
+             * Label
+             * @description What its units measure, such as Volume.
+             */
+            label: string;
+            /**
+             * Units
+             * @description Units that convert to each other, most used first.
+             */
+            units: components["schemas"]["WorkingUnitOut"][];
+        };
+        /** WorkingUnitOut */
+        WorkingUnitOut: {
+            /**
+             * Code
+             * @description UCUM, as a working table saves it.
+             */
+            code: string;
+            /**
+             * Symbol
+             * @description As people write it.
+             */
+            symbol: string;
         };
         /** WorkingValue */
         WorkingValue: {
@@ -43820,6 +44014,84 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_notebooks_list_notebook_file_versions: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookFileVersion_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_protocols_get_notebook_protocol_run: {
         parameters: {
             query?: {
@@ -44683,6 +44955,83 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_list_notebook_used_by: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookUsedByOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */
@@ -46429,6 +46778,58 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_list_working_units: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkingUnitKindOut"][];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */

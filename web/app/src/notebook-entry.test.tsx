@@ -7,6 +7,7 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -230,12 +231,23 @@ describe("a notebook entry's page", () => {
         ],
       }),
     );
+    answer("GET /api/v1/notebook-working-units", [
+      { label: "Volume", units: [{ code: "uL", symbol: "μL" }] },
+    ]);
     await renderApp("/entities/NBK-000001/");
     const table = await screen.findByRole("table", { name: "Working table" });
-    expect(within(table).getByRole("columnheader", { name: /Planned/ })).toHaveTextContent(
-      "reactions * 2.5",
+    const planned = within(table).getByRole("columnheader", { name: /^Planned/ });
+    expect(planned).toHaveTextContent("reactions * 2.5");
+    // Units as people write them, kept as their codes.
+    await waitFor(() => {
+      expect(planned).toHaveTextContent("Planned (μL)");
+    });
+    expect(within(table).getByRole("columnheader", { name: /^Actual/ })).toHaveTextContent(
+      "Actual, against Planned",
     );
-    expect(within(table).getByRole("cell", { name: /31/ })).toHaveTextContent("Difference +1");
+    expect(within(table).getByRole("cell", { name: /31/ })).toHaveTextContent(
+      /^31Difference from planned: Δ \+1 μL$/,
+    );
     expect(screen.getByText("reactions", { exact: true })).toBeVisible();
   });
 
@@ -253,8 +265,10 @@ describe("a notebook entry's page", () => {
         name: "trace.csv",
         size: 240,
         media_type: "text/csv",
+        sha256: "3f2a9c1d7e5b4a6f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7",
         scan: { usable: true },
       });
+      answer(`GET /api/v1/files/${file}/runs`, page([]));
       answer(
         `GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${B1}/records`,
         page([
@@ -266,12 +280,18 @@ describe("a notebook entry's page", () => {
         page([{ name: "acme/protein.read_trace", label: "Read trace", params: ["trace"] }]),
       );
       await renderApp("/entities/NBK-000001/");
-      const result = await screen.findByRole("link", { name: "PRT-000001 · revision 2" });
-      const source = await screen.findByRole("link", { name: "trace.csv" });
-      expect(
-        result.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      const action = await screen.findByRole("link", { name: "Read trace" });
+      await screen.findByRole("link", { name: "trace.csv" });
+      // Its name, size and checksum; what came of it in a line that's there from the start.
+      expect(screen.getByText("240 bytes")).toBeVisible();
+      expect(screen.getByText("3f2a9c1d7e5b…")).toBeVisible();
+      await screen.findByText("1 record imported, no runs.");
+      await userEvent.click(screen.getByRole("button", { name: "Show" }));
+      expect(screen.getByRole("link", { name: "PRT-000001 · revision 2" })).toHaveAttribute(
+        "href",
+        `/entities/${B2}/revisions/2/`,
+      );
+      await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+      const action = await screen.findByRole("menuitem", { name: "Read trace" });
       expect(
         new URL(action.getAttribute("href") ?? "", window.location.origin).searchParams.get("file"),
       ).toBe(file);

@@ -90,6 +90,7 @@ if TYPE_CHECKING:
         NotebookTemplatePatch,
         NotebookTemplateRevision,
         NotebookTemplateSummary,
+        NotebookUsedByOut,
         NotificationOut,
         OriginOut,
         PreviewRowOut,
@@ -1130,6 +1131,15 @@ class Notebooks(_Part):
         return _pages(
             self._client,
             _path("/notebook-references/{record_id}/mentioned-in", record_id=record_id),
+            limit=limit,
+        )
+
+    def used_by(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[NotebookUsedByOut]:
+        """Find readable later entries that used the records this entry made, or records
+        made from them, with the records each used."""
+        return _pages(
+            self._client,
+            _path("/notebook-entries/{ref}/used-by", ref=ref),
             limit=limit,
         )
 

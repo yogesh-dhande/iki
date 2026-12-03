@@ -118,13 +118,19 @@ export function hasReferences(
   body: readonly {
     kind: string;
     prose?: readonly Pick<Span, "text" | "mention">[] | null | undefined;
+    working_table?: { rows: readonly { cells: Record<string, unknown> }[] } | undefined;
   }[],
 ): boolean {
   return body.some(
     (b) =>
       b.kind === "mention" ||
       b.kind === "record" ||
-      (b.kind === "prose" && (b.prose ?? []).some((s) => s.mention)),
+      (b.kind === "prose" && (b.prose ?? []).some((s) => s.mention)) ||
+      // A working table's records resolve as its mentions do.
+      (b.kind === "working_table" &&
+        (b.working_table?.rows ?? []).some((r) =>
+          Object.values(r.cells).some((c) => typeof c === "object" && c !== null),
+        )),
   );
 }
 

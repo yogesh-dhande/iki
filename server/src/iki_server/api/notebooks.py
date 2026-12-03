@@ -29,6 +29,7 @@ from iki_server.entities import (
     notebook_files,
     notebook_references,
     notebook_search,
+    notebook_used_by,
     notebook_working,
     notebooks,
     protocols,
@@ -41,6 +42,7 @@ from iki_server.org.permissions import Action
 from iki_server.reviews import pins
 from iki_server.runs.services import visible_runs
 from iki_server.spreadsheets import mapping
+from iki_spec import units
 
 router = Router(tags=["notebooks"])
 
@@ -302,7 +304,8 @@ class NotebookReferenceTarget(Schema):
 
 class NotebookReferenceOut(Schema):
     block_id: UUID = Field(
-        description="The block that holds it: a text block for a mention in text."
+        description="The block that holds it: a text block for a mention in text, or a "
+        "working table for a record in its cells."
     )
     kind: Literal["mention", "record"]
     record_id: UUID = Field(description="The record, worker run or file it names.")
@@ -316,6 +319,20 @@ class NotebookMentionOut(Schema):
     hrid: str
     title: str
     revision: int
+
+
+class NotebookUsedRecordOut(Schema):
+    id: UUID
+    hrid: str
+    title: str
+
+
+class NotebookUsedByOut(NotebookMentionOut):
+    used: list[NotebookUsedRecordOut] = Field(
+        description="What it used of the records the entry made, in the order they were made: "
+        "at most 5."
+    )
+    used_count: int = Field(description="How many of the records the entry made it used.")
 
 
 class NotebookLiftOut(Schema):
@@ -722,6 +739,26 @@ class NotebookImportedRecord(NotebookRecordPin):
     type: str
 
 
+class NotebookVersionFile(Schema):
+    id: UUID
+    name: str
+    media_type: str
+    size: int = Field(description="Bytes.")
+    sha256: str
+
+
+class NotebookFileVersion(Schema):
+    file_id: UUID
+    file: NotebookVersionFile | None = Field(
+        description="Null if the caller can no longer read the file."
+    )
+    edit: int = Field(description="The draft edit that first saved it in the block.")
+    saved_at: datetime
+    revision: int | None = Field(
+        description="The first numbered revision that kept it, or null if none did yet."
+    )
+
+
 class NotebookFileSource(Schema):
     entry_id: UUID
     entry_hrid: str
@@ -729,6 +766,63 @@ class NotebookFileSource(Schema):
     file_id: UUID
     revision: int | None
     edit: int
+
+
+#: What each kind of ``units.COMMON_UNITS`` measures, by its first unit.
+WORKING_UNIT_KINDS = {
+    "kg": "Mass",
+    "g/mol": "Molar mass",
+    "mol": "Amount of substance",
+    "L": "Volume",
+    "m": "Length",
+    "mol/L": "Molar concentration",
+    "g/L": "Mass concentration",
+    "d": "Time",
+    "Hz": "Frequency",
+    "Cel": "Temperature",
+    "bar": "Pressure",
+    "kJ/mol": "Molar energy",
+    "kJ": "Energy",
+    "m2": "Area",
+    "mL/min": "Flow rate",
+    "%": "Proportion",
+}
+
+
+class WorkingUnitOut(Schema):
+    code: str = Field(description="UCUM, as a working table saves it.")
+    symbol: str = Field(description="As people write it.")
+
+
+class WorkingUnitKindOut(Schema):
+    label: str = Field(description="What its units measure, such as Volume.")
+    units: list[WorkingUnitOut] = Field(
+        description="Units that convert to each other, most used first."
+    )
+
+
+@router.get(
+    "/notebook-working-units",
+    response=list[WorkingUnitKindOut],
+    summary="List the units a working table offers",
+)
+def list_working_units(request: HttpRequest, response: HttpResponse) -> list[dict[str, Any]]:
+    """The units labs type amounts in, by what they measure. A working table calculates
+    with linear units only, so a temperature is offered in kelvin. Units of one kind
+    convert to each other; a planned column and its actual column take units of one kind."""
+    caller(request)
+    response["Cache-Control"] = "private, max-age=86400"
+    return [
+        {
+            "label": WORKING_UNIT_KINDS[kind[0]],
+            "units": [
+                {"code": code, "symbol": units.symbol(code)}
+                for code in kind
+                if not units.parse(code).is_special
+            ],
+        }
+        for kind in units.COMMON_UNITS
+    ]
 
 
 @router.post(
@@ -890,6 +984,31 @@ def list_notebook_file_records(
         by=(f"notebook-file-records:{entry.pk}:{block_id}:{scope}",),
         key=lambda pin: (pin["record_id"],),
     )
+
+
+@router.get(
+    "/notebook-entries/{ref}/file-blocks/{block_id}/versions",
+    response=Page[NotebookFileVersion],
+    summary="List the files a notebook file block has held",
+)
+def list_notebook_file_versions(
+    request: HttpRequest, ref: str, block_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    """Newest first: the file it holds in the saved draft, then each it held before it was
+    replaced. Each comes with the draft edit and first numbered revision that kept it."""
+    user = caller(request)
+    entry = _entry(request, ref, draft=True)
+    found = notebook_files.versions(user, entry, block_id)
+    if not found:
+        raise Problem(404, "No such notebook file block.")
+    shown = page_sorted(
+        enumerate(found),
+        params,
+        by=(f"notebook-file-versions:{entry.pk}:{block_id}:{found[0]['edit']}",),
+        key=lambda pair: (pair[0],),
+    )
+    shown["items"] = [version for _, version in shown["items"]]
+    return shown
 
 
 @router.get(
@@ -1267,6 +1386,54 @@ def mentioned_in(user: User, record_id: UUID, params: PageParams) -> dict[str, A
     ).values("entity_id")
     entries = access.visible_of(user, NotebookEntry).filter(pk__in=blocks)
     return page(entries, params)
+
+
+@router.get(
+    "/notebook-entries/{ref}/used-by",
+    response=Page[NotebookUsedByOut],
+    summary="List the later notebook entries that used what an entry made",
+)
+def list_notebook_used_by(
+    request: HttpRequest, ref: str, params: Query[PageParams]
+) -> dict[str, Any]:
+    """The entries you can read that used a record this entry's result tables or file
+    blocks made, or a record made from one: by mentioning it, showing it as a record block,
+    naming it in a working table, drawing on it in their lineage or making a record from
+    it in a result table. Each lists the entry's records it used."""
+    user = caller(request)
+    return used_by(user, _entry(request, ref), params)
+
+
+USED_SHOWN = 5
+
+
+def used_by(user: User, entry: Entity, params: PageParams) -> dict[str, Any]:
+    """The entries that used what ``entry`` made, as `list_notebook_used_by` reads them."""
+    using = notebook_used_by.used_by(user, entry)
+    found = page(access.visible_of(user, NotebookEntry).filter(pk__in=list(using)), params)
+    wanted = {record for other in found["items"] for record in using[other.pk][:USED_SHOWN]}
+    records = list(Entity.objects.filter(pk__in=wanted))
+    values = services.current_values_of(records)
+    named = {
+        record.pk: {
+            "id": record.pk,
+            "hrid": record.hrid,
+            "title": _title(record, values[record.pk]),
+        }
+        for record in records
+    }
+    found["items"] = [
+        {
+            "id": other.pk,
+            "hrid": other.hrid,
+            "title": other.title,
+            "revision": other.revision,
+            "used": [named[pk] for pk in using[other.pk][:USED_SHOWN] if pk in named],
+            "used_count": len(using[other.pk]),
+        }
+        for other in found["items"]
+    ]
+    return found
 
 
 @router.get(

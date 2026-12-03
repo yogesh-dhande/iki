@@ -25,6 +25,7 @@ from test_states import roles
 
 from iki_server.org.services import Refused
 from iki_server.signatures import services as signing
+from iki_spec import units
 
 pytestmark = pytest.mark.django_db
 
@@ -196,3 +197,18 @@ def test_starters_create_reusable_library_records(world: World, flow: str) -> No
         if published["body"][0]["kind"] == "working_values":
             assert copied[0]["working_values"] == published["body"][0]["working_values"]
         assert copied[-1]["block_id"] != template["body"][-1]["block_id"]
+
+
+def test_working_units_offer_linear_units_by_what_they_measure(world: World) -> None:
+    answer = Api(world.browser("viewer")).get("/notebook-working-units")
+    assert answer.status_code == 200, answer.content
+    kinds: list[dict[str, Any]] = answer.json()
+    by = {kind["label"]: kind["units"] for kind in kinds}
+    assert {"code": "uL", "symbol": "μL"} in by["Volume"]
+    assert {"code": "mg/mL", "symbol": "mg/mL"} in by["Mass concentration"]
+    # A temperature is calculated in kelvin: Celsius and Fahrenheit aren't linear.
+    assert [unit["code"] for unit in by["Temperature"]] == ["K"]
+    for kind in kinds:
+        assert kind["units"], kind
+        first = units.parse(kind["units"][0]["code"])
+        assert all(units.parse(u["code"]).is_commensurable(first) for u in kind["units"])

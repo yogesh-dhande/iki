@@ -1393,6 +1393,20 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="Find later entries that used an entry's records")
+    async def list_notebook_used_by(
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List the readable notebook entries that used records this entry's result tables
+        or file blocks made, or records made from them, with the records each used."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/used-by", ref=ref),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
     @server.tool(annotations=READ, title="Calculate notebook working tables")
     async def preview_notebook_working_tables(
         ref: Ref, document: NotebookWorkingPreview
@@ -1459,6 +1473,24 @@ def build() -> MCPServer:
                     "limit": limit,
                     "cursor": cursor,
                 },
+            )
+        )
+
+    @server.tool(annotations=READ, title="List the files a notebook file block has held")
+    async def list_notebook_file_versions(
+        ref: Ref, block_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """Newest first: the block's file in the saved draft, then each it replaced, with the
+        draft edit and first numbered revision that kept it."""
+        return answer(
+            await call(
+                "GET",
+                path(
+                    "/notebook-entries/{ref}/file-blocks/{block_id}/versions",
+                    ref=ref,
+                    block_id=str(block_id),
+                ),
+                query={"limit": limit, "cursor": cursor},
             )
         )
 
