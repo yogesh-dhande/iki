@@ -20099,6 +20099,7 @@
       "NotebookReferenceOut": {
         "properties": {
           "block_id": {
+            "description": "The block that holds it: a text block for a mention in text.",
             "format": "uuid",
             "title": "Block Id",
             "type": "string"
@@ -20109,6 +20110,12 @@
               "record"
             ],
             "title": "Kind",
+            "type": "string"
+          },
+          "record_id": {
+            "description": "The record, worker run or file it names.",
+            "format": "uuid",
+            "title": "Record Id",
             "type": "string"
           },
           "target": {
@@ -20126,6 +20133,7 @@
         "required": [
           "block_id",
           "kind",
+          "record_id",
           "target"
         ],
         "title": "NotebookReferenceOut",
@@ -31687,6 +31695,19 @@
             ],
             "title": "Marks"
           },
+          "mention": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it. Absent from a span of text.",
+            "title": "Mention"
+          },
           "text": {
             "description": "Literal text, including line breaks.",
             "maxLength": 10000,
@@ -34635,6 +34656,10 @@
           "makings": {
             "$ref": "#/components/schemas/Page_MakingOut_"
           },
+          "mentioned_in": {
+            "$ref": "#/components/schemas/Page_NotebookMentionOut_",
+            "description": "The first notebook entries you can read whose latest revision mentions it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`."
+          },
           "origins": {
             "$ref": "#/components/schemas/Page_OriginOut_"
           },
@@ -34655,7 +34680,8 @@
           "origins",
           "makings",
           "bundles",
-          "entry_records"
+          "entry_records",
+          "mentioned_in"
         ],
         "title": "RecordOverviewOut",
         "type": "object"
@@ -34710,6 +34736,17 @@
           "record": {
             "$ref": "#/components/schemas/EntityOut"
           },
+          "review_flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeFlowOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one."
+          },
           "signatures": {
             "$ref": "#/components/schemas/SignaturesOut"
           },
@@ -34744,7 +34781,8 @@
           "audit_count",
           "lineage_preview",
           "signatures",
-          "filing"
+          "filing",
+          "review_flow"
         ],
         "title": "RecordPageOut",
         "type": "object"

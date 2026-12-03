@@ -3,7 +3,9 @@
 import re
 from dataclasses import dataclass
 
+from iki_server.accounts import google_workspace
 from iki_server.accounts.models import IdentityProvider, Protocol, SigningAssurance
+from iki_server.accounts.oidc import is_shared_entra_issuer
 
 CONTEXT_MODES = frozenset(
     {SigningAssurance.OIDC_ACR, SigningAssurance.ENTRA_ACRS, SigningAssurance.SAML_CONTEXT}
@@ -85,8 +87,16 @@ def modes(protocol: str) -> tuple[SigningAssurance, ...]:
     return ()
 
 
+def unavailable_reason(provider: IdentityProvider) -> str | None:
+    if provider.is_google_workspace_oidc:
+        return google_workspace.SIGNING_UNAVAILABLE
+    if not provider.is_saml and is_shared_entra_issuer(provider.issuer):
+        return "Ask an Org Admin to configure a Microsoft Entra issuer for your tenant."
+    return None
+
+
 def requires_second_factor(provider: IdentityProvider | None) -> bool:
-    if provider is None:
+    if provider is None or unavailable_reason(provider):
         return False
     try:
         return SigningPolicy.read(provider).requires_second_factor

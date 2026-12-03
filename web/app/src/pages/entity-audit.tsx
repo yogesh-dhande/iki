@@ -398,7 +398,14 @@ function Changes({
   // Its own refs and files: a value it removed may not be in the entity's any more.
   const detail = useQuery(revisionQuery(apiRef(entity), number));
   if (detail.error) return <ProblemAlert problem={problemOf(detail.error)} />;
-  return <ChangesTable detail={detail.data} type={type} owner={entity.owner_project} />;
+  return (
+    <ChangesTable
+      detail={detail.data}
+      type={type}
+      owner={entity.owner_project}
+      entryId={entity.id}
+    />
+  );
 }
 
 /** A registry entry's revision's changes: a curated fact's before and after, say. */
@@ -415,7 +422,14 @@ function EntryChanges({
 }) {
   const detail = useQuery(entryRevisionQuery(entry, number));
   if (detail.error) return <ProblemAlert problem={problemOf(detail.error)} />;
-  return <ChangesTable detail={detail.data} type={type} owner={entity.owner_project} />;
+  return (
+    <ChangesTable
+      detail={detail.data}
+      type={type}
+      owner={entity.owner_project}
+      entryId={entity.id}
+    />
+  );
 }
 
 // --- By field ----------------------------------------------------------------------------------

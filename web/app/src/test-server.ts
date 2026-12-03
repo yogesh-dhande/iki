@@ -25,6 +25,8 @@ export interface Sent {
   query: URLSearchParams;
   body: unknown;
   headers: Headers;
+  /** Whether it's sent even if the page is left before it's answered. */
+  keepalive: boolean;
 }
 
 let routes = new Map<string, Answer>();
@@ -144,6 +146,20 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
         ? get<{ items: Schemas["ProjectOut"][] }>("/api/v1/projects", defaultLimit)
         : undefined,
     ]);
+  // A reviewed record's flow, as `GET …/flow` draws it for its pin.
+  const procedure = record.values["review_procedure"];
+  const flow = record.values["review_flow"];
+  const reviewFlow =
+    typeof procedure === "string" && typeof flow === "string"
+      ? await get<Schemas["TypeFlowOut"]>(
+          `/api/v1/entity-types/${record.type}/flow`,
+          new URLSearchParams({
+            ...(record.owner_project ? { project: record.owner_project.id } : {}),
+            procedure,
+            flow,
+          }),
+        )
+      : undefined;
   const tabs = await Promise.all(
     entityTabs(record.type, types?.items ?? [], components?.items ?? []).map(async (tab) => {
       if (tab.slot.type === "iki/core.Entity") {
@@ -182,6 +198,7 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
       signatures && !(signatures instanceof Response)
         ? signatures
         : { signatures: [], missing: [] },
+    review_flow: reviewFlow && !(reviewFlow instanceof Response) ? reviewFlow : null,
     filing: {
       placements: placements?.items ?? [],
       projects: (record.projects ?? []).filter((ref) =>
@@ -223,6 +240,14 @@ async function recordOverviewFixture(
     makings: await collection("makings"),
     bundles: await collection("bundles"),
     entry_records: entry?.records ?? [],
+    // As the record's own list answers, where a test gives one.
+    mentioned_in: await (async () => {
+      const found = (await fixture({
+        ...call,
+        path: `/api/v1/notebook-references/${record?.id ?? id}/mentioned-in`,
+      })) as Overview["mentioned_in"] | Overview["mentioned_in"]["items"] | undefined;
+      return Array.isArray(found) ? page(found) : found?.items ? found : page([]);
+    })(),
   };
 }
 
@@ -396,6 +421,7 @@ export const serverFetch: typeof fetch = async (input, init) => {
     query: url.searchParams,
     body: text ? (JSON.parse(text) as unknown) : undefined,
     headers: request.headers,
+    keepalive: request.keepalive,
   };
   sent.push(call);
   const route = routes.get(`${call.method} ${call.path}`);

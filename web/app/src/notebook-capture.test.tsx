@@ -328,6 +328,64 @@ describe("a result table in an entry", () => {
       });
     });
   });
+  it("shows each unit by the symbol people write, and keeps its code", async () => {
+    onEntry([tableBlock([{ id: R1, cells: [null, null] }])]);
+    // Unified atomic mass units, as people write them: Da and kDa.
+    const units = [
+      { code: "u", symbol: "Da", scale: 1, offset: 0 },
+      { code: "ku", symbol: "kDa", scale: 0.001, offset: 0 },
+    ];
+    const weighed = {
+      ...PROTEIN,
+      fields: PROTEIN.fields.map((f) =>
+        f.name === "molecular_weight" ? { ...f, input_units: units } : f,
+      ),
+    };
+    answer("GET /api/v1/entity-types", page([weighed, NOTEBOOK_TYPE]));
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/columns`, {
+      type: "iki/protein.Protein",
+      fields: FIELDS,
+    });
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}`, {
+      submission_id: null,
+      idempotency_key: null,
+      complete: false,
+      edit: 4,
+      rows: [{ id: R1, status: "pending", record: null, problems: [] }],
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await screen.findByRole("group", { name: "Result table · Protein" });
+    await waitFor(() => {
+      expect(
+        within(table).getByRole("columnheader", { name: "Molecular weight (kDa)" }),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Insert" }));
+    await user.click(screen.getByRole("menuitem", { name: /Result table/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Add a result table" });
+    await user.type(within(dialog).getByRole("combobox", { name: /Record type/ }), "Prot");
+    await user.click(await screen.findByRole("option", { name: /Protein/ }));
+    await user.tab();
+    await user.click(await within(dialog).findByRole("button", { name: "Add Molecular weight" }));
+    const unit = within(dialog).getByRole("combobox", { name: "Unit" });
+    expect(
+      within(unit)
+        .getAllByRole("option")
+        .map((o) => [o.textContent, (o as HTMLOptionElement).value]),
+    ).toEqual([
+      ["Da", ""],
+      ["kDa", "ku"],
+    ]);
+    await user.selectOptions(unit, "kDa");
+    await user.click(within(dialog).getByRole("button", { name: "Add table" }));
+    await waitFor(() => {
+      const put = calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined;
+      expect(put?.body.filter((b) => b.kind === "table").at(-1)).toMatchObject({
+        table: { columns: [{ field: "name" }, { field: "molecular_weight", unit: "ku" }] },
+      });
+    });
+  });
 });
 
 const P1 = "00000000-0000-4000-8000-0000000000d1";
@@ -435,6 +493,43 @@ describe("a protocol run in an entry", () => {
       reason: "Counter out of service",
       performed: "",
     });
+  });
+
+  it("sends the next outcome over the revision the last one made, once the entry is read again", async () => {
+    onEntry([step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")], {
+      protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+    });
+    runs([
+      [`PUT ${RUN}/steps/${P1}`, { ...run(["done", "pending"]), revision: 4 }],
+      [`PUT ${RUN}/steps/${P2}`, { ...run(["done", "done"]), revision: 5 }],
+    ]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const panel = await screen.findByRole("region", { name: "Protocol run" });
+    // Reading the entry again after the first outcome is slow.
+    let reread: () => void = () => undefined;
+    answer(
+      `GET ${DRAFT}`,
+      () =>
+        new Promise((resolve) => {
+          reread = () => {
+            resolve({ id: ENTRY_ID, revision: 4, edit: 5, pending: false, body: [] });
+          };
+        }),
+    );
+    await user.click(screen.getByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }));
+    await waitFor(() => {
+      expect(panel).toHaveTextContent("1 of 2 required steps have an outcome.");
+    });
+    await user.click(screen.getByRole("button", { name: "Done: Count with trypan blue" }));
+    // Not sent over revision 3, which Iki would refuse as stale.
+    expect(calls("PUT", `${RUN}/steps/${P2}`)).toEqual([]);
+    reread();
+    await waitFor(() => {
+      expect(panel).toHaveTextContent("2 of 2 required steps have an outcome.");
+    });
+    expect(calls("PUT", `${RUN}/steps/${P2}`).map((c) => c.headers.get("If-Match"))).toEqual([
+      '"4"',
+    ]);
   });
 
   it("records a deviation with what was done instead, and marks the rest done", async () => {

@@ -16991,6 +16991,7 @@ export interface components {
             /**
              * Block Id
              * Format: uuid
+             * @description The block that holds it: a text block for a mention in text.
              */
             block_id: string;
             /**
@@ -16998,6 +16999,12 @@ export interface components {
              * @enum {string}
              */
             kind: "mention" | "record";
+            /**
+             * Record Id
+             * Format: uuid
+             * @description The record, worker run or file it names.
+             */
+            record_id: string;
             /** @description Null if the target cannot be opened by this caller. */
             target: components["schemas"]["NotebookReferenceTarget"] | null;
         };
@@ -21359,6 +21366,11 @@ export interface components {
             /** Marks */
             marks?: ("bold" | "italic" | "underline" | "code" | "subscript" | "superscript")[] | null;
             /**
+             * Mention
+             * @description A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it. Absent from a span of text.
+             */
+            mention?: string | null;
+            /**
              * Text
              * @description Literal text, including line breaks.
              */
@@ -22521,6 +22533,8 @@ export interface components {
             /** Entry Records */
             entry_records: components["schemas"]["EntryRecordOut"][];
             makings: components["schemas"]["Page_MakingOut_"];
+            /** @description The first notebook entries you can read whose latest revision mentions it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`. */
+            mentioned_in: components["schemas"]["Page_NotebookMentionOut_"];
             origins: components["schemas"]["Page_OriginOut_"];
             projects: components["schemas"]["Page_EntityProjectOut_"];
             /** Provenance */
@@ -22548,6 +22562,8 @@ export interface components {
              */
             linked_count: number | null;
             record: components["schemas"]["EntityOut"];
+            /** @description A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one. */
+            review_flow: components["schemas"]["TypeFlowOut"] | null;
             signatures: components["schemas"]["SignaturesOut"];
             type: components["schemas"]["EntityTypeOut"] | null;
             watch: components["schemas"]["WatchOut"] | null;

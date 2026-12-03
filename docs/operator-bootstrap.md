@@ -19,6 +19,8 @@ OpenID Connect:
 
 Register `https://iki.example.org/accounts/oidc/lab-sso/login/callback/` at
 the identity provider, using your Iki hostname and chosen `provider_id`.
+For Google Workspace, also set `google_workspace_domains` to a comma-separated
+string of the permitted Workspace domains, such as `"example.edu, lab.example.org"`.
 For SAML, set `protocol` to `saml` and replace `issuer`, `provider_id`,
 `client_id` and `client_secret` with either `metadata_url` or `metadata_xml`.
 Register `/accounts/saml/sso/metadata/` as the service provider's entity ID

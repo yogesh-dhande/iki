@@ -71,6 +71,7 @@ def _provider(config: dict[str, str]) -> IdentityProvider:
             provider.token_auth_method = metadata.token_auth_method
             provider.client_id = data["client_id"]
             provider.client_secret = data["client_secret"]
+            provider.google_workspace_domains = data["google_workspace_domains"]
         else:
             url = data["metadata_url"]
             if url:

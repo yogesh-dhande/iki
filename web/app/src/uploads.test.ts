@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, calls, CLEAN_SCAN, respond } from "./test-server";
-import { sha256Of, timing, upload, uploadError, type Progress } from "./uploads";
+import {
+  discardDraftUpload,
+  sha256Of,
+  timing,
+  upload,
+  uploadError,
+  type Progress,
+} from "./uploads";
 
 const UPLOAD_ID = "00000000-0000-7000-8000-0000000b0001";
 const PROJECT_ID = "00000000-0000-7000-8000-0000000c0001";
@@ -215,5 +222,31 @@ describe("uploading", () => {
       (error: unknown) => error,
     );
     expect(uploadError(failure)).toBe("Files can be at most 5 GiB here.");
+  });
+});
+
+describe("draft attachments", () => {
+  it("uploads as a draft, and discards only a draft it uploaded when it's taken out", async () => {
+    answer("POST /api/v1/uploads", respond(201, started({ state: "scanning", parts: [] })));
+    answer("GET /api/v1/uploads/" + UPLOAD_ID, started({ state: "ready", file: FILE }));
+    answer(`PUT /api/v1/files/${FILE.id}/draft-discard`, { ...FILE, draft_discarded: true });
+    const file = new File([], "plate.csv", { type: "text/csv" });
+    const made = await upload(file, PROJECT_ID, () => undefined, undefined, [], "", {
+      draft: true,
+    });
+    expect(calls("POST", "/api/v1/uploads")[0]?.body).toMatchObject({ draft: true });
+
+    // A file picked from Files, not uploaded here, is left as it is.
+    await discardDraftUpload("00000000-0000-7000-8000-0000000f0010");
+    expect(calls("PUT")).toEqual([]);
+
+    await discardDraftUpload(made.id);
+    const discarded = calls("PUT", `/api/v1/files/${FILE.id}/draft-discard`);
+    expect(discarded.map((c) => c.body)).toEqual([{ discarded: true }]);
+    // Taking a file out is often the last thing done before leaving the form.
+    expect(discarded[0]?.keepalive).toBe(true);
+    // Once only: it's no longer this page's draft.
+    await discardDraftUpload(made.id);
+    expect(calls("PUT")).toHaveLength(1);
   });
 });

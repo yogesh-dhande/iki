@@ -17,6 +17,7 @@ from test_browser import (  # noqa: F401 - fixtures
     session_cookie,
     world,
 )
+from test_browser_notebook import entry, notebook
 
 from iki_server.entities import folders
 from iki_server.entities import services as entities
@@ -98,10 +99,24 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     folder = folders.create(user, world.project, "Assays", None, 0)
     folders.change_placements(user, world.project, [record.pk], None, folder.pk)
     ProjectLink.objects.create(entity=record, project=world.archived, linked_by=user)
+    # An entry that mentions the protein in its text and shows it as a record block.
+    notebook(world)
+    written = entry(
+        world,
+        "ABL1 thermal shift",
+        [
+            {
+                "kind": "prose",
+                "prose": [{"text": "Melted "}, {"text": "@", "mention": str(record.pk)}],
+            },
+            {"kind": "record", "record_id": str(record.pk)},
+        ],
+    )
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
     for name, path, budget in (
         ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 8),
+        ("entry", f"/entities/{written.hrid}/", 13),
         ("project", project, 8),
         ("records list", project + "entities/", 8),
         ("run", f"/runs/{run.hrid}/", 7),
@@ -117,12 +132,16 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 "record": main.get_by_role("region", name="Details").get_by_role(
                     "link", name=world.archived.name, exact=True
                 ),
+                # Its record block, once its references are read.
+                "entry": main.get_by_role("group", name="Record, run or file").get_by_role(
+                    "link", name=record.hrid
+                ),
                 "project": main.get_by_role("list", name="Recent changes"),
                 "records list": main.get_by_role("link", name=record.hrid, exact=True),
                 "run": main.get_by_role("region", name="Inputs").get_by_role(
                     "link", name=record.hrid, exact=True
                 ),
-                "notebook": main.get_by_text("No entries yet.", exact=True),
+                "notebook": main.get_by_role("table", name="Entries").get_by_text(written.title),
                 "protocols": main.get_by_text("No protocols yet.", exact=True),
                 "templates": main.get_by_text("No templates yet.", exact=True),
             }
@@ -146,6 +165,11 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 count == 1 + (catch_up if request == run_page else 0)
                 for request, count in asked.items()
             ), (name, asked)
+            if name == "entry":
+                # Its mentions and record block are read once, for the saved draft; nothing
+                # is searched until someone types @.
+                assert sum("/references" in request for request in asked) == 1, asked
+                assert not any("/search" in request for request in asked), asked
             if name == "record":
                 assert not any("/folders" in request for request in asked), asked
                 assert not any("/revisions" in request for request in asked), asked

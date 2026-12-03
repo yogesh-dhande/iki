@@ -303,11 +303,22 @@ of the run's status, times and verified artifact metadata. An entry's signature 
 these pins as part of its document. A later target revision changes the preview's
 `newer_version_available` flag and leaves the signed notebook unchanged.
 
+A mention can also be typed with @ in an entry's text. Its span names the target by ID, and
+its text is `@` with no marks, so the stored document never carries the target's name: each
+reader is shown it as they can open it. A text block's mentions count as the block's
+references. Each one its writer adds needs a target they can read, and one the document
+already had stays when they lose access, as a block's link does. The reverse lookup finds
+mentions in text through a GIN index on the body's prose. Starting from an entry copies its
+method text's mentions that the new writer can read. Templates and protocols take no
+mentions, as they take no reference blocks.
+
 The references API resolves targets and attached files for the caller. A block remains
 visible when its target is private, with no resolved target data. The reverse lookup lists
 the notebook entries whose latest numbered revision mentions or embeds the target. It
 requires current access to both the entry and the target. Pending autosaves are available
-to readers of the notebook's owning project through the draft API.
+to readers of the notebook's owning project through the draft API. Each reference names its
+block and its target's ID, so a reader who can't open the target still sees where it is.
+A record's Overview reads the first entries that mention it, beside its lineage.
 
 ### File blocks and working tables
 

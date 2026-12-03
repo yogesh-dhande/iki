@@ -32,6 +32,7 @@ import { Value } from "./entity-value";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
 import { NotebookDocument } from "./notebook-document";
+import { WithReferences } from "./notebook-mention";
 import { isNotebookType, type ServerBlock } from "../notebook";
 import { buttonClass, Loading, PageHeader, PageTitle, ProblemAlert } from "../ui";
 
@@ -312,7 +313,12 @@ function RevisionBody({
         <h2 className="section-title" id={`${ids}-changes`}>
           What revision {number} changed
         </h2>
-        <ChangesTable detail={detail} type={type} owner={owner} />
+        <ChangesTable
+          detail={detail}
+          type={type}
+          owner={owner}
+          {...(entity ? { entryId: entity.id } : {})}
+        />
       </section>
     </>
   );
@@ -379,12 +385,18 @@ function RevisionValues({
       {notebook ? (
         <div className="nb-revision-body">
           <h3 className="section-title">The entry</h3>
-          <NotebookDocument
+          <WithReferences
+            entryId={entryId ?? ""}
+            document={{ revision: detail.number }}
             body={(values["body"] ?? []) as ServerBlock[]}
-            fileContext={
-              entryId ? { entry: entryId, draft: false, revision: detail.number } : undefined
-            }
-          />
+          >
+            <NotebookDocument
+              body={(values["body"] ?? []) as ServerBlock[]}
+              fileContext={
+                entryId ? { entry: entryId, draft: false, revision: detail.number } : undefined
+              }
+            />
+          </WithReferences>
         </div>
       ) : null}
     </>
