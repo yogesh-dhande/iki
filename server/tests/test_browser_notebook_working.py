@@ -1,0 +1,306 @@
+# ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
+"""Working tables and file blocks in notebook entries (ADR 0335, 62v) in real browsers.
+
+An author puts a sample in a working table with @, types amounts from the keyboard, copies a
+row and pastes it as a spreadsheet would, and Iki calculates the totals. Signing pins the
+sample's revision; once the sample changes, signing is refused where the values differ, and
+Recalculate takes Iki's. The entry that made the sample lists this one under "Used by later
+entries". A file block is chosen from the project's files, replaced, and its earlier file put
+back. The page doesn't move as a file block's details arrive. Each page passes axe and fits a
+phone's width."""
+
+import re
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from org_world import World
+from playwright.sync_api import Locator, Page, expect
+from test_browser import (  # noqa: F401 - fixtures
+    _orm_beside_playwright,
+    assert_clean,
+    browser,
+    browser_name,
+    open_as,
+    playwright,
+    server,
+    world,
+)
+from test_browser_notebook import document, entry, fits_a_phone, notebook, text
+from test_notebook_entries import fixture_file
+
+from iki_server.entities import services as entities
+from iki_server.entities.models import Entity, NotebookCapture, NotebookCaptureRow
+
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
+
+SAMPLE = "acme/protein.Sample"
+SAVED = re.compile(r"^Saved at ")
+
+
+def mix(rows: int = 2) -> dict[str, Any]:
+    """A dilution's working table: each sample, the volume to take and what was taken, and
+    the mass that gives across the reactions."""
+    return {
+        "kind": "working_table",
+        "working_table": {
+            "columns": [
+                {"name": "sample", "label": "Sample"},
+                {"name": "volume", "label": "Volume", "unit": "uL"},
+                {"name": "taken", "label": "Taken", "unit": "uL", "planned": "volume"},
+                {
+                    "name": "total",
+                    "label": "Total",
+                    "unit": "mg",
+                    "formula": "sample.concentration * volume * reactions",
+                },
+            ],
+            "rows": [{"id": str(uuid4()), "cells": {}} for _ in range(rows)],
+        },
+    }
+
+
+REACTIONS = {"kind": "working_values", "working_values": {"reactions": {"value": 12}}}
+
+
+def cell(grid: Locator, row: int, column: int) -> Locator:
+    """The grid's cell in row `row` (1 is the first after the headings), column `column`
+    (0 is the first after the row numbers)."""
+    return grid.get_by_role("row").nth(row).get_by_role("gridcell").nth(column)
+
+
+def signing_checkpoint(page: Page) -> None:
+    signatures = page.get_by_role("region", name="Signatures")
+    signatures.get_by_role("note").get_by_role("button", name="Checkpoint now").click()
+
+
+def made_by(world: World, title: str, record: Entity) -> Any:
+    """An entry whose result table submitted `record`."""
+    making = entry(world, title, [text("Lysed and cleared.")])
+    capture = NotebookCapture.objects.create(
+        entity_id=making.pk, block_id=uuid4(), key=uuid4(), completed_at=None
+    )
+    NotebookCaptureRow.objects.create(
+        capture=capture, row_id=uuid4(), edit=1, record_id=record.pk, revision=1
+    )
+    return making
+
+
+def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
+    open_as: Any, world: World
+) -> None:
+    notebook(world)
+    made = entities.create(
+        world.users["admin"], SAMPLE, world.project, {"label": "ABL1 lysate", "concentration": 2}
+    )
+    lysate = Entity.objects.get(pk=made.entity.pk)
+    making = made_by(world, "ABL1 lysate preparation", lysate)
+    written = entry(world, "ABL1 dilution for the kinase assay", [REACTIONS, mix()])
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    grid = doc.get_by_role("grid", name="Working table")
+    expect(grid).to_have_attribute("aria-rowcount", "3")
+
+    # A record in a cell with @, chosen from the keyboard.
+    cell(grid, 1, 0).click()
+    page.keyboard.type("@ABL1 ly")
+    choices = page.get_by_role("listbox", name="Choose a record")
+    expect(choices.get_by_role("option", name=re.compile(lysate.hrid))).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.keyboard.press("Enter")
+    expect(cell(grid, 1, 0)).to_contain_text("ABL1 lysate")
+    expect(cell(grid, 1, 0)).to_be_focused()
+    # Typed as in a spreadsheet: Enter goes down, Tab across.
+    page.keyboard.press("ArrowRight")
+    page.keyboard.type("100")
+    page.keyboard.press("Tab")
+    expect(cell(grid, 1, 2)).to_be_focused()
+    page.keyboard.type("105")
+    page.keyboard.press("Enter")
+    expect(cell(grid, 2, 2)).to_be_focused()
+    # Iki calculates once typing pauses, in the column's unit, and the difference from plan.
+    expect(cell(grid, 1, 3)).to_have_text("2.4 mg")
+    expect(cell(grid, 1, 2)).to_contain_text("Δ +5 μL")
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+    assert_clean(page)
+
+    # The row copied and pasted below it, as to and from a spreadsheet.
+    cell(grid, 1, 0).click()
+    page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.press("Shift+ArrowRight")
+    expect(cell(grid, 1, 2)).to_have_attribute("aria-selected", "true")
+    page.keyboard.press("ControlOrMeta+c")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Home")
+    expect(cell(grid, 2, 0)).to_be_focused()
+    page.keyboard.press("ControlOrMeta+v")
+    expect(cell(grid, 2, 0)).to_contain_text("ABL1 lysate")
+    expect(cell(grid, 2, 1)).to_have_text("100 μL")
+    expect(cell(grid, 2, 3)).to_have_text("2.4 mg")
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+
+    # Signed, each record's revision shows where it was read.
+    signing_checkpoint(page)
+    page.get_by_text(f"Checkpointed {written.hrid}. Read the new revision, then sign.").wait_for()
+    expect(cell(grid, 1, 0)).to_contain_text("ABL1 lysate · revision 1")
+    expect(
+        doc.get_by_text("Iki recalculated these values at the signing checkpoint")
+    ).to_be_visible()
+    assert_clean(page)
+
+    # A change to the table, calculated; then the sample changes before it's signed.
+    cell(grid, 1, 2).click()
+    page.keyboard.type("104")
+    page.keyboard.press("Enter")
+    expect(cell(grid, 1, 2)).to_contain_text("Δ +4 μL")
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+    entities.update(
+        world.users["admin"], lysate, {"concentration": 3}, expected_revision=lysate.revision
+    )
+    signing_checkpoint(page)
+    refused = doc.get_by_role("alert").filter(has_text="Iki didn’t sign or submit the entry")
+    expect(refused).to_contain_text("Total, row 1: The calculated value is 3.6.")
+    expect(cell(grid, 1, 3)).to_have_attribute("aria-invalid", "true")
+    expect(cell(grid, 1, 3)).to_have_accessible_description(re.compile("calculated value is 3.6"))
+    assert_clean(page)
+    refused.get_by_role("button", name="Recalculate").click()
+    expect(cell(grid, 1, 3)).to_have_text("3.6 mg")
+    expect(cell(grid, 2, 3)).to_have_text("3.6 mg")
+    expect(refused).to_have_count(0)
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+    signing_checkpoint(page)
+    page.get_by_text(f"Checkpointed {written.hrid}. Read the new revision, then sign.").wait_for()
+    expect(cell(grid, 1, 0)).to_contain_text("ABL1 lysate · revision 2")
+    assert_clean(page)
+    fits_a_phone(page)
+
+    # The entry that made the sample lists this one, and what it used.
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"/entities/{making.hrid}/")
+    rail = page.get_by_role("complementary", name="About this record")
+    used = rail.get_by_role("region", name="Used by later entries")
+    expect(used.get_by_role("link", name=f"{written.hrid} · {written.title}")).to_have_attribute(
+        "href", f"/entities/{written.hrid}/"
+    )
+    expect(used).to_contain_text("Used ABL1 lysate")
+    assert_clean(page)
+
+
+def test_an_author_adds_a_column_with_a_unit_and_a_formula(open_as: Any, world: World) -> None:
+    notebook(world)
+    written = entry(world, "Master mix for 12 reactions", [REACTIONS, mix(rows=1)])
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    grid = doc.get_by_role("grid", name="Working table")
+    doc.get_by_role("button", name="Add column").click()
+    dialog = page.get_by_role("dialog", name="Add a column")
+    dialog.get_by_role("textbox", name="Label").fill("Per reaction")
+    expect(dialog.get_by_role("textbox", name="Name in formulas")).to_have_value("per_reaction")
+    dialog.get_by_role("radio", name=re.compile("^Calculated")).check()
+    formula = dialog.get_by_role("combobox", name="Formula")
+    formula.click()
+    page.keyboard.type("vol")
+    suggestions = page.get_by_role("listbox", name="Names and functions")
+    expect(suggestions.get_by_role("option").first).to_contain_text("volume")
+    page.keyboard.press("Tab")
+    page.keyboard.type(" / reac")
+    page.keyboard.press("Enter")
+    expect(formula).to_have_value("volume / reactions")
+    dialog.get_by_role("combobox", name=re.compile("^Unit")).select_option("uL")
+    assert_clean(page)
+    dialog.get_by_role("button", name="Add column").click()
+    expect(grid.get_by_role("columnheader", name=re.compile("^Per reaction"))).to_contain_text("μL")
+    cell(grid, 1, 1).click()
+    page.keyboard.type("120")
+    page.keyboard.press("Enter")
+    expect(cell(grid, 1, 4)).to_have_text("10 μL")
+    # The formula bar shows a calculated cell's formula, and says what's wrong as it's typed.
+    cell(grid, 1, 4).click()
+    bar = doc.get_by_role("combobox", name="Formula for Per reaction")
+    expect(bar).to_have_value("volume / reactions")
+    page.keyboard.press("Enter")
+    expect(bar).to_be_focused()
+    page.keyboard.press("End")
+    page.keyboard.type(")")
+    expect(bar).to_have_accessible_description(
+        re.compile("There’s a closing bracket without an opening one")
+    )
+    page.keyboard.press("Escape")
+    expect(cell(grid, 1, 4)).to_be_focused()
+    expect(bar).to_have_value("volume / reactions")
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+    assert_clean(page)
+    fits_a_phone(page)
+
+
+def test_an_author_chooses_a_file_replaces_it_and_puts_the_earlier_one_back(
+    open_as: Any, world: World
+) -> None:
+    notebook(world)
+    first = fixture_file(world, "text/plain", "b")
+    second = fixture_file(world, "text/plain", "c")
+    written = entry(world, "Plate reads of the ABL1 assay", [text("Read at 450 nm.")])
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    doc.get_by_role("textbox", name="Text").last.click()
+    doc.get_by_role("button", name="Insert").click()
+    page.get_by_role("menuitem", name=re.compile("^File")).click()
+    picker = page.get_by_role("dialog", name="Choose files for this entry")
+    picker.get_by_role("checkbox", name=first.name).check()
+    picker.get_by_role("button", name="Choose 1 file").click()
+    block = doc.get_by_role("group", name="File")
+    expect(block.get_by_role("link", name=first.name)).to_be_visible()
+    expect(block).to_contain_text("12 bytes")
+    expect(block).to_contain_text("SHA-256 bbbbbbbbbbbb…")
+    expect(block).to_contain_text("No records imported, no runs.")
+    block.get_by_role("textbox", name=re.compile("^Caption")).fill("Plate 1, first read")
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+    assert_clean(page)
+
+    block.get_by_role("button", name="Actions for this file").click()
+    page.get_by_role("menuitem", name="Replace file…").click()
+    replacing = page.get_by_role("dialog", name="Choose a file for the file block")
+    replacing.get_by_role("radio", name=second.name).check()
+    expect(block.get_by_role("link", name=second.name)).to_be_visible()
+    expect(block.get_by_role("textbox", name=re.compile("^Caption"))).to_have_value(
+        "Plate 1, first read"
+    )
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+
+    block.get_by_role("button", name="Actions for this file").click()
+    page.get_by_role("menuitem", name="Earlier files…").click()
+    versions = page.get_by_role("dialog", name="The block’s files")
+    files = versions.get_by_role("list", name="Files, newest first")
+    expect(files.get_by_role("listitem").first).to_contain_text(f"{second.name} Current")
+    assert_clean(page)
+    files.get_by_role("button", name=f"Use {first.name} again").click()
+    expect(versions).to_have_count(0)
+    expect(block.get_by_role("link", name=first.name)).to_be_visible()
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+    assert_clean(page)
+    fits_a_phone(page)
+
+
+def test_an_entry_doesnt_move_as_its_file_blocks_details_arrive(open_as: Any, world: World) -> None:
+    notebook(world)
+    plate = fixture_file(world, "text/plain", "d")
+    written = entry(
+        world,
+        "Plate read and its dilutions",
+        [
+            {"kind": "file", "file": str(plate.pk), "caption": "Plate 1"},
+            REACTIONS,
+            mix(rows=1),
+        ],
+    )
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    grid = doc.get_by_role("grid", name="Working table")
+    grid.wait_for()
+    before = grid.bounding_box()
+    block = doc.get_by_role("group", name="File")
+    expect(block).to_contain_text("No records imported, no runs.")
+    expect(block.get_by_role("link", name=plate.name)).to_be_visible()
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => done(null)))")
+    assert grid.bounding_box() == before, f"The table was at {before}, then {grid.bounding_box()}."

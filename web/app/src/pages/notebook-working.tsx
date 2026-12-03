@@ -717,9 +717,12 @@ export function WorkingTableInput({
   ): { cell: WorkingCell | undefined; held: string | undefined } => {
     const trimmed = text.trim();
     if (takesRecords(col) && trimmed) {
-      const known = [...refs.targets.entries()].find(
-        ([, t]) => t && (t.hrid === trimmed || t.title === trimmed),
-      );
+      // A record copied from a cell is its ID: one the entry names, or was just chosen.
+      const named = (t: { hrid?: string | null; title: string } | null | undefined) =>
+        Boolean(t && (t.hrid === trimmed || t.title === trimmed));
+      const known =
+        [...refs.targets.entries()].find(([, t]) => named(t)) ??
+        [...refs.picked.entries()].find(([, t]) => named(t));
       if (known) return { cell: { record_id: known[0] }, held: undefined };
     }
     const value = numberOf(text);

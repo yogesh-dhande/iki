@@ -362,6 +362,46 @@ with fixed precision before converting each result to a JSON number.
 The browser can use the preview API, which runs the same implementation
 against the server's UCUM catalogue.
 
+In the editor, a file block is inserted by choosing project files, including files
+registered in place, by uploading, or by dropping files on the entry. An upload is a
+draft until a save holds it (ADR 0342). Replacing the file keeps the block's ID and
+caption. Autosave keeps the replaced file rather than discarding it as a removed
+attachment. The block's versions list each file it has held, with the edit that first
+saved it and the revision that first kept it, and any of them can be put back. A file
+block shows the name, size and SHA-256 checksum of its file, and a preview where Iki has
+a viewer for its format. It also lists the records imported from the file and the runs
+the file started, with their status. These lines take their height when the document
+first shows, and the details sit behind a disclosure, so nothing under the block moves
+as they load.
+
+A working table is edited as an ARIA data grid: one tab stop, arrow keys between
+cells, Enter and Tab to commit, Escape to cancel, and Shift to select ranges. Ranges
+are copied, cut and pasted as tab-separated text through a hidden text area, which
+works the same in each browser without a clipboard permission. A column's unit is
+chosen from `GET /notebook-working-units`, which groups linear UCUM units by what they
+measure, shows them as symbols and saves them as codes. A record goes in a cell
+through the @ picker used for mentions. It is checked against the preview first, so a
+record the project can't use never holds back saving. The formula bar offers columns,
+named values, a record column's numeric fields and the allowed functions as they're
+typed, and describes the formula's errors in place.
+
+The editor sends a table to the preview after typing pauses, never on each keystroke,
+and only when what it would send has changed. If the preview refuses some rows, the
+editor sends the rest again so those rows are still calculated, and the refused rows
+wait with their reasons. Opening an entry calculates nothing, so a signed table's
+values are never changed by being read. When a signing checkpoint refuses different
+values, the editor marks the cells, keeps saving the draft, and offers Recalculate to
+take Iki's values. After a signing checkpoint, the record revisions it pinned are
+shown in their cells.
+
+An entry's Overview lists the later entries that used what it made, as `used_by`, with
+the rest at `GET /notebook-entries/{ref}/used-by`. What an entry made is the records its
+result tables submitted and its file blocks imported, and the records one step down
+their lineage, followed through a registry entry where lineage names one. A later entry
+used them if it mentions or shows them, names them in a working table, or made records
+from them. The entry's own blocks don't count, and the list includes only entries and
+records the reader can open.
+
 Template managers can create an edition draft from the dilution series, PCR master mix
 or sample normalisation starter. The draft follows the project's template approval flow.
 Only a current, approved edition can supply its working table layout and named values to

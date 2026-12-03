@@ -1,11 +1,14 @@
 """Working table preview, write permissions and signed values at record revisions."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from api_client import Api, problem, seen
+from django.db import connection
 from org_world import World, build_world
 from test_notebook_entries import (
     AUTHOR,
@@ -23,6 +26,10 @@ from test_signatures import begin, ready, second_factor_provider, signed
 from test_spreadsheet_imports import SAMPLE, proteins
 from test_states import roles
 
+from iki_plugin_iki__core.models import NotebookEntry
+from iki_server.entities import notebooks
+from iki_server.entities import services as entities
+from iki_server.entities.models import Entity
 from iki_server.org.services import Refused
 from iki_server.signatures import services as signing
 from iki_spec import units
@@ -212,3 +219,77 @@ def test_working_units_offer_linear_units_by_what_they_measure(world: World) -> 
         assert kind["units"], kind
         first = units.parse(kind["units"][0]["code"])
         assert all(units.parse(u["code"]).is_commensurable(first) for u in kind["units"])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_signing_checkpoints_racing_a_record_change_pin_the_values_they_calculated(
+    world: World,
+) -> None:
+    """Two signing checkpoints and a change to the sample they read, at once: whatever
+    lands, a revision's working values are those of the sample revision it pins, and the
+    entry gets one revision for its draft, not two."""
+    api = Api(world.browser("editor"))
+    protein = proteins(world)["ABL1"]
+    sample = make(world, type_name=SAMPLE, protein=protein["id"], label="Race", concentration=2)
+    entry = make(world, title="Signed while the sample changed")
+    url = draft_path(entry)
+    initial = response(api.get(url + "/draft"))
+    calculated = response(
+        api.post(url + "/working-tables/preview", {"blocks": blocks(sample["id"])})
+    )
+    saved = response(save(api, url, initial, calculated["blocks"]))
+    start = Barrier(3, timeout=10)
+
+    def sign() -> str:
+        try:
+            start.wait()
+            notebooks.checkpoint(
+                world.users["editor"],
+                Entity.objects.get(pk=entry["id"]),
+                "sign",
+                revision=saved["revision"],
+                edit=saved["edit"],
+                reason="",
+            )
+            return "signed"
+        except Exception as error:
+            return type(error).__name__
+        finally:
+            connection.close()
+
+    def change() -> None:
+        try:
+            record = Entity.objects.get(pk=sample["id"])
+            start.wait()
+            entities.update(
+                world.users["admin"],
+                record,
+                {"concentration": 3},
+                expected_revision=record.revision,
+            )
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(3) as pool:
+        signs = [pool.submit(sign), pool.submit(sign)]
+        changed = pool.submit(change)
+        outcomes = [each.result(timeout=60) for each in signs]
+        changed.result(timeout=60)
+
+    # One checkpoint makes the revision; the other finds the entry moved on, or each finds
+    # the sample's new values and refuses: never a deadlock, nor two revisions.
+    assert set(outcomes) <= {"signed", "Stale", "Invalid"}, outcomes
+    assert outcomes.count("signed") <= 1, outcomes
+    after = Entity.objects.get(pk=entry["id"])
+    assert after.revision <= saved["revision"] + 1
+    if after.revision == saved["revision"]:
+        return
+    assert "signed" in outcomes
+    body = entities.current_values(NotebookEntry.objects.get(pk=entry["id"]))["body"]
+    row = body[1]["working_table"]["rows"][0]
+    pin = row["pins"]["sample"]
+    pinned = entities.values_at(Entity.objects.get(pk=sample["id"]), pin["record_revision"])
+    concentration = pinned["concentration"]
+    amount = concentration["value"] if isinstance(concentration, dict) else concentration
+    # Concentration × volume × reactions: 2 or 3 mg/mL × 100 μL × 12, in mg.
+    assert row["cells"]["total"] == pytest.approx(float(amount) * 1.2)

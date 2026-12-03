@@ -711,6 +711,48 @@ describe("a file block", () => {
   });
 });
 
+describe("files dropped on an entry", () => {
+  it("are uploaded as drafts, each a file block captioned with its name", async () => {
+    const DROPPED = "00000000-0000-7000-8000-0000000a0001";
+    const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    onEntry([{ block_id: "00000000-0000-4000-8000-0000000000e1", kind: "prose", prose: [] }]);
+    answer("POST /api/v1/uploads", {
+      id: "00000000-0000-7000-8000-0000000b0001",
+      project: KINASE.id,
+      name: "plate-7.csv",
+      media_type: "text/csv",
+      size: 0,
+      sha256: EMPTY,
+      state: "ready",
+      file: { ...fileDetail(DROPPED, "plate-7.csv"), size: 0, sha256: EMPTY },
+      parts: [],
+      part_size: 0,
+      part_count: 0,
+      error: "",
+      created_at: "2026-12-01T09:00:00Z",
+      expires_at: "2026-12-02T09:00:00Z",
+    });
+    await renderApp("/entities/NBK-000001/");
+    const doc = await screen.findByRole("region", { name: "qPCR master mix: Entry" });
+    const target = doc.querySelector(".nb-doc");
+    if (!(target instanceof HTMLElement)) throw new Error("No document to drop on");
+    const dropped = new File([], "plate-7.csv", { type: "text/csv" });
+    fireEvent.dragOver(target, { dataTransfer: { types: ["Files"], files: [dropped] } });
+    expect(target).toHaveClass("nb-doc-dropping");
+    fireEvent.drop(target, { dataTransfer: { types: ["Files"], files: [dropped] } });
+    expect(target).not.toHaveClass("nb-doc-dropping");
+    await waitFor(() => {
+      expect(lastBody()?.at(-1)).toMatchObject({
+        kind: "file",
+        file: DROPPED,
+        caption: "plate 7",
+      });
+    });
+    // A draft upload: Iki keeps it only once a save holds it.
+    expect(calls("POST", "/api/v1/uploads")[0]?.body).toMatchObject({ draft: true });
+  });
+});
+
 describe("an entry's later uses", () => {
   it("lists the later entries that used what it made, and what each used", async () => {
     onEntry([]);
