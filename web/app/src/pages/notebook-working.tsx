@@ -12,7 +12,7 @@
  * records as they are, and refuses values that differ, saying where.
  */
 
-import { unwrap } from "@ikisci/sdk";
+import { ApiError, unwrap } from "@ikisci/sdk";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -20,6 +20,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -265,10 +266,23 @@ async function preview(
     body: { blocks },
     signal,
   });
-  if (answer.response.status === 422 && answer.error) {
-    return { errors: problemOf(answer.error).errors ?? [] };
+  return problemsOrData(answer);
+}
+
+/** What Iki calculated, or, for values it refused, what it said of each. */
+function problemsOrData<T>(answer: {
+  data?: T;
+  error?: unknown;
+  response: Response;
+}): T | { errors: { pointer?: string | null; detail: string }[] } {
+  try {
+    return unwrap(answer);
+  } catch (error) {
+    if (error instanceof ApiError && error.problem.status === 422) {
+      return { errors: error.problem.errors ?? [{ detail: error.problem.detail }] };
+    }
+    throw error;
   }
-  return unwrap(answer);
 }
 
 /** Asks Iki to calculate, then again without what it couldn't, so every row that can be is;
@@ -394,16 +408,21 @@ function FormulaInput({
   const found = caret === null || closed ? null : suggest(value, caret, context);
   const listId = `${id}-list`;
   const open = Boolean(found?.items.length);
+  // The caret goes after what was taken as the text changes, before anything else is typed.
+  const placing = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (placing.current === null) return;
+    own.current?.setSelectionRange(placing.current, placing.current);
+    placing.current = null;
+  }, [value]);
   const take = (item: Suggestion) => {
     if (!found) return;
     const text = value.slice(0, found.start) + item.insert + value.slice(found.end);
     const at = found.start + item.insert.length;
+    placing.current = at;
     onChange(text);
     setIndex(0);
-    requestAnimationFrame(() => {
-      own.current?.setSelectionRange(at, at);
-      setCaret(at);
-    });
+    setCaret(at);
   };
   return (
     <div className="nb-formula-input">
@@ -597,6 +616,10 @@ export function WorkingTableInput({
   const cells = useRef(new Map<string, HTMLElement>());
   const gridRef = useRef<HTMLTableElement>(null);
   const editRef = useRef<HTMLInputElement | null>(null);
+  /** Where copy, cut and paste from the keyboard go: a cell isn't text a browser can copy
+   * from or paste into, and not every browser tells a page of either without some. */
+  const clipRef = useRef<HTMLTextAreaElement>(null);
+  const clipFor = useRef<{ kind: "copy" | "cut" | "paste"; at: Place } | null>(null);
   const captionId = `${id}-caption`;
   const barId = `${id}-bar`;
   const barNote = `${id}-bar-note`;
@@ -648,9 +671,17 @@ export function WorkingTableInput({
   );
 
   const focusCell = (place: Place) => {
+    const at = `${String(place.r)}:${String(place.c)}`;
+    const from = document.activeElement;
+    // From cell to cell, at once, so typing straight after an arrow lands in the cell it
+    // went to. From anywhere else (a cell's text box, the formula bar, a new row), once the
+    // cell has rendered, and after what's left has had its blur.
+    if (from instanceof HTMLElement && [...cells.current.values()].includes(from)) {
+      cells.current.get(at)?.focus();
+      return;
+    }
     requestAnimationFrame(() => {
-      const el = cells.current.get(`${String(place.r)}:${String(place.c)}`);
-      el?.focus();
+      cells.current.get(at)?.focus();
     });
   };
 
@@ -749,9 +780,9 @@ export function WorkingTableInput({
           ],
         },
       });
-      if (answer.error) {
-        const detail =
-          problemOf(answer.error).errors?.[0]?.detail ?? problemOf(answer.error).detail;
+      const checked = problemsOrData(answer);
+      if ("errors" in checked) {
+        const detail = checked.errors.map((each) => each.detail).join(" ");
         say(`${choice.title} can’t go in this table. ${detail}`);
         return;
       }
@@ -1117,6 +1148,27 @@ export function WorkingTableInput({
         clearSelection();
         return;
       default:
+        if (mod && !event.altKey && ["c", "x", "v"].includes(event.key.toLowerCase())) {
+          // The browser's own copy, cut or paste, from text it can see: chosen here, so it
+          // asks no permission and works alike in every browser.
+          const clip = clipRef.current;
+          if (!clip) return;
+          const kind = ({ c: "copy", x: "cut", v: "paste" } as const)[
+            event.key.toLowerCase() as "c" | "x" | "v"
+          ];
+          const s = selection();
+          clipFor.current = { kind, at: anchor ? { r: s.top, c: s.left } : { r, c } };
+          clip.value = kind === "paste" ? "" : copied();
+          clip.focus();
+          clip.select();
+          // Back to the cell once the browser has done it, whether or not it said so.
+          setTimeout(() => {
+            if (document.activeElement === clip) {
+              cells.current.get(`${String(r)}:${String(c)}`)?.focus();
+            }
+          }, 0);
+          return;
+        }
         if (mod && event.key.toLowerCase() === "a") {
           event.preventDefault();
           setAnchor({ r: 0, c: 0 });
@@ -1523,7 +1575,14 @@ export function WorkingTableInput({
                             }}
                           />
                           {picking ? (
-                            <div className="nb-slash nb-mention-list menu">
+                            // Over the page, not in the table: the table scrolls and would clip it.
+                            <Popover
+                              triggerRef={editRef}
+                              isOpen
+                              isNonModal
+                              placement="bottom start"
+                              className="menu-popover nb-mention-list menu"
+                            >
                               {choices.length ? (
                                 <div id={`${id}-pick`} role="listbox" aria-label="Choose a record">
                                   {choices.map((choice, n) => (
@@ -1557,7 +1616,7 @@ export function WorkingTableInput({
                                   ? `${String(choices.length)} ${choices.length === 1 ? "record" : "records"}. Up and down to choose, Enter to put it in the cell, Escape to close.`
                                   : (search.empty ?? "")}
                               </p>
-                            </div>
+                            </Popover>
                           ) : null}
                         </div>
                       ) : held !== undefined ? (
@@ -1585,7 +1644,7 @@ export function WorkingTableInput({
                         </span>
                       ) : null}
                       {typeof difference === "number" ? (
-                        <span className="nb-difference">
+                        <span className="nb-working-delta">
                           <span className="visually-hidden">Difference from planned: </span>
                           <span aria-hidden="true">Δ </span>
                           {shownDifference(difference)}
@@ -1611,6 +1670,33 @@ export function WorkingTableInput({
           </tbody>
         </table>
       </div>
+      <textarea
+        ref={clipRef}
+        className="nb-working-clip"
+        aria-hidden="true"
+        tabIndex={-1}
+        onCopy={(event) => {
+          event.preventDefault();
+          event.clipboardData.setData("text/plain", event.currentTarget.value);
+          if (clipFor.current?.kind === "cut") clearSelection();
+          clipFor.current = null;
+          cells.current.get(`${String(r)}:${String(c)}`)?.focus();
+        }}
+        onCut={(event) => {
+          event.preventDefault();
+          event.clipboardData.setData("text/plain", event.currentTarget.value);
+          clearSelection();
+          clipFor.current = null;
+          cells.current.get(`${String(r)}:${String(c)}`)?.focus();
+        }}
+        onPaste={(event) => {
+          event.preventDefault();
+          const at = clipFor.current?.at ?? { r, c };
+          clipFor.current = null;
+          pasteAt(event.clipboardData.getData("text/plain"), at);
+          cells.current.get(`${String(r)}:${String(c)}`)?.focus();
+        }}
+      />
       {pinned ? (
         <p className="nb-working-pinned">
           Iki recalculated these values at the signing checkpoint, from the revision of each record
@@ -2124,7 +2210,10 @@ export function WorkingValuesInput({
   const values = block.values;
   useEffect(() => {
     registerFocus(() => {
-      first.current?.focus();
+      // After a menu that added it has given focus back to its button.
+      requestAnimationFrame(() => {
+        first.current?.focus();
+      });
     });
     return () => {
       registerFocus(null);
@@ -2149,10 +2238,6 @@ export function WorkingValuesInput({
     onChange((b) => (b.kind === "working_values" ? { ...b, values: [...b.values, made] } : b));
     requestAnimationFrame(() => document.getElementById(`${id}-${made.key}-name`)?.focus());
   };
-  useEffect(() => {
-    // A new block starts with a value to name.
-    if (!values.length) add();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as it's added
 
   return (
     <div className="nb-working nb-working-values">
@@ -2395,7 +2480,7 @@ export function WorkingTableView({ table }: { table: WorkingTable }): ReactNode 
                         shownNumber(value)
                       ) : null}
                       {typeof delta === "number" ? (
-                        <span className="nb-difference">
+                        <span className="nb-working-delta">
                           <span className="visually-hidden">Difference from planned: </span>
                           <span aria-hidden="true">Δ </span>
                           {shownDifference(delta)}

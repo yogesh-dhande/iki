@@ -66,6 +66,33 @@ export function mentionedInQuery(recordId: string) {
   });
 }
 
+export type UsedBy = Schemas["NotebookUsedByOut"];
+
+/** The later notebook entries that used what an entry made, a page at a time. */
+export function usedByQuery(entryId: string) {
+  return queryOptions({
+    queryKey: [...NOTEBOOK, "used-by", entryId],
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/notebook-entries/{ref}/used-by", {
+            params: { path: { ref: entryId }, query: page },
+            signal,
+          }),
+        ),
+      ),
+  });
+}
+
+/** What a later entry used, in a phrase: “ABL1 lysate”, “ABL1, EGFR and 2 more”. */
+export function usedText(entry: Pick<UsedBy, "used" | "used_count">): string {
+  const names = entry.used.map((record) => record.title || record.hrid);
+  const more = entry.used_count - names.length;
+  if (more > 0) return `${names.join(", ")} and ${String(more)} more`;
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1] ?? ""}`;
+}
+
 // --- What a document's references show --------------------------------------------------
 
 export interface References {

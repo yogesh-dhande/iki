@@ -19,6 +19,7 @@ import { everyPage, iki } from "./api";
 import type { Matches } from "./search-picker";
 import { ENTITIES, isA, NOTEBOOK, type EntityType } from "./entities";
 import {
+  newValue,
   newWorkingTable,
   valuesFrom,
   valuesOf,
@@ -156,7 +157,8 @@ export function emptyBlock(kind: WrittenKind, date: string = today()): Block {
     case "working_table":
       return { key, kind, working_table: newWorkingTable() };
     case "working_values":
-      return { key, kind, values: [] };
+      // A value to name, ready to type.
+      return { key, kind, values: [newValue()] };
   }
 }
 

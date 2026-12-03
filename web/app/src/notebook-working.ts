@@ -611,7 +611,15 @@ export function suggest(
     detail: f.detail,
     kind: "function",
   }));
-  const items = [...columns, ...values, ...functions].filter((s) => s.insert !== typed.prefix);
+  // Names that start as typed before those found by their label: "reac" offers reactions
+  // before per_rxn, labelled Per reaction.
+  const items = [...columns, ...values, ...functions]
+    .filter((s) => s.insert !== typed.prefix)
+    .sort(
+      (a, b) =>
+        Number(!a.insert.toLowerCase().startsWith(lower)) -
+        Number(!b.insert.toLowerCase().startsWith(lower)),
+    );
   return items.length ? { start: typed.start, end, items: items.slice(0, 12) } : null;
 }
 

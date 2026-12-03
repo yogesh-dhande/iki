@@ -315,7 +315,10 @@ export function FileVersionsDialog({
                           <span className="muted">A file you can no longer open</span>
                         )}
                         {version.file_id === current ? (
-                          <span className="badge"> Current</span>
+                          <>
+                            {" "}
+                            <span className="badge">Current</span>
+                          </>
                         ) : null}
                         <p className="muted">
                           {version.file ? `${formatSize(version.file.size)} · ` : ""}
