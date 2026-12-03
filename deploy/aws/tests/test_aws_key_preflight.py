@@ -282,3 +282,27 @@ def test_version_head_alone_does_not_prove_key_access(
         "bytes=0-0",
     ]
     assert not Path(calls[2][7]).parent.exists()
+
+
+def test_recovery_reads_versions_from_the_adopted_bucket(preflight: Path) -> None:
+    recovery = plan(keys={"files": KEY})
+    recovery["variables"] = {"region": {"value": REGION}, "recovery": {"value": {"name": "old"}}}
+    recovery["planned_values"]["outputs"]["files_bucket"] = {"value": "adopted-files"}
+    result = run(
+        preflight,
+        recovery,
+        "--file-version",
+        "another-bucket",
+        "files/key",
+        "the-old-version",
+        replies={
+            "kms describe-key": metadata(KEY),
+            "s3api get-bucket-encryption": {
+                "ServerSideEncryptionConfiguration": {
+                    "Rules": [{"ApplyServerSideEncryptionByDefault": {"KMSMasterKeyID": KEY}}]
+                }
+            },
+        },
+    )
+    assert result.returncode == 1
+    assert "bucket selected for recovery" in result.stderr

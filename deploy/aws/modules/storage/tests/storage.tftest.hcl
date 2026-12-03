@@ -273,7 +273,7 @@ run "externally_administered_keys_are_read_only" {
     error_message = "Replication can write using only the supplied remote key."
   }
   assert {
-    condition     = one([for s in data.aws_iam_policy_document.replication.statement : [for c in s.condition : one(c.values) if c.variable == "kms:ViaService"] if s.sid == "Encrypt"]) == tolist(["s3.eu-central-1.amazonaws.com"])
+    condition     = one(flatten([for s in data.aws_iam_policy_document.replication.statement : [for c in s.condition : c.values if c.variable == "kms:ViaService"] if s.sid == "Encrypt"])) == "s3.eu-central-1.amazonaws.com"
     error_message = "Only S3 in the replica Region may use the remote key."
   }
   assert {

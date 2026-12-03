@@ -1,5 +1,7 @@
 """Check a saved AWS deployment plan before applying it with the same identity."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import re
