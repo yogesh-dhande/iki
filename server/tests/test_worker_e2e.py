@@ -713,7 +713,9 @@ def test_an_admin_registers_a_self_hosted_machine_and_it_runs_its_teams_runs(
     status = worker("status")
     assert status.returncode == 0
     assert registered.key_fingerprint in status.stderr
-    approved = api_as(world, "compute_admin").post(f"/compute/workers/{registered.pk}/approve", {})
+    approved = api_as(world, "compute_admin").post(
+        f"/compute/workers/{registered.pk}/approve", {"reason": "Fingerprint matches"}
+    )
     assert approved.status_code == 200, approved.content
 
     run = on_self_hosted(queued(world))

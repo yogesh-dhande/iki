@@ -51305,6 +51305,50 @@
         "title": "WorkerAdmission",
         "type": "string"
       },
+      "WorkerBatchIn": {
+        "properties": {
+          "reason": {
+            "description": "Why, for the audit log: the fingerprint matched the machine's, say.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "workers": {
+            "description": "The pending workers the admin compared, all from this token. One that registered since waits for its own approval.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Workers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reason",
+          "workers"
+        ],
+        "title": "WorkerBatchIn",
+        "type": "object"
+      },
+      "WorkerDecisionIn": {
+        "properties": {
+          "reason": {
+            "description": "Why, for the audit log: the fingerprint matched the machine's, say.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WorkerDecisionIn",
+        "type": "object"
+      },
       "WorkerFederationIn": {
         "properties": {
           "audience": {
@@ -51543,6 +51587,16 @@
             ],
             "title": "Duplicate Key At"
           },
+          "enrollment": {
+            "description": "How it proves who it is: a machine key it made, its platform's workload identity (federation), or a device certificate from the lab's CA as well as its key.",
+            "enum": [
+              "machine_key",
+              "federation",
+              "device_certificate"
+            ],
+            "title": "Enrollment",
+            "type": "string"
+          },
           "hostname": {
             "title": "Hostname",
             "type": "string"
@@ -51628,6 +51682,11 @@
             ],
             "title": "Registration"
           },
+          "registration_label": {
+            "description": "What its registration token is for; empty for a machine Iki started.",
+            "title": "Registration Label",
+            "type": "string"
+          },
           "revoked_at": {
             "anyOf": [
               {
@@ -51697,6 +51756,7 @@
           "id",
           "name",
           "tier",
+          "enrollment",
           "key_fingerprint",
           "key_created_at",
           "hostname",
@@ -51707,6 +51767,7 @@
           "capacity",
           "plugins",
           "registration",
+          "registration_label",
           "teams",
           "projects",
           "labels",
@@ -57581,6 +57642,7 @@
     },
     "/api/v1/compute/registration-tokens/{token_id}/approve-workers": {
       "post": {
+        "description": "All of them or none: the whole batch fits the cap or stays pending.",
         "operationId": "iki_server_api_compute_approve_token_workers",
         "parameters": [
           {
@@ -57594,6 +57656,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerBatchIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -60297,6 +60369,7 @@
     },
     "/api/v1/compute/workers/{worker_id}/approve": {
       "post": {
+        "description": "A pending worker, or a quarantined one back into service. Audited with the reason.",
         "operationId": "iki_server_api_compute_approve_worker",
         "parameters": [
           {
@@ -60310,6 +60383,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -60426,6 +60509,7 @@
     },
     "/api/v1/compute/workers/{worker_id}/reject": {
       "post": {
+        "description": "A pending worker. It can't lease or collect; it can register again to be reconsidered.",
         "operationId": "iki_server_api_compute_reject_worker",
         "parameters": [
           {
@@ -60439,6 +60523,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -60555,7 +60649,7 @@
     },
     "/api/v1/compute/workers/{worker_id}/revoke": {
       "post": {
-        "description": "Its token stops working at once. Jobs it holds are interrupted, and retried on other\nworkers if their action allows.",
+        "description": "Its token stops working at once. Jobs it holds are interrupted, and retried on other\nworkers if their action allows. Audited with the reason.",
         "operationId": "iki_server_api_compute_revoke_worker",
         "parameters": [
           {
@@ -60569,6 +60663,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

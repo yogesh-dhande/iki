@@ -194,6 +194,7 @@ ACTIONS: dict[str, str] = {
     "worker.approved": "Approved a worker",
     "worker.rejected": "Rejected a worker",
     "worker.quarantined": "Quarantined a silent worker",
+    "worker.released": "Released a worker from quarantine",
     "worker.key_rotated": "A worker rotated its key",
     "worker.key_seen_on_two_hosts": "A worker key was seen on two hosts",
     "worker.updated": "A worker changed what it runs",

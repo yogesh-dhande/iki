@@ -24,6 +24,9 @@ same key and registration returns the existing record.
 A new registration waits for a Compute Admin. The admin can compare the
 RFC 7638 fingerprint shown in Iki with the fingerprint printed by the
 machine, then approve, reject, or approve the pending entries from one token.
+A batch names the entries the admin compared, so a machine that registers
+meanwhile waits for its own comparison. Each approval, rejection, release
+from quarantine and revocation records the admin's reason.
 A registration token can explicitly approve its workers automatically.
 The provisioner approves the identity of a machine it launched for an
 authorized run. Both decisions are audited.

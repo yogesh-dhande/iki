@@ -1082,6 +1082,13 @@ def _pending_worker(w: World) -> Any:
     return worker
 
 
+def _approve_waiting(w: World) -> tuple[str, dict[str, Any]]:
+    """The pending machine its token's batch approval names, as the page sends it."""
+    worker = _pending_worker(w)
+    path = f"/compute/registration-tokens/{worker.registration_id}/approve-workers"
+    return path, {**REASON, "workers": [str(worker.pk)]}
+
+
 def _federation_fields(w: World) -> dict[str, str]:
     return {
         "registration_id": str(_registration(w).pk),
@@ -1632,6 +1639,8 @@ def outside_api_approved(w: World) -> tuple[str, Any]:
 
 ORG_ADMIN_ONLY = row(403, org_admin=200)
 COMPUTE_ONLY = row(403, compute_admin=200)
+#: Why a Compute admin decided about a worker, as each decision must say.
+REASON = {"reason": "Fingerprint matches the machine's"}
 TEAM_VISIBLE = row(404, org_admin=200, team_member=200)
 TEAM_MANAGE = row(404, org_admin=200, team_member=403)
 PROJECT_MEMBERS = visible(403, org_admin=200, admin=200)
@@ -2370,19 +2379,19 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     (
         "POST",
         "/compute/registration-tokens/{token_id}/approve-workers",
-        lambda w: (f"/compute/registration-tokens/{_registration(w).pk}/approve-workers", {}),
+        _approve_waiting,
         COMPUTE_ONLY,
     ),
     (
         "POST",
         "/compute/workers/{worker_id}/approve",
-        lambda w: (f"/compute/workers/{_pending_worker(w).pk}/approve", {}),
+        lambda w: (f"/compute/workers/{_pending_worker(w).pk}/approve", REASON),
         COMPUTE_ONLY,
     ),
     (
         "POST",
         "/compute/workers/{worker_id}/reject",
-        lambda w: (f"/compute/workers/{_pending_worker(w).pk}/reject", {}),
+        lambda w: (f"/compute/workers/{_pending_worker(w).pk}/reject", REASON),
         COMPUTE_ONLY,
     ),
     (
@@ -2542,7 +2551,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     (
         "POST",
         "/compute/workers/{worker_id}/revoke",
-        lambda w: (f"/compute/workers/{_worker(w).pk}/revoke", None),
+        lambda w: (f"/compute/workers/{_worker(w).pk}/revoke", REASON),
         COMPUTE_ONLY,
     ),
     # Uploads are their maker's; files are read through the project they were added to.

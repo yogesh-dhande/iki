@@ -98,10 +98,19 @@ export const TIER_WORKERS: Record<string, string> = {
 
 const TIERS: readonly Tier[] = ["self_hosted", "backend", "container", "vm"];
 
-/** Compute → Workers' address: ?tier=backend shows only that tier's workers. */
-export function validateWorkersSearch(search: Record<string, unknown>): { tier?: Tier } {
+/** Where a worker stands with its Compute admins (ADR 0348). */
+export type Admission = NonNullable<Schemas["WorkerAdmission"]>;
+const ADMISSIONS: readonly Admission[] = ["pending", "approved", "quarantined", "rejected"];
+
+/** Compute → Workers' address: ?tier=backend shows only that tier's workers, and
+ * ?state=pending only those waiting for approval. */
+export function validateWorkersSearch(search: Record<string, unknown>): {
+  tier?: Tier;
+  state?: Admission;
+} {
   const tier = TIERS.find((t) => t === search["tier"]);
-  return tier ? { tier } : {};
+  const state = ADMISSIONS.find((a) => a === search["state"]);
+  return { ...(tier ? { tier } : {}), ...(state ? { state } : {}) };
 }
 
 /** "chromeleon, lab-3" (or spaces) as labels. The server checks and sorts them. */
@@ -118,6 +127,7 @@ export type RegistrationCreated = Schemas["WorkerRegistrationCreatedOut"];
 
 export interface WorkerFilter {
   tier: "all" | Tier;
+  state: "all" | Admission;
   revoked: boolean;
 }
 
@@ -133,6 +143,7 @@ export function workersQuery(filter: WorkerFilter) {
             query: {
               limit: 50,
               ...(filter.tier === "all" ? {} : { tier: filter.tier }),
+              ...(filter.state === "all" ? {} : { admission: filter.state }),
               ...(filter.revoked ? { revoked: true } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },

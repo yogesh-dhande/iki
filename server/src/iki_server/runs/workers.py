@@ -529,8 +529,17 @@ def register(
     return worker
 
 
-def approve(*, by: User, worker_id: UUID | None = None, token_id: UUID | None = None) -> int:
-    """Approve one worker, or a whole pending batch from one token, atomically."""
+def approve(
+    *,
+    by: User,
+    reason: str,
+    worker_id: UUID | None = None,
+    token_id: UUID | None = None,
+    compared: set[UUID] | None = None,
+) -> int:
+    """Approve one worker, or a pending batch from one token, atomically. A batch is the
+    workers the admin ``compared``: if any of them is no longer pending from the token, none
+    is approved. A quarantined worker approved again is released, and audited as that."""
     from iki_server.runs import queue
 
     with transaction.atomic():
@@ -546,22 +555,34 @@ def approve(*, by: User, worker_id: UUID | None = None, token_id: UUID | None = 
         else:
             chosen = list(
                 allowed.filter(
-                    registration_id=token_id, admission=WorkerAdmission.PENDING
+                    registration_id=token_id,
+                    admission=WorkerAdmission.PENDING,
+                    pk__in=compared or (),
                 ).order_by("pk")
             )
+            if not chosen or len(chosen) != len(compared or ()):
+                raise Refused(
+                    "The machines waiting from this token have changed. "
+                    "Look at them again before approving them."
+                )
         additions = sum(w.tier == SELF_HOSTED for w in chosen)
         if additions:
             check_fleet_capacity(additions)
         now = timezone.now()
         for worker in chosen:
+            released = worker.admission == WorkerAdmission.QUARANTINED
             worker.admission = WorkerAdmission.APPROVED
             worker.last_seen_at = now
             worker.save(update_fields=["admission", "last_seen_at"])
             audit.record(
-                "worker.approved",
+                "worker.released" if released else "worker.approved",
                 actor=by,
                 target=worker,
-                data={"fingerprint": worker.key_fingerprint, "bulk": token_id is not None},
+                data={
+                    "fingerprint": worker.key_fingerprint,
+                    "bulk": token_id is not None,
+                    "reason": reason,
+                },
             )
         for tier in {worker.tier for worker in chosen}:
             queue.notify(tier)
@@ -569,7 +590,7 @@ def approve(*, by: User, worker_id: UUID | None = None, token_id: UUID | None = 
 
 
 @transaction.atomic
-def reject(worker_id: UUID, *, by: User) -> None:
+def reject(worker_id: UUID, *, by: User, reason: str) -> None:
     worker = (
         Worker.objects.select_for_update().filter(pk=worker_id, revoked_at__isnull=True).first()
     )
@@ -580,7 +601,10 @@ def reject(worker_id: UUID, *, by: User) -> None:
     worker.admission = WorkerAdmission.REJECTED
     worker.save(update_fields=["admission"])
     audit.record(
-        "worker.rejected", target=worker, actor=by, data={"fingerprint": worker.key_fingerprint}
+        "worker.rejected",
+        target=worker,
+        actor=by,
+        data={"fingerprint": worker.key_fingerprint, "reason": reason},
     )
 
 
@@ -631,8 +655,9 @@ def update(
     return worker
 
 
-def revoke_worker(worker: Worker, *, by: User | None) -> bool:
-    """Revoke a worker's token. Its jobs are interrupted, and retried under their policy."""
+def revoke_worker(worker: Worker, *, by: User | None, reason: str = "") -> bool:
+    """Revoke a worker's token. Its jobs are interrupted, and retried under their policy.
+    An admin gives a reason; the system revokes a machine it is done with without one."""
     from iki_server.runs import queue
 
     with transaction.atomic():
@@ -641,7 +666,9 @@ def revoke_worker(worker: Worker, *, by: User | None) -> bool:
             return False
         locked.revoked_at = timezone.now()
         locked.save(update_fields=["revoked_at"])
-        audit.record("worker.revoked", actor=by, target=locked)
+        audit.record(
+            "worker.revoked", actor=by, target=locked, data={"reason": reason} if reason else None
+        )
         queue.interrupt_worker(locked, code="worker_revoked")
         if locked.launch_id is not None:
             # Its machine is done with: the provisioner removes what's left of it.
