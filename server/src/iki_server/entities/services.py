@@ -967,8 +967,10 @@ def prepare(
     """
     from iki_server.entities import (
         notebook_capture,
+        notebook_files,
         notebook_references,
         notebook_templates,
+        notebook_working,
         notebooks,
         protocols,
     )
@@ -1044,6 +1046,9 @@ def prepare(
                         protocols.protect_body(converted, [])
                     given[name] = _row_ids(f, converted, [])
                     notebook_references.prepare(user, type_name, given[name])
+                    if project is not None:
+                        notebook_working.prepare(user, project, type_name, given[name])
+                        notebook_files.prepare(user, project, type_name, given[name])
                     notebook_capture.validate_document(type_name, to_json(f, given[name]))
                 else:
                     given[name] = _row_ids(f, converted)
@@ -1177,8 +1182,10 @@ def update(
     """
     from iki_server.entities import (
         notebook_capture,
+        notebook_files,
         notebook_references,
         notebook_templates,
+        notebook_working,
         notebooks,
         protocols,
     )
@@ -1350,14 +1357,31 @@ def update(
                     converted = _row_ids(f, converted, existing)
                     if is_body:
                         protocols.protect_body(converted, protected)
+                        signing_checkpoint = (
+                            _notebook_checkpoint in notebook_references.SIGNING_CHECKPOINTS
+                        )
                         notebook_references.prepare(
                             user,
                             locked.type,
                             converted,
                             existing or [],
-                            pin=_notebook_checkpoint in notebook_references.SIGNING_CHECKPOINTS,
+                            pin=signing_checkpoint,
                             entry=locked,
                         )
+                        if project is not None:
+                            notebook_working.prepare(
+                                user,
+                                project,
+                                locked.type,
+                                converted,
+                                existing or [],
+                                checkpoint=signing_checkpoint,
+                            )
+                            notebook_files.prepare(
+                                user, project, locked.type, converted, pin=signing_checkpoint
+                            )
+                            if signing_checkpoint:
+                                notebooks.validate_body(converted)
                         before = to_json(f, existing or [])
                         after = to_json(f, converted)
                         notebook_capture.validate_document(locked.type, after, before)

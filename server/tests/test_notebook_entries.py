@@ -198,7 +198,8 @@ def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: Wo
     assert NotebookEdit.objects.filter(entity_id=entry["id"]).count() == 4
     matches = editor.every("/entities", type=notebooks.ENTRY, q="September")
     assert [e["id"] for e in matches] == [entry["id"]]
-    assert editor.every("/entities", type=notebooks.ENTRY, q="Calibrating") == []
+    body_matches = editor.every("/entities", type=notebooks.ENTRY, q="Calibrating")
+    assert [e["id"] for e in body_matches] == [entry["id"]]
 
 
 @pytest.mark.parametrize(
@@ -299,6 +300,8 @@ def test_parent_signature_pins_children_and_file_hashes(world: World) -> None:
         body=[{"kind": "file", "file": str(file.pk), "caption": "Signed data"}],
     )
     child = make(world, title="Child then", part_of=parent["id"])
+    url = draft_path(parent)
+    checkpoint(editor, url, response(editor.get(url + "/draft")), "sign")
     started = begin(world, "editor", parent["id"], "signed", field="review")
     response(
         editor.patch(

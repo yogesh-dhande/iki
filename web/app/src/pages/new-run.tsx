@@ -30,11 +30,13 @@ import {
   encode,
   initialDraft,
   isBlank,
+  itemField,
   pickedIn,
   type Draft,
   type Schemaed,
   NO_RULES,
 } from "../entity-values";
+import { fileQuery } from "../files";
 import { useForm, useUploadWait } from "../forms";
 import { usePageTitle } from "../layout";
 import { consentFor, SendsOutside, useSending } from "../outside-apis";
@@ -151,7 +153,16 @@ export function NewRun() {
       </section>
     );
   }
-  return <Chooser project={project} hrids={hrids} types={types} chosen={search.action} />;
+  return (
+    <Chooser
+      project={project}
+      hrids={hrids}
+      types={types}
+      chosen={search.action}
+      fileId={search.file}
+      fileParam={search.fileParam}
+    />
+  );
 }
 
 function Chooser({
@@ -159,8 +170,12 @@ function Chooser({
   hrids,
   types,
   chosen,
+  fileId,
+  fileParam,
 }: {
   project: Project;
+  fileId: string | undefined;
+  fileParam: string | undefined;
   hrids: string[];
   types: EntityType[];
   chosen: string | undefined;
@@ -172,6 +187,7 @@ function Chooser({
   const kinds = [...new Set((entities ?? []).map((e) => e.type))];
   const all = useQuery({ ...actionsQuery, enabled: hrids.length === 0 });
   const taking = useQuery({ ...actionsTakingQuery(kinds), enabled: kinds.length > 0 });
+  const file = useQuery({ ...fileQuery(fileId ?? ""), enabled: Boolean(fileId && fileParam) });
   const actions = hrids.length ? taking.data : all.data;
 
   if (hrids.length && given.isPending) return <Loading label="Loading the entities…" />;
@@ -247,7 +263,12 @@ function Chooser({
           ]}
           onChange={(value) => {
             void navigate({
-              search: (prev) => ({ ...prev, action: value || undefined }),
+              search: (prev) => ({
+                ...prev,
+                action: value || undefined,
+                file: undefined,
+                fileParam: undefined,
+              }),
               replace: true,
             });
           }}
@@ -273,9 +294,16 @@ function Chooser({
           </ul>
         </details>
       ) : null}
-      {action ? (
+      {action && fileId && file.isPending ? (
+        <Loading label="Loading the file…" />
+      ) : action ? (
         <RunForm
-          key={action.name}
+          key={`${action.name}:${file.data?.id ?? ""}`}
+          file={
+            file.data && fileParam
+              ? { id: file.data.id, name: file.data.name, size: file.data.size, param: fileParam }
+              : undefined
+          }
           project={project}
           action={action}
           entities={entities}
@@ -338,9 +366,11 @@ function RunForm({
   entities,
   each,
   types,
+  file,
 }: {
   project: Project;
   action: Action;
+  file?: { id: string; name: string; size: number; param: string } | undefined;
   entities: Entity[];
   each: Input | undefined;
   types: EntityType[];
@@ -356,7 +386,17 @@ function RunForm({
     ...Object.fromEntries(
       others.map((i) => [`inputs/${i.name}`, i.cardinality === "many" ? [] : null]),
     ),
-    ...Object.fromEntries(action.params.map((p) => [`params/${p.name}`, initialDraft(p, params)])),
+    ...Object.fromEntries(
+      action.params.map((p) => {
+        let value = initialDraft(p, params);
+        if (file?.param === p.name) {
+          const picked = { id: file.id, title: file.name, hrid: "", size: file.size };
+          if (p.type === "file") value = picked;
+          if (p.type === "list" && itemField(p).type === "file") value = [picked];
+        }
+        return [`params/${p.name}`, value];
+      }),
+    ),
   }));
   const reviewsPrep = action.name === "iki/plasmid.record_plasmid_verification";
   const alignment = drafts["inputs/alignment"];

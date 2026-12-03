@@ -14,7 +14,7 @@ from api_client import Api, problem
 from django.db import IntegrityError, connection, connections, transaction
 from django.http import StreamingHttpResponse
 from org_world import World
-from test_notebook_entries import fixture_file, make, response, world
+from test_notebook_entries import checkpoint, draft_path, fixture_file, make, response, world
 from test_signatures import signed
 from test_states import reviewed
 from test_views import protein, view
@@ -442,13 +442,16 @@ def test_moving_signed_and_locked_records_keeps_history_files_and_signatures(wor
     editor = Api(world.browser("editor"))
     project = world.project
     attachment = fixture_file(world, "text/plain", "e")
-    note = make(
+    created = make(
         world,
         title="Signed",
         body=[
             {"kind": "file", "file": str(attachment.pk), "caption": "Signed evidence"},
         ],
-    )["id"]
+    )
+    url = draft_path(created)
+    checkpoint(editor, url, response(editor.get(url + "/draft")), "sign")
+    note = created["id"]
     seal = signed(world, "editor", note, "signed", field="review").signature
     assert seal is not None
     locked = reviewed(world)
