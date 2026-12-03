@@ -1,4 +1,4 @@
-# 0345. Academic sign-in trusts scoped permanent subjects
+# 0346. Academic sign-in trusts scoped permanent subjects
 
 - Status: Accepted
 - Date: 2026-12-02
