@@ -40,7 +40,9 @@ or a run ending and the project's counts and lists.
 ## Composed record reads
 
 The record route reads `GET /entities/{ref}/page` for the record, its type,
-permissions, watch state, tab labels and counts, and folder paths and filing projects.
+permissions, watch state, tab labels and counts, folder paths and filing projects, and a
+reviewed record's pinned flow, so its states and header badges are drawn with their
+labels rather than moving the page as they arrive.
 Folder renames, moves, deletions and placement changes refresh the record header.
 Opening the folder picker loads its available destinations. Overview loads its details
 from `GET /entities/{ref}/overview`. The other tabs request their contents

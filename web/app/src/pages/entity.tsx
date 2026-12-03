@@ -58,6 +58,7 @@ import { LIBRARY_FIELDS, libraryType } from "../notebook-library";
 import { AppPanel, AppSpec } from "./app";
 import { COLLECTION_FIELDS, CollectionMembers, isCollection } from "./collections";
 import { DetachedNote } from "./detached-note";
+import { MentionedInCard } from "./mentioned-in";
 import { SavedViewPanel } from "./view";
 import { EntityHold } from "./entity-hold";
 import { EntityHolds } from "./entity-holds";
@@ -1182,7 +1183,9 @@ export function EntityOverview() {
           {!entity.archived ? <EntityHolds entity={entity} /> : null}
           {type?.result ? <ResultNote entity={entity} type={type} /> : null}
           {type && sides ? <EntityRequest entity={entity} type={type} /> : null}
-          {!entity.archived ? <EntityState entity={entity} type={type} /> : null}
+          {!entity.archived ? (
+            <EntityState entity={entity} type={type} drawn={page.review_flow} />
+          ) : null}
           <EntityLocation entity={entity} type={type} />
           <EntityAmount entity={entity} type={type} types={types} />
           {!entity.archived && type ? <EntityWork entity={entity} type={type} /> : null}
@@ -1298,6 +1301,7 @@ export function EntityOverview() {
           {overview.error ? <ProblemAlert problem={problemOf(overview.error)} /> : null}
           <Details key={entity.id} page={page} overview={overview.data} />
           <LineageCard entity={entity} graph={page.lineage_preview} types={types} />
+          <MentionedInCard recordId={entity.id} first={overview.data?.mentioned_in} />
         </aside>
       </div>
     </>

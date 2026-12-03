@@ -601,7 +601,7 @@ class Complex_Entry_bonds(models.Model):
 
 
 class NotebookEntry(Entity):
-    """Notebook entry (iki/core.NotebookEntry), schema version 5. A project's notebook entry, with its checkpointed document and review."""
+    """Notebook entry (iki/core.NotebookEntry), schema version 6. A project's notebook entry, with its checkpointed document and review."""
 
     IKI_TYPE = 'iki/core.NotebookEntry'
 
@@ -1169,7 +1169,7 @@ class NotebookProtocol_History(models.Model):
 
 
 class NotebookProtocolVersion(Entity):
-    """Notebook protocol version (iki/core.NotebookProtocolVersion), schema version 3. One version of a notebook method, signed before publication."""
+    """Notebook protocol version (iki/core.NotebookProtocolVersion), schema version 4. One version of a notebook method, signed before publication."""
 
     IKI_TYPE = 'iki/core.NotebookProtocolVersion'
 
@@ -1437,7 +1437,7 @@ class NotebookProtocolVersion_body(models.Model):
 
 
 class NotebookTemplate(Entity):
-    """Notebook entry template (iki/core.NotebookTemplate), schema version 4. A controlled blank notebook form with its own review and edition history."""
+    """Notebook entry template (iki/core.NotebookTemplate), schema version 5. A controlled blank notebook form with its own review and edition history."""
 
     IKI_TYPE = 'iki/core.NotebookTemplate'
 

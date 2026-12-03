@@ -140,7 +140,12 @@ def test_mentions_require_both_records_and_only_backlink_the_checkpoint(world: W
     (backlink,) = author.every(backlinks)
     assert backlink["id"] == entry["id"]
     (hidden,) = reader.every(url + "/references")
-    assert hidden == {"block_id": current["body"][0]["block_id"], "kind": "mention", "target": None}
+    assert hidden == {
+        "block_id": current["body"][0]["block_id"],
+        "kind": "mention",
+        "record_id": target["id"],
+        "target": None,
+    }
     problem(reader.get(backlinks), 404, "not_found")
     assert target_reader.every(backlinks) == []
     prior = response(save(author, url, current, []))
@@ -270,3 +275,162 @@ def test_refreshing_evidence_keeps_the_entrys_pinned_review_flow(world: World) -
     with pytest.raises(Refused):
         begin(world, "editor", entry["id"], "signed", field="review")
     assert signed(world, "admin", entry["id"], "witnessed", field="review").signature is not None
+
+
+def said(*parts: str | dict[str, str]) -> dict[str, object]:
+    """A text block: plain strings, and mentions as {"mention": id}."""
+    spans = [{"text": part} if isinstance(part, str) else {"text": "@", **part} for part in parts]
+    return {"kind": "prose", "prose": spans}
+
+
+def test_text_mentions_resolve_in_reading_order_and_backlink_the_checkpoint(
+    world: World,
+) -> None:
+    author = Api(world.browser("editor"))
+    lysate = make(world, title="Lysate A")
+    buffer = make(world, title="Lysis buffer")
+    reading = make(world, title="Plate reading")
+    entry = make(
+        world,
+        title="Lysis",
+        body=[
+            said("Lysed ", {"mention": lysate["id"]}, " in ", {"mention": buffer["id"]}, "."),
+            ref("record", reading["id"]),
+            said("Kept ", {"mention": lysate["id"]}, " on ice."),
+        ],
+    )
+    url = draft_path(entry)
+    body = response(author.get(url + "/draft"))["body"]
+    found = author.every(url + "/references")
+    assert [(item["block_id"], item["kind"], item["record_id"]) for item in found] == [
+        (body[0]["block_id"], "mention", lysate["id"]),
+        (body[0]["block_id"], "mention", buffer["id"]),
+        (body[1]["block_id"], "record", reading["id"]),
+        (body[2]["block_id"], "mention", lysate["id"]),
+    ]
+    assert [item["target"]["title"] for item in found] == [
+        "Lysate A",
+        "Lysis buffer",
+        "Plate reading",
+        "Lysate A",
+    ]
+    # A mention names its target; only a record block shows its values.
+    assert found[0]["target"]["values"] == []
+
+    backlinks = f"/notebook-references/{buffer['id']}/mentioned-in"
+    (backlink,) = author.every(backlinks)
+    assert backlink["id"] == entry["id"]
+    # The record's page reads the first of them with its Overview.
+    overview = response(author.get(f"/entities/{buffer['id']}/overview"))
+    assert [e["id"] for e in overview["mentioned_in"]["items"]] == [entry["id"]]
+    current = response(author.get(url + "/draft"))
+    edited = response(save(author, url, current, [body[1], body[2]]))
+    checkpoint(author, url, edited)
+    assert author.every(backlinks) == []
+    assert [e["id"] for e in author.every(f"/notebook-references/{lysate['id']}/mentioned-in")] == [
+        entry["id"]
+    ]
+
+
+def test_a_mention_in_text_needs_a_target_its_writer_can_read(world: World) -> None:
+    other = build_world("Private ")
+    choose(other, "author_signed")
+    target = make(other, title="Private plasmid")
+    author, reader = Api(world.browser("editor")), Api(world.browser("viewer"))
+    entry = make(world, title="Cloning")
+    url = draft_path(entry)
+    initial = response(author.get(url + "/draft"))
+    refused = problem(
+        save(author, url, initial, [said("Used ", {"mention": target["id"]})]),
+        422,
+        "validation_failed",
+    )
+    assert [e["pointer"] for e in refused["errors"]] == ["#/values/body/0/prose"]
+
+    membership = ProjectMembership.objects.create(
+        project=other.project, user=world.users["editor"], role=ProjectRole.VIEWER
+    )
+    saved = response(save(author, url, initial, [said("Used ", {"mention": target["id"]})]))
+    (hidden,) = reader.every(url + "/references", draft=True)
+    assert hidden["record_id"] == target["id"] and hidden["target"] is None
+
+    # Losing access keeps the mention the document already has, wherever its text goes.
+    membership.delete()
+    kept = response(
+        save(
+            author,
+            url,
+            saved,
+            [{**saved["body"][0]}, said("Then ", {"mention": target["id"]}, " again.")],
+        )
+    )
+    assert len(kept["body"]) == 2
+
+
+def test_a_mentions_text_is_an_at_sign_without_marks(world: World) -> None:
+    author = Api(world.browser("editor"))
+    target = make(world, title="Lysate A")
+    entry = make(world, title="Lysis")
+    url = draft_path(entry)
+    initial = response(author.get(url + "/draft"))
+    for span in (
+        {"text": "Lysate A", "mention": target["id"]},
+        {"text": "@", "mention": target["id"], "marks": ["bold"]},
+    ):
+        refused = problem(
+            save(author, url, initial, [{"kind": "prose", "prose": [span]}]),
+            422,
+            "validation_failed",
+        )
+        assert [e["pointer"] for e in refused["errors"]] == ["#/values/body/0/prose/0"]
+
+
+def test_templates_refuse_mentions_in_text(world: World) -> None:
+    roles(world, editor=("iki/core.template_manager",))
+    target = make(world, title="Lysate A")
+    client = Api(world.browser("editor"))
+    refused = client.post(
+        "/notebook-templates",
+        {
+            "project": str(world.project.pk),
+            "title": "Lysis template",
+            "body": [said("Lyse ", {"mention": target["id"]})],
+        },
+    )
+    assert refused.status_code == 422, refused.content
+
+
+def test_copying_an_entry_keeps_only_the_mentions_its_new_writer_can_open(world: World) -> None:
+    other = build_world("Private ")
+    choose(other, "author_signed")
+    private = make(other, title="Private plasmid")
+    shared = make(world, title="Lysis buffer")
+    ProjectMembership.objects.create(
+        project=other.project, user=world.users["editor"], role=ProjectRole.VIEWER
+    )
+    author = Api(world.browser("editor"))
+    entry = make(
+        world,
+        title="Cloning",
+        body=[
+            {
+                **said("Lyse ", {"mention": private["id"]}, " in ", {"mention": shared["id"]}),
+                "method": True,
+            }
+        ],
+    )
+    copy = f"/notebook-entries/{entry['id']}/revisions/1/copy-preview"
+    query = {"project_id": str(world.project.pk), "section_date": "2026-12-02"}
+    (mine,) = response(author.get(copy, **query))["body"]
+    assert [span.get("mention") for span in mine["prose"]] == [
+        None,
+        private["id"],
+        None,
+        shared["id"],
+    ]
+    (theirs,) = response(Api(world.browser("admin")).get(copy, **query))["body"]
+    assert [{k: v for k, v in span.items() if v is not None} for span in theirs["prose"]] == [
+        {"text": "Lyse "},
+        {"text": " in "},
+        {"text": "@", "mention": shared["id"]},
+    ]

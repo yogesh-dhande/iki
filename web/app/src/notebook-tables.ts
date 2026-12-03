@@ -178,17 +178,41 @@ export function submissionText(capture: Capture): string {
   return `${rows(made)} submitted. ${rows(failed)} ${failed === 1 ? "needs" : "need"} correcting: fix the highlighted cells and submit again.`;
 }
 
-/** A column's heading: its field's label, and the unit its cells are read in. */
+/** A column's heading: its field's label, and the unit its cells are read in, as its
+ * symbol. */
 export function columnHeading(
   column: ResultColumn,
   target: Pick<FieldTarget, "label" | "unit"> | undefined,
+  units: readonly Schemas["UnitOption"][] = [],
 ): string {
   const label = target?.label ?? column.field;
   const unit = column.unit ?? target?.unit;
-  return unit ? `${label} (${unit})` : label;
+  return unit ? `${label} (${unitSymbol(units, unit)})` : label;
 }
 
 /** Whether the field holds a quantity, whose column can be read in another unit. */
 export function hasUnits(target: FieldTarget | undefined): boolean {
   return Boolean(target && (target.unit ?? target.units.length));
+}
+
+type UnitOption = Schemas["UnitOption"];
+
+/** A field's units as its type gives them: each UCUM code with the symbol people write. */
+export function inputUnits(
+  types: readonly {
+    name: string;
+    fields: readonly { name: string; input_units: UnitOption[] }[];
+  }[],
+  type: string,
+  field: string,
+): readonly UnitOption[] {
+  return (
+    types.find((t) => t.name === type)?.fields.find((f) => f.name === field)?.input_units ?? []
+  );
+}
+
+/** A unit as people read it, µg/mL for ug/mL, from its field's units; the code itself for a
+ * unit the field doesn't list. The code stays what's saved. */
+export function unitSymbol(units: readonly UnitOption[], code: string): string {
+  return units.find((u) => u.code === code)?.symbol ?? code;
 }

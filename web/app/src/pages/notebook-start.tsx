@@ -57,6 +57,7 @@ import {
   useMessages,
 } from "../ui";
 import { NotebookDocument } from "./notebook-document";
+import { WithReferences } from "./notebook-mention";
 
 export interface StartSource {
   id: string;
@@ -350,10 +351,13 @@ function CopyPreview({
         </p>
       ) : null}
       <div className="nb-start-carried">
-        <NotebookDocument
-          body={preview.body}
-          empty="Nothing: this revision has no sections, prompts, tables or text marked as method."
-        />
+        {/* Its mentions read as the revision copied names them. */}
+        <WithReferences entryId={source} document={{ revision: number }} body={preview.body}>
+          <NotebookDocument
+            body={preview.body}
+            empty="Nothing: this revision has no sections, prompts, tables or text marked as method."
+          />
+        </WithReferences>
       </div>
       <Carried included={preview.included} omitted={preview.omitted} />
     </div>

@@ -26,6 +26,7 @@ import { problemOf } from "../api";
 import { CheckboxField, Loading, ProblemAlert, RelativeTime, Time } from "../ui";
 import { type HistorySearch } from "../notebook-search";
 import { useEntity } from "./entity-header";
+import { WithReferences } from "./notebook-mention";
 import { NotebookDiff } from "./notebook-document";
 
 const KIND: Record<NotebookEdit["kind"], string> = {
@@ -200,7 +201,14 @@ function Compare({
       </div>
       {problem ? <ProblemAlert problem={problemOf(problem)} /> : null}
       {beforeBody && afterBody ? (
-        <NotebookDiff before={beforeBody} after={afterBody} showSame={same} />
+        // Mentions read by name as the later document has them.
+        <WithReferences
+          entryId={entity.id}
+          document={to === "draft" ? { draft: 0 } : { revision: to }}
+          body={[...beforeBody, ...afterBody]}
+        >
+          <NotebookDiff before={beforeBody} after={afterBody} showSame={same} />
+        </WithReferences>
       ) : problem ? null : (
         <Loading label="Comparing…" />
       )}

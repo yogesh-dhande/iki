@@ -8,7 +8,7 @@
 import { ifMatch, unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useState } from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
 import { iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
@@ -50,6 +50,7 @@ import { signaturesQuery } from "./entity-signatures";
 import { EntryContext } from "./notebook-context";
 import { NotebookDocument } from "./notebook-document";
 import { NotebookEditor } from "./notebook-editor";
+import { WithReferences } from "./notebook-mention";
 import { MethodCard, outcomesOf, ProtocolRunPanel, StepActions } from "./notebook-run";
 import { StartFromDialog } from "./notebook-start";
 
@@ -68,6 +69,12 @@ export default function NotebookEntryPanel({
   types: EntityType[];
 }) {
   const [starting, setStarting] = useState(false);
+  // Where it is in the notebook shows once the document above it has, so its buttons
+  // don't move down as someone presses them.
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  const onShown = useCallback(() => {
+    setShownFor(entity.id);
+  }, [entity.id]);
   const actions = (
     <EntryActions
       entity={entity}
@@ -79,11 +86,23 @@ export default function NotebookEntryPanel({
   return (
     <>
       {writable(entity) ? (
-        <WritableEntry key={entity.id} entity={entity} actions={actions} types={types} />
+        <WritableEntry
+          key={entity.id}
+          entity={entity}
+          actions={actions}
+          types={types}
+          onShown={onShown}
+        />
       ) : (
-        <ReadOnlyEntry entity={entity} type={type} types={types} actions={actions} />
+        <ReadOnlyEntry
+          entity={entity}
+          type={type}
+          types={types}
+          actions={actions}
+          onShown={onShown}
+        />
       )}
-      <InTheNotebook entity={entity} types={types} />
+      {shownFor === entity.id ? <InTheNotebook entity={entity} types={types} /> : null}
       {starting ? (
         <StartFromDialog
           source={{
@@ -181,10 +200,13 @@ function WritableEntry({
   entity,
   actions,
   types,
+  onShown,
 }: {
   entity: Entity;
   actions: React.ReactNode;
   types: EntityType[];
+  /** Once its document, or why it can't be read, is shown. */
+  onShown: () => void;
 }) {
   const me = useQuery(meQuery).data;
   const client = useQueryClient();
@@ -196,6 +218,10 @@ function WritableEntry({
     });
   });
   const pinned = useRun(entity, draft.blocks);
+  const shown = draft.loaded || Boolean(draft.loadProblem);
+  useLayoutEffect(() => {
+    if (shown) onShown();
+  }, [shown, onShown]);
   if (draft.loadProblem) return <ProblemAlert problem={draft.loadProblem} />;
   if (!draft.loaded) return <Loading label="Loading the entry…" />;
   const writing = { draft, controller };
@@ -247,11 +273,14 @@ function ReadOnlyEntry({
   type,
   types,
   actions,
+  onShown,
 }: {
   entity: Entity;
   type: EntityType | undefined;
   types: EntityType[];
   actions: React.ReactNode;
+  /** Once its document, or why it can't be read, is shown. */
+  onShown: () => void;
 }) {
   const id = useId();
   // Readers of its project read its latest draft; others see the revision they can open.
@@ -259,6 +288,10 @@ function ReadOnlyEntry({
   const draft = useQuery({ ...draftQuery(entity.id), enabled: readsDraft, staleTime: 0 });
   const body = readsDraft ? draft.data?.body : (entity.values["body"] as ServerBlock[] | undefined);
   const pinned = useRun(entity, body ?? []);
+  const shown = !readsDraft || draft.data !== undefined || Boolean(draft.error);
+  useLayoutEffect(() => {
+    if (shown) onShown();
+  }, [shown, onShown]);
   if (readsDraft && draft.error) return <ProblemAlert problem={problemOf(draft.error)} />;
   if (readsDraft && !draft.data) return <Loading label="Loading the entry…" />;
   const why = entity.archived
@@ -287,21 +320,27 @@ function ReadOnlyEntry({
           <div className="nb-bar-actions">{actions}</div>
         </div>
         {why ? <p className="nb-pending muted">{why}</p> : null}
-        <NotebookDocument
+        <WithReferences
+          entryId={entity.id}
+          document={readsDraft ? { draft: draft.data?.edit ?? 0 } : { revision: entity.revision }}
           body={body ?? []}
-          fileContext={{
-            entry: entity.id,
-            draft: readsDraft && !entity.locked,
-            revision: entity.revision,
-            project: entity.owner_project ?? undefined,
-          }}
-          {...(pinned ? { outcomes: pinned.outcomes } : {})}
-          empty={
-            type?.name === "iki/core.NotebookEntry"
-              ? "Nothing written yet."
-              : "Nothing written in it yet."
-          }
-        />
+        >
+          <NotebookDocument
+            body={body ?? []}
+            fileContext={{
+              entry: entity.id,
+              draft: readsDraft && !entity.locked,
+              revision: entity.revision,
+              project: entity.owner_project ?? undefined,
+            }}
+            {...(pinned ? { outcomes: pinned.outcomes } : {})}
+            empty={
+              type?.name === "iki/core.NotebookEntry"
+                ? "Nothing written yet."
+                : "Nothing written in it yet."
+            }
+          />
+        </WithReferences>
       </section>
     </EntryContext.Provider>
   );
@@ -464,7 +503,8 @@ function ChildEntries({ entity, types }: { entity: Entity; types: EntityType[] }
           section of this one.
         </p>
       ) : null}
-      {canAdd ? (
+      {/* Its buttons wait for the list above them, so they don't move down as someone presses them. */}
+      {canAdd && !children.isLoading ? (
         <div className="actions">
           <button
             type="button"
