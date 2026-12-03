@@ -17,6 +17,8 @@ const OFF: Schemas["ProjectTriggerOut"] = {
   label: "Predict each new protein's structure",
   description: null,
   on: ["created"],
+  format: "",
+  file_param: "",
   field: [],
   to: [],
   from: [],

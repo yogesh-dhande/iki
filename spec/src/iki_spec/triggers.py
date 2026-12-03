@@ -56,6 +56,8 @@ def read_trigger(plugin: str, body: dict[str, Any], document: Document) -> Trigg
         type=qualify(body["type"], plugin) if body.get("type") else "",
         schedule=body.get("schedule") or "",
         timezone=body.get("timezone") or "",
+        format=qualify(body["format"], plugin) if body.get("format") else "",
+        file_param=body.get("file_param") or "",
         # Qualified: a bare name is the plugin's own, `namespace/plugin.action` a
         # dependency's (ADR 0298).
         action=qualify(body["action"], plugin),
@@ -110,6 +112,8 @@ class _Rules:
         scheduled = trigger.scheduled
         if scheduled:
             self.scheduled(trigger, source)
+        elif trigger.file_added:
+            pass
         elif not trigger.type:
             on = ", ".join(trigger.when.on)
             self.add(
@@ -126,12 +130,15 @@ class _Rules:
         action = self.s.action(trigger.action, "trigger-unknown-action", source, ("action",))
         if action is None:
             return trigger
-        if scheduled:
+        if trigger.file_added:
+            self.added_file(trigger, action, source)
+        if scheduled or trigger.file_added:
+            what = "a scheduled trigger" if scheduled else "a file trigger"
             for name, put in action.inputs.items():
                 if not put.optional and not put.from_project:
                     self.add(
                         "trigger-input-missing",
-                        f"`{self.s.shown(trigger.action)}` needs `{name}`, and a scheduled trigger "
+                        f"`{self.s.shown(trigger.action)}` needs `{name}`, and {what} "
                         "gives it no "
                         "entities.",
                         source,
@@ -173,7 +180,7 @@ class _Rules:
         for name, value in trigger.params.items():
             self.param(action, name, value, source, ("params", name))
         for name, param in action.params.items():
-            if name not in trigger.params and param.required:
+            if name != trigger.file_param and name not in trigger.params and param.required:
                 self.add(
                     "trigger-param-missing",
                     f"`{self.s.shown(trigger.action)}` needs the param `{name}`, "
@@ -185,6 +192,44 @@ class _Rules:
         if given and given != trigger.input:
             return Trigger(**{**trigger.__dict__, "input": given})
         return trigger
+
+    def added_file(self, trigger: Trigger, action: Action, source: Document) -> None:
+        name = trigger.file_param
+        field = action.params.get(name)
+        if field is not None and field.type == "list":
+            field = field.items
+        if field is None or field.type != "file" or name in trigger.params:
+            self.add(
+                "trigger-file-param",
+                "Give the new file to an action file parameter left out of params.",
+                source,
+                ("file_param",),
+            )
+            return
+        catalog = self.s.formats
+        if catalog is None:
+            return
+        fmt = catalog.formats.get(trigger.format)
+        owners = {*self.plugin.dependencies, "iki/core", self.plugin.name}
+        if fmt is None or fmt.id.partition(".")[0] not in owners:
+            self.add(
+                "trigger-unknown-format",
+                "Choose a format declared by this plugin or a dependency.",
+                source,
+                ("format",),
+            )
+        elif field.media_types:
+            accepted = set(catalog.expand(field.media_types))
+            if any(
+                media not in accepted and f"{media.split('/')[0]}/*" not in accepted
+                for media in fmt.media_types
+            ):
+                self.add(
+                    "trigger-file-format",
+                    "The action parameter must accept the trigger's file format.",
+                    source,
+                    ("file_param",),
+                )
 
     def related(self, trigger: Trigger, action: Action, given: str, source: Document) -> None:
         """That each input given related entities is one, other than the entity's, that

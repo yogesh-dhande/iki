@@ -92,6 +92,7 @@ from django.db.models import (
 from django.db.models.functions import Concat, Left, Length, Lower, Right
 from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
 
+from iki_server.accounts.models import User
 from iki_server.entities import access, registry
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
@@ -1051,7 +1052,7 @@ def queryset(
             if search.type
             else any_of or set(registry.types())
         )
-        found = found.filter(matching(search.q.strip(), names))
+        found = found.filter(matching(user, search.q.strip(), names, project=search.project))
     errors: list[tuple[str, str]] = []
     if search.where is not None:
         within = (
@@ -1183,16 +1184,20 @@ def looks_like_hrid(q: str) -> bool:
     return _HRID_START.fullmatch(q) is not None
 
 
-def matching(q: str, type_names: set[str]) -> Q:
-    """Entities whose HRID contains ``q``, or whose title's text fields do.
+def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | None = None) -> Q:
+    """Entities matching ``q`` by HRID, title fields or notebook document.
 
     One ``IN`` over a union, not an ``OR``: each part then uses its own trigram index.
     ``q`` shaped like the start of an HRID (``prt-0001``) finds the HRIDs that start
     with it, by the HRIDs' own index: their digits' trigrams are in nearly every HRID,
     so at 100M entities a trigram search for one took most of a second (ADR 0103).
     """
+    from iki_server.entities import notebook_search, notebooks
+
     hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
     parts: list[QuerySet[Any]] = [Entity.objects.filter(hrid).values("pk")]
+    if any(notebooks.is_entry(name) for name in type_names):
+        parts.append(notebook_search.matching(user, q, project=project).values("entity_id"))
     for name in sorted(type_names):
         entity_type = registry.types()[name]
         if name == "iki/core.Entity" or entity_type.abstract:

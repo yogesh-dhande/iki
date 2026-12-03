@@ -815,3 +815,36 @@ def test_recheck_and_watched_references_arent_a_triggers(tmp_path: Path) -> None
         assert [(p.code, p.message) for p in result.problems] == [
             ("schema", f"`{key}` isn't allowed here.")
         ]
+
+
+def test_new_file_trigger_requires_a_matching_file_parameter(tmp_path: Path) -> None:
+    importer = """\
+---
+apiVersion: iki/v1
+kind: Action
+name: import_file
+params:
+  source: { type: file, media_types: [iki/core.pdb], required: true }
+effects:
+  creates: [{ type: Readout }]
+runs_on: { tier: backend, environment: tools }
+command: [python, ./run.py]
+"""
+    manifest = trigger("""\
+on: file_added
+format: iki/core.pdb
+file_param: source
+action: import_file
+""")
+    good = make(tmp_path, manifest, more={"actions": importer})
+    assert good.problems == []
+    assert good.plugin is not None
+    compiled = plugin_from_dict(plugin_to_dict(good.plugin)).triggers["on_assay"]
+    assert compiled.file_added and compiled.format == "iki/core.pdb"
+    assert compiled.file_param == "source"
+    wrong = make(tmp_path, manifest, more={"actions": importer.replace("iki/core.pdb", "text/csv")})
+    only(wrong, "trigger-file-format")
+    overridden = make(
+        tmp_path, manifest + "params: { source: something }\n", more={"actions": importer}
+    )
+    assert "trigger-file-param" in codes(overridden)

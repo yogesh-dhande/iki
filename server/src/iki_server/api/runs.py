@@ -597,8 +597,8 @@ class FiredSourceOut(Schema):
 
 
 class TriggerFiredOut(TriggerRefOut):
-    event: Literal["created", "registered", "changed", "received", "schedule"] = Field(
-        description="What fired it (ADR 0311)."
+    event: Literal["created", "registered", "changed", "received", "schedule", "file_added"] = (
+        Field(description="What fired it (ADR 0311).")
     )
     entity: UUID | None = Field(
         description="The visible entity it ran on: the one whose change fired it, or one "
