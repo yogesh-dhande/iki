@@ -31,7 +31,7 @@ from iki_server.entities.models import Entity, ProjectLink
 from iki_server.graph import queries
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.bulk_rows]
 
 SAMPLE = "acme/protein.Sample"
 ROWS = 100_000
