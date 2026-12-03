@@ -1261,6 +1261,7 @@ class Launch(models.Model):
     #: A digest of the pod it was started as. When the template or Iki's settings for run
     #: pods change, persistent machines started before are replaced once they're idle.
     spec = models.CharField(max_length=64, blank=True, default="")
+    usage_allocation = models.JSONField(null=True)
     token_hash = models.CharField(max_length=64, unique=True)
     state = models.CharField(
         max_length=16, choices=LaunchState.choices, default=LaunchState.STARTING
@@ -1403,6 +1404,9 @@ class Job(models.Model):
     log_size = models.BigIntegerField(default=0)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+    usage_started_at = models.DateTimeField(null=True)
+    usage_ended_at = models.DateTimeField(null=True)
+    usage_exit_code = models.IntegerField(null=True)
     error = models.JSONField(null=True, blank=True)
     #: The names of the secrets its worker was given, never their values (ADR 0054).
     secrets = models.JSONField(default=list)
@@ -1517,6 +1521,21 @@ class Job(models.Model):
     @property
     def waiting_for_scan(self) -> bool:
         return self.scan_wait_started_at is not None and self.scan_wait_ended_at is None
+
+
+class UsagePendingAttempt(models.Model):
+    """An ended allocation whose journal observation needs to be checked."""
+
+    job = models.OneToOneField(Job, on_delete=models.CASCADE, primary_key=True, related_name="+")
+    checked_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_usage_pending_attempt"
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                models.F("checked_at").asc(nulls_first=True), "job", name="iki_usage_pending_order"
+            ),
+        ]
 
 
 def not_waiting_for_scan() -> Q:

@@ -1600,6 +1600,8 @@ PROJECT_MEMBERS = visible(403, org_admin=200, admin=200)
 CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/me", fixed("/me"), row(200)),
     ("GET", "/backup-health", fixed("/backup-health"), ORG_ADMIN_ONLY),
+    # This matrix uses browser sessions. test_usage_export exercises the bearer roles.
+    ("GET", "/usage", fixed("/usage"), row(401)),
     ("GET", "/users", fixed("/users"), ORG_ADMIN_ONLY),
     ("GET", "/users", fixed("/users?email=editor@example.com"), row(200)),
     ("GET", "/users/{user_id}", viewer(), row(200)),
