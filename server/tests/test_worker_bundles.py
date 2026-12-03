@@ -66,7 +66,7 @@ def pod(world: World, plugins: list[dict[str, Any]] | None = None) -> WorkerClie
         {"name": "laptop", "version": "0.1.0", "capacity": ROOMY, "plugins": plugins or []},
     )
     assert made.status_code == 201, made.content
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def test_workers_see_which_plugins_to_fetch(world: World, installed: dict[str, Any]) -> None:
@@ -198,13 +198,25 @@ def test_served_over_asgi_a_download_streams_without_blocking(
     from asgiref.sync import async_to_sync
     from django.test import AsyncClient
 
-    token = pod(world).token
+    from iki_server.runs.worker_auth import sha256
+
+    worker = pod(world)
+    exchanged = worker.exchange()
+    assert exchanged.status_code == 200, exchanged.content
+    token = exchanged.json()["access_token"]
+    path = f"/worker/v1/plugins/acme/protein/{SHA}"
+    proof = worker.proof(
+        worker.identities[worker.credential],
+        "GET",
+        f"https://testserver{path}",
+        ath=sha256(token.encode()),
+    )
 
     async def download() -> tuple[Any, bytes]:
         got: Any = await AsyncClient().get(
-            f"/worker/v1/plugins/acme/protein/{SHA}",
+            path,
             secure=True,
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"Authorization": f"DPoP {token}", "DPoP": proof},
         )
         return got, b"".join([chunk async for chunk in got.streaming_content])
 

@@ -170,7 +170,6 @@ def test_attempts_use_the_execution_span_and_pinned_allocation(
         tier="container",
         launch=launch,
         version="test",
-        token_hash="a" * 64,
     )
     job.tier = "container"
     job.worker = worker

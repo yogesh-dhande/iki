@@ -118,12 +118,12 @@ The service account must be a member of every account it charges. Use
    cluster's name (`hpc1`). On the login node, as the service account:
 
    ```sh
-   iki-worker register --url https://iki.example.com --token iki_wreg_… --name hpc1-login1
+   iki-worker register --url https://iki.example.com --token-file /etc/iki/worker-registration --name hpc1-login1
    ```
 
-   This keeps the worker's token in `~/.config/iki/worker.json`, readable
-   only by the service account. Keep that home directory off the shared file
-   system if you can.
+   Compare the fingerprint from `iki-worker status` with the one in Compute
+   before approving the worker. Keep the service account's home directory
+   off the shared file system so its local key material stays on the login node.
 
 2. **Make the work directory**, readable by the service account only:
 

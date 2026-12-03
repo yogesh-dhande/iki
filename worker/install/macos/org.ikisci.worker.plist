@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.ikisci.worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/iki-worker</string>
+    <string>start</string>
+  </array>
+  <key>UserName</key>
+  <string>ikiworker</string>
+  <key>GroupName</key>
+  <string>ikiworker</string>
+  <key>WorkingDirectory</key>
+  <string>/var/db/iki-worker</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>/var/db/iki-worker</string>
+    <key>IKI_URL</key><string>https://iki.example.com</string>
+    <key>IKI_WORKER_STATE</key><string>/var/db/iki-worker/worker.json</string>
+    <key>IKI_WORK_DIR</key><string>/var/db/iki-worker/jobs</string>
+    <key>IKI_REGISTRATION_TOKEN_FILE</key><string>/etc/iki/worker-registration</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+</dict>
+</plist>

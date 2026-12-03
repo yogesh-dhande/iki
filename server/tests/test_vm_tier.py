@@ -491,7 +491,7 @@ def test_its_worker_runs_one_vm_job_and_the_machine_ends_itself(world: World) ->
     worker = Worker.objects.get(pk=made.json()["id"])
     assert worker.tier == "vm"
     assert worker.capacity["gpu_count"] == 8  # the template's, whatever it said
-    machine = WorkerClient(made.json()["token"])
+    machine = WorkerClient(made.json()["id"])
     leased = machine.lease()
     assert leased.status_code == 200, leased.content
     job = Job.objects.get(pk=leased.json()["job"]["id"])
@@ -514,7 +514,7 @@ def test_a_spot_machine_aws_takes_back_retries_its_run(world: World) -> None:
     ec2 = FakeEc2()
     provisioner.tick(fleet(ec2))
     instance = ec2.only()
-    machine = WorkerClient(register(ec2.token(instance)).json()["token"])
+    machine = WorkerClient(register(ec2.token(instance)).json()["id"])
     assert machine.lease().status_code == 200
     # The host saw AWS's two-minute notice, stopped the worker (which saved the run's
     # checkpoint), and then the instance went.
@@ -580,7 +580,7 @@ def test_an_instance_stopped_outside_iki_ends_its_launch(world: World) -> None:
     ec2 = FakeEc2()
     provisioner.tick(fleet(ec2))
     instance = ec2.only()
-    machine = WorkerClient(register(ec2.token(instance)).json()["token"])
+    machine = WorkerClient(register(ec2.token(instance)).json()["id"])
     assert machine.lease().status_code == 200
     ec2.end(instance["InstanceId"], "Client.UserInitiatedShutdown", state="stopped")
     provisioner.tick(fleet(ec2), later(2))

@@ -9,6 +9,6 @@ if kc get secret iki-worker-registration >/dev/null 2>&1; then
   echo "The workers' registration token is in the iki-worker-registration Secret."
   exit 0
 fi
-kc exec deploy/iki-web -c web -- iki-server create_registration_token \
+kc exec deploy/iki-web -c web -- iki-server create_registration_token --auto-approve \
     --tier backend --label "Dev backend pool" \
   | kc create secret generic iki-worker-registration --from-file=token=/dev/stdin

@@ -22,16 +22,15 @@ the teams whose runs it takes (perhaps only some of their projects), with
 its labels, such as `chromeleon` or `lab-3`. On the machine:
 
 ```sh
-iki-worker register --url https://iki.example.com --token iki_wreg_…
+iki-worker register --url https://iki.example.com --token-file /etc/iki/worker-registration
 iki-worker start
 ```
 
-`register` registers once and keeps the worker's own token in
-`~/.config/iki/worker.json` (`%APPDATA%\iki\worker.json` on Windows, or
-`IKI_WORKER_STATE`), readable only by this user, so `start` needs nothing
-else. `--name` sets how admins tell it apart (the host name unless given);
-`IKI_URL` and `IKI_REGISTRATION_TOKEN` work in place of `--url` and
-`--token`. Registering again replaces the machine's earlier worker.
+`register` creates a machine key and keeps its registration in
+`~/.config/iki/worker.json` (or `IKI_WORKER_STATE`), readable only by the
+service account. A Compute admin approves its fingerprint before it takes
+work. Use `--name` to give it a display name. `IKI_URL` and
+`IKI_REGISTRATION_TOKEN` also work in place of `--url` and `--token-file`.
 
 It runs only self-hosted runs in the projects it covers: every project of
 its teams, or only those listed for a team. Admins see each machine's
@@ -39,7 +38,7 @@ labels, teams, projects, version and what it's running under Compute →
 Workers. They change its labels and teams there, and revoke it. Narrowing
 its teams or projects stops what it was running outside them, which queues
 again for a machine that covers it. `iki-worker deregister` takes it off
-and deletes its token.
+and deletes its local registration.
 
 The compute worker builds for Linux and macOS. Instrument collection also runs on Windows.
 
@@ -274,10 +273,10 @@ Under **Compute → Workers**, a Compute Admin makes a self-hosted registration
 token with **Instrument collection only** selected. The corresponding API
 field is `collection_only` in `POST /api/v1/compute/registration-tokens`. Scope it
 to the instrument's projects and give it the labels its rules select. The
-collector accepts the registration token on standard input.
+collector reads the registration token from a file or the environment.
 
 ```text
-iki-collector register https://iki.example.com "Plate reader 12"
+iki-collector register https://iki.example.com "Plate reader 12" --token-file /etc/iki/worker-registration
 iki-collector start
 ```
 
@@ -348,3 +347,128 @@ Show source flags with both checksum slots and the observation time.
 On collected evidence provide file and acquisition links, original-version
 navigation, and an **Unmatched** filter. A row without a link opens a
 same-project run or record picker and posts to its link endpoint.
+
+## Enrolling workers with a machine key
+
+Create a registration token under **Compute → Workers** and put it in a
+file readable by the service account. Run the registration as that account.
+
+```sh
+iki-worker register --url https://iki.example.com --token-file /etc/iki/worker-registration
+iki-worker status
+```
+
+Compare the printed public fingerprint with the worker's entry in Iki.
+A Compute Admin approves the worker before it leases jobs or collects files.
+Use `IKI_REGISTRATION_TOKEN_FILE` or `IKI_REGISTRATION_TOKEN` for an
+unattended bootstrap. Remove the bootstrap file after enrollment when the
+worker retains its registration state. Install a new version and enroll
+again when upgrading a machine that used an `iki_wkr_` bearer token.
+
+Linux software keys are in the account's 0600 state file. For TPM2 storage,
+install `tpm2-tools` and give the worker account access to `/dev/tpmrm0`.
+On macOS use the dedicated account's accessible Keychain. On Windows the
+worker first tries the Platform Crypto Provider and otherwise uses DPAPI
+under the same account that runs the service. The worker replaces its key
+after 90 days. The server expires access tokens after five minutes and
+checks the registration on each use.
+
+The Organization Admin sets `max_self_hosted` at
+`/api/v1/compute/worker-fleet`. A null limit lifts the cap. Compute Admins
+can see the cap and count. Changing the cap applies to future admissions.
+Set `IKI_WORKER_QUARANTINE_DAYS` on the server to change the default of
+30 days of silence. Set it to zero to turn silent-worker quarantine off.
+
+### Platform workload identity
+
+Create a trust at `POST /api/v1/compute/worker-federations` as an
+Organization Admin. Supply a registration ID, exact issuer, trusted JWKS
+URL, audience, and subject. The registration supplies the worker's tier,
+project reach, labels, capability, and approval policy. Configure the
+cluster or cloud identity to issue a token for that audience.
+
+- Kubernetes workers read a projected service account token via
+  `IKI_WORKER_IDENTITY_TOKEN_FILE`. AWS EKS and Azure workload identity can
+  use the provider's projected token file.
+- On Google Cloud set `IKI_WORKER_IDENTITY_PROVIDER=gcp` and
+  `IKI_WORKER_IDENTITY_AUDIENCE` for an attached service account.
+- On Azure set `IKI_WORKER_IDENTITY_PROVIDER=azure` and
+  `IKI_WORKER_IDENTITY_AUDIENCE` for the managed identity's resource.
+  Set `AZURE_CLIENT_ID` for a user-assigned identity.
+
+Set `IKI_WORKER_FEDERATION_ID` to the trust's UUID and `IKI_URL` to the
+deployment. The worker can enroll and refresh with platform-issued tokens
+and an in-memory proof key. A pool that creates short-lived machines can
+use an audited auto-approval registration. A manually operated machine
+can wait for fingerprint comparison. Revoking a federation ends its
+workers' access.
+
+### Device certificates
+
+Set `IKI_WORKER_REQUIRE_CLIENT_CERT=1` on Iki, and require and verify a
+client certificate against your CA at the ingress. Strip both incoming
+`X-Iki-Worker-Certificate` and `X-Iki-Worker-Cert-Proxy` headers, then
+set them from the verified client certificate and the secret configured
+as `IKI_WORKER_CERT_PROXY_SECRET` on the server. Protect ingress-to-server
+traffic and restrict direct access to the server. Forward the verified
+PEM certificate URL-encoded.
+
+Give a worker its PEM chain and key paths in `IKI_WORKER_TLS_CERT` and
+`IKI_WORKER_TLS_KEY`. Iki binds the certificate fingerprint on enrollment.
+For a replacement certificate, enroll the machine again through the
+same approval process.
+
+### Service installation
+
+On Linux create a system account and group named `iki-worker`, place a
+verified binary at `/usr/local/bin/iki-worker`, and install
+`install/linux/iki-worker.service`. Set `IKI_URL` in `/etc/iki/worker.env`
+and stage `/etc/iki/worker-registration` readable by that account. Enable
+and start the service with `systemctl enable --now iki-worker`. The
+[Ansible playbook](install/ansible/worker.yml) uses a verified binary and an
+Ansible Vault registration token.
+
+On macOS create a dedicated `ikiworker` account and its protected home at
+`/var/db/iki-worker`, and grant that account access to its Keychain. Edit
+the server URL and paths in `install/macos/org.ikisci.worker.plist`, install
+it under `/Library/LaunchDaemons` as root, and load it with
+`launchctl bootstrap system`. Stage the token in a file readable only by
+the service account.
+
+On Windows, the MSI installs the instrument collector as the `IkiWorker`
+service under `NT SERVICE\IkiWorker`. Use the release MSI and its
+verification bundle. Deploy it through Intune as a Win32 app, SCCM as a
+machine-wide application, or Group Policy as an assigned software
+package. Use `msiexec /i <package.msi> /qn`. Stage the following file as
+an administrator at `C:\ProgramData\Iki\Worker\settings.json`.
+
+```json
+{
+  "server": "https://iki.example.com",
+  "name": "Plate reader 12",
+  "token_file": "C:\\ProgramData\\Iki\\Worker\\registration.txt",
+  "state_file": "C:\\ProgramData\\Iki\\Worker\\state\\collector.json"
+}
+```
+
+Stage the registration token at the configured path. The MSI gives
+the virtual account read access to the configuration and modify access
+to its private state directory. Give the service account access to the
+instrument output. The service starts during installation and waits for
+the configuration and token files. To see the fingerprint after
+enrollment, set `IKI_WORKER_STATE` to the configured state file in an
+administrator's PowerShell session and run `iki-collector status` from
+the installation directory. Once the state file exists, remove the
+staged bootstrap file. The build is at `install/windows/build.ps1`.
+
+### Worker approval UI handoff
+
+Compute → Workers already shows pending, rejected, and quarantined states,
+key fingerprints, key age, last contact, version, and duplicate-key reports.
+Pending rows expose hostname, operating system, source IP, and labels.
+Add **Approve** and **Reject** actions using the worker endpoints. An approval confirmation should
+show the exact public fingerprint. On a registration token, add
+**Approve pending workers** using
+`POST /api/v1/compute/registration-tokens/{token_id}/approve-workers`.
+The entire batch fits the cap or stays pending. A quarantined worker
+can be approved individually.

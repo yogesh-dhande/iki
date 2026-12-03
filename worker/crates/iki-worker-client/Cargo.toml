@@ -10,10 +10,32 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+base64 = "0.23.1"
+iki-protocol.workspace = true
+ring = "0.17.14"
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 
-[lints]
-workspace = true
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Services"] }
+
+[lints.rust]
+# Only the Windows platform adapter may cross the FFI boundary.
+unsafe_code = "deny"
+missing_docs = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "deny"
+dbg_macro = "deny"
+print_stdout = "warn"
+todo = "deny"

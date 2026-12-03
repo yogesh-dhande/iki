@@ -1,4 +1,4 @@
-//! A worker's life: register (or pick up its saved token), lease jobs one at a time and run
+//! A worker's life: register (or open its saved key), lease jobs one at a time and run
 //! them, and deregister when it stops for good (ADR 0043).
 
 use std::path::Path;
@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use iki_protocol::{PluginCode, RegisterIn, RegisteredOut, UpdateOut, WorkerIn, WorkerOut, paths};
+use iki_protocol::{PluginCode, RegisterIn, UpdateOut, WorkerIn, WorkerOut, paths};
 
 use crate::api::{self, Api, Error};
 use crate::config::Config;
@@ -19,92 +19,104 @@ use crate::{between, bundles, plugins, slurm, update};
 /// held for long (give pods a termination grace period of at least a minute).
 const LEASE_WAIT: u32 = 20;
 
-pub use iki_worker_client::token::{Saved, load_any, save};
+#[cfg(test)]
+use iki_worker_client::token::save;
+pub use iki_worker_client::token::{Saved, load_any};
 
 fn load(path: &Path, url: &str) -> Option<Saved> {
     load_any(path).filter(|saved| saved.url == url)
 }
 
-/// The worker's API client, with its own token: the saved one if it still works, or a
-/// new one from registering.
-/// Signs in with the saved token, saying what the worker runs now, or registers. With no
-/// `plugins` yet (it fetches them once signed in), it says nothing of what it runs.
-fn sign_in(config: &Config, plugins: Option<&[PluginCode]>) -> Result<(Api, bool), String> {
-    let anonymous = Api::new(&config.url, "");
-    if let Some(path) = &config.state_file
-        && let Some(saved) = load(path, &config.url)
-    {
-        let api = anonymous.with_token(&saved.token);
-        match api::retrying(
-            std::time::Instant::now() + Duration::from_secs(120),
-            || match plugins {
-                Some(plugins) => tell(&api, config, plugins),
-                None => api.get::<WorkerOut>(paths::ME).map(|_| ()),
-            },
-        ) {
-            Ok(()) => {
-                say::info("Signed in with the saved token.", &[("worker", &saved.id)]);
-                return Ok((api, false));
-            }
-            Err(Error::Unauthorized(_)) => {
-                say::warn(
-                    "The saved token was revoked; registering again.",
-                    &[("worker", &saved.id)],
-                );
-            }
-            Err(error) => return Err(format!("Couldn't reach {}: {error}", config.url)),
-        }
-    }
-    let registration = config.registration_token.as_deref().ok_or_else(|| {
-        format!(
-            "This worker isn't registered with {0}, or a Compute admin revoked it. Ask \
-             one for a registration token (Compute → Workers) and run iki-worker register \
-             --url {0} --token iki_wreg_…, or set IKI_REGISTRATION_TOKEN.",
-            config.url
-        )
-    })?;
-    let body = RegisterIn {
-        collection_only: None,
-        capacity: config.capacity.clone(),
-        name: config.name.clone(),
-        plugins: plugins.unwrap_or_default().to_vec(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-    };
-    let registering = anonymous.with_token(registration);
-    let registered = api::retrying(std::time::Instant::now() + Duration::from_secs(120), || {
-        registering.post::<_, RegisteredOut>(paths::REGISTER, &body)
-    });
-    let registered = match registered {
-        Ok(Some(registered)) => registered,
-        Ok(None) => return Err("The server's answer to registering was empty.".to_owned()),
-        Err(Error::Unauthorized(detail)) => {
-            return Err(format!(
-                "Couldn't register: {detail} Ask a Compute admin for a new registration token."
-            ));
-        }
-        Err(error) => return Err(format!("Couldn't register with {}: {error}", config.url)),
-    };
-    say::info(
-        "Registered.",
-        &[
-            ("worker", &registered.id),
-            ("tier", &registered.tier),
-            ("name", &config.name),
-        ],
-    );
-    let api = anonymous.with_token(&registered.token);
-    if let Some(path) = &config.state_file {
-        let saved = Saved {
-            url: config.url.clone(),
-            id: registered.id,
-            token: registered.token,
+/// Use this machine's saved key, or enroll an image using its bootstrap credential.
+fn sign_in(
+    config: &Config,
+    plugins: Option<&[PluginCode]>,
+    interrupted: &AtomicBool,
+) -> Result<(Api, bool), String> {
+    let mut saved = config
+        .state_file
+        .as_deref()
+        .and_then(|path| load(path, &config.url));
+    let mut ephemeral = false;
+    if saved.as_ref().is_none_or(|saved| saved.id.is_empty()) {
+        let body = RegisterIn {
+            collection_only: None,
+            capacity: config.capacity.clone(),
+            name: config.name.clone(),
+            hostname: iki_worker_client::hostname(),
+            operating_system: std::env::consts::OS.to_owned(),
+            plugins: plugins.unwrap_or_default().to_vec(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
         };
-        save(path, &saved)
-            .map_err(|error| format!("Couldn't save the token to {}: {error}", path.display()))?;
-        return Ok((api, false));
+        let (worker, registered) =
+            api::retrying(std::time::Instant::now() + Duration::from_secs(120), || {
+                if let Some(federation) = config.federation.as_deref() {
+                    iki_worker_client::federate(
+                        &config.url,
+                        federation,
+                        &body,
+                        config.state_file.as_deref(),
+                    )
+                } else if let Some(token) = config.registration_token.as_deref() {
+                    iki_worker_client::enroll(
+                        &config.url,
+                        token,
+                        &body,
+                        config.state_file.as_deref(),
+                    )
+                } else {
+                    Err(Error::Unauthorized(
+                        "Register with a token file from a Compute Admin (Compute → Workers)."
+                            .to_owned(),
+                    ))
+                }
+            })
+            .map_err(|error| format!("Couldn't register with {}: {error}", config.url))?;
+        say::info(
+            "Registered.",
+            &[
+                ("worker", &worker.id),
+                ("fingerprint", &worker.fingerprint),
+                ("admission", &registered.admission),
+            ],
+        );
+        saved = Some(worker);
+        ephemeral = config.state_file.is_none();
     }
-    // Nowhere to keep the token: it lives as long as this process.
-    Ok((api, true))
+    let saved = saved.ok_or("Worker registration could not be saved.")?;
+    let fingerprint = saved.fingerprint.clone();
+    let api =
+        Api::registered(saved, config.state_file.clone()).map_err(|error| error.to_string())?;
+    let mut reported = false;
+    loop {
+        let contact =
+            api::retrying(
+                std::time::Instant::now() + Duration::from_secs(120),
+                || match plugins {
+                    Some(plugins) => tell(&api, config, plugins),
+                    None => api.get::<WorkerOut>(paths::ME).map(|_| ()),
+                },
+            );
+        match contact {
+            Ok(()) => return Ok((api, ephemeral)),
+            Err(Error::Refused { code, detail, .. })
+                if code == "worker_admission_required" && !detail.contains("rejected") =>
+            {
+                if !reported {
+                    say::info(
+                        "Waiting for worker approval.",
+                        &[("fingerprint", &fingerprint)],
+                    );
+                    reported = true;
+                }
+                pause(Duration::from_secs(10), interrupted);
+                if interrupted.load(Ordering::SeqCst) {
+                    return Err("Stopped while waiting for approval.".to_owned());
+                }
+            }
+            Err(error) => return Err(format!("Couldn't sign in to {}: {error}", config.url)),
+        }
+    }
 }
 
 /// Says what the worker runs now (`PUT /me`).
@@ -386,23 +398,32 @@ fn warn_about(config: &Config, local: Option<&plugins::Have>) {
     }
 }
 
-/// Runs until SIGTERM or SIGINT, or after one job with `once`. Stopping stops the job's
-/// command too (SIGTERM, then SIGKILL after 10 seconds) and reports it `interrupted`, so
-/// it can be retried elsewhere.
-pub fn start(config: &Config, once: bool) -> Result<(), String> {
-    between::guard_memory();
+fn interrupt_on_signal() -> Result<Arc<AtomicBool>, String> {
     let interrupted = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         signal_hook::flag::register(signal, Arc::clone(&interrupted))
             .map_err(|error| format!("Couldn't watch for signals: {error}"))?;
     }
+    Ok(interrupted)
+}
+
+/// Runs until SIGTERM or SIGINT, or after one job with `once`. Stopping stops the job's
+/// command too (SIGTERM, then SIGKILL after 10 seconds) and reports it `interrupted`, so
+/// it can be retried elsewhere.
+pub fn start(config: &Config, once: bool) -> Result<(), String> {
+    between::guard_memory();
+    let interrupted = interrupt_on_signal()?;
     let local = config
         .plugins_dir
         .as_deref()
         .map(plugins::discover)
         .transpose()?;
     warn_about(config, local.as_ref());
-    let (api, ephemeral) = sign_in(config, local.as_ref().map(|h| h.code.as_slice()))?;
+    let (api, ephemeral) = sign_in(
+        config,
+        local.as_ref().map(|h| h.code.as_slice()),
+        &interrupted,
+    )?;
     let (mut listed, mut have) = plugins_for(&api, config, local)?;
     let mut synced = std::time::Instant::now();
     let mut tried = None;
@@ -546,7 +567,7 @@ fn for_cluster<'a>(
         )),
         // Its jobs outlive it restarting, so it must keep its token to pick them up again.
         (Some(_), false) if ephemeral => Err(
-            "A Slurm cluster's worker keeps its token across restarts: set \
+            "A Slurm cluster's worker keeps its key across restarts: set \
              IKI_WORKER_STATE, or register it with iki-worker register."
                 .to_owned(),
         ),
@@ -573,7 +594,7 @@ fn revoked(config: &Config) -> String {
         format!(
             "The server no longer accepts this worker's token: a Compute admin revoked \
              it. Ask one for a registration token and run iki-worker register --url {} \
-             --token iki_wreg_… to register again.",
+             --token-file registration.txt to register again.",
             config.url
         )
     }
@@ -590,7 +611,13 @@ mod tests {
         let saved = Saved {
             url: "https://a.example".into(),
             id: "w".into(),
-            token: "iki_wkr_x".into(),
+            federation: None,
+            key: iki_worker_client::token::KeyLocation::File {
+                pkcs8: "test".into(),
+            },
+            fingerprint: "test".into(),
+            created: 0,
+            replacement: None,
         };
         save(&path, &saved).unwrap();
         assert_eq!(load(&path, "https://a.example"), Some(saved));

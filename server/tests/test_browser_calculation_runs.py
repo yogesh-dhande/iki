@@ -75,9 +75,9 @@ def test_a_record_shows_what_its_calculation_wrote_once_the_run_ends(
 
     # A worker weighs it: the page follows the run, and reads the record again as it ends.
     registration, _ = workers.create_registration(
-        label="Pods", tier="backend", by=world.users["admin"]
+        label="Pods", tier="backend", by=world.users["admin"], auto_approve=True
     )
-    pod, _ = workers.register(
+    pod = workers.register(
         registration, name="pod-1", version="0.1.0", capacity=ROOMY, plugins=LOCAL
     )
     leased = queue.lease(pod)

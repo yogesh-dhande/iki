@@ -1,4 +1,4 @@
-# 0348. Recovery copies have independent administrators
+# 0349. Recovery copies have independent administrators
 
 - Status: Accepted
 - Date: 2026-12-03

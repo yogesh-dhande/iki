@@ -139,6 +139,7 @@ if TYPE_CHECKING:
         UsagePageOut,
         WalkItemOut,  # noqa: F401 - Walk's items, named in its base as a string
         WatchOut,
+        WorkerFleetOut,
         WorkItemOut,
     )
 
@@ -413,6 +414,17 @@ class Client:
     def backup_health(self) -> BackupHealthOut:
         """The deployment's latest backup observations and alerts, for organization admins."""
         return cast("BackupHealthOut", self.request("GET", "/backup-health"))
+
+    def worker_fleet(self) -> WorkerFleetOut:
+        """The cap and current count of approved self-hosted workers."""
+        return cast("WorkerFleetOut", self.request("GET", "/compute/worker-fleet"))
+
+    def set_worker_fleet_limit(self, max_self_hosted: int | None) -> WorkerFleetOut:
+        """Set the worker cap as an Organization Admin. None lifts it."""
+        return cast(
+            "WorkerFleetOut",
+            self.request("PUT", "/compute/worker-fleet", json={"max_self_hosted": max_self_hosted}),
+        )
 
     # --- Refs ------------------------------------------------------------------------
 

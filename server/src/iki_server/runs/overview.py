@@ -18,7 +18,16 @@ from django.utils import timezone
 from opentelemetry import metrics
 from opentelemetry.metrics import CallbackOptions, Observation
 
-from iki_server.runs.models import HELD, TIERS, Job, JobState, Launch, LaunchState, Worker
+from iki_server.runs.models import (
+    HELD,
+    TIERS,
+    Job,
+    JobState,
+    Launch,
+    LaunchState,
+    Worker,
+    WorkerAdmission,
+)
 from iki_server.runs.workers import OFFLINE_AFTER
 
 #: A run's attempt from when a worker leases it until it ends; committing its results
@@ -103,7 +112,7 @@ def workers(now: datetime) -> list[Workers]:
     One row per worker that isn't revoked, counted here (a count of counts isn't SQL's)."""
     counts = {tier: {"busy": 0, "idle": 0, "offline": 0} for tier in TIERS}
     rows = (
-        Worker.objects.filter(revoked_at__isnull=True)
+        Worker.objects.filter(revoked_at__isnull=True, admission=WorkerAdmission.APPROVED)
         .annotate(held=Count("jobs", filter=Q(jobs__state__in=HELD)))
         .values_list("tier", "last_seen_at", "held")
     )
