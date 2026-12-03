@@ -44,7 +44,14 @@ import { validateWorkSearch } from "./people";
 import { entryQuery } from "./registries";
 
 import { validateCostsSearch } from "./costs-search";
-import { validateWorkersSearch } from "./compute";
+import {
+  fleetQuery,
+  pendingWorkersQuery,
+  registrationsQuery,
+  validateWorkersSearch,
+  workersQuery,
+  type WorkerFilter,
+} from "./compute";
 import { validateQuarantineSearch } from "./quarantine";
 import { fileQuery, validateFileSearch } from "./files";
 import { validateFolderSearch } from "./folders";
@@ -263,8 +270,25 @@ const computeOverviewRoute = createRoute({
 const computeWorkersRoute = createRoute({
   getParentRoute: () => computeRoute,
   path: "workers",
-  // ?tier=backend: only that tier's workers.
+  // ?tier=backend: only that tier's workers; ?state=pending: those waiting for approval.
   validateSearch: validateWorkersSearch,
+  loaderDeps: ({ search }): Omit<WorkerFilter, "revoked"> => ({
+    tier: search.tier ?? "all",
+    state: search.state ?? "all",
+  }),
+  // Shown with what it lists, so nothing read late moves what's drawn. A Compute admin's
+  // reads only; each section says in place what it couldn't read.
+  loader: async ({ context, deps }) => {
+    const me = await context.queryClient.query(meQuery);
+    if (!me.can.manage_compute) return;
+    const { queryClient } = context;
+    await Promise.all([
+      queryClient.infiniteQuery(registrationsQuery),
+      queryClient.infiniteQuery(workersQuery({ ...deps, revoked: false })),
+      queryClient.query(pendingWorkersQuery),
+      queryClient.query(fleetQuery),
+    ]).catch(() => undefined);
+  },
   component: ComputeWorkersPage,
 });
 

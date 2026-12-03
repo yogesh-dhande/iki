@@ -269,6 +269,23 @@ def test_auditors_read_and_filter_the_log(world: World) -> None:
     assert "Changed a project: Kinase Atlas" in by_person
 
 
+def test_auditors_filter_the_log_to_one_record_by_its_id(world: World) -> None:
+    """Compute → Workers links each worker's entries: ?record_type=worker&target=<its ID>."""
+    from iki_server.org import services
+
+    first = services.create_team("Genomics", "", by=world.users["org_admin"])
+    second = services.create_team("Proteomics", "", by=world.users["org_admin"])
+    auditor = world.browser("auditor")
+    page = auditor.get("/admin/audit/", {"record_type": "team", "target": str(first.pk)})
+    shown = page.content.decode()
+    assert "Created a team: Genomics" in shown
+    assert "Created a team: Proteomics" not in shown
+    assert 'name="target"' in shown and f'value="{first.pk}"' in shown
+    exported = auditor.get("/admin/audit/export.csv", {"target": str(second.pk)})
+    rows = list(csv.DictReader(StringIO(exported.getvalue().decode())))
+    assert {row["Target ID"] for row in rows} == {str(second.pk)}
+
+
 def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     import html
     import re

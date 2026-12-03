@@ -627,7 +627,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve the pending workers from a registration token */
+        /**
+         * Approve the pending workers from a registration token
+         * @description All of them or none: the whole batch fits the cap or stays pending.
+         */
         post: operations["iki_server_api_compute_approve_token_workers"];
         delete?: never;
         options?: never;
@@ -979,7 +982,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a worker */
+        /**
+         * Approve a worker
+         * @description A pending worker, or a quarantined one back into service. Audited with the reason.
+         */
         post: operations["iki_server_api_compute_approve_worker"];
         delete?: never;
         options?: never;
@@ -996,7 +1002,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reject a worker */
+        /**
+         * Reject a worker
+         * @description A pending worker. It can't lease or collect; it can register again to be reconsidered.
+         */
         post: operations["iki_server_api_compute_reject_worker"];
         delete?: never;
         options?: never;
@@ -1016,7 +1025,7 @@ export interface paths {
         /**
          * Revoke a worker
          * @description Its token stops working at once. Jobs it holds are interrupted, and retried on other
-         *     workers if their action allows.
+         *     workers if their action allows. Audited with the reason.
          */
         post: operations["iki_server_api_compute_revoke_worker"];
         delete?: never;
@@ -30120,6 +30129,27 @@ export interface components {
          * @enum {string}
          */
         WorkerAdmission: "pending" | "approved" | "rejected" | "quarantined";
+        /** WorkerBatchIn */
+        WorkerBatchIn: {
+            /**
+             * Reason
+             * @description Why, for the audit log: the fingerprint matched the machine's, say.
+             */
+            reason: string;
+            /**
+             * Workers
+             * @description The pending workers the admin compared, all from this token. One that registered since waits for its own approval.
+             */
+            workers: string[];
+        };
+        /** WorkerDecisionIn */
+        WorkerDecisionIn: {
+            /**
+             * Reason
+             * @description Why, for the audit log: the fingerprint matched the machine's, say.
+             */
+            reason: string;
+        };
         /** WorkerFederationIn */
         WorkerFederationIn: {
             /** Audience */
@@ -30216,6 +30246,12 @@ export interface components {
             collection_only: boolean;
             /** Duplicate Key At */
             duplicate_key_at: string | null;
+            /**
+             * Enrollment
+             * @description How it proves who it is: a machine key it made, its platform's workload identity (federation), or a device certificate from the lab's CA as well as its key.
+             * @enum {string}
+             */
+            enrollment: "machine_key" | "federation" | "device_certificate";
             /** Hostname */
             hostname: string;
             /**
@@ -30265,6 +30301,11 @@ export interface components {
             registered_at: string;
             /** Registration */
             registration: string | null;
+            /**
+             * Registration Label
+             * @description What its registration token is for; empty for a machine Iki started.
+             */
+            registration_label: string;
             /** Revoked At */
             revoked_at: string | null;
             /**
@@ -33522,7 +33563,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerBatchIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -35121,7 +35166,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerDecisionIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -35204,7 +35253,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerDecisionIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -35287,7 +35340,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerDecisionIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

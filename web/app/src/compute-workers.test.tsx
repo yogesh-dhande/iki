@@ -1,7 +1,8 @@
 /**
- * Compute → Workers, against a fake API: the workers and their state, revoking one,
- * changing a self-hosted one's teams and labels, and making and revoking registration
- * tokens, a Slurm cluster's among them.
+ * Compute → Workers, against a fake API: the workers and their state, approving a new
+ * machine once its fingerprint is compared, rejecting, releasing and revoking one with a
+ * reason, the cap on self-hosted workers, changing a self-hosted one's teams and labels,
+ * and making and revoking registration tokens, a Slurm cluster's among them.
  */
 
 import type { Schemas } from "@ikisci/sdk";
@@ -10,8 +11,9 @@ import { describe, expect, it } from "vitest";
 
 import { renderApp } from "./entity-fixtures";
 import { capacityText, parseLabels } from "./compute";
-import { scopeText } from "./pages/compute-workers";
-import { answer, calls, ME, page, signedIn } from "./test-server";
+import { fingerprintGroups, fleetText } from "./compute";
+import { capError, emptyText, lowerCapText, scopeText } from "./pages/compute-workers";
+import { answer, calls, ME, page, problem, signedIn } from "./test-server";
 
 const COMPUTE_ADMIN = { ...ME.can, manage_compute: true };
 const GI = 1024 ** 3;
@@ -23,6 +25,7 @@ function worker(overrides: Partial<Schemas["WorkerOut"]> = {}): Schemas["WorkerO
     name: "gpu-pool-7f9c",
     tier: "backend",
     collection_only: false,
+    enrollment: "machine_key",
     key_created_at: NOW,
     key_fingerprint: "test-key-fingerprint",
     hostname: "test-worker",
@@ -33,6 +36,7 @@ function worker(overrides: Partial<Schemas["WorkerOut"]> = {}): Schemas["WorkerO
     capacity: { cpu: 8, memory: 32 * GI, gpu_count: 1, gpu_memory: 80 * GI },
     plugins: [],
     registration: "00000000-0000-7000-8000-0000000000t1",
+    registration_label: "GPU pool (us-east-1)",
     teams: [],
     projects: [],
     labels: [],
@@ -71,10 +75,38 @@ function token(
   };
 }
 
-function onWorkers(workers: Schemas["WorkerOut"][], tokens: Schemas["WorkerRegistrationOut"][]) {
-  signedIn({ can: COMPUTE_ADMIN });
-  answer("GET /api/v1/compute/workers", () => page(workers));
+/** Where each listed status stands, as the API's `admission` filter takes it. */
+const ADMISSION: Record<Schemas["WorkerOut"]["status"], string> = {
+  online: "approved",
+  offline: "approved",
+  revoked: "approved",
+  pending: "pending",
+  rejected: "rejected",
+  quarantined: "quarantined",
+};
+
+function onWorkers(
+  workers: Schemas["WorkerOut"][],
+  tokens: Schemas["WorkerRegistrationOut"][],
+  {
+    can = COMPUTE_ADMIN,
+    fleet = { approved_self_hosted: 0, max_self_hosted: null },
+  }: { can?: Schemas["MeOut"]["can"]; fleet?: Schemas["WorkerFleetOut"] } = {},
+) {
+  signedIn({ can });
+  answer("GET /api/v1/compute/workers", (r: { query: URLSearchParams }) => {
+    const admission = r.query.get("admission");
+    return page(admission ? workers.filter((w) => ADMISSION[w.status] === admission) : workers);
+  });
   answer("GET /api/v1/compute/registration-tokens", () => page(tokens));
+  answer("GET /api/v1/compute/worker-fleet", () => fleet);
+}
+
+/** The list's reads, not those of the machines waiting for approval. */
+function listReads() {
+  return calls("GET", "/api/v1/compute/workers").filter(
+    (c) => c.query.get("admission") !== "pending" || c.query.get("limit") !== "100",
+  );
 }
 
 function section(name: string) {
@@ -169,8 +201,9 @@ describe("Compute → Workers", () => {
         .getAllByRole("cell")
         .map((c) => c.textContent),
     ).toEqual([
-      "Backend",
+      "BackendToken “GPU pool (us-east-1)”",
       expect.stringContaining("Online"),
+      expect.stringMatching(/^Machine keytest-key-fingerprintKey made /),
       "Any project",
       "2 jobs",
       "8 CPUs, 32 GiB, 1 GPU (80 GiB)",
@@ -192,7 +225,7 @@ describe("Compute → Workers", () => {
     await user.selectOptions(section("Workers").getByRole("combobox", { name: "Tier" }), "vm");
     await user.click(section("Workers").getByRole("checkbox", { name: "Show revoked ones" }));
     await waitFor(() => {
-      const last = calls("GET", "/api/v1/compute/workers").at(-1);
+      const last = listReads().at(-1);
       expect(last?.query.get("tier")).toBe("vm");
       expect(last?.query.get("revoked")).toBe("true");
     });
@@ -204,31 +237,35 @@ describe("Compute → Workers", () => {
     const tier = section("Workers").getByRole("combobox", { name: "Tier" });
     expect(tier).toHaveValue("backend");
     await waitFor(() => {
-      expect(calls("GET", "/api/v1/compute/workers").at(-1)?.query.get("tier")).toBe("backend");
+      expect(listReads().at(-1)?.query.get("tier")).toBe("backend");
     });
     await user.selectOptions(tier, "all");
     await waitFor(() => {
       expect(router.state.location.search).toEqual({});
     });
-    expect(calls("GET", "/api/v1/compute/workers").at(-1)?.query.get("tier")).toBeNull();
+    expect(listReads().at(-1)?.query.get("tier")).toBeNull();
   });
 
-  it("revokes a worker, saying what happens to its jobs", async () => {
+  it("revokes a worker with a reason, saying what happens to its jobs", async () => {
     onWorkers([worker()], []);
-    answer("POST /api/v1/compute/workers/00000000-0000-7000-8000-0000000000w1/revoke", () =>
-      worker({ status: "revoked", revoked_at: NOW }),
-    );
+    const path = "/api/v1/compute/workers/00000000-0000-7000-8000-0000000000w1/revoke";
+    answer(`POST ${path}`, () => worker({ status: "revoked", revoked_at: NOW }));
     const { user } = await renderApp("/admin/compute/workers/");
     await user.click(
       await section("Workers").findByRole("button", { name: "Revoke gpu-pool-7f9c" }),
     );
-    const dialog = screen.getByRole("alertdialog", { name: "Revoke gpu-pool-7f9c?" });
-    expect(within(dialog).getByText(/The 2 jobs it holds are interrupted/)).toBeVisible();
-    await user.click(within(dialog).getByRole("button", { name: "Revoke worker" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Revoke gpu-pool-7f9c?" }));
+    expect(dialog.getByText(/The 2 jobs it holds are interrupted/)).toBeVisible();
+    // Not without a reason: it's for the audit log.
+    await user.click(dialog.getByRole("button", { name: "Revoke worker" }));
+    expect(dialog.getByRole("textbox", { name: "Why revoke it?" })).toHaveAccessibleDescription(
+      /Say why, for the audit log\./,
+    );
+    expect(calls("POST", path)).toEqual([]);
+    await user.type(dialog.getByRole("textbox", { name: "Why revoke it?" }), "  Pool retired ");
+    await user.click(dialog.getByRole("button", { name: "Revoke worker" }));
     expect(await screen.findByText(/Revoked gpu-pool-7f9c\./)).toBeVisible();
-    expect(
-      calls("POST", "/api/v1/compute/workers/00000000-0000-7000-8000-0000000000w1/revoke"),
-    ).toHaveLength(1);
+    expect(calls("POST", path).map((c) => c.body)).toEqual([{ reason: "Pool retired" }]);
   });
 
   it("shows a self-hosted worker's teams, labels and what it's running", async () => {
@@ -239,13 +276,13 @@ describe("Compute → Workers", () => {
     if (!row) throw new Error("no row");
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]).toHaveTextContent("Self-hosted");
-    expect(cells[2]).toHaveTextContent("Structural Biology; Chemistry: Assays");
-    expect(cells[2]).toHaveTextContent("chromeleon lab-3");
+    expect(cells[3]).toHaveTextContent("Structural Biology; Chemistry: Assays");
+    expect(cells[3]).toHaveTextContent("chromeleon lab-3");
     expect(within(row).getByRole("link", { name: "RUN-000042" })).toHaveAttribute(
       "href",
       "/runs/RUN-000042/",
     );
-    expect(cells[3]).toHaveTextContent("chem.hplc-purity in Assays");
+    expect(cells[4]).toHaveTextContent("chem.hplc-purity in Assays");
   });
 
   it("changes a self-hosted worker's teams, projects and labels", async () => {
@@ -385,17 +422,12 @@ describe("Compute → Workers", () => {
     });
   });
 
-  it("puts Make token above the workers, which answer late, and holds its teams still under a press", async () => {
-    signedIn({ can: COMPUTE_ADMIN });
+  it("puts Make token above the workers, and holds its teams still under a press", async () => {
+    onWorkers([worker()], []);
     let release = (): void => undefined;
     const held = new Promise<void>((done) => {
       release = done;
     });
-    answer("GET /api/v1/compute/workers", async () => {
-      await held;
-      return page([worker()]);
-    });
-    answer("GET /api/v1/compute/registration-tokens", () => page([]));
     answer("GET /api/v1/compute/quota-scopes", async (r: { query: URLSearchParams }) => {
       await held;
       return page<Schemas["QuotaScopeOut"]>(
@@ -405,7 +437,7 @@ describe("Compute → Workers", () => {
     const { user } = await renderApp("/admin/compute/workers/");
     const tokens = await screen.findByRole("region", { name: "Registration tokens" });
     const workers = screen.getByRole("region", { name: "Workers" });
-    // The form comes first: what answers late is below it.
+    // The form comes first: the long list is below it.
     expect(tokens.compareDocumentPosition(workers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.selectOptions(within(tokens).getByRole("combobox", { name: /Tier/ }), "self_hosted");
     expect(within(tokens).getByText("Loading teams…")).toBeVisible();
@@ -529,7 +561,7 @@ describe("Compute → Workers", () => {
     if (!row) throw new Error("no row");
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]).toHaveTextContent("ContainerOn the Slurm cluster hpc");
-    expect(cells[3]).toHaveTextContent("14 jobs");
+    expect(cells[4]).toHaveTextContent("14 jobs");
   });
 
   it("revokes a token, and its workers too if asked", async () => {
@@ -564,5 +596,329 @@ describe("Compute → Workers", () => {
     await renderApp("/admin/compute/workers/");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Not found");
     expect(calls("GET", "/api/v1/compute/workers")).toEqual([]);
+  });
+});
+
+const FINGERPRINT = "q3J8mZp1Xc7Vb2Nw5Ty9Rk4Lh6Gd0Fs8Ae3Uo1Ii7Pe";
+const PENDING_ID = "00000000-0000-7000-8000-0000000000w3";
+
+function waiting(overrides: Partial<Schemas["WorkerOut"]> = {}): Schemas["WorkerOut"] {
+  return selfHosted({
+    id: PENDING_ID,
+    name: "plate-reader-12",
+    hostname: "LAB3-PR12",
+    operating_system: "windows",
+    source_ip: "10.20.3.41",
+    collection_only: true,
+    key_fingerprint: FINGERPRINT,
+    registration: "00000000-0000-7000-8000-0000000000t3",
+    registration_label: "Lab 3 plate readers",
+    status: "pending",
+    jobs: 0,
+    running: [],
+    ...overrides,
+  });
+}
+
+describe("what the page says", () => {
+  it("groups a fingerprint in fours, as people read one out", () => {
+    expect(fingerprintGroups("q3J8mZp1Xc")).toEqual(["q3J8", "mZp1", "Xc"]);
+    expect(fingerprintGroups("")).toEqual([]);
+  });
+
+  it("says the cap as a count of approved workers", () => {
+    expect(fleetText({ approved_self_hosted: 7, max_self_hosted: 10 })).toBe("7 of at most 10");
+    expect(fleetText({ approved_self_hosted: 7, max_self_hosted: null })).toBe("7, no cap");
+  });
+
+  it("takes a cap as a whole number, or blank for none", () => {
+    expect(capError("")).toBe(false);
+    expect(capError(" 12 ")).toBe(false);
+    expect(capError("1.5")).toMatch(/whole number/);
+    expect(capError("-1")).toMatch(/whole number/);
+    expect(capError("99999999999")).toMatch(/whole number/);
+  });
+
+  it("explains that lowering the cap keeps the workers already approved", () => {
+    expect(lowerCapText(7, 5)).toBe(
+      "7 self-hosted workers are approved now, more than 5. They stay approved and keep running their jobs. No more are approved until fewer than 5 remain.",
+    );
+    expect(lowerCapText(7, 7)).toBeUndefined();
+    expect(lowerCapText(7, null)).toBeUndefined();
+  });
+
+  it("says why the list is empty, for its filters", () => {
+    expect(emptyText("all", "all", false)).toMatch(/No workers have registered yet/);
+    expect(emptyText("all", "pending", false)).toBe("No machines are waiting for approval.");
+    expect(emptyText("vm", "quarantined", false)).toBe(
+      "No VM, quarantined workers that aren’t revoked.",
+    );
+  });
+});
+
+describe("Approving machines", () => {
+  it("says machines are waiting, and opens them", async () => {
+    onWorkers([worker(), waiting()], []);
+    const { router, user } = await renderApp("/admin/compute/workers/");
+    const workers = section("Workers");
+    expect(workers.getByRole("status")).toHaveTextContent(
+      "1 machine is waiting for approval. Show it",
+    );
+    await user.click(workers.getByRole("link", { name: "Show it" }));
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ state: "pending" });
+    });
+    expect(workers.getByRole("combobox", { name: "State" })).toHaveValue("pending");
+    await waitFor(() => {
+      expect(listReads().at(-1)?.query.get("admission")).toBe("pending");
+    });
+    expect(await workers.findByRole("rowheader", { name: /plate-reader-12/ })).toBeVisible();
+    expect(workers.queryByRole("rowheader", { name: /gpu-pool/ })).not.toBeInTheDocument();
+  });
+
+  it("shows how each machine proves who it is, its scope and its key's age", async () => {
+    onWorkers(
+      [
+        waiting({ status: "online" }),
+        worker({ id: "w4", name: "k8s-pool-1", enrollment: "federation" }),
+        worker({ id: "w5", name: "gmp-pc-2", enrollment: "device_certificate" }),
+      ],
+      [],
+    );
+    await renderApp("/admin/compute/workers/");
+    const row = (name: RegExp) => {
+      const found = section("Workers").getByRole("rowheader", { name }).closest("tr");
+      if (!found) throw new Error("no row");
+      return within(found).getAllByRole("cell");
+    };
+    const reader = row(/plate-reader-12/);
+    expect(reader[0]).toHaveTextContent("Instrument collection only");
+    expect(reader[0]).toHaveTextContent("Token “Lab 3 plate readers”");
+    expect(reader[2]).toHaveTextContent(`Machine key${FINGERPRINT}Key made just now`);
+    expect(row(/k8s-pool-1/)[2]).toHaveTextContent(/^Workload identity/);
+    expect(row(/gmp-pc-2/)[2]).toHaveTextContent(/^Device certificate/);
+  });
+
+  it("flags a key seen from two machines", async () => {
+    onWorkers([worker({ duplicate_key_at: NOW })], []);
+    await renderApp("/admin/compute/workers/");
+    const row = section("Workers")
+      .getByRole("rowheader", { name: /gpu-pool/ })
+      .closest("tr");
+    if (!row) throw new Error("no row");
+    expect(within(row).getAllByRole("cell")[1]).toHaveTextContent(
+      "Online Key seen on two hostsjust now",
+    );
+  });
+
+  it("approves a machine once its fingerprint matches, with a reason", async () => {
+    onWorkers([waiting()], []);
+    const path = `/api/v1/compute/workers/${PENDING_ID}/approve`;
+    answer(`POST ${path}`, () => waiting({ status: "online" }));
+    const { user } = await renderApp("/admin/compute/workers/");
+    await user.click(section("Workers").getByRole("button", { name: "Approve plate-reader-12" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Approve plate-reader-12?" }));
+    // What it said of itself, and its fingerprint whole, to copy.
+    expect(dialog.getByText("LAB3-PR12")).toBeVisible();
+    expect(dialog.getByText("10.20.3.41")).toBeVisible();
+    expect(dialog.getByText("Lab 3 plate readers")).toBeVisible();
+    expect(dialog.getByText("iki-collector status")).toBeVisible();
+    const shownInIki = dialog.getByText((_, el) => el?.className === "copy-value fingerprint");
+    expect(shownInIki.textContent).toBe(FINGERPRINT);
+    expect(dialog.getByRole("button", { name: "Copy key fingerprint" })).toBeVisible();
+
+    // What the machine shows, pasted: a different one is refused.
+    const shown = dialog.getByRole("textbox", { name: /Fingerprint the machine shows/ });
+    await user.type(shown, `${FINGERPRINT.slice(0, -1)}x`);
+    expect(dialog.getByText("They don’t match.")).toBeVisible();
+    await user.type(dialog.getByRole("textbox", { name: "Why approve it?" }), "Matched");
+    await user.click(dialog.getByRole("button", { name: "Approve" }));
+    expect(shown).toHaveAccessibleDescription(/This isn’t the fingerprint Iki has/);
+    expect(calls("POST", path)).toEqual([]);
+
+    // The same one, spaced as it was read out, matches.
+    await user.clear(shown);
+    await user.type(shown, fingerprintGroups(FINGERPRINT).join(" "));
+    expect(dialog.getByText("They match.")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Approve" }));
+    expect(
+      await screen.findByText("Approved plate-reader-12. It can take work now."),
+    ).toBeVisible();
+    expect(calls("POST", path).map((c) => c.body)).toEqual([{ reason: "Matched" }]);
+  });
+
+  it("says why an approval would go over the cap", async () => {
+    onWorkers([waiting()], []);
+    const path = `/api/v1/compute/workers/${PENDING_ID}/approve`;
+    answer(`POST ${path}`, () =>
+      problem(
+        409,
+        "worker_fleet_full",
+        "The limit of 10 approved self-hosted workers has been reached. Remove a worker or have an Organization Admin raise the limit.",
+      ),
+    );
+    const { user } = await renderApp("/admin/compute/workers/");
+    await user.click(section("Workers").getByRole("button", { name: "Approve plate-reader-12" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Approve plate-reader-12?" }));
+    await user.type(dialog.getByRole("textbox", { name: "Why approve it?" }), "Compared by phone");
+    await user.click(dialog.getByRole("button", { name: "Approve" }));
+    expect(await dialog.findByText(/The limit of 10 approved self-hosted workers/)).toBeVisible();
+  });
+
+  it("rejects a machine with a reason", async () => {
+    onWorkers([waiting()], []);
+    const path = `/api/v1/compute/workers/${PENDING_ID}/reject`;
+    answer(`POST ${path}`, () => waiting({ status: "rejected" }));
+    const { user } = await renderApp("/admin/compute/workers/");
+    await user.click(section("Workers").getByRole("button", { name: "Reject plate-reader-12" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Reject plate-reader-12?" }));
+    await user.type(
+      dialog.getByRole("textbox", { name: "Why reject it?" }),
+      "Nobody in lab 3 registered it",
+    );
+    await user.click(dialog.getByRole("button", { name: "Reject" }));
+    expect(await screen.findByText("Rejected plate-reader-12. It can’t take work.")).toBeVisible();
+    expect(calls("POST", path).map((c) => c.body)).toEqual([
+      { reason: "Nobody in lab 3 registered it" },
+    ]);
+  });
+
+  it("releases a quarantined worker with a reason", async () => {
+    onWorkers([waiting({ status: "quarantined" })], []);
+    const path = `/api/v1/compute/workers/${PENDING_ID}/approve`;
+    answer(`POST ${path}`, () => waiting({ status: "online" }));
+    const { user } = await renderApp("/admin/compute/workers/");
+    const row = section("Workers")
+      .getByRole("rowheader", { name: /plate-reader-12/ })
+      .closest("tr");
+    if (!row) throw new Error("no row");
+    expect(within(row).queryByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Release plate-reader-12" }));
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Release plate-reader-12 from quarantine?" }),
+    );
+    await user.type(dialog.getByRole("textbox", { name: "Why release it?" }), "Back from the move");
+    await user.click(dialog.getByRole("button", { name: "Release" }));
+    expect(
+      await screen.findByText("Released plate-reader-12. It can take work again."),
+    ).toBeVisible();
+    expect(calls("POST", path).map((c) => c.body)).toEqual([{ reason: "Back from the move" }]);
+  });
+
+  it("approves the machines waiting from one token, naming them", async () => {
+    const second = waiting({ id: "00000000-0000-7000-8000-0000000000w6", name: "plate-reader-13" });
+    onWorkers(
+      [waiting(), second],
+      [token({ id: "00000000-0000-7000-8000-0000000000t3", label: "Lab 3 plate readers" })],
+    );
+    const path =
+      "/api/v1/compute/registration-tokens/00000000-0000-7000-8000-0000000000t3/approve-workers";
+    answer(`POST ${path}`, () => ({ approved: 2 }));
+    const { user } = await renderApp("/admin/compute/workers/");
+    await user.click(
+      section("Registration tokens").getByRole("button", {
+        name: "Approve the 2 machines waiting from Lab 3 plate readers",
+      }),
+    );
+    const dialog = within(
+      screen.getByRole("dialog", {
+        name: "Approve the machines waiting from “Lab 3 plate readers”?",
+      }),
+    );
+    const listed = within(dialog.getByRole("list", { name: "Machines waiting" }));
+    expect(listed.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect.stringContaining("plate-reader-12 (LAB3-PR12) from 10.20.3.41"),
+      expect.stringContaining("plate-reader-13 (LAB3-PR12) from 10.20.3.41"),
+    ]);
+    await user.type(dialog.getByRole("textbox", { name: "Why approve them?" }), "Compared on site");
+    await user.click(dialog.getByRole("button", { name: "Approve 2" }));
+    expect(
+      await screen.findByText("Approved 2 machines from “Lab 3 plate readers”."),
+    ).toBeVisible();
+    expect(calls("POST", path).map((c) => c.body)).toEqual([
+      { reason: "Compared on site", workers: [PENDING_ID, second.id] },
+    ]);
+  });
+
+  it("links an Auditor to each worker's entries in the audit log", async () => {
+    onWorkers([worker()], [], { can: { ...COMPUTE_ADMIN, read_audit: true } });
+    await renderApp("/admin/compute/workers/");
+    expect(
+      section("Workers").getByRole("link", { name: "Audit log for gpu-pool-7f9c" }),
+    ).toHaveAttribute(
+      "href",
+      "/admin/audit/?record_type=worker&target=00000000-0000-7000-8000-0000000000w1",
+    );
+    expect(section("Workers").getByRole("link", { name: "Cap changes" })).toHaveAttribute(
+      "href",
+      "/admin/audit/?action=worker_fleet.limit_changed",
+    );
+  });
+
+  it("leaves the audit links out for those who can't read the log", async () => {
+    onWorkers([worker()], []);
+    await renderApp("/admin/compute/workers/");
+    expect(section("Workers").queryByRole("link", { name: /Audit log/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("The cap on self-hosted workers", () => {
+  it("shows the cap to a Compute admin, who can't change it", async () => {
+    onWorkers([], [], { fleet: { approved_self_hosted: 7, max_self_hosted: 10 } });
+    await renderApp("/admin/compute/workers/");
+    const workers = section("Workers");
+    expect(workers.getByText(/Approved self-hosted workers:/)).toHaveTextContent(
+      "Approved self-hosted workers: 7 of at most 10. An Organization admin sets the cap.",
+    );
+    expect(workers.queryByRole("button", { name: "Change cap" })).not.toBeInTheDocument();
+  });
+
+  it("lets an Organization admin lower it, saying the approved ones stay", async () => {
+    onWorkers([], [], {
+      can: { ...COMPUTE_ADMIN, manage_org: true },
+      fleet: { approved_self_hosted: 7, max_self_hosted: null },
+    });
+    answer("PUT /api/v1/compute/worker-fleet", () => ({
+      approved_self_hosted: 7,
+      max_self_hosted: 5,
+    }));
+    const { user } = await renderApp("/admin/compute/workers/");
+    expect(section("Workers").getByText(/7, no cap/)).toBeVisible();
+    await user.click(section("Workers").getByRole("button", { name: "Change cap" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Cap self-hosted workers" }));
+    const field = dialog.getByRole("textbox", { name: /Most approved self-hosted workers/ });
+    await user.type(field, "five");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(field).toHaveAccessibleDescription(/Enter a whole number/);
+    await user.clear(field);
+    await user.type(field, "5");
+    expect(dialog.getByRole("status")).toHaveTextContent(
+      /7 self-hosted workers are approved now, more than 5\. They stay approved/,
+    );
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Capped self-hosted workers at 5.")).toBeVisible();
+    expect(calls("PUT", "/api/v1/compute/worker-fleet").map((c) => c.body)).toEqual([
+      { max_self_hosted: 5 },
+    ]);
+  });
+
+  it("lifts it when the field is left blank", async () => {
+    onWorkers([], [], {
+      can: { ...COMPUTE_ADMIN, manage_org: true },
+      fleet: { approved_self_hosted: 2, max_self_hosted: 4 },
+    });
+    answer("PUT /api/v1/compute/worker-fleet", () => ({
+      approved_self_hosted: 2,
+      max_self_hosted: null,
+    }));
+    const { user } = await renderApp("/admin/compute/workers/");
+    await user.click(section("Workers").getByRole("button", { name: "Change cap" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Cap self-hosted workers" }));
+    await user.clear(dialog.getByRole("textbox", { name: /Most approved/ }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Removed the cap on self-hosted workers.")).toBeVisible();
+    expect(calls("PUT", "/api/v1/compute/worker-fleet").map((c) => c.body)).toEqual([
+      { max_self_hosted: null },
+    ]);
   });
 });

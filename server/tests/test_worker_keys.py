@@ -20,6 +20,7 @@ from iki_server.runs.models import Worker, WorkerAdmission
 pytestmark = pytest.mark.django_db
 
 REGISTER = {"name": "Machine", "capacity": ROOMY, "version": "0.1.0", "plugins": []}
+MATCHED = {"reason": "Fingerprint matches the one the machine printed"}
 
 
 def token(world: World, *, automatic: bool = False, collector: bool = False) -> tuple[str, str]:
@@ -51,19 +52,28 @@ def test_registration_is_pending_until_the_compute_admin_approves_the_fingerprin
     assert result["admission"] == "pending"
     assert "token" not in result
     assert pc.exchange().status_code == 403
-    assert (
-        api_as(world, "editor").post(f"/compute/workers/{result['id']}/approve").status_code == 403
-    )
+    editor = api_as(world, "editor")
+    assert editor.post(f"/compute/workers/{result['id']}/approve", MATCHED).status_code == 403
     admin = api_as(world, "compute_admin")
     [pending] = admin.get("/compute/workers", admission="pending").json()["items"]
     assert pending["key_fingerprint"] == result["key_fingerprint"]
     assert pending["hostname"] == "test-host"
     assert pending["operating_system"] == "linux"
-    assert admin.post(f"/compute/workers/{result['id']}/approve").status_code == 200
+    assert pending["enrollment"] == "machine_key"
+    assert pending["registration_label"] == "Instrument room"
+    # Every decision says why, for the audit log.
+    approve = f"/compute/workers/{result['id']}/approve"
+    assert admin.post(approve, {}).status_code == 422
+    blank = admin.post(approve, {"reason": "   "})
+    assert blank.status_code == 422
+    said = "Say why, for the audit log."
+    assert blank.json()["errors"] == [{"pointer": "#/reason", "detail": said}]
+    assert pc.exchange().status_code == 403
+    assert admin.post(approve, MATCHED).status_code == 200
     assert pc.call("GET", "/me").status_code == 200
-    assert AuditEvent.objects.filter(
-        action="worker.approved", actor=world.users["compute_admin"]
-    ).exists()
+    approved = AuditEvent.objects.get(action="worker.approved", actor=world.users["compute_admin"])
+    assert approved.data["reason"] == MATCHED["reason"]
+    assert approved.target_id == result["id"]
 
 
 def test_rejection_bulk_approval_and_cap_share_admission_rules() -> None:
@@ -74,15 +84,46 @@ def test_rejection_bulk_approval_and_cap_share_admission_rules() -> None:
     one, a = enroll(value, name="One")
     two, b = enroll(value, name="Two")
     three, c = enroll(value, name="Three")
-    assert admin.post(f"/compute/workers/{c['id']}/reject").json()["status"] == "rejected"
+    unknown = {"reason": "Not a machine we know"}
+    assert admin.post(f"/compute/workers/{c['id']}/reject", {}).status_code == 422
+    assert admin.post(f"/compute/workers/{c['id']}/reject", unknown).json()["status"] == "rejected"
+    rejected = AuditEvent.objects.get(action="worker.rejected")
+    assert rejected.data["reason"] == unknown["reason"]
     assert org.put("/compute/worker-fleet", {"max_self_hosted": 1}).status_code == 200
-    assert admin.post(f"/compute/registration-tokens/{batch}/approve-workers").status_code == 409
+    bulk = f"/compute/registration-tokens/{batch}/approve-workers"
+    compared = {**MATCHED, "workers": [a["id"], b["id"]]}
+    assert admin.post(bulk, {"workers": compared["workers"]}).status_code == 422
+    # The whole batch fits the cap or stays pending.
+    assert admin.post(bulk, compared).status_code == 409
     assert one.exchange().status_code == two.exchange().status_code == 403
-    assert admin.post(f"/compute/workers/{a['id']}/approve").status_code == 200
-    assert admin.post(f"/compute/workers/{b['id']}/approve").status_code == 409
+    assert admin.post(f"/compute/workers/{a['id']}/approve", MATCHED).status_code == 200
+    assert admin.post(f"/compute/workers/{b['id']}/approve", MATCHED).status_code == 409
     assert WorkerClient(value).post("/register", REGISTER).status_code == 409
     assert one.exchange().status_code == 200
     assert three.exchange().status_code == 403
+
+
+def test_a_batch_approves_only_the_machines_the_admin_compared() -> None:
+    world = build_world()
+    batch, value = token(world)
+    admin = api_as(world, "compute_admin")
+    one, a = enroll(value, name="One")
+    bulk = f"/compute/registration-tokens/{batch}/approve-workers"
+    # A machine that registers after the admin looked waits for its own comparison.
+    two, b = enroll(value, name="Two")
+    assert admin.post(bulk, {**MATCHED, "workers": [a["id"]]}).json() == {"approved": 1}
+    assert one.exchange().status_code == 200
+    assert two.exchange().status_code == 403
+    # One that's no longer waiting (approved, rejected, or another token's) refuses them all.
+    _, other_value = token(world)
+    _, c = enroll(other_value, name="Elsewhere")
+    stale = admin.post(bulk, {**MATCHED, "workers": [b["id"], c["id"]]})
+    assert stale.status_code == 409
+    assert "Look at them again" in stale.json()["detail"]
+    assert two.exchange().status_code == 403
+    assert admin.post(bulk, {**MATCHED, "workers": [a["id"]]}).status_code == 409
+    event = AuditEvent.objects.get(action="worker.approved", target_id=a["id"])
+    assert (event.data["bulk"], event.data["reason"]) == (True, MATCHED["reason"])
 
 
 def test_the_access_token_alone_is_useless_and_the_same_proof_is_spent_once() -> None:
@@ -169,6 +210,39 @@ def test_revocation_key_duplication_and_quarantine() -> None:
     assert pc.exchange().status_code == 403
     workers.revoke_worker(worker, by=world.users["compute_admin"])
     assert pc.exchange().status_code == 401
+
+
+def test_a_quarantined_worker_is_released_with_a_reason_and_revoked_with_one() -> None:
+    world = build_world()
+    _, value = token(world, automatic=True)
+    pc, made = enroll(value)
+    assert pc.exchange().status_code == 200
+    Worker.objects.filter(pk=pc.credential).update(last_seen_at=timezone.now() - timedelta(days=31))
+    assert workers.quarantine_silent() == 1
+    admin = api_as(world, "compute_admin")
+    [listed] = admin.get("/compute/workers", admission="quarantined").json()["items"]
+    assert listed["status"] == "quarantined"
+    back = {"reason": "Instrument PC was off for the lab move"}
+    released = admin.post(f"/compute/workers/{made['id']}/approve", back)
+    assert released.status_code == 200, released.content
+    assert released.json()["status"] == "online"
+    assert pc.exchange().status_code == 200
+    # Released, not approved again: the log says which.
+    event = AuditEvent.objects.get(action="worker.released")
+    assert (event.actor, event.target_id, event.data["reason"]) == (
+        world.users["compute_admin"],
+        made["id"],
+        back["reason"],
+    )
+    assert not AuditEvent.objects.filter(
+        action="worker.approved", target_id=made["id"], actor=world.users["compute_admin"]
+    ).exists()
+    revoke = f"/compute/workers/{made['id']}/revoke"
+    assert admin.post(revoke, {"reason": " "}).status_code == 422
+    assert pc.exchange().status_code == 200
+    gone = {"reason": "PC decommissioned"}
+    assert admin.post(revoke, gone).json()["status"] == "revoked"
+    assert AuditEvent.objects.get(action="worker.revoked").data == gone
 
 
 def test_silent_backend_registration_is_quarantined_too() -> None:
@@ -263,6 +337,8 @@ def test_configured_oidc_workloads_enroll_without_a_registration_token(
     )
     assert enrolled.status_code == 201, enrolled.content
     worker_id = enrolled.json()["id"]
+    [listed] = api_as(world, "compute_admin").get("/compute/workers").json()["items"]
+    assert (listed["id"], listed["enrollment"]) == (worker_id, "federation")
 
     def exchange(identity: str) -> Any:
         endpoint = "https://testserver/worker/v1/token"
@@ -332,3 +408,5 @@ def test_device_certificate_must_be_forwarded_by_the_ingress_and_stay_bound() ->
     assert enrolled_worker.exchange().status_code == 401
     enrolled_worker.client.defaults["HTTP_X_IKI_WORKER_CERTIFICATE"] = forwarded
     assert enrolled_worker.exchange().status_code == 200
+    [listed] = api_as(world, "compute_admin").get("/compute/workers").json()["items"]
+    assert listed["enrollment"] == "device_certificate"

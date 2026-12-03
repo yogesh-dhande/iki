@@ -8074,8 +8074,18 @@ def instrument_collection(
             label,
             stdin=registration["token"],
         )
+        waiting = api_call(bob, "GET", "/compute/workers?admission=pending")
+        waiting.raise_for_status()
+        compared = [
+            worker["id"]
+            for worker in waiting.json()["items"]
+            if worker["registration"] == registration_id
+        ]
         approved = api_call(
-            bob, "POST", f"/compute/registration-tokens/{registration_id}/approve-workers"
+            bob,
+            "POST",
+            f"/compute/registration-tokens/{registration_id}/approve-workers",
+            {"reason": "Fingerprint matches the collector's", "workers": compared},
         )
         approved.raise_for_status()
         if approved.json()["approved"] != 1:

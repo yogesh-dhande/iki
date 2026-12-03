@@ -264,7 +264,7 @@ def test_admins_change_its_labels_and_scope(world: World) -> None:
     backend_worker(world)
     pod = Worker.objects.get(tier="backend")
     problem(admin.patch(f"/compute/workers/{pod.pk}", {"labels": ["gpu"]}), 409, "refused")
-    admin.post(f"/compute/workers/{found.pk}/revoke")
+    admin.post(f"/compute/workers/{found.pk}/revoke", {"reason": "Moved to lab 4"})
     problem(admin.patch(f"/compute/workers/{found.pk}", {"labels": []}), 409, "refused")
     problem(
         api_as(world, "editor").patch(f"/compute/workers/{found.pk}", {"labels": []}),

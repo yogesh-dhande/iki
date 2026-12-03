@@ -98,10 +98,19 @@ export const TIER_WORKERS: Record<string, string> = {
 
 const TIERS: readonly Tier[] = ["self_hosted", "backend", "container", "vm"];
 
-/** Compute → Workers' address: ?tier=backend shows only that tier's workers. */
-export function validateWorkersSearch(search: Record<string, unknown>): { tier?: Tier } {
+/** Where a worker stands with its Compute admins (ADR 0348). */
+export type Admission = NonNullable<Schemas["WorkerAdmission"]>;
+const ADMISSIONS: readonly Admission[] = ["pending", "approved", "quarantined", "rejected"];
+
+/** Compute → Workers' address: ?tier=backend shows only that tier's workers, and
+ * ?state=pending only those waiting for approval. */
+export function validateWorkersSearch(search: Record<string, unknown>): {
+  tier?: Tier;
+  state?: Admission;
+} {
   const tier = TIERS.find((t) => t === search["tier"]);
-  return tier ? { tier } : {};
+  const state = ADMISSIONS.find((a) => a === search["state"]);
+  return { ...(tier ? { tier } : {}), ...(state ? { state } : {}) };
 }
 
 /** "chromeleon, lab-3" (or spaces) as labels. The server checks and sorts them. */
@@ -118,6 +127,7 @@ export type RegistrationCreated = Schemas["WorkerRegistrationCreatedOut"];
 
 export interface WorkerFilter {
   tier: "all" | Tier;
+  state: "all" | Admission;
   revoked: boolean;
 }
 
@@ -133,6 +143,7 @@ export function workersQuery(filter: WorkerFilter) {
             query: {
               limit: 50,
               ...(filter.tier === "all" ? {} : { tier: filter.tier }),
+              ...(filter.state === "all" ? {} : { admission: filter.state }),
               ...(filter.revoked ? { revoked: true } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
@@ -143,6 +154,49 @@ export function workersQuery(filter: WorkerFilter) {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     refetchInterval: OVERVIEW_POLL_MS,
   });
+}
+
+/** The most a page of workers holds: the machines waiting for approval are read in one. */
+export const PENDING_LIMIT = 100;
+
+/** The machines waiting for a Compute admin, newest first: what the page asks them to
+ * decide, and which tokens have any. */
+export const pendingWorkersQuery = queryOptions({
+  queryKey: [...COMPUTE, "workers", "pending"],
+  queryFn: async ({ signal }) =>
+    unwrap(
+      await iki.GET("/api/v1/compute/workers", {
+        params: { query: { limit: PENDING_LIMIT, admission: "pending" } },
+        signal,
+      }),
+    ),
+  refetchInterval: OVERVIEW_POLL_MS,
+});
+
+export type WorkerFleet = Schemas["WorkerFleetOut"];
+
+/** The cap on approved self-hosted workers, and how many there are (ADR 0348). */
+export const fleetQuery = queryOptions({
+  queryKey: [...COMPUTE, "worker-fleet"],
+  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/compute/worker-fleet", { signal })),
+});
+
+/** "7 of at most 10", or "7, no cap". */
+export function fleetText(fleet: WorkerFleet): string {
+  const now = fleet.approved_self_hosted.toLocaleString();
+  return fleet.max_self_hosted === null
+    ? `${now}, no cap`
+    : `${now} of at most ${fleet.max_self_hosted.toLocaleString()}`;
+}
+
+/** A key fingerprint in groups of four characters, as people read one out to compare. */
+export function fingerprintGroups(fingerprint: string): string[] {
+  return fingerprint.match(/.{1,4}/g) ?? [];
+}
+
+/** The audit log's entries about one worker (Auditors read it). */
+export function workerAuditHref(worker: { id: string }): string {
+  return `/admin/audit/?${new URLSearchParams({ record_type: "worker", target: worker.id }).toString()}`;
 }
 
 /** Registration tokens, newest first, revoked ones included, a page at a time ("Show
