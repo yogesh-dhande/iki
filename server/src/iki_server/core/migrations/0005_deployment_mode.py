@@ -2,7 +2,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_core", "0002_backup_health")]
+    dependencies = [("iki_core", "0004_usage_storage")]
 
     operations = [
         migrations.CreateModel(

@@ -385,6 +385,13 @@ def build() -> MCPServer:
         replication, the last restore drill, and any active backup health alerts."""
         return answer(await call("GET", "/backup-health"))
 
+    @server.tool(annotations=READ, title="Read deployment usage")
+    async def get_usage(cursor: str = "") -> CallToolResult:
+        """Read a page of allocated execution and daily storage facts. Use the empty
+        cursor to start and the returned next cursor to continue. An empty page means
+        caught up. Requires deployment-wide access with the usage:read scope."""
+        return answer(await call("GET", "/usage", query={"cursor": cursor}))
+
     @server.tool(annotations=READ, title="List my work items")
     async def list_work_items(
         open_to_my_roles: Annotated[

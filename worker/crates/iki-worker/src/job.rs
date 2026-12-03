@@ -29,13 +29,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use iki_protocol::{
-    CompleteIn, CompleteOut, FailIn, FailInReason, FailOut, HeartbeatIn, HeartbeatInState,
-    HeartbeatOut, LeaseIn, LogIn, LogOut, ProgressIn, RunInput, RunInputFile, RunInputJob,
-    RunInputJobCheckpointSaveOnItem as SaveOn, RunInputJobCheckpointSaved, SetupHeartbeatOut, fill,
-    paths,
+    CompleteIn, CompleteOut, ExecutionIn, FailIn, FailInReason, FailOut, HeartbeatIn,
+    HeartbeatInState, HeartbeatOut, LeaseIn, LogIn, LogOut, ProgressIn, RunInput, RunInputFile,
+    RunInputJob, RunInputJobCheckpointSaveOnItem as SaveOn, RunInputJobCheckpointSaved,
+    SetupHeartbeatOut, fill, paths,
 };
 use rustix::process::{Pid, Signal, kill_process_group};
 
@@ -130,6 +130,8 @@ pub trait Host: Send + Sync + 'static {
     }
     /// Where the job has got to.
     fn state(&self, _state: HeartbeatInState) {}
+    fn execution_started(&self, _at: i64) {}
+    fn execution_ended(&self, _at: i64, _status: ExitStatus) {}
     /// Why to stop the command, besides the worker stopping or its timeout.
     fn stop_for(&self) -> Option<Stop> {
         None
@@ -162,6 +164,7 @@ pub(crate) struct Job {
     /// progress go to `/setups/…` rather than `/jobs/…`.
     setup: bool,
     state: Mutex<HeartbeatInState>,
+    execution: Mutex<Option<ExecutionIn>>,
     signals: Signals,
     log: Log,
     progress: Mutex<Option<(f64, String)>>,
@@ -219,6 +222,7 @@ impl Held {
             lease_token: lease_token.to_owned(),
             setup: false,
             state: Mutex::new(state),
+            execution: Mutex::new(None),
             signals: Signals::default(),
             log: Log::default(),
             progress: Mutex::new(None),
@@ -315,6 +319,13 @@ impl Job {
         }
     }
 
+    fn execution(&self) -> Option<ExecutionIn> {
+        self.execution
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Renews the lease. Returns whether someone asked for it to stop.
     fn heartbeat(&self) -> Result<bool, Error> {
         let none = || Error::Transient("The heartbeat had no answer.".into());
@@ -332,6 +343,7 @@ impl Job {
         let body = HeartbeatIn {
             lease_token: self.lease_token.clone(),
             state: Some(state),
+            execution: self.execution(),
         };
         self.api
             .post::<_, HeartbeatOut>(&self.path(paths::JOBS_HEARTBEAT), &body)?
@@ -465,6 +477,29 @@ impl Host for Job {
 
     fn state(&self, state: HeartbeatInState) {
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = state;
+    }
+
+    fn execution_started(&self, at: i64) {
+        *self
+            .execution
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(ExecutionIn {
+            start_us: at,
+            end_us: None,
+            exit_code: None,
+        });
+    }
+
+    fn execution_ended(&self, at: i64, status: ExitStatus) {
+        if let Some(span) = self
+            .execution
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            span.end_us = Some(at);
+            span.exit_code = status.code().map(i64::from);
+        }
     }
 
     fn stop_for(&self) -> Option<Stop> {
@@ -1321,6 +1356,14 @@ pub(crate) fn conclude<H: Host>(
     report.or_else(|| outcome(host.as_ref(), dirs, status, stopped, timeout, why))
 }
 
+fn unix_micros() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok())
+        .unwrap_or_default()
+}
+
 /// Runs the command here, in a process group of its own, reading what it prints.
 fn run_here<H: Host>(
     host: &Arc<H>,
@@ -1331,8 +1374,10 @@ fn run_here<H: Host>(
     mask: &logs::Mask,
 ) -> Result<Ran, Report> {
     host.state(HeartbeatInState::Running);
+    let start = unix_micros();
     let mut child =
         spawn(plan, dirs).map_err(|message| Report::Fail(FailInReason::Failed, message))?;
+    host.execution_started(start);
     let (done, readers_done) = mpsc::channel::<()>();
     for stream in [
         child
@@ -1362,6 +1407,9 @@ fn run_here<H: Host>(
 
     let deadline = Instant::now() + plan.timeout;
     let (status, stopped) = supervise(host.as_ref(), &mut child, interrupted, deadline);
+    if let Some(status) = status {
+        host.execution_ended(unix_micros(), status);
+    }
     // Nothing the command started outlives it while the worker reads what it left: in a
     // container the worker owns, every other process is stopped before any output is
     // opened (ADR 0062). One that won't stop leaves nothing to trust.
@@ -1700,6 +1748,7 @@ fn finish(job: &Job, report: Option<Report>) -> Ended {
             let body = FailIn {
                 lease_token: job.lease_token.clone(),
                 reason,
+                execution: job.execution(),
                 message: Some(clip(&message, 2000)),
             };
             api::retrying(deadline, || {
@@ -1722,6 +1771,7 @@ fn finish(job: &Job, report: Option<Report>) -> Ended {
         Report::Complete(output) => {
             let body = CompleteIn {
                 lease_token: job.lease_token.clone(),
+                execution: job.execution(),
                 output,
             };
             api::retrying(deadline, || {
@@ -1773,6 +1823,7 @@ pub(crate) fn unreadable(api: &Api, raw: &serde_json::Value, error: &str) -> End
     let body = FailIn {
         lease_token: token.to_owned(),
         reason: FailInReason::Failed,
+        execution: None,
         message: Some(clip(
             &format!(
                 "iki-worker {} couldn't read this job: {error}",

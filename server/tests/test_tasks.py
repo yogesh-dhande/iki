@@ -45,6 +45,8 @@ from iki_server.tasks import runner as runner_module
 from iki_server.tasks.backend import CHANNEL, IkiTask, PostgresBackend, load_task
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner, backoff, listen_connection
+from iki_server.usage import attempts as usage_attempts
+from iki_server.usage import storage as usage_storage
 
 pytestmark = pytest.mark.django_db
 
@@ -265,6 +267,8 @@ def test_a_housekeeping_sweep_that_fails_doesnt_keep_the_others_from_running(
         (runs_queue, "recover_expired"): "jobs",
         (runs_setups, "recover_expired"): "setups",
         (runs_scan_waits, "recover"): "scan_waits",
+        (usage_attempts, "collect"): "usage_attempts",
+        (usage_storage, "tick"): "usage_storage",
         (runs_workflows, "recover"): "workflows",
         (runs_triggers, "tick"): "tick",
         (runs_triggers, "recover"): "triggers",

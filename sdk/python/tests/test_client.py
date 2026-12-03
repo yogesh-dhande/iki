@@ -16,6 +16,7 @@ from fake_iki import URL, FakeIki, config, entity, isolated, problem, store_with
 import iki
 from iki import auth
 from iki.client import Client, _Part
+from iki.schema import UsagePageOut
 
 __all__ = ["config", "isolated"]  # the fixtures, used here
 
@@ -1641,3 +1642,16 @@ def test_backup_health_reads_the_admin_endpoint(fake: FakeIki, client: Client) -
     found = client.backup_health()
     assert found["pitr"] == "disabled"
     assert found["alerts"][0]["code"] == "pitr_disabled"
+
+
+def test_usage_reads_one_page_at_the_given_cursor(fake: FakeIki, client: Client) -> None:
+    page: UsagePageOut = {
+        "schema": "iki.usage/v1",
+        "deployment_id": "deployment",
+        "cursor": "previous",
+        "next_cursor": "previous",
+        "records": [],
+    }
+    fake.on("GET", "/api/v1/usage", page)
+    assert client.usage_page("previous") == page
+    assert fake.requests[-1].url.params["cursor"] == "previous"

@@ -83,6 +83,7 @@ from iki_server.org.models import (
 
 class Action(StrEnum):
     # The organization (no target)
+    USAGE_READ = "usage.read"
     ORG_MANAGE = "org.manage"
     """Org settings, people's org roles, deactivating people."""
     TEAM_CREATE = "team.create"
@@ -153,6 +154,7 @@ class Action(StrEnum):
 
 ORG_ACTIONS = frozenset(
     {
+        Action.USAGE_READ,
         Action.ORG_MANAGE,
         Action.TEAM_CREATE,
         Action.COMPUTE_MANAGE,
@@ -190,6 +192,7 @@ ACTION_SCOPES: dict[Action, str] = {
     Action.RUN_CONTAINER: "run",
     Action.RUN_VM: "run",
     Action.ORG_MANAGE: "admin",
+    Action.USAGE_READ: "usage:read",
     Action.TEAM_CREATE: "admin",
     Action.TEAM_MANAGE: "admin",
     Action.TEAM_ROSTER_MANAGE: "admin",
@@ -289,6 +292,7 @@ def token_limits(user: Any) -> TokenLimits | None:  # noqa: ANN401
 #: The org roles that may take each organization-wide action: any one of them.
 _ORG_ACTION_ROLES = {
     Action.ORG_MANAGE: {OrgRole.ORG_ADMIN},
+    Action.USAGE_READ: {OrgRole.COMPUTE_ADMIN, OrgRole.AUDITOR, OrgRole.ORG_ADMIN},
     Action.TEAM_CREATE: {OrgRole.ORG_ADMIN},
     Action.COMPUTE_MANAGE: {OrgRole.COMPUTE_ADMIN},
     Action.QUARANTINE_MANAGE: {OrgRole.QUARANTINE_ADMIN},
