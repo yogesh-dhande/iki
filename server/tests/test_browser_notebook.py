@@ -211,6 +211,8 @@ def test_signing_a_parent_waits_for_a_checkpoint_and_pins_its_children(
     notebook(world)
     parent = entry(world, "Knockdown of STAT3 in HeLa", [section("Plan"), text("Three siRNAs.")])
     page = open_as("editor", f"/entities/{parent.hrid}/")
+    # As someone would, once the entry's document is there and nothing above moves.
+    document(page, parent.title)
     children = page.get_by_role("group", name="Child entries")
     children.get_by_role("button", name="New child entry").click()
     dialog = page.get_by_role("alertdialog", name=f"New child entry of {parent.hrid}")
@@ -513,14 +515,15 @@ def test_results_typed_in_a_table_are_checked_and_submitted_as_records(
     # Its button goes with it; focus moves to the one that took its place.
     expect(dialog.get_by_role("button", name="Add Tags")).to_be_focused()
     dialog.get_by_role("button", name="Add Purity").click()
+    # Each unit as people write it, chosen by its UCUM code.
     unit = dialog.get_by_role("combobox", name="Unit")
-    micro = "ug/mL"
-    unit.select_option(value=micro)
+    unit.select_option(label="μg/mL")
+    expect(unit).to_have_value("ug/mL")
     assert_clean(page)
     dialog.get_by_role("button", name="Add table").click()
 
     table = doc.get_by_role("group", name="Result table · Sample")
-    expect(table.get_by_role("columnheader", name=f"Concentration ({micro})")).to_be_visible()
+    expect(table.get_by_role("columnheader", name="Concentration (μg/mL)")).to_be_visible()
     table.get_by_role("textbox", name="Label, row 1").fill("ABL1-A")
     table.get_by_role("textbox", name="Concentration, row 1").fill("1250")
     purity = table.get_by_role("textbox", name="Purity, row 1")

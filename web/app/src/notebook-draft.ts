@@ -174,6 +174,8 @@ const INITIAL: DraftSnapshot = {
  */
 export class DraftController {
   private state: DraftSnapshot = INITIAL;
+  /** The last change to the entry apart from its document: see `inTurn`. */
+  private changes: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
   /** The document as Iki has it at `edit`. */
   private base: ServerBlock[] = [];
@@ -338,6 +340,13 @@ export class DraftController {
     this.queueBackup();
     if (this.state.conflict || this.stopped()) return;
     this.schedule(draftTiming.quiet);
+  }
+
+  /** Blocks that add nothing to save, such as the empty paragraph a document ends with so
+   * there's somewhere to type: shown, without saying there's writing to save. */
+  extend(blocks: Block[]): void {
+    if (this.disposed) return;
+    this.set({ blocks });
   }
 
   dismissNotice(): void {
@@ -574,6 +583,15 @@ export class DraftController {
     }
     this.set({ blocks: merged.blocks, conflict: null, dirty: true, notice: null });
     this.schedule(0);
+  }
+
+  /** Runs a change to the entry apart from its document, such as a protocol step's outcome,
+   * after any other still running: each is sent over the revision the one before made, once
+   * the draft has been read again, rather than one Iki would refuse as stale. */
+  inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const next = this.changes.catch(() => undefined).then(change);
+    this.changes = next;
+    return next;
   }
 
   /** The entry changed apart from its document, as when a protocol step's outcome is

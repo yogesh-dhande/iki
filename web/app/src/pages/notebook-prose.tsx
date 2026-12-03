@@ -16,7 +16,16 @@ import {
   type ReactNode,
 } from "react";
 
-import { normalize, replaceText, textOf, toggleMark, type Mark, type Span } from "../notebook";
+import {
+  mentionSpan,
+  normalize,
+  replaceText,
+  textOf,
+  toggleMark,
+  type Mark,
+  type Span,
+} from "../notebook";
+import { MentionChip } from "./notebook-mention";
 
 const TAG: Record<Mark, string> = {
   bold: "strong",
@@ -37,10 +46,55 @@ const MARK_OF: Record<string, Mark> = {
   SUP: "superscript",
 };
 
-/** The spans as DOM nodes: text inside an element for each mark, outermost first. */
-export function spanNodes(spans: readonly Span[], doc: Document = document): Node[] {
+/** How a mention reads in the text: its target's name and ID, or a plain reference to a
+ * target the reader can't open. */
+export interface MentionShown {
+  name: string;
+  hrid: string | null;
+  open: boolean;
+}
+
+const UNKNOWN: MentionShown = { name: "@", hrid: null, open: false };
+
+/** Fills a mention's element in the editable text: what it shows is never typed in. */
+export function fillMention(el: HTMLElement, shown: MentionShown): void {
+  const doc = el.ownerDocument;
+  const name = doc.createElement("span");
+  name.className = "nb-mention-name";
+  name.textContent = shown.name;
+  const parts: Node[] = [name];
+  if (shown.hrid && shown.hrid !== shown.name) {
+    const hrid = doc.createElement("span");
+    hrid.className = "nb-mention-id";
+    hrid.textContent = shown.hrid;
+    parts.push(doc.createTextNode(" "), hrid);
+  }
+  el.replaceChildren(...parts);
+  el.dataset["open"] = shown.open ? "true" : "false";
+}
+
+function mentionNode(id: string, shown: MentionShown, doc: Document): HTMLElement {
+  const el = doc.createElement("span");
+  el.className = "nb-mention";
+  el.contentEditable = "false";
+  el.dataset["mention"] = id;
+  fillMention(el, shown);
+  return el;
+}
+
+/** The spans as DOM nodes: text inside an element for each mark, outermost first, and
+ * each mention as one element that's written around, never in. */
+export function spanNodes(
+  spans: readonly Span[],
+  doc: Document = document,
+  shown: (id: string) => MentionShown = () => UNKNOWN,
+): Node[] {
   const nodes: Node[] = [];
   for (const span of spans) {
+    if (span.mention) {
+      nodes.push(mentionNode(span.mention, shown(span.mention), doc));
+      continue;
+    }
     let node: Node = doc.createTextNode(span.text);
     for (const mark of [...(span.marks ?? [])].reverse()) {
       const wrap = doc.createElement(TAG[mark]);
@@ -67,6 +121,12 @@ export function readSpans(root: Node): Span[] {
       return;
     }
     if (!(node instanceof Element) && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
+    // A mention is one span, whatever it shows.
+    const mention = node instanceof HTMLElement ? node.dataset["mention"] : undefined;
+    if (mention) {
+      out.push(mentionSpan(mention));
+      return;
+    }
     const tag = node instanceof Element ? node.tagName : "";
     if (tag === "BR") {
       if (!(node instanceof HTMLElement && "trailing" in node.dataset)) {
@@ -96,28 +156,36 @@ function offsetAt(root: HTMLElement, node: Node, offset: number): number {
   return textOf(readSpans(range.cloneContents())).length;
 }
 
-/** The point in the region at an offset into its text. */
+/** The point in the region at an offset into its text. A mention counts as one character,
+ * and a point is never inside one. */
 function pointAt(root: HTMLElement, target: number): { node: Node; offset: number } {
   let at = 0;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      const length = node.textContent?.length ?? 0;
-      if (target <= at + length) return { node, offset: target - at };
-      at += length;
-    } else if (
-      node instanceof HTMLElement &&
-      node.tagName === "BR" &&
-      !("trailing" in node.dataset)
-    ) {
-      if (target === at) {
-        const parent = node.parentNode ?? root;
-        return { node: parent, offset: Array.prototype.indexOf.call(parent.childNodes, node) };
+  const before = (node: Node, after = 0) => {
+    const parent = node.parentNode ?? root;
+    return { node: parent, offset: Array.prototype.indexOf.call(parent.childNodes, node) + after };
+  };
+  const visit = (parent: Node): { node: Node; offset: number } | null => {
+    for (const node of Array.from(parent.childNodes)) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const length = node.textContent?.length ?? 0;
+        if (target <= at + length) return { node, offset: target - at };
+        at += length;
+      } else if (node instanceof HTMLElement && node.dataset["mention"]) {
+        if (target === at) return before(node);
+        at += 1;
+        if (target === at) return before(node, 1);
+      } else if (node instanceof HTMLElement && node.tagName === "BR") {
+        if ("trailing" in node.dataset) continue;
+        if (target === at) return before(node);
+        at += 1;
+      } else {
+        const found = visit(node);
+        if (found) return found;
       }
-      at += 1;
     }
-  }
-  return { node: root, offset: root.childNodes.length };
+    return null;
+  };
+  return visit(root) ?? { node: root, offset: root.childNodes.length };
 }
 
 export interface ProseHandle {
@@ -126,6 +194,12 @@ export interface ProseHandle {
   toggle: (mark: Mark) => void;
   /** The selection as offsets into the text, or null if it isn't in this region. */
   selection: () => { start: number; end: number } | null;
+  /** Puts `spans` in place of the text between the offsets, with the caret after them. */
+  replace: (start: number, end: number, spans: readonly Span[]) => void;
+  /** The mention element at a text offset, if there's one there. */
+  mentionAt: (offset: number) => HTMLElement | null;
+  /** Where a mention element is, as an offset into the text. */
+  mentionOffset: (el: HTMLElement) => number | null;
 }
 
 export interface ProseKeys {
@@ -148,9 +222,11 @@ interface ProseProps {
   onFocus?: () => void;
   /** Files pasted or dropped in: images and attachments to add after this block. */
   onFiles?: (files: File[]) => void;
-  /** The list of blocks to add it offers while "/" is typed, and the one picked. */
+  /** The list it offers while "/" or "@" is typed, and the one picked. */
   controls?: string;
   active?: string;
+  /** How each mention reads: the page's references, as this reader can open them. */
+  mentionShown?: (id: string) => MentionShown;
 }
 
 /**
@@ -158,7 +234,19 @@ interface ProseProps {
  * outside (a merge, a mark), never while the person types, so the caret stays put.
  */
 export const ProseInput = forwardRef<ProseHandle, ProseProps>(function ProseInput(
-  { spans, onChange, label, placeholder, describedBy, onKeys, onFocus, onFiles, controls, active },
+  {
+    spans,
+    onChange,
+    label,
+    placeholder,
+    describedBy,
+    onKeys,
+    onFocus,
+    onFiles,
+    controls,
+    active,
+    mentionShown,
+  },
   forwarded,
 ) {
   const ref = useRef<HTMLDivElement>(null);
@@ -168,15 +256,34 @@ export const ProseInput = forwardRef<ProseHandle, ProseProps>(function ProseInpu
   const pending = useRef<Mark[] | null>(null);
   const composing = useRef(false);
 
+  const mentionsShown = useRef(mentionShown);
+  // Before the effect below builds from the spans, so new mentions read by name.
+  useLayoutEffect(() => {
+    mentionsShown.current = mentionShown;
+  }, [mentionShown]);
+  const nodesOf = (of: readonly Span[]) =>
+    spanNodes(of, document, (id) => mentionsShown.current?.(id) ?? UNKNOWN);
+
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
     if (shown.current && JSON.stringify(shown.current) === JSON.stringify(spans)) return;
     const selection = document.activeElement === root ? currentSelection(root) : null;
-    root.replaceChildren(...spanNodes(spans));
+    root.replaceChildren(...nodesOf(spans));
     shown.current = spans;
     if (selection) place(root, selection.start, selection.end);
   }, [spans]);
+
+  // Mentions read as their targets once Iki has said what they are: changed in place, so
+  // what's typed and the caret stay as they are.
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root || !mentionShown) return;
+    root.querySelectorAll<HTMLElement>("[data-mention]").forEach((el) => {
+      const id = el.dataset["mention"];
+      if (id) fillMention(el, mentionShown(id));
+    });
+  }, [mentionShown]);
 
   const read = () => {
     const root = ref.current;
@@ -191,7 +298,7 @@ export const ProseInput = forwardRef<ProseHandle, ProseProps>(function ProseInpu
   const apply = (next: Span[], start: number, end: number = start) => {
     const root = ref.current;
     if (!root) return;
-    root.replaceChildren(...spanNodes(next));
+    root.replaceChildren(...nodesOf(next));
     shown.current = next;
     place(root, start, end);
     onChange(next);
@@ -255,6 +362,35 @@ export const ProseInput = forwardRef<ProseHandle, ProseProps>(function ProseInpu
       apply(toggleMark(current, selected.start, selected.end, mark), selected.start, selected.end);
     },
     selection: () => (ref.current ? currentSelection(ref.current) : null),
+    replace: (start, end, put) => {
+      const current = shown.current ?? spans;
+      const total = textOf(current).length;
+      const next = normalize([
+        ...sliceAt(current, 0, start),
+        ...put,
+        ...sliceAt(current, end, total),
+      ]);
+      const at = start + textOf(put).length;
+      ref.current?.focus();
+      apply(next, at);
+    },
+    mentionOffset: (el) => {
+      const root = ref.current;
+      const parent = el.parentNode;
+      if (!root || !parent || !root.contains(el)) return null;
+      return offsetAt(root, parent, Array.prototype.indexOf.call(parent.childNodes, el));
+    },
+    mentionAt: (offset) => {
+      const root = ref.current;
+      if (!root) return null;
+      for (const el of root.querySelectorAll<HTMLElement>("[data-mention]")) {
+        const parent = el.parentNode;
+        if (!parent) continue;
+        const index = Array.prototype.indexOf.call(parent.childNodes, el);
+        if (offsetAt(root, parent, index) === offset) return el;
+      }
+      return null;
+    },
   }));
 
   return (
@@ -347,6 +483,18 @@ export const ProseInput = forwardRef<ProseHandle, ProseProps>(function ProseInpu
   }
 });
 
+function sliceAt(spans: readonly Span[], start: number, end: number): Span[] {
+  const out: Span[] = [];
+  let at = 0;
+  for (const span of spans) {
+    const from = Math.max(start, at);
+    const to = Math.min(end, at + span.text.length);
+    if (from < to) out.push({ ...span, text: span.text.slice(from - at, to - at) });
+    at += span.text.length;
+  }
+  return out;
+}
+
 function marksBefore(spans: readonly Span[], offset: number): Mark[] {
   let at = 0;
   for (const span of spans) {
@@ -385,6 +533,7 @@ export function ProseText({ spans }: { spans: readonly Span[] }) {
   return (
     <p className="nb-prose nb-prose-read">
       {spans.map((span, i) => {
+        if (span.mention) return <MentionChip key={i} id={span.mention} />;
         let node: ReactNode = span.text;
         for (const mark of [...(span.marks ?? [])].reverse()) {
           const Tag = TAG[mark] as "strong";

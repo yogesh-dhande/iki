@@ -149,7 +149,12 @@ export function EntityTabs({ page }: { page: Schemas["RecordPageOut"] }) {
         <div className="record-title">
           <PageTitle>{entity.title}</PageTitle>
           {entity.title !== entity.hrid ? <code className="id-chip">{entity.hrid}</code> : null}
-          <StatusPills entity={entity} type={type} signatures={page.signatures.signatures} />
+          <StatusPills
+            entity={entity}
+            type={type}
+            signatures={page.signatures.signatures}
+            drawn={page.review_flow}
+          />
         </div>
         <p className="record-meta">
           {type ? (
@@ -289,10 +294,12 @@ function StatusPills({
   entity,
   type,
   signatures,
+  drawn,
 }: {
   entity: Entity;
   type: EntityType | undefined;
   signatures: Schemas["SignatureOut"][];
+  drawn: Schemas["TypeFlowOut"] | null;
 }) {
   const signed = signatures.some(
     (s) =>
@@ -302,7 +309,7 @@ function StatusPills({
   );
   return (
     <span className="record-pills">
-      <StateBadges entity={entity} type={type} />
+      <StateBadges entity={entity} type={type} drawn={drawn} />
       <HoldBadge entity={entity} />
       {signed ? <Badge>Signed</Badge> : null}
       {entity.archived ? <Badge muted>Archived</Badge> : null}

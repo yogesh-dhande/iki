@@ -21,7 +21,7 @@ import {
   type EntityType,
   type FieldDef,
 } from "../entities";
-import { pinnedFlow, reviewFlowName, typeFlowQuery, type ReviewFlow } from "../flow";
+import { pinnedFlow, reviewFlowName, typeFlowQuery, type ReviewFlow, type TypeFlow } from "../flow";
 import { FlowDiagram, useRoleLabels } from "../flow-diagram";
 import { flowModel, nextFrom } from "../flow-model";
 import {
@@ -39,8 +39,17 @@ import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 type StateCan = Schemas["StateCan"];
 
 /** The badges for a page's header: each state field's state, and that the record's locked. */
-export function StateBadges({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
-  const fields = useStateFields(entity, type).fields;
+export function StateBadges({
+  entity,
+  type,
+  drawn,
+}: {
+  entity: Entity;
+  type: EntityType | undefined;
+  /** Its pinned review flow, as its page read it. */
+  drawn?: TypeFlow | null;
+}) {
+  const fields = useStateFields(entity, type, drawn).fields;
   if (!fields.length) return null;
   // A request's service states before it's sent (ADR 0132): one badge says so.
   const unsent = fields.filter((f) => unsentState(entity, f));
@@ -110,38 +119,57 @@ export function lockedWhy(
 }
 
 /** The review flow a reviewed record is pinned to (ADR 0306), or undefined for a record
- * that isn't reviewed, until it's read. */
-function usePinned(entity: Entity, type: EntityType | undefined): ReviewFlow | undefined {
+ * that isn't reviewed, until it's read. `drawn` is its flow as its page read it, so the
+ * page is drawn with it rather than moving when it arrives. */
+function usePinned(
+  entity: Entity,
+  type: EntityType | undefined,
+  drawn?: TypeFlow | null,
+): ReviewFlow | undefined {
   const procedure = entity.values["review_procedure"];
   const flow = entity.values["review_flow"];
   const pinned = typeof procedure === "string" && typeof flow === "string";
-  const drawn = useQuery({
+  const read = useQuery({
     ...typeFlowQuery(type?.name ?? "", {
       project: entity.owner_project?.id,
       procedure: pinned ? procedure : undefined,
       flow: pinned ? flow : undefined,
     }),
     enabled: pinned && Boolean(type),
+    ...(pinned && drawn ? { initialData: drawn } : {}),
   });
-  return pinnedFlow(drawn.data);
+  return pinnedFlow(read.data);
 }
 
 /** A record's state fields, its review field with its pinned flow's states and their
  * labels ("QA released" under Regulated QC), not the type's names ("released"). */
-function useStateFields(entity: Entity, type: EntityType | undefined) {
-  const pinned = usePinned(entity, type);
+function useStateFields(
+  entity: Entity,
+  type: EntityType | undefined,
+  drawn: TypeFlow | null | undefined,
+) {
+  const pinned = usePinned(entity, type, drawn);
   const fields = stateFields(type).map((f) =>
     pinned?.field?.name === f.name ? { ...f, states: pinned.field.states } : f,
   );
   return { pinned, fields };
 }
 
-export function EntityState({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
+export function EntityState({
+  entity,
+  type,
+  drawn,
+}: {
+  entity: Entity;
+  type: EntityType | undefined;
+  /** Its pinned review flow, as its page read it. */
+  drawn?: TypeFlow | null;
+}) {
   const [chosen, setChosen] = useState<FieldDef | null>(null);
   // The state fields whose flow is open.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const id = useId();
-  const { pinned, fields } = useStateFields(entity, type);
+  const { pinned, fields } = useStateFields(entity, type, drawn);
   if (!fields.length) return null;
   return (
     <section className="card" aria-labelledby={`${id}-title`}>

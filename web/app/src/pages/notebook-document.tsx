@@ -18,7 +18,6 @@ import {
   diffBodies,
   grouped,
   sectionDate,
-  textOf,
   wordDiff,
   type DiffRow,
   type Piece,
@@ -28,6 +27,8 @@ import { OPEN_WITH_PAGE, PreviewButton } from "../previews/preview-places";
 import { StoredBytes, readMessage } from "../previews/source";
 import { PROTOCOL_STEP_STATUS } from "../status-words";
 import { buttonClass, Loading } from "../ui";
+import { mentionText, useReferences } from "../notebook-references";
+import { MentionChip, RecordBlockView } from "./notebook-mention";
 import { ProseText } from "./notebook-prose";
 import { ResultTableView } from "./notebook-table";
 
@@ -457,8 +458,13 @@ export function BlockView({
         </dl>
       );
     case "mention":
+      return (
+        <p className="nb-prose nb-prose-read">
+          <MentionChip id={block.record_id} />
+        </p>
+      );
     case "record":
-      return <p className="muted">Record reference</p>;
+      return <RecordBlockView blockId={block.block_id} recordId={block.record_id} />;
     case "step":
       return (
         <ProtocolStep instruction={block.instruction} required={block.required} outcome={outcome} />
@@ -545,12 +551,13 @@ function Pieces({ pieces }: { pieces: Piece[] }) {
   );
 }
 
-function blockText(block: ServerBlock): string {
+/** A block's text, to compare: each mention as its target's name, as the reader sees it. */
+function blockText(block: ServerBlock, name: (id: string) => string): string {
   switch (block.kind) {
     case "section":
       return `${block.heading} (${sectionDate(block.date)})`;
     case "prose":
-      return textOf(block.prose);
+      return block.prose.map((s) => (s.mention ? `@${name(s.mention)}` : s.text)).join("");
     case "checklist":
       return block.steps.map((s) => `${s.checked ? "☑" : "☐"} ${s.text}`).join("\n");
     case "image":
@@ -573,8 +580,9 @@ function blockText(block: ServerBlock): string {
     case "working_values":
       return "Named working values";
     case "mention":
+      return `@${name(block.record_id)}`;
     case "record":
-      return "Record reference";
+      return `Record: ${name(block.record_id)}`;
   }
 }
 
@@ -593,6 +601,12 @@ const CHANGE_LABEL: Record<DiffRow["change"], string> = {
 
 /** What changed in a block, as it reads: its words added and removed, and what else did. */
 function EditedBlock({ before, after }: { before: ServerBlock; after: ServerBlock }) {
+  const refs = useReferences();
+  // A mention the later document no longer resolves reads as a plain one.
+  const name = (id: string) => {
+    const shown = mentionText(id, refs);
+    return shown.open || refs.targets.has(id) ? shown.name : "a record";
+  };
   const notes: string[] = [];
   if (before.kind !== after.kind)
     notes.push(`Was ${before.kind === "prose" ? "text" : before.kind}.`);
@@ -607,8 +621,21 @@ function EditedBlock({ before, after }: { before: ServerBlock; after: ServerBloc
   ) {
     notes.push("The file was replaced.");
   }
-  const textBefore = blockText(before);
-  const textAfter = blockText(after);
+  if (before.kind === "record" && after.kind === "record") {
+    const pinned = after.record_revision ?? (after.run_snapshot ? 0 : null);
+    const was = before.record_revision ?? (before.run_snapshot ? 0 : null);
+    if (pinned !== was || before.run_snapshot !== after.run_snapshot) {
+      notes.push(
+        after.record_revision != null
+          ? `Pinned at revision ${String(after.record_revision)}.`
+          : after.run_snapshot
+            ? "Pinned as the run was then."
+            : "No longer pinned.",
+      );
+    }
+  }
+  const textBefore = blockText(before, name);
+  const textAfter = blockText(after, name);
   if (textBefore === textAfter && marksText(before) !== marksText(after))
     notes.push("Formatting changed.");
   return (

@@ -15,15 +15,19 @@ import { Value } from "./entity-value";
 import { KIND, Via } from "./revision-text";
 import { isNotebookType, type ServerBlock } from "../notebook";
 import { NotebookDiff } from "./notebook-document";
+import { WithReferences } from "./notebook-mention";
 
 /** What a revision changed, field by field: before and after. */
 export function ChangesTable({
   detail,
   type,
   owner,
+  entryId,
 }: {
   detail: RevisionDetail | undefined;
   type: EntityType | undefined;
+  /** A notebook entry's ID: its document's mentions read by name. */
+  entryId?: string;
   /** Whose records references open: the record's project's. */
   owner: { slug: string } | null | undefined;
 }) {
@@ -57,11 +61,20 @@ export function ChangesTable({
                 <tr key={name}>
                   <th scope="row">{field?.label ?? name}</th>
                   <td colSpan={2}>
-                    <NotebookDiff
-                      before={(change.before ?? []) as ServerBlock[]}
-                      after={(change.after ?? []) as ServerBlock[]}
-                      showSame={false}
-                    />
+                    <WithReferences
+                      entryId={entryId ?? ""}
+                      document={{ revision: detail.number }}
+                      body={[
+                        ...((change.before ?? []) as ServerBlock[]),
+                        ...((change.after ?? []) as ServerBlock[]),
+                      ]}
+                    >
+                      <NotebookDiff
+                        before={(change.before ?? []) as ServerBlock[]}
+                        after={(change.after ?? []) as ServerBlock[]}
+                        showSame={false}
+                      />
+                    </WithReferences>
                   </td>
                 </tr>
               );
