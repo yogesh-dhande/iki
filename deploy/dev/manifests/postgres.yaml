@@ -31,4 +31,5 @@ spec:
       log_min_duration_statement: "500ms"
   resources:
     requests: { cpu: 100m, memory: 256Mi }
-    limits: { memory: 1Gi }
+    # The restore drill keeps a copy of the seeded database during the guarded migration.
+    limits: { memory: 2Gi }
