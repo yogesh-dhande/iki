@@ -147,8 +147,20 @@ fail.
    login for preview web pods, with CONNECT on the destination, USAGE on the Iki
    schemas, and SELECT on their tables, views and sequences. It must have no writer-role
    membership, schema creation, durable mutation privileges, or access to
-   security-definer functions in those schemas. Leave the destination's database-level
-   read-only default on.
+   security-definer functions in those schemas. A PostgreSQL grant to PUBLIC also
+   applies to the preview role. Check its effective function grants before starting the pods.
+
+   ```sql
+   SELECT p.oid::regprocedure
+   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE p.prosecdef AND n.nspname IN ('public', 'iki_views')
+     AND has_function_privilege('iki_cutover_reader', p.oid, 'EXECUTE');
+   ```
+
+   On the destination, revoke public execution of any listed functions and retain
+   execution via explicit grants to the appropriate runtime roles. Keep the
+   database-level read-only default on after the destination is verified.
+
 2. Put the signed passing `report.json` into an immutable Kubernetes Secret. Update the
    Helm values for the destination credentials and CA, keep `recoveryMode` and
    `recoveryVerificationOnly` true, and set `databaseCutover.reportSecret` to the Secret.

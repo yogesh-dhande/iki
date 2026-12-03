@@ -281,9 +281,20 @@ recovery.finish(None, '$image')
   drop "$to" "$to_db"
   create "$to" "$to_db"
   restore_dump "$to" "$to_db" "$work/final.dump"
-  query "$to" "$to_db" -c "GRANT USAGE ON SCHEMA public, iki_views TO $reader;
-    GRANT SELECT ON ALL TABLES IN SCHEMA public, iki_views TO $reader;
-    GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO $reader"
+  query "$to" "$to_db" <<SQL
+GRANT USAGE ON SCHEMA public, iki_views TO $reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public, iki_views TO $reader;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO $reader;
+-- A public EXECUTE grant would also let the preview role run as a function's owner.
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', p.oid::regprocedure)
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE p.prosecdef AND n.nspname IN ('public', 'iki_views')
+\gexec
+SELECT format('GRANT EXECUTE ON FUNCTION %s TO iki_app', p.oid::regprocedure)
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE p.prosecdef AND n.nspname IN ('public', 'iki_views')
+\gexec
+SQL
   fence "$to" "$to_db"
   verify "$position" >"$work/approval.json" ||
     { cat "$work/approval.json" >&2; return 1; }

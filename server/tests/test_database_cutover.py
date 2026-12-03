@@ -5,9 +5,10 @@ from typing import Any
 
 import pytest
 from django.core.management import call_command
-from django.db import connection
+from django.db import connection, transaction
 from django.test import override_settings
 from django.utils import timezone
+from psycopg import sql
 
 from iki_server.audit import log as audit
 from iki_server.core import (
@@ -150,9 +151,6 @@ def test_readiness_refuses_a_role_that_can_write() -> None:
 
 def test_seal_refuses_a_session_left_open() -> None:
     # Keep the database setting change in a rollback-only transaction for this test.
-    from django.db import transaction
-    from psycopg import sql
-
     late = connection.copy()
     try:
         late.ensure_connection()
@@ -184,3 +182,33 @@ def test_file_evidence_refuses_a_replaced_object_version(monkeypatch: pytest.Mon
     with pytest.raises(cutover_data.CutoverError) as caught:
         database_cutover._file_evidence()
     assert caught.value.code == "file_version_mismatch"
+
+
+def test_preview_role_cannot_inherit_function_execution_from_public() -> None:
+    # A new login with SELECT still inherits PUBLIC grants, including to functions.
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("CREATE ROLE cutover_test_reader")
+        cursor.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO cutover_test_reader")
+        cursor.execute(
+            "CREATE FUNCTION cutover_public_definer() RETURNS integer "
+            "LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'"
+        )
+        cursor.execute("SET LOCAL ROLE cutover_test_reader")
+        with pytest.raises(cutover_data.CutoverError) as caught:
+            cutover_data.require_read_only_role()
+        assert caught.value.code == "web_role_can_write"
+        cursor.execute("RESET ROLE")
+        cursor.execute(
+            "SELECT p.oid::regprocedure::text FROM pg_proc p "
+            "JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE p.prosecdef AND n.nspname IN ('public', 'iki_views')"
+        )
+        for (function,) in cursor.fetchall():
+            cursor.execute(
+                sql.SQL("REVOKE EXECUTE ON FUNCTION {} FROM PUBLIC")
+                .format(sql.SQL(function))
+                .as_string()
+            )
+        cursor.execute("SET LOCAL ROLE cutover_test_reader")
+        cutover_data.require_read_only_role()
+        transaction.set_rollback(True)
