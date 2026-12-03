@@ -100,6 +100,7 @@ SHARED = (
     "deploy/dev/database-cutover-test.sh",
     "docs/database-cutover.md",
     "server/src/iki_server/core/cutover_data.py",
+    "server/src/iki_server/core/cutover_schema.py",
     "server/src/iki_server/core/database_cutover.py",
     "server/src/iki_server/core/management/commands/database_cutover.py",
     "server/src/iki_server/health.py",

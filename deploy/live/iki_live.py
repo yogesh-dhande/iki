@@ -1368,8 +1368,12 @@ def check_recovery_mode(tools: Tools) -> None:
 def check_database_cutover_gate(tools: Tools) -> None:
     """The live database refuses to provide a cutover boundary while it is serving."""
     tools.shell(
+        "from django.db import connection\n"
         "from iki_server.core import cutover_data\n"
-        "with cutover_data.read_snapshot(15):\n"
+        "with cutover_data.read_snapshot(15), connection.cursor() as cursor:\n"
+        "    cursor.execute('SELECT %s::regclass::oid', ['public.iki_action_run'])\n"
+        "    oid, = cursor.fetchone()\n"
+        "    assert len(cutover_data._definition(oid, binary_text_cast=True)) == 64\n"
         "    try:\n"
         "        cutover_data.require_fence()\n"
         "    except cutover_data.CutoverError as error:\n"

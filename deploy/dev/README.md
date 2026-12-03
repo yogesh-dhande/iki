@@ -284,7 +284,7 @@ build, plugin lock or database.
 deploy/dev/upgrade-preflight-test.sh "$SOURCE_IMAGE" "$CANDIDATE_IMAGE"
 ```
 
-The restore drill also runs the [database cutover](../../docs/database-cutover.md) in both directions between a database on the dev PostgreSQL instance and a disposable dedicated instance. It uses the seeded data and versioned objects, checks a neighboring database, and exercises write drain, copy drift, retry, readiness and rollback.
+The restore drill also runs the [database cutover](../../docs/database-cutover.md) in both directions between a database on the dev PostgreSQL instance and a disposable dedicated instance. PostgreSQL 18's `pg_dump` and `pg_restore` copy the seeded data and versioned objects. The drill verifies the unmodified copy before preview and confirmation, refuses a changed partial-index predicate and a changed row, and exercises write drain, retry, readiness and rollback. It also checks that a neighboring database stays unchanged.
 
 ## Idle activation
 

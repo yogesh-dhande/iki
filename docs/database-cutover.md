@@ -119,6 +119,10 @@ The checks read one repeatable snapshot per check. They compare every durable ta
 sequence in `public`, including plugin data, migrations, audit events, the recovery
 pause and usage data. They compare table columns, constraints, indexes, triggers,
 public functions and the view definitions in `public` and `iki_views`.
+An ordinary PostgreSQL 18 dump and restore can move the built-in binary
+`varchar[]` to `text[]` cast onto the individual string literals in a CHECK,
+partial-index predicate or trigger condition. The verifier treats these forms as equivalent. Other schema
+differences still require a repaired or replacement copy.
 Rows are ordered by their PostgreSQL composite text in C collation and hashed with
 a length prefix. SQL null and an empty string are distinct. Physical pages, tuple IDs,
 statistics, role grants, cluster configuration and the unlogged rate-limit table and
