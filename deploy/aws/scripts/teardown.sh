@@ -13,9 +13,9 @@
 # state bucket: do that last, once nothing else keeps its state there. Without --purge,
 # what a deleted deployment can still be recovered from is kept: the database's final
 # snapshot and its automated backups (in both regions, until their retention ends), and
-# its secrets (for their recovery window). --purge deletes those too. KMS keys always wait
-# out their deletion window (30 days): AWS deletes them then. It asks before it starts;
-# IKI_TEARDOWN_YES=1 doesn't. Needs aws, tofu, kubectl, helm and jq. Safe to run again
+# its secrets (for their recovery window). --purge deletes those too. Module-created KMS
+# keys have a 30-day deletion window. Supplied keys stay in their owners' accounts.
+# IKI_TEARDOWN_YES=1 skips the confirmation. Needs aws, tofu, kubectl, helm, jq and python3. Safe to run again
 # after a failure: each step skips what's already gone.
 set -euo pipefail
 
@@ -32,6 +32,18 @@ for flag in "$@"; do
   esac
 done
 root=deploy/aws/production
+
+apply_production_plan() (
+  cd "$root"
+  umask 077
+  local work check_mode=$1
+  shift
+  work=$(mktemp -d) || return
+  trap '[[ ! -f "$work/teardown.tfplan" ]] || unlink "$work/teardown.tfplan"; rmdir "$work"' EXIT
+  tofu plan -input=false -var deletion_protection=false "$@" -out="$work/teardown.tfplan" &&
+    python3 ../modules/key-reference/check_plan.py "$check_mode" "$work/teardown.tfplan" &&
+    tofu apply -input=false "$work/teardown.tfplan"
+)
 log() { printf '\n== %s\n' "$*"; }
 # An output of deploy/aws/production's state, or nothing once it's destroyed.
 out() { tofu -chdir="$root" output -json 2>/dev/null | jq -er --arg k "$1" '.[$k].value // empty'; }
@@ -219,8 +231,7 @@ if [[ -n $state ]]; then
     # Its resource ID first: its retained backups are found by it once it's gone.
     aws rds describe-db-instances --db-instance-identifier "$deployment" \
       --query 'DBInstances[0].DbiResourceId' --output text >"$root/.teardown-database" 2>/dev/null || true
-    tofu -chdir="$root" apply -input=false -auto-approve -var deletion_protection=false \
-      -target=module.database.aws_db_instance.this
+    apply_production_plan --decommission -target=module.database.aws_db_instance.this
   fi
 
   log "The buckets' objects"
@@ -239,11 +250,11 @@ if [[ -n $state ]]; then
 
   log "deploy/aws/production"
   clear_vpc
-  if ! tofu -chdir="$root" destroy -input=false -auto-approve -var deletion_protection=false; then
+  if ! apply_production_plan --destroy -destroy; then
     # The cluster's network interfaces take minutes to be let go after its nodes are.
     sleep 120
     clear_vpc
-    tofu -chdir="$root" destroy -input=false -auto-approve -var deletion_protection=false
+    apply_production_plan --destroy -destroy
   fi
 fi
 

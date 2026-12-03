@@ -5,7 +5,7 @@ production values beside it ([ADR 0097](../../../docs/adr/0097-reference-aws-inf
 Copy this directory and `../modules` into your own repository and change
 what you need: it's a starting point, not a module to call.
 
-You need OpenTofu 1.11 or later, the AWS CLI, kubectl, Helm, jq and curl,
+You need OpenTofu 1.11 or later, Python 3, the AWS CLI, kubectl, Helm, jq and curl,
 credentials for the account, and an ACM certificate for Iki's host name.
 
 ## 1. The state's bucket and key, once
@@ -27,7 +27,11 @@ Its own state holds no secrets. Keep it beside the deployment's:
 cd deploy/aws/production
 cp terraform.tfvars.example terraform.tfvars   # and fill it in
 tofu init -backend-config=backend.hcl
-tofu apply
+umask 077
+tofu plan -out=reviewed.tfplan
+python3 ../modules/key-reference/check_plan.py reviewed.tfplan
+tofu apply reviewed.tfplan
+unlink reviewed.tfplan
 ```
 
 The state is encrypted by OpenTofu with the bootstrap's key before it's
@@ -40,6 +44,63 @@ change with time to check the copy's `RestoreWindow` afterwards. RDS
 retains existing replicated backups through their original retention
 period, so use `RestoreWindow.EarliestTime` to see how far back the copy
 actually reaches as the longer window fills. [RDS backup replication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/AutomatedBackups.StopReplicating.html)
+
+### Existing AWS KMS keys
+
+Set `deployment_key_arns` in `terraform.tfvars` for the roles you want
+to administer independently. Each ARN names an enabled, customer-managed
+symmetric encryption key. Refer to the specific key rather than an
+alias. Omit a role to keep its module-created default. For example:
+
+```hcl
+deployment_key_arns = {
+  files         = "arn:aws:kms:eu-west-1:111111111111:key/11111111-1111-4111-8111-111111111111"
+  files_replica = "arn:aws:kms:eu-central-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+}
+```
+
+Use the saved-plan commands above with the same AWS identity throughout.
+OpenTofu validates the partition, Region, key type and state. The
+preflight checks the operator's key access and refuses replacement or
+changes to existing database and bucket encryption. Keep the plan private
+because it can contain infrastructure values. After a change to inputs
+or permissions, generate and review a new plan. The teardown script
+checks its destroy plan before applying it.
+
+Prepare the key policies and AWS service grants in both Regions first.
+Scope the operator's `kms:DescribeKey` to these ARNs. Where an AWS
+service provisions a grant, allow the provisioning identity
+`kms:CreateGrant` on that key with `kms:GrantIsForAWSResource` where
+supported. Cross-account use requires both the key policy and the
+calling role's IAM policy (and a service that supports the chosen key
+location). Keep key and alias administration with the owner.
+
+| Input                                    | Region      | Identities and permissions to prepare                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `database`                               | `region`    | Allow the RDS provisioning identity to describe the key and let RDS create its resource grant. Bind service use to `rds.<region>.<dns-suffix>` as applicable. If using independent RDS copies, the source key policy also needs the recovery account's RDS-mediated `kms:Decrypt`, `kms:DescribeKey` and `kms:ReEncryptFrom`. [RDS encryption](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.html)            |
+| `database_performance_insights`          | `region`    | Permit RDS-mediated `kms:GenerateDataKey` and `kms:Decrypt` for Performance Insights and the identities that read it. Use the RDS service and database encryption context. [Performance Insights key policies](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PerfInsights.access-control.cmk-policy.html)                                                                                                                    |
+| `database_master_secret`                 | `region`    | Permit the RDS provisioning identity to set up Secrets Manager's access. Allow key access via Secrets Manager for secret creation and rotation, and `kms:Decrypt` via Secrets Manager for operators running the database-role creation script. Scope access to the managed master secret through its encryption context. [RDS managed master credentials](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html) |
+| `database_logs`, `flow_logs`, `eks_logs` | `region`    | Grant the regional CloudWatch Logs service principal use of only its key for its log groups. Scope `kms:EncryptionContext:aws:logs:arn` to `/aws/rds/instance/<name>/postgresql` and `upgrade`, `/aws/vpc/<name>/flow-logs`, or `/aws/eks/<name>/cluster`, respectively. [CloudWatch Logs key policies](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html)                                                |
+| `database_backup_replica`                | `dr_region` | Allow the provisioning identity and RDS to create and use the destination grant. Ensure the recovery identity can describe and use this key through RDS in the destination Region. This ARN is recorded with the replicated automated backups. [RDS regional backup replication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/AutomatedBackups.Replicating.Enable.html)                                                          |
+| `files`                                  | `region`    | Allow the Iki pod identity to generate data keys and decrypt its objects, and `<name>-files-replication` to decrypt source versions via S3. Scope the S3 encryption context to the deployment bucket or object prefix. S3 Bucket Keys use the bucket ARN as the context.                                                                                                                                                                   |
+| `files_replica`                          | `dr_region` | Allow `<name>-files-replication` to encrypt, generate data keys, and decrypt for S3 Bucket Key integrity checks through destination S3, on the exact replica bucket. Allow the destination recovery identity to decrypt the retained versions. [S3 replication with KMS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-config-for-kms-objects.html)                                                                    |
+| `eks_secrets`                            | `region`    | The identity creating the cluster needs `kms:DescribeKey` and `kms:CreateGrant` on this key for EKS. Follow the EKS API guidance for its grant conditions. [EKS envelope encryption](https://docs.aws.amazon.com/eks/latest/userguide/enable-kms.html)                                                                                                                                                                                     |
+| `eks_nodes`                              | `region`    | Allow the deployment's EC2 Auto Scaling service-linked role to use the key for EBS volumes and to create the needed grants. The key administrator arranges cross-account grants before launch. [Auto Scaling EBS permissions](https://docs.aws.amazon.com/autoscaling/ec2/userguide/key-policy-requirements-EBS-encryption.html)                                                                                                           |
+
+Use separate keys for roles with different administrators or permissions.
+The check confirms the operator can describe each key. Validate
+service-mediated permissions in an authorized drill with the same roles
+and Regions. The AWS live suite accepts a path to a JSON mapping of
+`deployment_key_arns` through `IKI_AWS_LIVE_DEPLOYMENT_KEY_ARNS` for this
+purpose. It is opt-in and runs outside CI.
+
+For an initialized deployment, arrange an explicit cutover to change the
+database or bucket key. Preserve the old encryption keys for as long as
+objects, snapshots, backups, or logs depend on them. When only transferring
+administration of an existing key, coordinate the policy and state handoff
+with the key owner before supplying its unchanged ARN. A managed key or
+alias still in state can otherwise be scheduled for deletion.
+[ADR 0351](../../../docs/adr/0351-aws-deployments-can-use-independently-managed-keys.md)
 
 ## 3. The cluster's controllers
 

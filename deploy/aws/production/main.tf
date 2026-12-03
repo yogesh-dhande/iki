@@ -17,7 +17,16 @@ locals {
   # Recovering from a lost region: the lost deployment's files bucket, and its copy here.
   # These are the storage module's names.
   account = data.aws_caller_identity.here.account_id
-  lost    = var.recovery == null ? null : { files = "${var.recovery.name}-files-${local.account}", copy = "${var.recovery.name}-files-dr-${local.account}", key = "alias/${var.recovery.name}-files-dr" }
+  lost = var.recovery == null ? null : {
+    files = "${var.recovery.name}-files-${local.account}"
+    copy  = "${var.recovery.name}-files-dr-${local.account}"
+    key   = coalesce(var.recovery.files_key_arn, "alias/${var.recovery.name}-files-dr")
+  }
+  supplied_keys = merge(
+    { for role, arn in var.deployment_key_arns : role => arn if arn != null },
+    try(var.recovery.database_key_arn, null) == null ? {} : { database = var.recovery.database_key_arn },
+    try(var.recovery.files_key_arn, null) == null ? {} : { files = var.recovery.files_key_arn },
+  )
 }
 
 module "network" {
@@ -27,6 +36,7 @@ module "network" {
   zones              = var.zones
   single_nat_gateway = var.single_nat_gateway
   backup_endpoint    = true
+  flow_logs_key_arn  = var.deployment_key_arns.flow_logs
   tags               = var.tags
 }
 
@@ -39,7 +49,12 @@ module "cluster" {
   public_access_cidrs  = var.public_access_cidrs
   admin_principal_arns = var.admin_principal_arns
   node_pools           = var.node_pools
-  tags                 = var.tags
+  kms_key_arns = {
+    secrets = var.deployment_key_arns.eks_secrets
+    nodes   = var.deployment_key_arns.eks_nodes
+    logs    = var.deployment_key_arns.eks_logs
+  }
+  tags = var.tags
 }
 
 module "database" {
@@ -55,6 +70,13 @@ module "database" {
   backup_retention_days     = var.database.backup_retention_days
   recovery_account_id       = try(var.recovery_copies.account_id, null)
   deletion_protection       = var.deletion_protection
+  kms_key_arns = {
+    storage              = try(local.supplied_keys.database, null)
+    performance_insights = var.deployment_key_arns.database_performance_insights
+    master_secret        = var.deployment_key_arns.database_master_secret
+    logs                 = var.deployment_key_arns.database_logs
+    backup_replica       = var.deployment_key_arns.database_backup_replica
+  }
   restore_from = var.recovery == null ? null : {
     automated_backups_arn = var.recovery.database_backups_arn
     restore_time          = var.recovery.restore_time
@@ -68,6 +90,11 @@ module "storage" {
   name                = var.name
   prefix              = var.files_prefix
   replication_metrics = true
+  kms_key_arns = {
+    files   = try(local.supplied_keys.files, null)
+    replica = var.deployment_key_arns.files_replica
+  }
+  historical_file_key_arns = try(var.recovery.historical_file_key_arns, [])
   recovery_copy = var.recovery_copies == null ? null : {
     bucket_arn = var.recovery_copies.bucket_arn
     key_arn    = var.recovery_copies.bucket_key_arn
@@ -124,9 +151,10 @@ module "access" {
     recovery_observer_arn = try(var.recovery_copies.observer_arn, null)
   }
   files = {
-    bucket_arn  = module.storage.bucket_arn
-    kms_key_arn = module.storage.kms_key_arn
-    prefix      = var.files_prefix
+    bucket_arn              = module.storage.bucket_arn
+    kms_key_arn             = module.storage.kms_key_arn
+    historical_kms_key_arns = module.storage.historical_file_key_arns
+    prefix                  = var.files_prefix
   }
   register_locations = var.register_locations
   external_secrets = {

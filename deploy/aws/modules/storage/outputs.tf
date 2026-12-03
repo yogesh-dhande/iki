@@ -27,3 +27,13 @@ output "dr_region" {
   description = "The DR region."
   value       = data.aws_region.dr.region
 }
+
+output "replica_key_arn" {
+  description = "The key that encrypts object replicas in the DR Region."
+  value       = local.replica_key_arn
+}
+
+output "historical_file_key_arns" {
+  description = "Checked read keys for historic versions in the files bucket."
+  value       = local.historical_key_arns
+}

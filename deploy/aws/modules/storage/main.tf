@@ -25,10 +25,28 @@ locals {
   # The files bucket and its key: made here, or adopted when recovering (var.adopt). Its
   # settings name the bucket by the same condition, written out: Checkov follows that to
   # the bucket it checks, not a local.
-  adopted     = var.adopt != null
-  bucket      = local.adopted ? data.aws_s3_bucket.adopted[0].id : aws_s3_bucket.files[0].id
-  bucket_arn  = local.adopted ? data.aws_s3_bucket.adopted[0].arn : aws_s3_bucket.files[0].arn
-  kms_key_arn = local.adopted ? data.aws_kms_key.adopted[0].arn : aws_kms_key.files[0].arn
+  adopted    = var.adopt != null
+  bucket     = local.adopted ? data.aws_s3_bucket.adopted[0].id : aws_s3_bucket.files[0].id
+  bucket_arn = local.adopted ? data.aws_s3_bucket.adopted[0].arn : aws_s3_bucket.files[0].arn
+  kms_key_arn = local.adopted ? data.aws_kms_key.adopted[0].arn : (
+    var.kms_key_arns.files == null ? aws_kms_key.files[0].arn : module.external_files_keys.arns["files"]
+  )
+  replica_key_arn     = var.kms_key_arns.replica == null ? aws_kms_key.dr[0].arn : module.external_replica_key.arns["replica"]
+  historical_key_arns = [for arn in var.historical_file_key_arns : module.external_files_keys.arns[arn]]
+}
+
+module "external_files_keys" {
+  source = "../key-reference"
+  keys = merge(
+    { files = var.kms_key_arns.files },
+    { for arn in var.historical_file_key_arns : arn => arn },
+  )
+}
+
+module "external_replica_key" {
+  source    = "../key-reference"
+  providers = { aws = aws.dr }
+  keys      = { replica = var.kms_key_arns.replica }
 }
 
 data "aws_iam_policy_document" "account_key" {
@@ -47,7 +65,7 @@ data "aws_iam_policy_document" "account_key" {
 }
 
 resource "aws_kms_key" "files" {
-  count                   = local.adopted ? 0 : 1
+  count                   = local.adopted || var.kms_key_arns.files != null ? 0 : 1
   description             = "${var.name}: files"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -56,7 +74,7 @@ resource "aws_kms_key" "files" {
 }
 
 resource "aws_kms_alias" "files" {
-  count         = local.adopted ? 0 : 1
+  count         = local.adopted || var.kms_key_arns.files != null ? 0 : 1
   name          = "alias/${var.name}-files"
   target_key_id = aws_kms_key.files[0].key_id
 }
@@ -305,7 +323,13 @@ data "aws_iam_policy_document" "dr_key" {
   }
 }
 
+moved {
+  from = aws_kms_key.dr
+  to   = aws_kms_key.dr[0]
+}
+
 resource "aws_kms_key" "dr" {
+  count                   = var.kms_key_arns.replica == null ? 1 : 0
   provider                = aws.dr
   description             = "${var.name}: files replicated from ${local.region}"
   enable_key_rotation     = true
@@ -314,10 +338,16 @@ resource "aws_kms_key" "dr" {
   tags                    = local.tags
 }
 
+moved {
+  from = aws_kms_alias.dr
+  to   = aws_kms_alias.dr[0]
+}
+
 resource "aws_kms_alias" "dr" {
+  count         = var.kms_key_arns.replica == null ? 1 : 0
   provider      = aws.dr
   name          = "alias/${var.name}-files-dr"
-  target_key_id = aws_kms_key.dr.key_id
+  target_key_id = aws_kms_key.dr[0].key_id
 }
 
 resource "aws_s3_bucket" "dr" {
@@ -344,7 +374,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "dr" {
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm     = "aws:kms"
-      kms_master_key_id = aws_kms_key.dr.arn
+      kms_master_key_id = local.replica_key_arn
     }
     bucket_key_enabled = true
   }
@@ -435,21 +465,31 @@ data "aws_iam_policy_document" "replication" {
   statement {
     sid       = "Decrypt"
     actions   = ["kms:Decrypt"]
-    resources = [local.kms_key_arn]
+    resources = distinct(concat([local.kms_key_arn], local.historical_key_arns))
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
-      values   = ["s3.${local.region}.amazonaws.com"]
+      values   = ["s3.${local.region}.${data.aws_partition.here.dns_suffix}"]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "kms:EncryptionContext:aws:s3:arn"
+      values   = [local.bucket_arn, "${local.bucket_arn}/*"]
     }
   }
   statement {
     sid       = "Encrypt"
-    actions   = ["kms:Encrypt", "kms:GenerateDataKey"]
-    resources = [aws_kms_key.dr.arn]
+    actions   = ["kms:Encrypt", "kms:GenerateDataKey", "kms:Decrypt"]
+    resources = [local.replica_key_arn]
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
-      values   = ["s3.${data.aws_region.dr.region}.amazonaws.com"]
+      values   = ["s3.${data.aws_region.dr.region}.${data.aws_partition.here.dns_suffix}"]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "kms:EncryptionContext:aws:s3:arn"
+      values   = [aws_s3_bucket.dr.arn, "${aws_s3_bucket.dr.arn}/*"]
     }
   }
   dynamic "statement" {
@@ -505,7 +545,7 @@ resource "aws_s3_bucket_replication_configuration" "files" {
       bucket        = aws_s3_bucket.dr.arn
       storage_class = var.dr_storage_class
       encryption_configuration {
-        replica_kms_key_id = aws_kms_key.dr.arn
+        replica_kms_key_id = local.replica_key_arn
       }
 
       dynamic "replication_time" {
