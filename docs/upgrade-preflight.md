@@ -89,8 +89,8 @@ assessment, including a refusal. The CLI and management command return:
 
 ### Capacity
 
-Iki measures the source database with `pg_database_size` and reserves two
-times that size for database work. Supply the minimum usable additional
+Iki measures the source database with `pg_database_size` and uses twice
+that size as an allowance for database work. Supply the minimum usable additional
 capacity across the storage for database files, temporary work and WAL.
 Take the measurement on the primary, after other reservations and quotas.
 When the plan lists migration-specific work, include any additional bytes
