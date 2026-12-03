@@ -164,6 +164,8 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "list_lab_list_options",
         "find_files",
         "get_file",
+        "get_worker_fleet",
+        "set_worker_fleet_limit",
         "list_collection_rules",
         "get_collection_rule",
         "create_collection_rule",

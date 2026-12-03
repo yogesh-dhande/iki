@@ -19,7 +19,7 @@
         "iki_org": "0009_team_membership_role",
         "iki_plugins": "0007_preflight_baseline",
         "iki_reviews": "0002_review_assignments",
-        "iki_runs": "0063_collection_worker_capability",
+        "iki_runs": "0064_worker_fleet",
         "iki_scim": "0002_token_overlap",
         "iki_searches": "0002_searches_of_every_project",
         "iki_setup": "0008_bootstrap_invitation",

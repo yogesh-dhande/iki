@@ -336,7 +336,10 @@ def register(request: HttpRequest, payload: RegisterIn) -> Any:  # noqa: ANN401
             raise Problem(401) from None
     else:
         assert isinstance(auth, RegistrationToken)  # noqa: S101 - RegistrationAuth set it
-        worker, token = workers.register(auth, **details)
+        try:
+            worker, token = workers.register(auth, **details)
+        except workers.FleetFull as exc:
+            raise Problem(409, str(exc), code="worker_fleet_full") from None
     return Status(
         201,
         {

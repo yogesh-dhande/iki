@@ -28247,11 +28247,12 @@
         "type": "object"
       },
       "Plain409Problem": {
-        "description": "A 409 problem that carries no more members: `deployment_read_only`: The deployment is in read-only mode.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
+        "description": "A 409 problem that carries no more members: `deployment_read_only`: The deployment is in read-only mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
         "properties": {
           "code": {
             "enum": [
               "deployment_read_only",
+              "worker_fleet_full",
               "conflict",
               "review_assignment_changed",
               "reviewer_ineligible",
@@ -29209,6 +29210,7 @@
             "usage_cursor_unavailable": "#/components/schemas/Plain410Problem",
             "validation_failed": "#/components/schemas/ValidationFailedProblem",
             "web_only": "#/components/schemas/Plain403Problem",
+            "worker_fleet_full": "#/components/schemas/Plain409Problem",
             "writer_failed": "#/components/schemas/Plain422Problem",
             "writer_refused": "#/components/schemas/Plain422Problem"
           },
@@ -29455,7 +29457,8 @@
             "signatures_required": "#/components/schemas/Plain409Problem",
             "stale_notebook_draft": "#/components/schemas/StaleNotebookDraftProblem",
             "stale_plan": "#/components/schemas/Plain409Problem",
-            "starter_plan_changed": "#/components/schemas/StarterPlanChangedProblem"
+            "starter_plan_changed": "#/components/schemas/StarterPlanChangedProblem",
+            "worker_fleet_full": "#/components/schemas/Plain409Problem"
           },
           "propertyName": "code"
         },
@@ -50234,6 +50237,57 @@
         "title": "WorkerFilters",
         "type": "object"
       },
+      "WorkerFleetIn": {
+        "properties": {
+          "max_self_hosted": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null lifts the limit.",
+            "title": "Max Self Hosted"
+          }
+        },
+        "required": [
+          "max_self_hosted"
+        ],
+        "title": "WorkerFleetIn",
+        "type": "object"
+      },
+      "WorkerFleetOut": {
+        "properties": {
+          "approved_self_hosted": {
+            "title": "Approved Self Hosted",
+            "type": "integer"
+          },
+          "max_self_hosted": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null lifts the limit.",
+            "title": "Max Self Hosted"
+          }
+        },
+        "required": [
+          "max_self_hosted",
+          "approved_self_hosted"
+        ],
+        "title": "WorkerFleetOut",
+        "type": "object"
+      },
       "WorkerOut": {
         "properties": {
           "capacity": {
@@ -57875,6 +57929,202 @@
           }
         ],
         "summary": "Environments' volumes and their versions",
+        "tags": [
+          "compute"
+        ]
+      }
+    },
+    "/api/v1/compute/worker-fleet": {
+      "get": {
+        "operationId": "iki_server_api_compute_worker_fleet",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerFleetOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Read the worker fleet limit",
+        "tags": [
+          "compute"
+        ]
+      },
+      "put": {
+        "description": "For Organization Admins. The limit applies to admissions and preserves existing workers.",
+        "operationId": "iki_server_api_compute_set_worker_fleet",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerFleetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerFleetOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set the worker fleet limit",
         "tags": [
           "compute"
         ]

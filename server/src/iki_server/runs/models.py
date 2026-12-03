@@ -971,6 +971,22 @@ class RunInclusion(models.Model):
         return f"{self.run_id} {self.input}[{self.position}].{self.field}[{self.index}]"
 
 
+class WorkerFleet(models.Model):
+    """Deployment policy for admitting self-hosted workers."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    max_self_hosted = models.PositiveIntegerField(null=True, default=None)
+
+    class Meta:
+        db_table = "iki_worker_fleet"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=Q(id=1), name="iki_worker_fleet_singleton"),
+        ]
+
+    def __str__(self) -> str:
+        return "Worker fleet"
+
+
 class RegistrationToken(models.Model):
     """What a pool of workers on one tier registers with. Shown once, when made.
 

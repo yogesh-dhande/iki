@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 from packaging.version import InvalidVersion, Version
@@ -46,6 +46,7 @@ from iki_server.runs.models import (
     MAX_LABELS,
     RegistrationToken,
     Worker,
+    WorkerFleet,
 )
 
 __all__ = [
@@ -72,6 +73,60 @@ WORKER_PREFIX = "iki_wkr_"
 SEEN_RESOLUTION = timedelta(seconds=15)
 
 SELF_HOSTED = "self_hosted"
+_FLEET_LOCK = 0x494B49464C454554
+
+
+class FleetFull(Exception):  # noqa: N818 - names a condition
+    """The deployment has no slot for a newly approved self-hosted worker."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(
+            f"The limit of {limit} approved self-hosted workers has been reached. "
+            "Remove a worker or have an Organization Admin raise the limit."
+        )
+
+
+def _approved_self_hosted() -> QuerySet[Worker]:
+    return Worker.objects.filter(tier=SELF_HOSTED, revoked_at__isnull=True)
+
+
+def _fleet_lock() -> None:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_FLEET_LOCK])
+
+
+def _fleet_limit() -> int | None:
+    return WorkerFleet.objects.filter(pk=1).values_list("max_self_hosted", flat=True).first()
+
+
+def fleet() -> dict[str, int | None]:
+    return {
+        "max_self_hosted": _fleet_limit(),
+        "approved_self_hosted": _approved_self_hosted().count(),
+    }
+
+
+@transaction.atomic
+def set_fleet_limit(limit: int | None, *, by: User) -> dict[str, int | None]:
+    _fleet_lock()
+    before = _fleet_limit()
+    if before != limit:
+        policy, _ = WorkerFleet.objects.update_or_create(pk=1, defaults={"max_self_hosted": limit})
+        audit.record(
+            "worker_fleet.limit_changed",
+            actor=by,
+            target=policy,
+            data={"before": before, "after": limit},
+        )
+    return fleet()
+
+
+def check_fleet_capacity(additions: int = 1) -> None:
+    """Hold the fleet lock through the caller's transaction admitting workers."""
+    _fleet_lock()
+    limit = _fleet_limit()
+    if limit is not None and _approved_self_hosted().count() + additions > limit:
+        raise FleetFull(limit)
 
 
 class Outdated(Exception):  # noqa: N818 - reads as "the worker is outdated"
@@ -405,6 +460,8 @@ def register(
     value = _token(WORKER_PREFIX)
     now = timezone.now()
     with transaction.atomic():
+        if registration.tier == SELF_HOSTED:
+            check_fleet_capacity()
         worker = Worker.objects.create(
             name=name,
             tier=registration.tier,

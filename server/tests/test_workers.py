@@ -306,6 +306,37 @@ def test_revoking_a_leaked_registration_token_can_revoke_its_workers(world: Worl
     assert AuditEvent.objects.filter(action="worker.revoked").count() == 1
 
 
+def test_the_fleet_limit_refuses_new_workers_without_restricting_existing_ones(
+    world: World,
+) -> None:
+    org = api_as(world, "org_admin")
+    compute = api_as(world, "compute_admin")
+    policy = "/compute/worker-fleet"
+    registering = WorkerClient(
+        workers.create_registration(
+            label="Lab PCs",
+            tier="self_hosted",
+            by=world.users["compute_admin"],
+            scope=workers.make_scope([world.team.pk], []),
+        )[1]
+    )
+    payload = {"name": "PC", "version": "0.1.0", "capacity": ROOMY, "plugins": LOCAL}
+    assert compute.get(policy).json() == {"max_self_hosted": None, "approved_self_hosted": 0}
+    made = registering.post("/register", payload)
+    assert made.status_code == 201, made.content
+    assert compute.put(policy, {"max_self_hosted": 0}).status_code == 403
+    assert org.put(policy, {"max_self_hosted": 0}).json() == {
+        "max_self_hosted": 0,
+        "approved_self_hosted": 1,
+    }
+    refused = registering.post("/register", payload)
+    assert refused.status_code == 409
+    assert "Remove a worker" in refused.json()["detail"]
+    assert WorkerClient(made.json()["token"]).call("GET", "/me").status_code == 200
+    assert org.put(policy, {"max_self_hosted": None}).status_code == 200
+    assert registering.post("/register", payload).status_code == 201
+
+
 def test_compute_admins_see_and_revoke_workers(world: World) -> None:
     admin = api_as(world, "compute_admin")
     pod = worker(world)

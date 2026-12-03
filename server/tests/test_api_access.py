@@ -2312,6 +2312,18 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         lambda w: (f"/compute/registration-tokens/{_registration(w).pk}/revoke", {}),
         COMPUTE_ONLY,
     ),
+    (
+        "GET",
+        "/compute/worker-fleet",
+        fixed("/compute/worker-fleet"),
+        row(403, compute_admin=200, org_admin=200),
+    ),
+    (
+        "PUT",
+        "/compute/worker-fleet",
+        fixed("/compute/worker-fleet", {"max_self_hosted": 1}),
+        row(403, org_admin=200),
+    ),
     ("GET", "/compute/overview", fixed("/compute/overview"), COMPUTE_ONLY),
     ("GET", "/compute/image-bindings", fixed("/compute/image-bindings"), COMPUTE_ONLY),
     ("GET", "/compute/workers", fixed("/compute/workers"), COMPUTE_ONLY),

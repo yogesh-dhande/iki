@@ -25,6 +25,7 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
 from iki_server.audit import log as audit
 from iki_server.entities import registry
+from iki_server.org import permissions
 from iki_server.org.models import Project, Team
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
@@ -273,6 +274,30 @@ class ProjectScopeOut(Schema):
     id: UUID
     name: str
     team: ScopeOut
+
+
+class WorkerFleetIn(Schema):
+    max_self_hosted: int | None = Field(ge=0, le=2**31 - 1, description="Null lifts the limit.")
+
+
+class WorkerFleetOut(WorkerFleetIn):
+    approved_self_hosted: int
+
+
+@router.get("/compute/worker-fleet", response=WorkerFleetOut, summary="Read the worker fleet limit")
+def worker_fleet(request: HttpRequest) -> dict[str, int | None]:
+    me = caller(request)
+    if not permissions.can(me, Action.ORG_MANAGE):
+        require(me, Action.COMPUTE_MANAGE)
+    return workers.fleet()
+
+
+@router.put("/compute/worker-fleet", response=WorkerFleetOut, summary="Set the worker fleet limit")
+def set_worker_fleet(request: HttpRequest, payload: WorkerFleetIn) -> dict[str, int | None]:
+    """For Organization Admins. The limit applies to admissions and preserves existing workers."""
+    me = caller(request)
+    require(me, Action.ORG_MANAGE)
+    return workers.set_fleet_limit(payload.max_self_hosted, by=me)
 
 
 class WorkerRegistrationOut(Schema):

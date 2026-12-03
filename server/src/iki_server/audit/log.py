@@ -177,6 +177,7 @@ ACTIONS: dict[str, str] = {
     "run.resumed": "A parked run's outside API job ended",
     "run.waiting_for_scan": "A run waited for the files it reads to be scanned",
     "run.scan_wait_ended": "The files a waiting run reads were scanned",
+    "worker_fleet.limit_changed": "Changed the self-hosted worker limit",
     "worker_registration.created": "Created a worker registration token",
     "worker_registration.revoked": "Revoked a worker registration token",
     "worker.registered": "A worker registered",
