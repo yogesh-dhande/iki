@@ -205,3 +205,7 @@ infrastructure.
   Authorization's check-based platform policies, whose Sigstore signature
   check reports, through continuous validation, any running pod whose
   image Iki's release or the deployment's build didn't sign.
+
+## Moving the application database
+
+Follow the [verified database cutover](../../docs/database-cutover.md) runbook to seal the source, verify a database-scoped copy and confirm the web reconnect before resuming writes. Keep the same pinned image, keys and versioned storage during the move.

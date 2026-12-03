@@ -4,6 +4,7 @@ account, so they run everywhere, CI included, while test_aws_live.py's checks do
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -147,6 +148,22 @@ def test_teardown_stops_on_a_variable_it_cannot_read(tmp_path: Path) -> None:
 #: OpenTofu as a destroy that stopped partway left it: some of production's resources
 #: are still in its state, but its outputs (the VPC's ID among them) are gone.
 FAKE_TOFU_PARTLY_DESTROYED = """#!/usr/bin/env bash
+if [[ "$1 $2" == "show -json" ]]; then
+  echo "tofu show" >>"$CALLS"
+  cat "$3"
+  exit
+fi
+case ${1#-chdir=} in
+  plan)
+    for arg in "$@"; do
+      if [[ "$arg" == -out=* ]]; then
+        echo '{"resource_changes":[]}' >"${arg#-out=}"
+      fi
+    done
+    echo "tofu plan" >>"$CALLS"
+    exit ;;
+  apply) echo "tofu apply" >>"$CALLS"; exit ;;
+esac
 case $2 in
   console)
     case $(cat) in
@@ -156,7 +173,6 @@ case $2 in
     esac ;;
   output) echo '{}' ;;
   state) echo 'module.network.aws_subnet.private[0]' ;;
-  destroy) echo "tofu destroy" >>"$CALLS" ;;
   *) exit 1 ;;
 esac
 """
@@ -208,7 +224,13 @@ def test_teardown_clears_the_clusters_leftovers_once_production_lost_its_outputs
     jq = shutil.which("jq")
     assert jq, "teardown.sh needs jq"
     (tools / "jq").symlink_to(jq)
-    (tmp_path / "deploy" / "aws" / "production" / ".terraform").mkdir(parents=True)
+    (tools / "python3").symlink_to(sys.executable)
+    aws_root = tmp_path / "deploy" / "aws"
+    (aws_root / "production" / ".terraform").mkdir(parents=True)
+    checker = Path(TEARDOWN).parents[1] / "modules/key-reference/check_plan.py"
+    module = aws_root / "modules" / "key-reference"
+    module.mkdir(parents=True)
+    shutil.copy(checker, module)
     calls = tmp_path / "calls"
     result = subprocess.run(  # noqa: S603 - the script under test
         [str(TEARDOWN), "iki-test-x"],
@@ -236,5 +258,6 @@ def test_teardown_clears_the_clusters_leftovers_once_production_lost_its_outputs
         "aws ec2 delete-security-group --group-id sg-cluster",
     ]
     # Cleared before OpenTofu destroys the rest; the group a node still uses is left.
-    assert made.index("tofu destroy") > made.index(cleared[-1])
+    assert made.index(cleared[-1]) < made.index("tofu plan")
+    assert [c for c in made if c.startswith("tofu ")] == ["tofu plan", "tofu show", "tofu apply"]
     assert not any("sg-inuse" in c for c in cleared)

@@ -67,3 +67,25 @@ variable "recovery_copy" {
   })
   default = null
 }
+
+variable "kms_key_arns" {
+  description = "Existing keys for the files and replica buckets in their respective Regions."
+  type = object({
+    files   = optional(string)
+    replica = optional(string)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = var.adopt == null || var.kms_key_arns.files == null || var.kms_key_arns.files == var.adopt.kms_key
+    error_message = "An adopted bucket keeps its existing key. Use the same ARN in both files key references."
+  }
+}
+
+variable "historical_file_key_arns" {
+  description = "Other keys needed to decrypt earlier versions of this bucket's objects, in the bucket's Region."
+  type        = set(string)
+  default     = []
+  nullable    = false
+}

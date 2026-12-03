@@ -986,6 +986,12 @@ def check_aws_dr_recovery_window(database: Mapping[str, Any], backup: Mapping[st
     assert int(backup["BackupRetentionPeriod"]) >= int(database["BackupRetentionPeriod"]), backup
 
 
+def check_aws_external_keys(expected: Mapping[str, str], observed: Mapping[str, str]) -> None:
+    """Compare configured ARNs to the ones reported by the AWS services."""
+    for role, arn in expected.items():
+        assert observed.get(role) == arn, f"{role}: expected {arn}, got {observed.get(role)}"
+
+
 def check_gcp_file_recovery_window(database: Mapping[str, Any], bucket: Mapping[str, Any]) -> None:
     """The dual-region bucket must keep deleted file generations through Cloud SQL PITR."""
     config = database["settings"]["backupConfiguration"]
@@ -1347,3 +1353,42 @@ def check_recovery_mode(tools: Tools) -> None:
             tools.shell(setup + "assert Runner(queues=[queue]).claim().pk == rows.get().pk")
         finally:
             tools.shell(setup + "rows.delete()")
+
+
+def check_database_cutover_gate(tools: Tools) -> None:
+    """The live database refuses to provide a cutover boundary while it is serving."""
+    tools.shell(
+        "from iki_server.core import cutover_data\n"
+        "with cutover_data.read_snapshot(15):\n"
+        "    try:\n"
+        "        cutover_data.require_fence()\n"
+        "    except cutover_data.CutoverError as error:\n"
+        "        assert error.code == 'database_not_fenced', error.code\n"
+        "    else:\n"
+        "        raise AssertionError('Serving database accepted the cutover fence')"
+    )
+    refused = tools.run(
+        "kubectl",
+        "-n",
+        "iki",
+        "exec",
+        "deploy/iki-web",
+        "-c",
+        "web",
+        "--",
+        "iki-server",
+        "database_cutover",
+        "verify",
+        "--seal",
+        "/nonexistent-cutover-seal.json",
+        "--copy-reference",
+        "live-check",
+        "--replayed-through",
+        "0/0",
+        check=False,
+    )
+    assert refused.returncode != 0
+    report = json.loads(refused.stdout)
+    assert report["schema_version"] == "iki.database-cutover-report/v1"
+    assert report["verdict"] == "failed" and report["approval"] is None
+    assert report["reasons"][0]["code"] == "invalid_evidence"

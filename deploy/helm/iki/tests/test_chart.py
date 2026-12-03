@@ -1101,6 +1101,14 @@ def test_the_egress_proxy_meets_pod_security_restricted_and_reaches_every_contai
     assert not {v for v in worker_env(docs) if v.startswith("IKI_EGRESS_")}
 
 
+def test_the_egress_proxy_has_memory_for_the_runtime_and_tls_gateway() -> None:
+    pod = named(manifests(EGRESS), "Deployment", "iki-egress-proxy")["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    resources = container["resources"]
+    assert resources["requests"]["memory"] == "256Mi"
+    assert resources["limits"]["memory"] == "512Mi"
+
+
 def test_an_upstream_proxys_credentials_come_only_from_a_secret() -> None:
     upstream = {"existingSecret": "corporate-proxy", "key": "url"}
     docs = manifests({**EGRESS, "egressProxy": {"enabled": True, "upstreamProxy": upstream}})
@@ -1995,6 +2003,16 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
     names = set(_secrets_read(docs))
     assert {"iki-secret-key", "iki-database", "iki-database-migrator"} <= names
     assert names <= made, names - made
+
+    # AWS keys are selected by the bucket and IAM, outside the chart. Pods get no
+    # static AWS credentials or key reference to override the bucket's encryption.
+    assert all("arn:aws:kms:" not in json.dumps(doc) for doc in docs)
+    for _, pod_spec in pod_specs(docs):
+        for container in [*pod_spec.get("initContainers", []), *pod_spec["containers"]]:
+            names = {variable["name"] for variable in container.get("env", [])}
+            assert names.isdisjoint(
+                {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
+            )
 
     # The autoscaler owns web's replicas: at least 3, one per zone.
     assert "replicas" not in named(docs, "Deployment", "iki-web")["spec"]
@@ -2924,3 +2942,38 @@ def test_idle_activation_keeps_backup_observation_and_alerts_running() -> None:
     pod = health["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     assert pod["serviceAccountName"] == "iki-backup-health"
     assert named(docs, "PrometheusRule", "iki-alerts")["spec"]["groups"]
+
+
+def test_cutover_approval_reconnects_only_the_fenced_web_pods() -> None:
+    values = merged(
+        CONTAINERS,
+        WORKERS,
+        {
+            "image": {"digest": "sha256:" + "a" * 64},
+            "recoveryMode": True,
+            "recoveryVerificationOnly": True,
+            "databaseCutover": {"reportSecret": "cutover-approved"},
+            "web": {"autoscaling": {"enabled": True}},
+        },
+    )
+    docs = manifests(values)
+    assert not by_kind(docs, "Job")
+    assert not by_kind(docs, "HorizontalPodAutoscaler")
+    for name in ("iki-tasks", "iki-worker", "iki-provisioner"):
+        assert named(docs, "Deployment", name)["spec"]["replicas"] == 0
+    web = named(docs, "Deployment", "iki-web")["spec"]
+    assert web["replicas"] > 0
+    assert not web["template"]["spec"].get("initContainers")
+    for name, pod in pod_specs(docs):
+        volumes = {volume["name"]: volume for volume in pod.get("volumes", [])}
+        if name == "Deployment/iki-web":
+            assert volumes["database-cutover"]["secret"]["secretName"] == "cutover-approved"
+            assert env_names(docs, "Deployment", "iki-web")["IKI_DATABASE_CUTOVER_REPORT"]
+        else:
+            assert "database-cutover" not in volumes
+
+
+def test_cutover_approval_cannot_mount_while_writers_are_enabled() -> None:
+    assert "databaseCutover.reportSecret requires" in render(
+        {"databaseCutover": {"reportSecret": "cutover-approved"}}, ok=False
+    )

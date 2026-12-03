@@ -33,9 +33,10 @@ variable "release" {
 variable "files" {
   description = "The files bucket and its key, from the storage module, and the prefix Iki writes under (the chart's files.prefix)."
   type = object({
-    bucket_arn  = string
-    kms_key_arn = string
-    prefix      = optional(string, "")
+    bucket_arn              = string
+    kms_key_arn             = string
+    historical_kms_key_arns = optional(set(string), [])
+    prefix                  = optional(string, "")
   })
 
   validation {
