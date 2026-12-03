@@ -24,6 +24,7 @@ from test_oauth import bearer, signed_in_token
 from iki_server import __version__
 from iki_server.audit.models import AuditEvent
 from iki_server.core import recovery
+from iki_server.core.models import DeploymentMode
 from iki_server.entities import registry, services
 from iki_server.entities.models import Entity
 from iki_server.org.models import ProjectMembership, ProjectRole
@@ -418,6 +419,7 @@ def test_rest_is_operator_scoped_and_read_only(
             user=world.users["org_admin"],
             role=ProjectRole.VIEWER,
         )
+    DeploymentMode.objects.update_or_create(pk=1, defaults={"reason": "scheduled maintenance"})
     before = list(AuditEvent.objects.values())
     result = bearer(access_token, "POST", path, data)
     assert result.status_code == 200, result.content
