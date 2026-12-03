@@ -432,19 +432,42 @@ class Entra:
             raise LiveIdpError("Entra's password form moved off the configured origin.")
         password.fill(self.keychain.password(self.address(account)))
         submit.click()
-        # Microsoft may show a Stay signed in prompt, both on first sign-in
-        # and after satisfying the dedicated signing context.
-        if fresh and self.conditional_access:
-            code = page.locator("#idTxtBx_SAOTCC_OTC")
+        code = page.locator("#idTxtBx_SAOTCC_OTC:visible")
+        enrollment = page.locator("#idSubmit_ProofUp_Redirect:visible")
+        alternative = page.get_by_text("Sign in another way", exact=True)
+        decline = page.locator("#idBtn_Back:visible")
+        requires_context = fresh and self.conditional_access
+        try:
+            code.or_(enrollment).or_(alternative).or_(decline).first.wait_for(
+                timeout=30_000 if requires_context else 5_000
+            )
+        except TimeoutError:
+            if requires_context:
+                raise LiveIdpError("Entra did not offer a verification code for signing.") from None
+            return
+        if not at_login():
+            return
+        if enrollment.is_visible():
+            raise LiveIdpError(
+                "Entra requires MFA registration. Enroll the fixture in Software OATH first."
+            )
+        if not code.is_visible() and alternative.is_visible():
+            alternative.click()
+            page.get_by_text("Use a verification code", exact=True).click()
             code.wait_for()
+        if code.is_visible():
             if not at_login():
                 raise LiveIdpError("Entra's verification form moved off the configured origin.")
             seed = self.keychain.read(self.address(account) + "-totp")
             if not seed:
-                raise LiveIdpError("Enroll the Entra signing fixture in software OATH first.")
+                raise LiveIdpError(
+                    "The Entra fixture's Software OATH seed is missing from Keychain."
+                )
             code.fill(code_for_seed(seed, time.time()))
             page.locator("#idSubmit_SAOTCC_Continue").click()
-        decline = page.locator("#idBtn_Back:visible")
+        elif requires_context:
+            raise LiveIdpError("Entra did not offer a verification code for signing.")
+        # This prompt is optional after either the password or the verification code.
         with suppress(TimeoutError):
             decline.click(timeout=2500)
 

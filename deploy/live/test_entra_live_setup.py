@@ -1,8 +1,10 @@
 """Pure checks for the Microsoft Entra fixture setup."""
 
+import base64
+
 import pytest
 from idp.config import LiveIdpError
-from idp.entra import DEFAULT_APP_ROLE, fixture_user_role
+from idp.entra import DEFAULT_APP_ROLE, code_for_seed, fixture_user_role
 
 
 def test_entra_fixture_uses_the_default_role_only_for_apps_without_roles() -> None:
@@ -41,3 +43,9 @@ def test_entra_fixture_never_assigns_an_unrelated_role() -> None:
     ]
     with pytest.raises(LiveIdpError, match="no enabled fixture user role"):
         fixture_user_role(roles)
+
+
+def test_entra_fixture_generates_a_six_digit_oath_code() -> None:
+    # RFC 6238 Appendix B uses the same SHA-1 counter and an eight-digit code.
+    seed = base64.b32encode(b"12345678901234567890").decode()
+    assert code_for_seed(seed, at=59) == "287082"

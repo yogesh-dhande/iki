@@ -67,10 +67,14 @@ For a licensed tenant, set `IKI_LIVE_ENTRA_P1=1` and use Azure CLI with
 If the tenant has an ordinary sign-in MFA requirement, its administrator
 can exclude only the `iki-live-users` group. Keep the signing context’s
 MFA requirement in force. Security Defaults apply tenant-wide. Setup leaves
-them and existing policies untouched. Enroll `iki-live-oidc` in software OATH
-and put its setup key in Keychain service `iki-live-entra`, under the fixture
-user’s principal name followed by `-totp`. Select **Use a verification
-code** as the fixture’s second factor. [Microsoft Conditional Access guidance](https://learn.microsoft.com/en-us/entra/identity-platform/developer-guide-conditional-access-authentication-context)
+them and existing policies untouched. [Microsoft Conditional Access guidance](https://learn.microsoft.com/en-us/entra/identity-platform/developer-guide-conditional-access-authentication-context)
+
+When Entra prompts a fixture for MFA, the browser check uses a Software
+OATH verification code. If Microsoft offers Software OATH enrollment, store
+the setup key in Keychain service `iki-live-entra` under the fixture user’s
+principal name followed by `-totp`. The check computes a fresh verification
+code at sign-in. Apply any Software OATH policy setup only to the test
+group. [Microsoft Software OATH tokens](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-oath-tokens)
 
 For SAML, verify **Enterprise applications →
 iki-live-saml → Single sign-on → SAML Certificates → Edit** is set to sign
