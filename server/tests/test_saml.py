@@ -186,6 +186,23 @@ def test_the_email_can_come_from_an_email_format_name_id(set_up: FakeSamlIdP) ->
     assert User.objects.filter(email="grace@example.com").exists()
 
 
+def test_google_custom_saml_app_default_signs_the_assertion(set_up: FakeSamlIdP) -> None:
+    browser, request = start_sign_in(Browser())
+    response = post_saml_response(
+        browser,
+        set_up.respond(
+            request,
+            name_id="grace@workspace.example.edu",
+            name_id_format=EMAIL_FORMAT,
+            sign_assertion=True,
+            sign_response=False,
+        ),
+        request.relay_state,
+    )
+    assert path_of(response) == "/"
+    assert User.objects.filter(email="grace@workspace.example.edu").exists()
+
+
 def test_the_same_subject_signs_into_the_same_account_and_profile_follows(
     set_up: FakeSamlIdP,
 ) -> None:

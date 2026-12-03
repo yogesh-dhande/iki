@@ -204,6 +204,7 @@ def _oidc_provider(
         {
             "display_name": current.display_name,
             "issuer": current.issuer,
+            "google_workspace_domains": ", ".join(current.google_workspace_domains),
             "client_id": current.client_id,
         }
         if current
@@ -235,6 +236,7 @@ def _oidc_provider(
                 if data["client_secret"]:
                     provider.client_secret = data["client_secret"]
                 provider.token_auth_method = metadata.token_auth_method
+                provider.google_workspace_domains = data["google_workspace_domains"]
                 provider.authorization_endpoint = metadata.authorization_endpoint
                 if existing:
                     provider.save(
@@ -243,12 +245,16 @@ def _oidc_provider(
                             "client_id",
                             "client_secret_encrypted",
                             "token_auth_method",
+                            "google_workspace_domains",
                             "authorization_endpoint",
                             "updated_at",
                         ]
                     )
                 else:
                     provider.save()
+                if provider.is_google_workspace_oidc:
+                    # Recovery must prove the saved domains with a fresh Google callback.
+                    request.session.pop(LOGIN_PROVIDER_SESSION_KEY, None)
                 return _saved(request, provider, signing_form.cleaned_data["policy"])
     return _render(
         request,

@@ -12,6 +12,18 @@ from iki_server import __version__
 TIMEOUT = (5, 10)  # connect, read (seconds)
 MAX_BYTES = 512 * 1024
 
+#: The hosts of Microsoft Entra ID's issuers and SAML entity IDs, in each of its clouds.
+ENTRA_HOSTS = frozenset(
+    {
+        "login.microsoftonline.com",
+        "login.microsoftonline.us",
+        "login.partner.microsoftonline.cn",
+        "login.chinacloudapi.cn",
+        "sts.windows.net",
+        "sts.chinacloudapi.cn",
+    }
+)
+
 
 class DiscoveryError(Exception):
     """The provider can't be used. The message is safe to show to the administrator."""
@@ -73,9 +85,17 @@ def fetch(url: str, *, accept: str, what: str, redirect_hint: str) -> bytes:
     return body
 
 
+def is_shared_entra_issuer(issuer: str) -> bool:
+    parts = urlsplit(issuer)
+    authority = parts.path.strip("/").split("/")[0].lower()
+    return parts.hostname in ENTRA_HOSTS and authority in {"common", "organizations", "consumers"}
+
+
 def discover(issuer: str, *, allow_http: bool = False) -> ProviderMetadata:
     """Fetches and validates the provider's discovery document (OpenID Connect Discovery 1.0)."""
     check_url(issuer, allow_http=allow_http, what="issuer URL")
+    if is_shared_entra_issuer(issuer):
+        raise DiscoveryError("Enter your Microsoft Entra tenant’s issuer URL.")
     url = discovery_url(issuer)
     body = fetch(
         url,

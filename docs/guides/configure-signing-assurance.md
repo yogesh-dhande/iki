@@ -53,6 +53,12 @@ refuses the signing.
 [Microsoft ID-token step-up example](https://learn.microsoft.com/en-us/samples/azure-samples/ms-identity-msal-java-samples/java-servlet-webapp-authentication/) ·
 [Set optional ID token claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims)
 
+## Google Workspace over OpenID Connect
+
+Google Workspace OIDC supports [sign-in restricted to your Workspace domains](google-workspace-sign-in.md).
+Iki requires a provider that can force fresh authentication for Part 11
+signing, so this OIDC configuration cannot be used for electronic signatures.
+
 ## Other OpenID Connect and SAML providers
 
 For an OpenID Connect provider that reports methods, choose **Second factor
