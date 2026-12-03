@@ -515,7 +515,7 @@ def test_the_pods_worker_runs_one_job_of_its_environment_with_its_image(world: W
     }
     digest = IMAGE.rpartition("@")[2]
     assert worker.plugins == [
-        {"name": "acme/prediction", "sha": "", "environments": {"colabfold": digest}}
+        {"name": "acme/prediction", "sha": None, "environments": {"colabfold": digest}}
     ]
     launch = Launch.objects.get()
     assert launch.state == LaunchState.RUNNING
