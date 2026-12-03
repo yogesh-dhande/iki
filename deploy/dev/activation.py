@@ -10,6 +10,7 @@ import socket
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 from pathlib import Path
@@ -338,6 +339,10 @@ def stopped(namespace: str, component: str) -> bool:
     )
 
 
+def idle(namespace: str) -> bool:
+    return stopped(namespace, "web") and stopped(namespace, "worker")
+
+
 @contextmanager
 def using(namespace: str) -> Iterator[None]:
     def idp_secret(name: str, key: str) -> str:
@@ -440,11 +445,10 @@ def probe_path(namespace: str, path: str) -> None:
 
 
 def check_scheduler(namespace: str, other: str) -> None:
-    wait_for(f"{namespace} web idle", lambda: stopped(namespace, "web"))
-    assert stopped(namespace, "worker") and stopped(other, "worker") and stopped(other, "web")
+    wait_for("both deployments to reach zero", lambda: idle(namespace) and idle(other))
     kc(namespace, "create", "job", "idle-maintenance", "--from=cronjob/iki-maintenance")
     kc(namespace, "wait", "--for=condition=Complete", "job/idle-maintenance", "--timeout=60s")
-    assert stopped(namespace, "web") and stopped(namespace, "worker")
+    assert idle(namespace)
     assert (
         shell(namespace, "from iki_server.core.backup_health import status; print(status().pitr)")
         == "disabled"
@@ -497,11 +501,8 @@ print(row.pk)
     wait_for(
         f"{namespace} draining attempt finishes", lambda: shell(namespace, status) == "succeeded"
     )
-    wait_for(
-        f"{namespace} returns to zero",
-        lambda: stopped(namespace, "web") and stopped(namespace, "worker"),
-    )
-    assert stopped(other, "worker") and stopped(other, "web")
+    wait_for(f"{namespace} returns to zero", lambda: idle(namespace))
+    assert idle(other)
     sso.ok("a schedule started with both workloads idle, woke only its pool and finished its lease")
 
 
@@ -531,8 +532,12 @@ def main() -> None:
             stack.callback(kc, "default", "delete", "namespace", namespace, "--wait=false")
             initialize_database(namespace)
         install_keda()
-        for namespace in (a, b):
-            deploy(namespace, server, worker, inventory)
+        with ThreadPoolExecutor(max_workers=2) as deployments:
+            list(
+                deployments.map(
+                    lambda namespace: deploy(namespace, server, worker, inventory), (a, b)
+                )
+            )
         stack.enter_context(forward("keda", INTERCEPTOR, PROXY_PORT, 8080))
         stack.enter_context(forward("iki", "keycloak", KEYCLOAK_PORT, 8080))
         sso.route(
