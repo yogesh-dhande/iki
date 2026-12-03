@@ -1,12 +1,15 @@
 """Working table preview, write permissions and signed values at record revisions."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from api_client import Api, problem, seen
 from django.core.management import call_command
+from django.db import connection
 from org_world import World, build_world
 from test_notebook_entries import (
     AUTHOR,
@@ -24,8 +27,13 @@ from test_signatures import begin, ready, second_factor_provider, signed
 from test_spreadsheet_imports import SAMPLE, proteins
 from test_states import roles
 
+from iki_plugin_iki__core.models import NotebookEntry
+from iki_server.entities import notebooks
+from iki_server.entities import services as entities
+from iki_server.entities.models import Entity
 from iki_server.org.services import Refused
 from iki_server.signatures import services as signing
+from iki_spec import units
 
 pytestmark = pytest.mark.django_db
 
@@ -78,7 +86,10 @@ def test_working_table_preview_remains_available_in_read_only_mode(world: World)
     initial = response(api.get(url + "/draft"))
     call_command("read_only_mode", "enable", "--reason", "Maintenance", "--operator", "Operator")
 
-    assert response(api.post(url + "/working-tables/preview", {"blocks": []})) == {"blocks": []}
+    assert response(api.post(url + "/working-tables/preview", {"blocks": []})) == {
+        "blocks": [],
+        "problems": [],
+    }
     problem(save(api, url, initial, []), 409, "deployment_read_only")
     assert response(api.get(url + "/draft")) == initial
 
@@ -99,6 +110,7 @@ def test_working_values_must_match_and_sign_the_pinned_snapshot(world: World) ->
     initial = response(api.get(url + "/draft"))
     document = blocks(sample["id"])
     preview = response(api.post(url + "/working-tables/preview", {"blocks": document}))
+    assert preview["problems"] == []
     row = preview["blocks"][1]["working_table"]["rows"][0]
     assert row["cells"]["total"] == 2.4
     assert row["differences"] == {"actual": 5}
@@ -148,10 +160,10 @@ def test_working_preview_respects_project_permissions_and_rejects_notebook_field
     editor = Api(world.browser("editor"))
     problem(viewer.post(url, {"blocks": blocks(private["id"])}), 403, "forbidden")
     for ref in (private["id"], own["id"]):
-        reply = editor.post(url, {"blocks": blocks(ref)})
-        assert "Choose a record this project can use" in str(
-            problem(reply, 422, "validation_failed")
-        )
+        answered = response(editor.post(url, {"blocks": blocks(ref)}))
+        assert {p["detail"] for p in answered["problems"]} >= {
+            "Choose a record this project can use."
+        }, answered
 
 
 @pytest.mark.parametrize("flow", ["research", "regulated_qc"])
@@ -208,3 +220,124 @@ def test_starters_create_reusable_library_records(world: World, flow: str) -> No
         if published["body"][0]["kind"] == "working_values":
             assert copied[0]["working_values"] == published["body"][0]["working_values"]
         assert copied[-1]["block_id"] != template["body"][-1]["block_id"]
+
+
+def test_working_units_offer_linear_units_by_what_they_measure(world: World) -> None:
+    answer = Api(world.browser("viewer")).get("/notebook-working-units")
+    assert answer.status_code == 200, answer.content
+    kinds: list[dict[str, Any]] = answer.json()["kinds"]
+    by = {kind["label"]: kind["units"] for kind in kinds}
+    assert {"code": "uL", "symbol": "μL"} in by["Volume"]
+    assert {"code": "mg/mL", "symbol": "mg/mL"} in by["Mass concentration"]
+    # A temperature is calculated in kelvin: Celsius and Fahrenheit aren't linear.
+    assert [unit["code"] for unit in by["Temperature"]] == ["K"]
+    for kind in kinds:
+        assert kind["units"], kind
+        first = units.parse(kind["units"][0]["code"])
+        assert all(units.parse(u["code"]).is_commensurable(first) for u in kind["units"])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_signing_checkpoints_racing_a_record_change_pin_the_values_they_calculated(
+    world: World,
+) -> None:
+    """Two signing checkpoints and a change to the sample they read, at once: whatever
+    lands, a revision's working values are those of the sample revision it pins, and the
+    entry gets one revision for its draft, not two."""
+    api = Api(world.browser("editor"))
+    protein = proteins(world)["ABL1"]
+    sample = make(world, type_name=SAMPLE, protein=protein["id"], label="Race", concentration=2)
+    entry = make(world, title="Signed while the sample changed")
+    url = draft_path(entry)
+    initial = response(api.get(url + "/draft"))
+    calculated = response(
+        api.post(url + "/working-tables/preview", {"blocks": blocks(sample["id"])})
+    )
+    saved = response(save(api, url, initial, calculated["blocks"]))
+    start = Barrier(3, timeout=10)
+
+    def sign() -> str:
+        try:
+            start.wait()
+            notebooks.checkpoint(
+                world.users["editor"],
+                Entity.objects.get(pk=entry["id"]),
+                "sign",
+                revision=saved["revision"],
+                edit=saved["edit"],
+                reason="",
+            )
+            return "signed"
+        except Exception as error:
+            return type(error).__name__
+        finally:
+            connection.close()
+
+    def change() -> None:
+        try:
+            record = Entity.objects.get(pk=sample["id"])
+            start.wait()
+            entities.update(
+                world.users["admin"],
+                record,
+                {"concentration": 3},
+                expected_revision=record.revision,
+            )
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(3) as pool:
+        signs = [pool.submit(sign), pool.submit(sign)]
+        changed = pool.submit(change)
+        outcomes = [each.result(timeout=60) for each in signs]
+        changed.result(timeout=60)
+
+    # One checkpoint makes the revision; the other finds the entry moved on, or each finds
+    # the sample's new values and refuses: never a deadlock, nor two revisions.
+    assert set(outcomes) <= {"signed", "Stale", "Invalid"}, outcomes
+    assert outcomes.count("signed") <= 1, outcomes
+    after = Entity.objects.get(pk=entry["id"])
+    assert after.revision <= saved["revision"] + 1
+    if after.revision == saved["revision"]:
+        return
+    assert "signed" in outcomes
+    body = entities.current_values(NotebookEntry.objects.get(pk=entry["id"]))["body"]
+    row = body[1]["working_table"]["rows"][0]
+    pin = row["pins"]["sample"]
+    pinned = entities.values_at(Entity.objects.get(pk=sample["id"]), pin["record_revision"])
+    concentration = pinned["concentration"]
+    amount = concentration["value"] if isinstance(concentration, dict) else concentration
+    # Concentration × volume × reactions: 2 or 3 mg/mL × 100 μL × 12, in mg.
+    assert row["cells"]["total"] == pytest.approx(float(amount) * 1.2)
+
+
+def test_working_preview_calculates_every_row_it_can_and_says_where_it_cant(
+    world: World,
+) -> None:
+    """A table being written has rows still to fill in: the preview calculates the rest and
+    says where and why, rather than refusing the whole table."""
+    api = Api(world.browser("editor"))
+    sample = make(
+        world,
+        type_name=SAMPLE,
+        protein=proteins(world)["ABL1"]["id"],
+        label="Half filled",
+        concentration=2,
+    )
+    entry = make(world, title="Rows still to fill in")
+    url = draft_path(entry) + "/working-tables/preview"
+    document = blocks(sample["id"])
+    table = document[1]["working_table"]
+    unfilled = str(uuid4())
+    table["rows"].append({"id": unfilled, "cells": {"sample": {"record_id": sample["id"]}}})
+    answered = response(api.post(url, {"blocks": document}))
+    rows = answered["blocks"][1]["working_table"]["rows"]
+    assert rows[0]["cells"]["total"] == 2.4
+    assert "total" not in rows[1]["cells"]
+    assert answered["problems"] == [
+        {"pointer": f"#/blocks/1/working_table/rows/{unfilled}/total", "detail": "Enter a number."}
+    ]
+    # A named value of no use in a formula: the tables that need it say so.
+    document[0]["working_values"] = {"class": {"value": 1}}
+    answered = response(api.post(url, {"blocks": document}))
+    assert {p["pointer"] for p in answered["problems"]} >= {"#/blocks/0/working_values/class"}

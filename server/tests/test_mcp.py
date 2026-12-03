@@ -208,10 +208,12 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "save_notebook_draft",
         "get_notebook_references",
         "list_notebook_mentions",
+        "list_notebook_used_by",
         "preview_notebook_working_tables",
         "attach_notebook_file",
         "list_file_actions",
         "list_notebook_file_records",
+        "list_notebook_file_versions",
         "list_notebook_file_sources",
         "list_notebook_template_starters",
         "get_notebook_result_columns",
@@ -646,6 +648,16 @@ async def test_notebook_working_and_file_tools_share_the_draft_contract(world: W
         )
     )
     assert sources["items"] == []
+    held = data(
+        await tool(
+            token,
+            "list_notebook_file_versions",
+            ref=ref,
+            block_id=attached["body"][0]["block_id"],
+        )
+    )
+    assert [version["file_id"] for version in held["items"]] == [attached["body"][0]["file"]]
+    assert data(await tool(token, "list_notebook_used_by", ref=ref))["items"] == []
 
 
 async def test_notebook_protocol_tools_use_the_published_method_and_pinned_step(

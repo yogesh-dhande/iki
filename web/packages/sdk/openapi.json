@@ -20198,6 +20198,57 @@
         "title": "NotebookFileSource",
         "type": "object"
       },
+      "NotebookFileVersion": {
+        "properties": {
+          "edit": {
+            "description": "The draft edit that first saved it in the block.",
+            "title": "Edit",
+            "type": "integer"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookVersionFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if the caller can no longer read the file."
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first numbered revision that kept it, or null if none did yet.",
+            "title": "Revision"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "file",
+          "edit",
+          "saved_at",
+          "revision"
+        ],
+        "title": "NotebookFileVersion",
+        "type": "object"
+      },
       "NotebookImportedRecord": {
         "additionalProperties": false,
         "properties": {
@@ -20578,7 +20629,7 @@
       "NotebookReferenceOut": {
         "properties": {
           "block_id": {
-            "description": "The block that holds it: a text block for a mention in text.",
+            "description": "The block that holds it: a text block for a mention in text, or a working table for a record in its cells.",
             "format": "uuid",
             "title": "Block Id",
             "type": "string"
@@ -22340,6 +22391,109 @@
         "title": "NotebookTemplateSummary",
         "type": "object"
       },
+      "NotebookUsedByOut": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "used": {
+            "description": "What it used of the records the entry made, in the order they were made: at most 5.",
+            "items": {
+              "$ref": "#/components/schemas/NotebookUsedRecordOut"
+            },
+            "title": "Used",
+            "type": "array"
+          },
+          "used_count": {
+            "description": "How many of the records the entry made it used.",
+            "title": "Used Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "revision",
+          "used",
+          "used_count"
+        ],
+        "title": "NotebookUsedByOut",
+        "type": "object"
+      },
+      "NotebookUsedRecordOut": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title"
+        ],
+        "title": "NotebookUsedRecordOut",
+        "type": "object"
+      },
+      "NotebookVersionFile": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes.",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "media_type",
+          "size",
+          "sha256"
+        ],
+        "title": "NotebookVersionFile",
+        "type": "object"
+      },
       "NotebookWorkingPreview": {
         "additionalProperties": false,
         "properties": {
@@ -22370,6 +22524,64 @@
           "blocks"
         ],
         "title": "NotebookWorkingPreview",
+        "type": "object"
+      },
+      "NotebookWorkingPreviewOut": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
+                }
+              ]
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "problems": {
+            "description": "What couldn't be calculated, and why. Every other row is calculated.",
+            "items": {
+              "$ref": "#/components/schemas/NotebookWorkingProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocks",
+          "problems"
+        ],
+        "title": "NotebookWorkingPreviewOut",
+        "type": "object"
+      },
+      "NotebookWorkingProblem": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "pointer": {
+            "description": "A JSON pointer into the request: a block, a table's columns, a row's cell such as #/blocks/1/working_table/rows/{row_id}/total, or a named value.",
+            "title": "Pointer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pointer",
+          "detail"
+        ],
+        "title": "NotebookWorkingProblem",
         "type": "object"
       },
       "NotificationActor": {
@@ -25428,6 +25640,35 @@
         "title": "Page[NotebookFileSource]",
         "type": "object"
       },
+      "Page_NotebookFileVersion_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookFileVersion"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookFileVersion]",
+        "type": "object"
+      },
       "Page_NotebookImportedRecord_": {
         "properties": {
           "items": {
@@ -25629,6 +25870,35 @@
           "next_cursor"
         ],
         "title": "Page[NotebookTemplateSummary]",
+        "type": "object"
+      },
+      "Page_NotebookUsedByOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookUsedByOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookUsedByOut]",
         "type": "object"
       },
       "Page_NotificationOut_": {
@@ -35192,6 +35462,17 @@
             },
             "title": "Provenance",
             "type": "object"
+          },
+          "used_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_NotebookUsedByOut_"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a notebook entry, the first later entries you can read that used what it made: as `GET /notebook-entries/{ref}/used-by`. Null for other records."
           }
         },
         "required": [
@@ -52953,6 +53234,66 @@
           "working_table"
         ],
         "title": "WorkingTableBlock",
+        "type": "object"
+      },
+      "WorkingUnitKindOut": {
+        "properties": {
+          "label": {
+            "description": "What its units measure, such as Volume.",
+            "title": "Label",
+            "type": "string"
+          },
+          "units": {
+            "description": "Units that convert to each other, most used first.",
+            "items": {
+              "$ref": "#/components/schemas/WorkingUnitOut"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "units"
+        ],
+        "title": "WorkingUnitKindOut",
+        "type": "object"
+      },
+      "WorkingUnitOut": {
+        "properties": {
+          "code": {
+            "description": "UCUM, as a working table saves it.",
+            "title": "Code",
+            "type": "string"
+          },
+          "symbol": {
+            "description": "As people write it.",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "symbol"
+        ],
+        "title": "WorkingUnitOut",
+        "type": "object"
+      },
+      "WorkingUnitsOut": {
+        "properties": {
+          "kinds": {
+            "description": "Each kind of amount, and its units.",
+            "items": {
+              "$ref": "#/components/schemas/WorkingUnitKindOut"
+            },
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds"
+        ],
+        "title": "WorkingUnitsOut",
         "type": "object"
       },
       "WorkingValue": {
@@ -79936,6 +80277,158 @@
         ]
       }
     },
+    "/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/versions": {
+      "get": {
+        "description": "Newest first: the file it holds in the saved draft, then each it held before it was\nreplaced. Each comes with the draft edit and first numbered revision that kept it.",
+        "operationId": "iki_server_api_notebooks_list_notebook_file_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "block_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Block Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookFileVersion_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List the files a notebook file block has held",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
     "/api/v1/notebook-entries/{ref}/protocol-run": {
       "get": {
         "description": "Read the method this entry started from and its outcomes at the current or a given\nentry revision, with deviations, skips and additions around the published steps.\nEach outcome names the pinned and copied block IDs. An experiment without an\nestablished method sets no_established_method_reason in its entity values and\nwrites the method in its body. This endpoint reads that reason at the requested\nrevision. Use the current ETag to record outcomes.",
@@ -81496,9 +81989,151 @@
         ]
       }
     },
+    "/api/v1/notebook-entries/{ref}/used-by": {
+      "get": {
+        "description": "The entries you can read that used a record this entry's result tables or file\nblocks made, or a record made from one: by mentioning it, showing it as a record block,\nnaming it in a working table, drawing on it in their lineage or making a record from\nit in a result table. Each lists the entry's records it used.",
+        "operationId": "iki_server_api_notebooks_list_notebook_used_by",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookUsedByOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List the later notebook entries that used what an entry made",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
     "/api/v1/notebook-entries/{ref}/working-tables/preview": {
       "post": {
-        "description": "Send working tables and named values together. Copy the calculated cells into\nthe draft. A signing checkpoint verifies them again against its own revision pins.",
+        "description": "Send working tables and named values together. Every row that can be is calculated;\n`problems` says where the rest can't be and why, such as a row still to be filled in.\nCopy the calculated cells into the draft. A signing checkpoint verifies them again\nagainst its own revision pins, and refuses values that differ.",
         "operationId": "iki_server_api_notebooks_preview_notebook_working_tables",
         "parameters": [
           {
@@ -81526,7 +82161,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotebookWorkingPreview"
+                  "$ref": "#/components/schemas/NotebookWorkingPreviewOut"
                 }
               }
             },
@@ -84520,6 +85155,86 @@
         "summary": "Start an entry using a notebook template",
         "tags": [
           "notebook entry templates"
+        ]
+      }
+    },
+    "/api/v1/notebook-working-units": {
+      "get": {
+        "description": "The units labs type amounts in, by what they measure. A working table calculates\nwith linear units only, so a temperature is offered in kelvin. Units of one kind\nconvert to each other; a planned column and its actual column take units of one kind.",
+        "operationId": "iki_server_api_notebooks_list_working_units",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkingUnitsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List the units a working table offers",
+        "tags": [
+          "notebooks"
         ]
       }
     },

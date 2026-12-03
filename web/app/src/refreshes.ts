@@ -92,6 +92,8 @@ export const REFRESHES = {
   // A result table's rows checked as they're typed, and submitted as records.
   "POST /api/v1/notebook-entries/{ref}/result-tables/check": NOTHING,
   "POST /api/v1/notebook-entries/{ref}/result-tables/{block_id}/submit": () => [ENTITIES, VIEWS],
+  // A working table calculated as it's typed: the editor puts the answer in the draft.
+  "POST /api/v1/notebook-entries/{ref}/working-tables/preview": NOTHING,
   // The notebook library: protocols, their versions, and templates.
   "POST /api/v1/notebook-protocols": () => [ENTITIES],
   "PATCH /api/v1/notebook-protocols/{ref}": () => [ENTITIES],

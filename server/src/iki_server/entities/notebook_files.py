@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
 from iki_server.entities import access, notebook_references, notebooks
@@ -39,8 +40,13 @@ def _single_file_runs() -> QuerySet[RunFile]:
 
 
 def records(user: User, project: Project, file_id: UUID) -> QuerySet[Entity]:
-    origins = ExternalOrigin.objects.filter(entity=OuterRef("pk"), file_id=file_id, revision=1)
-    using = _single_file_runs().filter(file_id=file_id).values("run_id")
+    return records_from(user, project, {file_id})
+
+
+def records_from(user: User, project: Project, file_ids: Collection[UUID]) -> QuerySet[Entity]:
+    """The records imported from any of the files, as :func:`records` finds them."""
+    origins = ExternalOrigin.objects.filter(entity=OuterRef("pk"), file_id__in=file_ids, revision=1)
+    using = _single_file_runs().filter(file_id__in=file_ids).values("run_id")
     explicit = ExternalOrigin.objects.filter(
         run=OuterRef("run"), entity=OuterRef("entity")
     ).exclude(file=None)
@@ -98,6 +104,54 @@ def backlinks(user: User, record: Entity) -> list[dict[str, Any]]:
                     },
                 )
     return list(found.values())
+
+
+def versions(user: User, entry: Entity, block_id: UUID) -> list[dict[str, Any]]:
+    """The files a block has held, newest first: each from the draft edit that first saved
+    it there, with the first numbered revision that kept it. Replacing a file keeps the
+    block, so its earlier files stay in the entry's history. A file the caller can no
+    longer read is listed without its details."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT e.sequence, e.revision, e.created_at, b->>'file' "
+            "FROM iki_notebook_edit e CROSS JOIN LATERAL jsonb_array_elements(e.body) b "
+            "WHERE e.entity_id = %s AND b->>'block_id' = %s AND b->>'kind' = 'file' "
+            "ORDER BY e.sequence",
+            [entry.pk, str(block_id)],
+        )
+        rows = cursor.fetchall()
+    held: list[dict[str, Any]] = []
+    for sequence, revision, at, file_id in rows:
+        if not held or held[-1]["file_id"] != file_id:
+            held.append(
+                {"file_id": file_id, "edit": sequence, "saved_at": at, "revision": revision}
+            )
+        elif held[-1]["revision"] is None:
+            held[-1]["revision"] = revision
+    readable = (
+        access.readable_files(user)
+        .filter(pk__in={UUID(version["file_id"]) for version in held})
+        .select_related("blob")
+        .in_bulk()
+    )
+    out = []
+    for version in reversed(held):
+        file = readable.get(UUID(version["file_id"]))
+        out.append(
+            {
+                **version,
+                "file": None
+                if file is None
+                else {
+                    "id": file.pk,
+                    "name": file.name,
+                    "media_type": file.media_type,
+                    "size": file.blob.size,
+                    "sha256": file.blob.sha256,
+                },
+            }
+        )
+    return out
 
 
 def prepare(

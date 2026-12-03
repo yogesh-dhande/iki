@@ -41,6 +41,7 @@ import {
   type NotebookEdit,
   type ServerBlock,
 } from "./notebook";
+import { rowOf, type UnitInfo } from "./notebook-working";
 
 /** Waits, in milliseconds. Tests shorten them. */
 export const draftTiming = {
@@ -104,6 +105,18 @@ export interface DraftSnapshot {
   reason: string;
   /** Changes are typed, kept in this browser until the person gives that reason. */
   awaitingReason: boolean;
+  /** Iki refused to checkpoint what's saved, for something in it the person can put right,
+   * such as a working table's value that its records no longer give: autosave carries on,
+   * and the block shows where. */
+  checkpointProblem: CheckpointProblem | null;
+}
+
+/** Why a checkpoint was refused, with each problem's place in the document as it was sent:
+ * `keys` names the block at each index. */
+export interface CheckpointProblem {
+  message: string;
+  errors: { pointer?: string | null; detail: string }[];
+  keys: string[];
 }
 
 interface Backup {
@@ -166,6 +179,7 @@ const INITIAL: DraftSnapshot = {
   correction: null,
   reason: "",
   awaitingReason: false,
+  checkpointProblem: null,
 };
 
 /**
@@ -193,6 +207,8 @@ export class DraftController {
   private loading: Promise<void> | null = null;
   private generation = 0;
   private readonly storageKey: string;
+  /** The units Iki lists, by code: what tells two units apart as of one kind. */
+  private units: ReadonlyMap<string, UnitInfo> = new Map();
 
   constructor(
     readonly entityId: string,
@@ -314,6 +330,33 @@ export class DraftController {
     if (changed) this.onChanged();
   }
 
+  /** What Iki worked out for working tables at a checkpoint (each row's differences, and
+   * at a signature the record revisions it read), put on the blocks as they're shown. */
+  private takeWorked(body: readonly ServerBlock[]): void {
+    const worked = new Map<string, Extract<ServerBlock, { kind: "working_table" }>>();
+    for (const block of body) {
+      if (block.kind === "working_table" && block.block_id) worked.set(block.block_id, block);
+    }
+    const shown = (b: Block) => b.kind === "working_table" && worked.has(b.block_id ?? "");
+    if (!this.state.blocks.some(shown)) return;
+    const blocks = this.state.blocks.map((b) => {
+      const from = b.block_id ? worked.get(b.block_id) : undefined;
+      if (b.kind !== "working_table" || !from) return b;
+      const rows = new Map(from.working_table.rows.map((r) => [r.id, r]));
+      return {
+        ...b,
+        working_table: {
+          ...b.working_table,
+          rows: b.working_table.rows.map((r) => {
+            const at = rows.get(r.id);
+            return rowOf(r.id, r.cells, { pins: at?.pins, differences: at?.differences });
+          }),
+        },
+      };
+    });
+    this.set({ blocks });
+  }
+
   /** Whether a save waits for the person's reason. */
   private waitsForReason(): boolean {
     return this.state.correction !== null && !this.state.reason.trim();
@@ -335,7 +378,7 @@ export class DraftController {
   /** The person changed the document. */
   change(blocks: Block[]): void {
     if (this.disposed) return;
-    this.set({ blocks, dirty: true, notice: this.state.notice });
+    this.set({ blocks, dirty: true, notice: this.state.notice, checkpointProblem: null });
     clearTimeout(this.idleTimer);
     this.queueBackup();
     if (this.state.conflict || this.stopped()) return;
@@ -347,6 +390,12 @@ export class DraftController {
   extend(blocks: Block[]): void {
     if (this.disposed) return;
     this.set({ blocks });
+  }
+
+  /** The units a working table's columns can take, once read: a table with units of two
+   * kinds where it compares them is held rather than sent. */
+  useUnits(units: ReadonlyMap<string, UnitInfo>): void {
+    this.units = units;
   }
 
   dismissNotice(): void {
@@ -421,7 +470,7 @@ export class DraftController {
   }
 
   private async send(): Promise<boolean> {
-    const { body, keys, held } = savable(this.state.blocks, this.lastSaved);
+    const { body, keys, held } = savable(this.state.blocks, this.lastSaved, this.units);
     if (sameBody(body, this.base)) {
       this.set({ dirty: false, held, error: null, awaitingReason: false });
       this.keepCopy();
@@ -462,7 +511,7 @@ export class DraftController {
       this.adopt(saved);
       const still =
         this.state.blocks !== sentBlocks ||
-        !sameBody(savable(blocks, this.lastSaved).body, saved.body);
+        !sameBody(savable(blocks, this.lastSaved, this.units).body, saved.body);
       this.set({ blocks, saving: false, dirty: still, savedAt: Date.now(), error: null });
       this.keepCopy();
       if (still) this.schedule(draftTiming.quiet);
@@ -647,11 +696,24 @@ export class DraftController {
             }),
           );
           this.adopt(saved);
+          this.takeWorked(saved.body);
+          this.set({ checkpointProblem: null });
           clearTimeout(this.idleTimer);
           return true;
         } catch (error) {
           const problem = problemOf(error);
           if (!isStale(error) && problem.code !== "stale_notebook_draft") {
+            if (inWorkingBlocks(problem)) {
+              // Something to put right in a block, not a stop to saving: say where.
+              this.set({
+                checkpointProblem: {
+                  message: problem.detail,
+                  errors: problem.errors ?? [],
+                  keys: savable(this.state.blocks, this.lastSaved, this.units).keys,
+                },
+              });
+              return false;
+            }
             this.refused(problem);
             return false;
           }
@@ -668,6 +730,16 @@ export class DraftController {
       this.set({ checkpointing: false });
     }
   }
+}
+
+/** Whether a refused checkpoint's problems are all in working tables and named values. */
+function inWorkingBlocks(problem: Problem): boolean {
+  const errors = problem.errors ?? [];
+  return (
+    problem.status === 422 &&
+    errors.length > 0 &&
+    errors.every((e) => /\/body\/\d+\/working_(table|values)\//.test(e.pointer ?? ""))
+  );
 }
 
 /** The draft of an entry, as this person edits it. */

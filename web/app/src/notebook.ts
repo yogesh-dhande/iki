@@ -2,8 +2,9 @@
  * A project's notebook (ADR 0335): its entries' documents as the editor holds them, and
  * what the pages read. An entry's body is an ordered list of blocks, each with an ID Iki
  * gives it that stays the same across revisions: dated sections, prose made of literal
- * text spans with a few marks, checklists, and captioned images and files, and the steps
- * of a protocol it started from, which it keeps as they were copied.
+ * text spans with a few marks, checklists, captioned images and files, working tables and
+ * the values they name, and the steps of a protocol it started from, which it keeps as
+ * they were copied.
  *
  * The editor works on its own copy (`Block`), which can hold what Iki wouldn't take yet,
  * such as an image still uploading or a caption being written, and sends Iki the document
@@ -17,6 +18,17 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { everyPage, iki } from "./api";
 import type { Matches } from "./search-picker";
 import { ENTITIES, isA, NOTEBOOK, type EntityType } from "./entities";
+import {
+  newValue,
+  newWorkingTable,
+  valuesFrom,
+  valuesOf,
+  withoutDerived,
+  workingProblems,
+  type NamedValue,
+  type UnitInfo,
+  type WorkingTable,
+} from "./notebook-working";
 
 export { NOTEBOOK };
 
@@ -106,15 +118,15 @@ export type Block = Keyed &
     | { kind: "table"; table: Schemas["NotebookResultTable"] }
     | Omit<Schemas["MentionBlock"], "block_id">
     | Omit<Schemas["RecordBlock"], "block_id">
-    | Omit<Schemas["WorkingTableBlock"], "block_id">
-    | Omit<Schemas["WorkingValuesBlock"], "block_id">
+    // A working table, and what's typed in its cells that isn't a number yet, by
+    // `rowId:column`: held, as an incomplete caption is, until it's one.
+    | { kind: "working_table"; working_table: WorkingTable; typed?: Record<string, string> }
+    // Named values as typed: a value can be unnamed, or not a number, while it's written.
+    | { kind: "working_values"; values: NamedValue[] }
   );
 export type BlockKind = Block["kind"];
 /** The kinds this editor inserts into a document. */
-export type WrittenKind = Exclude<
-  BlockKind,
-  "step" | "prompt" | "table" | "mention" | "record" | "working_table" | "working_values"
->;
+export type WrittenKind = Exclude<BlockKind, "step" | "prompt" | "table" | "mention" | "record">;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -142,6 +154,11 @@ export function emptyBlock(kind: WrittenKind, date: string = today()): Block {
       return { key, kind, image: null, caption: "" };
     case "file":
       return { key, kind, file: null, caption: "" };
+    case "working_table":
+      return { key, kind, working_table: newWorkingTable() };
+    case "working_values":
+      // A value to name, ready to type.
+      return { key, kind, values: [newValue()] };
   }
 }
 
@@ -305,7 +322,7 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
       case "working_table":
         return { key, ...id, kind: b.kind, working_table: b.working_table };
       case "working_values":
-        return { key, ...id, kind: b.kind, working_values: b.working_values };
+        return { key, ...id, kind: b.kind, values: valuesFrom(b.working_values) };
       case "mention":
         return { key, ...id, kind: "mention", record_id: b.record_id };
       case "record":
@@ -322,7 +339,9 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
   });
 }
 
-/** What isn't ready to save in a block yet, in words: nothing if it can be saved. */
+/** What isn't ready to save in a block yet, in words: nothing if it can be saved. A
+ * working block's problems can come from beside it (two named values of one name), so
+ * they're found with the document's: `workingProblems`. */
 export function blockProblem(block: Block): string | null {
   switch (block.kind) {
     case "section":
@@ -415,9 +434,10 @@ export function serialize(block: Block): ServerBlock {
     case "table":
       return { ...id, kind: "table", table: block.table };
     case "working_table":
-      return { ...id, kind: block.kind, working_table: block.working_table };
+      // What Iki works out on each save (differences, and pins at a signature) isn't sent.
+      return { ...id, kind: block.kind, working_table: withoutDerived(block.working_table) };
     case "working_values":
-      return { ...id, kind: block.kind, working_values: block.working_values };
+      return { ...id, kind: block.kind, working_values: valuesOf(block.values) };
     case "mention":
       return { ...id, kind: "mention", record_id: block.record_id };
     case "record":
@@ -438,14 +458,16 @@ export function serialize(block: Block): ServerBlock {
 export function savable(
   blocks: readonly Block[],
   lastSaved: ReadonlyMap<string, ServerBlock>,
+  units?: ReadonlyMap<string, UnitInfo>,
 ): { body: ServerBlock[]; keys: string[]; held: string[] } {
   const body: ServerBlock[] = [];
   const keys: string[] = [];
   const held: string[] = [];
+  const working = workingProblems(blocks, units);
   for (const block of blocks) {
     // A text block never typed in is a place to write, not yet part of the entry.
     if (block.kind === "prose" && !block.prose.length && !lastSaved.has(block.key)) continue;
-    if (blockProblem(block) === null) {
+    if (blockProblem(block) === null && !working.has(block.key)) {
       body.push(serialize(block));
       keys.push(block.key);
       continue;
@@ -461,12 +483,16 @@ export function savable(
 }
 
 function withoutId(block: ServerBlock): Partial<ServerBlock> {
-  const copy: Partial<ServerBlock> = { ...block };
+  const copy: Partial<ServerBlock> =
+    block.kind === "working_table"
+      ? { ...block, working_table: withoutDerived(block.working_table) }
+      : { ...block };
   delete copy.block_id;
   return copy;
 }
 
-/** Two blocks with the same content, whatever their IDs. */
+/** Two blocks with the same content, whatever their IDs, and whatever Iki worked out on a
+ * working table's save. */
 export function sameContent(a: ServerBlock | undefined, b: ServerBlock | undefined): boolean {
   if (!a || !b) return a === b;
   return JSON.stringify(canonical(withoutId(a))) === JSON.stringify(canonical(withoutId(b)));

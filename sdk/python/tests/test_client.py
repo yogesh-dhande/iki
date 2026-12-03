@@ -1563,6 +1563,13 @@ def test_notebook_reference_methods(fake: FakeIki, client: Client) -> None:
     assert list(client.notebooks.mentioned_in(target, limit=2)) == items
     assert dict(fake.requests[-1].url.params) == {"limit": "2"}
 
+    used = [{**items[0], "used": [], "used_count": 0}]
+    fake.on(
+        "GET", "/api/v1/notebook-entries/NBK-000002/used-by", {"items": used, "next_cursor": None}
+    )
+    assert list(client.notebooks.used_by("NBK-000002", limit=2)) == used
+    assert dict(fake.requests[-1].url.params) == {"limit": "2"}
+
     fake.on(
         "GET", f"/api/v1/projects/{target}/notebook/entries", {"items": [], "next_cursor": None}
     )
