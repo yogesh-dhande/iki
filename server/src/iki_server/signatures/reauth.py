@@ -51,7 +51,7 @@ from onelogin.saml2.errors import OneLogin_Saml2_Error
 from onelogin.saml2.response import OneLogin_Saml2_Response
 from onelogin.saml2.utils import OneLogin_Saml2_Utils
 
-from iki_server.accounts import google_workspace
+from iki_server.accounts import google_workspace, live_capture
 from iki_server.accounts.models import IdentityProvider, SigningAssurance
 from iki_server.accounts.signing import SigningPolicy
 from iki_server.signatures import services
@@ -289,6 +289,8 @@ def _oidc_evidence(
     audience = claims.get("aud")
     if isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != app.client_id:
         raise services.Failure("invalid", "The ID token is for another app.", counts=True)
+    if live_capture.armed():
+        live_capture.record("oidc_signing", live_capture.claims(claims, pairwise="oid" in claims))
     auth_time = claims.get("auth_time")
     if not isinstance(auth_time, (int, float)) or isinstance(auth_time, bool):
         raise services.Failure(

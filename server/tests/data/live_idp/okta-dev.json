@@ -1,0 +1,484 @@
+{
+  "captured_on": "2026-12-02",
+  "events": [
+    {
+      "data": {
+        "attributes": {
+          "Destination": "[redacted]",
+          "ID": "[redacted]",
+          "InResponseTo": "[redacted]",
+          "IssueInstant": "[redacted]",
+          "Version": "2.0"
+        },
+        "children": [
+          {
+            "attributes": {
+              "Format": "urn:oasis:names:tc:SAML:2.0:nameid-format:entity"
+            },
+            "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Issuer",
+            "text": "[redacted]"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "attributes": {
+                      "Algorithm": "http://www.w3.org/2001/10/xml-exc-c14n#"
+                    },
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}CanonicalizationMethod"
+                  },
+                  {
+                    "attributes": {
+                      "Algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+                    },
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}SignatureMethod"
+                  },
+                  {
+                    "attributes": {
+                      "URI": "[redacted]"
+                    },
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "attributes": {
+                              "Algorithm": "http://www.w3.org/2000/09/xmldsig#enveloped-signature"
+                            },
+                            "tag": "{http://www.w3.org/2000/09/xmldsig#}Transform"
+                          },
+                          {
+                            "attributes": {
+                              "Algorithm": "http://www.w3.org/2001/10/xml-exc-c14n#"
+                            },
+                            "tag": "{http://www.w3.org/2000/09/xmldsig#}Transform"
+                          }
+                        ],
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}Transforms"
+                      },
+                      {
+                        "attributes": {
+                          "Algorithm": "http://www.w3.org/2001/04/xmlenc#sha256"
+                        },
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}DigestMethod"
+                      },
+                      {
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}DigestValue"
+                      }
+                    ],
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}Reference"
+                  }
+                ],
+                "tag": "{http://www.w3.org/2000/09/xmldsig#}SignedInfo"
+              },
+              {
+                "tag": "{http://www.w3.org/2000/09/xmldsig#}SignatureValue"
+              },
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}X509Certificate"
+                      }
+                    ],
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}X509Data"
+                  }
+                ],
+                "tag": "{http://www.w3.org/2000/09/xmldsig#}KeyInfo"
+              }
+            ],
+            "tag": "{http://www.w3.org/2000/09/xmldsig#}Signature"
+          },
+          {
+            "children": [
+              {
+                "attributes": {
+                  "Value": "urn:oasis:names:tc:SAML:2.0:status:Success"
+                },
+                "tag": "{urn:oasis:names:tc:SAML:2.0:protocol}StatusCode"
+              }
+            ],
+            "tag": "{urn:oasis:names:tc:SAML:2.0:protocol}Status"
+          },
+          {
+            "attributes": {
+              "ID": "[redacted]",
+              "IssueInstant": "[redacted]",
+              "Version": "2.0"
+            },
+            "children": [
+              {
+                "attributes": {
+                  "Format": "urn:oasis:names:tc:SAML:2.0:nameid-format:entity"
+                },
+                "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Issuer",
+                "text": "[redacted]"
+              },
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "attributes": {
+                          "Algorithm": "http://www.w3.org/2001/10/xml-exc-c14n#"
+                        },
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}CanonicalizationMethod"
+                      },
+                      {
+                        "attributes": {
+                          "Algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+                        },
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}SignatureMethod"
+                      },
+                      {
+                        "attributes": {
+                          "URI": "[redacted]"
+                        },
+                        "children": [
+                          {
+                            "children": [
+                              {
+                                "attributes": {
+                                  "Algorithm": "http://www.w3.org/2000/09/xmldsig#enveloped-signature"
+                                },
+                                "tag": "{http://www.w3.org/2000/09/xmldsig#}Transform"
+                              },
+                              {
+                                "attributes": {
+                                  "Algorithm": "http://www.w3.org/2001/10/xml-exc-c14n#"
+                                },
+                                "tag": "{http://www.w3.org/2000/09/xmldsig#}Transform"
+                              }
+                            ],
+                            "tag": "{http://www.w3.org/2000/09/xmldsig#}Transforms"
+                          },
+                          {
+                            "attributes": {
+                              "Algorithm": "http://www.w3.org/2001/04/xmlenc#sha256"
+                            },
+                            "tag": "{http://www.w3.org/2000/09/xmldsig#}DigestMethod"
+                          },
+                          {
+                            "tag": "{http://www.w3.org/2000/09/xmldsig#}DigestValue"
+                          }
+                        ],
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}Reference"
+                      }
+                    ],
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}SignedInfo"
+                  },
+                  {
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}SignatureValue"
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "tag": "{http://www.w3.org/2000/09/xmldsig#}X509Certificate"
+                          }
+                        ],
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}X509Data"
+                      }
+                    ],
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}KeyInfo"
+                  }
+                ],
+                "tag": "{http://www.w3.org/2000/09/xmldsig#}Signature"
+              },
+              {
+                "children": [
+                  {
+                    "attributes": {
+                      "Format": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
+                    },
+                    "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}NameID",
+                    "text": "person@example.test"
+                  },
+                  {
+                    "attributes": {
+                      "Method": "urn:oasis:names:tc:SAML:2.0:cm:bearer"
+                    },
+                    "children": [
+                      {
+                        "attributes": {
+                          "InResponseTo": "[redacted]",
+                          "NotOnOrAfter": "[redacted]",
+                          "Recipient": "[redacted]"
+                        },
+                        "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}SubjectConfirmationData"
+                      }
+                    ],
+                    "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}SubjectConfirmation"
+                  }
+                ],
+                "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Subject"
+              },
+              {
+                "attributes": {
+                  "NotBefore": "[redacted]",
+                  "NotOnOrAfter": "[redacted]"
+                },
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Audience",
+                        "text": "[redacted]"
+                      }
+                    ],
+                    "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}AudienceRestriction"
+                  }
+                ],
+                "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Conditions"
+              },
+              {
+                "attributes": {
+                  "AuthnInstant": "[redacted]",
+                  "SessionIndex": "[redacted]"
+                },
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}AuthnContextClassRef",
+                        "text": "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"
+                      }
+                    ],
+                    "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}AuthnContext"
+                  }
+                ],
+                "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}AuthnStatement"
+              }
+            ],
+            "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Assertion"
+          }
+        ],
+        "tag": "{urn:oasis:names:tc:SAML:2.0:protocol}Response"
+      },
+      "kind": "saml"
+    },
+    {
+      "data": {
+        "attributes": {
+          "Destination": "[redacted]",
+          "ID": "[redacted]",
+          "InResponseTo": "[redacted]",
+          "IssueInstant": "[redacted]",
+          "Version": "2.0"
+        },
+        "children": [
+          {
+            "attributes": {
+              "Format": "urn:oasis:names:tc:SAML:2.0:nameid-format:entity"
+            },
+            "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Issuer",
+            "text": "[redacted]"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "attributes": {
+                      "Algorithm": "http://www.w3.org/2001/10/xml-exc-c14n#"
+                    },
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}CanonicalizationMethod"
+                  },
+                  {
+                    "attributes": {
+                      "Algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+                    },
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}SignatureMethod"
+                  },
+                  {
+                    "attributes": {
+                      "URI": "[redacted]"
+                    },
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "attributes": {
+                              "Algorithm": "http://www.w3.org/2000/09/xmldsig#enveloped-signature"
+                            },
+                            "tag": "{http://www.w3.org/2000/09/xmldsig#}Transform"
+                          },
+                          {
+                            "attributes": {
+                              "Algorithm": "http://www.w3.org/2001/10/xml-exc-c14n#"
+                            },
+                            "tag": "{http://www.w3.org/2000/09/xmldsig#}Transform"
+                          }
+                        ],
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}Transforms"
+                      },
+                      {
+                        "attributes": {
+                          "Algorithm": "http://www.w3.org/2001/04/xmlenc#sha256"
+                        },
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}DigestMethod"
+                      },
+                      {
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}DigestValue"
+                      }
+                    ],
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}Reference"
+                  }
+                ],
+                "tag": "{http://www.w3.org/2000/09/xmldsig#}SignedInfo"
+              },
+              {
+                "tag": "{http://www.w3.org/2000/09/xmldsig#}SignatureValue"
+              },
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "tag": "{http://www.w3.org/2000/09/xmldsig#}X509Certificate"
+                      }
+                    ],
+                    "tag": "{http://www.w3.org/2000/09/xmldsig#}X509Data"
+                  }
+                ],
+                "tag": "{http://www.w3.org/2000/09/xmldsig#}KeyInfo"
+              }
+            ],
+            "tag": "{http://www.w3.org/2000/09/xmldsig#}Signature"
+          },
+          {
+            "children": [
+              {
+                "attributes": {
+                  "Value": "urn:oasis:names:tc:SAML:2.0:status:Success"
+                },
+                "tag": "{urn:oasis:names:tc:SAML:2.0:protocol}StatusCode"
+              }
+            ],
+            "tag": "{urn:oasis:names:tc:SAML:2.0:protocol}Status"
+          },
+          {
+            "attributes": {
+              "ID": "[redacted]",
+              "IssueInstant": "[redacted]",
+              "Version": "2.0"
+            },
+            "children": [
+              {
+                "attributes": {
+                  "Format": "urn:oasis:names:tc:SAML:2.0:nameid-format:entity"
+                },
+                "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Issuer",
+                "text": "[redacted]"
+              },
+              {
+                "children": [
+                  {
+                    "attributes": {
+                      "Format": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
+                    },
+                    "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}NameID",
+                    "text": "person@example.test"
+                  },
+                  {
+                    "attributes": {
+                      "Method": "urn:oasis:names:tc:SAML:2.0:cm:bearer"
+                    },
+                    "children": [
+                      {
+                        "attributes": {
+                          "InResponseTo": "[redacted]",
+                          "NotOnOrAfter": "[redacted]",
+                          "Recipient": "[redacted]"
+                        },
+                        "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}SubjectConfirmationData"
+                      }
+                    ],
+                    "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}SubjectConfirmation"
+                  }
+                ],
+                "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Subject"
+              },
+              {
+                "attributes": {
+                  "NotBefore": "[redacted]",
+                  "NotOnOrAfter": "[redacted]"
+                },
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Audience",
+                        "text": "[redacted]"
+                      }
+                    ],
+                    "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}AudienceRestriction"
+                  }
+                ],
+                "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Conditions"
+              },
+              {
+                "attributes": {
+                  "AuthnInstant": "[redacted]",
+                  "SessionIndex": "[redacted]"
+                },
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}AuthnContextClassRef",
+                        "text": "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"
+                      }
+                    ],
+                    "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}AuthnContext"
+                  }
+                ],
+                "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}AuthnStatement"
+              }
+            ],
+            "tag": "{urn:oasis:names:tc:SAML:2.0:assertion}Assertion"
+          }
+        ],
+        "tag": "{urn:oasis:names:tc:SAML:2.0:protocol}Response"
+      },
+      "kind": "saml"
+    },
+    {
+      "data": {
+        "id_token": {
+          "amr": ["pwd"],
+          "at_hash": "[redacted]",
+          "aud": "fixture-client",
+          "auth_time": 1799999995,
+          "email": "person@example.test",
+          "exp": 1800003600,
+          "iat": 1800000000,
+          "idp": "[redacted]",
+          "iss": "https://idp.example.test",
+          "jti": "[redacted]",
+          "name": "[redacted]",
+          "preferred_username": "person@example.test",
+          "sub": "00000000-0000-4000-8000-000000000003",
+          "ver": 1
+        },
+        "userinfo": {
+          "claim5": "[redacted]",
+          "claim7": 1,
+          "email": "person@example.test",
+          "email_verified": true,
+          "family_name": "[redacted]",
+          "given_name": "[redacted]",
+          "locale": "[redacted]",
+          "name": "[redacted]",
+          "preferred_username": "person@example.test",
+          "sub": "00000000-0000-4000-8000-000000000003"
+        }
+      },
+      "kind": "oidc"
+    }
+  ],
+  "provider": "okta",
+  "stage": "dev"
+}

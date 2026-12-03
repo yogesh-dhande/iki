@@ -1,0 +1,167 @@
+# Live identity-provider checks
+
+Use a dedicated Okta Integrator org or Microsoft Entra test tenant and a
+disposable Iki dev cluster. The commands create provider users, groups,
+apps and scoped policies under `iki-live-`. Run one identity-provider
+check at a time. These targets are opt-in and reject CI.
+
+## Local configuration
+
+Create the private directory `~/.config/iki-live/` and keep its files
+readable only by your account. Assignments can also come from the environment.
+
+| File        | Variables                                                            |
+| ----------- | -------------------------------------------------------------------- |
+| `okta.env`  | `IKI_LIVE_OKTA_ORG_URL` and, optionally, `IKI_LIVE_OKTA_USER_DOMAIN` |
+| `entra.env` | `IKI_LIVE_ENTRA_TENANT_ID` and `IKI_LIVE_ENTRA_PRIMARY_DOMAIN`       |
+
+The loader also accepts `OKTA_` and `ENTRA_` prefixes in their respective
+files. For Okta, put the management API token in macOS Keychain with service
+`iki-live-okta` and account `api-token`. The setup commands generate fixture
+passwords and keep them in the corresponding Keychain service.
+
+```sh
+make setup
+make live-idp-setup PROVIDER=okta
+make live-idp PROVIDER=okta
+```
+
+Start the dev cluster and configure Keycloak before the browser check. The
+check uses Iki’s recovery wizard against the local port at `localhost:8000`.
+It temporarily enables the chart’s public HTTPS egress rule beside the dev
+Keycloak rule, then restores the starting provider. The dev database keeps
+the synthetic project and signing evidence for inspection. Use a dev cluster
+built from this checkout to record the signing callback as well as the
+initial login. Earlier images can capture SAML from the browser and redacted
+sign-in claims from the dev database.
+
+Okta signs in a user with more than 100 group memberships. Iki uses SCIM for
+team membership. Okta’s org authorization server rejects an explicit group
+claim request when more than 100 groups match, so the test uses Iki’s normal
+scopes. Entra’s application requests security group claims. For more than
+200 groups Microsoft issues the overage claim, and the test checks that the
+user can sign in without receiving an Iki org role. [Okta OAuth reference](https://developer.okta.com/docs/api/openapi/okta-oauth/guides/overview) · [Entra group claims](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/how-to-connect-fed-group-claims)
+
+### Set up Microsoft Entra ID
+
+Install Azure CLI and sign in as an administrator in the dedicated test
+tenant. Setup checks Azure CLI’s active tenant. It uses Microsoft Graph
+through `az rest`. Entra Free needs the delegated scopes
+`Application.ReadWrite.All`, `AppRoleAssignment.ReadWrite.All`,
+`Group.ReadWrite.All` and `User.ReadWrite.All`. The SCIM provisioning
+check also needs `Synchronization.ReadWrite.All`.
+
+```sh
+make live-idp-setup PROVIDER=entra
+make live-idp PROVIDER=entra
+```
+
+Free signs in with the normal OIDC and SAML apps, provisions individual
+users, and uses the signed `auth_time` claim when forced OIDC authentication
+prompts for the password again. Conditional Access authentication contexts
+and automated group provisioning require P1 or higher and report a skip
+on Free. [Microsoft Entra licensing](https://learn.microsoft.com/en-us/entra/id-governance/licensing-fundamentals) · [Microsoft OIDC optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference)
+
+For a licensed tenant, set `IKI_LIVE_ENTRA_P1=1` and use Azure CLI with
+`Policy.Read.All` and `Policy.ReadWrite.ConditionalAccess` as well.
+If the tenant has an ordinary sign-in MFA requirement, its administrator
+can exclude only the `iki-live-users` group. Keep the signing context’s
+MFA requirement in force. Security Defaults apply tenant-wide. Setup leaves
+them and existing policies untouched. Enroll `iki-live-oidc` in software OATH
+and put its setup key in Keychain service `iki-live-entra`, under the fixture
+user’s principal name followed by `-totp`. Select **Use a verification
+code** as the fixture’s second factor. [Microsoft Conditional Access guidance](https://learn.microsoft.com/en-us/entra/identity-platform/developer-guide-conditional-access-authentication-context)
+
+For SAML, verify **Enterprise applications →
+iki-live-saml → Single sign-on → SAML Certificates → Edit** is set to sign
+the assertion with SHA-256. The configured signing certificate is managed
+through Graph. [Microsoft SAML signing options](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/certificate-signing-options)
+
+## SCIM through a temporary dev tunnel
+
+Use a `cloudflared` release published at least three days ago. Install the
+qualified release through Homebrew. Quick tunnels use a temporary
+`trycloudflare.com` hostname without a Cloudflare account. Run this against
+a disposable `kind-iki` cluster containing test data. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+
+```sh
+make live-idp-setup PROVIDER=okta
+make live-idp PROVIDER=okta SCIM=1
+```
+
+The command opens the tunnel for this run, allows only the SCIM routes with
+this run’s bearer token, and keeps Playwright sign-in on localhost.
+It checks the tunnel relay rejects anonymous SCIM reads and excludes the
+login page. The run creates a fresh fixture user so the check proves the first
+SAML sign-in links the already provisioned user and records the SAML shape
+alongside the SCIM requests. It observes profile and
+group changes, deactivation of an open session, and reactivation of the
+same account. On exit it stops its own tunnel process, revokes the Iki
+token, and removes the provider’s temporary provisioning connection.
+On older dev images that allow a single live SCIM token, it suspends
+the previous fixture token during the test and restores it on exit.
+
+Okta uses the SCIM 2.0 Header Auth catalog integration for outbound
+provisioning and the separate custom SAML app for browser sign-in.
+When the runner reports that the console window is ready, open
+**Applications and Resources → Applications → `iki-live-scim`** in the
+Okta Admin Console. Copy each value separately and paste it before copying
+the next. The token includes its `Bearer ` prefix.
+
+```sh
+security find-generic-password -s iki-live-okta -a iki-live-scim-base-url -w | pbcopy
+security find-generic-password -s iki-live-okta -a iki-live-scim-bearer -w | pbcopy
+```
+
+Under **Provisioning → Integration → Configure API Integration**, check
+**Enable API Integration** and paste the values into **Base URL** and
+**API Token**. Click **Test API Credentials** and **Save**. Under
+**Provisioning → To App → Edit**, enable **Create Users**,
+**Update User Attributes** and **Deactivate Users**, then save. The runner
+sees Okta's authenticated connection check and waits for provisioning.
+The tunnel closes within 30 minutes and cleanup removes both Keychain items
+and the temporary Okta app. [Okta private SCIM integration](https://developer.okta.com/docs/guides/scim-provisioning-integration-connect/)
+
+The quick tunnel's URL and bearer token change each run, so each Okta
+SCIM run uses this console step. A named Cloudflare Tunnel on a subdomain
+of an existing Cloudflare-managed domain is the lowest-cost way to keep the
+same URL. Okta would need one persistent test-only provisioning connection
+and a stable, scoped dev SCIM credential to make that a one-time console
+step. Start the tunnel connector only during tests. Cloudflare requires a
+domain for the public hostname and offers this without a paid Access plan.
+Okta's published provisioning connection API covers specific catalog apps.
+The SCIM 2.0 Header Auth test connector is outside that documented list.
+[Cloudflare Tunnel setup](https://developers.cloudflare.com/tunnel/get-started/) ·
+[Cloudflare published applications](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/) ·
+[Okta provisioning connection API](https://developer.okta.com/docs/guides/app-provisioning-connection/main/)
+
+Entra provisions from its non-gallery enterprise app. The temporary
+Graph synchronization job validates the connection and maps Entra object
+IDs to SCIM `externalId`. Free checks user provisioning, profile updates
+and session revocation. Licensed tenants can also enable group
+provisioning. [Microsoft Graph provisioning guide](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/application-provisioning-configuration-api)
+
+## Replay fixtures
+
+A live check refreshes the matching provider/stage file under
+[`server/tests/data/live_idp`](../../../server/tests/data/live_idp).
+The recorder substitutes synthetic identity values before writing any capture.
+Review each changed fixture for redaction before merging. Files with a capture
+date come from live exchanges. The contract files come from documented
+protocol examples and exercise provisioning and Entra behaviour while
+live captures are being accumulated. The ordinary server suite replays
+provisioning requests and issues new test signatures over the captured
+identity shapes. Live credentials are needed only for the opt-in targets.
+
+## Remove provider fixtures
+
+Confirm the CLI is pointing at the dedicated test account before removing
+everything prefixed `iki-live-` there.
+
+```sh
+make live-idp-setup PROVIDER=okta REMOVE=1
+make live-idp-setup PROVIDER=entra REMOVE=1
+```
+
+Use `IKI_LIVE_ENTRA_P1=1` on removal if you created licensed Conditional
+Access fixtures.

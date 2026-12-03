@@ -730,7 +730,7 @@ def start(api: Api, ref: str, state: str, **body: Any) -> dict[str, Any]:
     return started
 
 
-def at_idp(api: Api, idp: FakeIdP, started: dict[str, Any], **claims: Any) -> Any:
+def at_idp(api: Api, idp: FakeIdP, started: dict[str, Any], /, **claims: Any) -> Any:
     """Follows the signing to the provider, signs in there, and returns Iki's answer."""
     go = api.browser.get(started["sign_in_url"])
     assert go.status_code == 302, go.content
