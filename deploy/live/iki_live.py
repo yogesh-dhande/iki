@@ -1289,6 +1289,16 @@ def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:
         "print(AuditEvent.objects.get(action='deployment.recovery_overridden').data['operator'])"
     )
     assert audit.strip().splitlines()[-1] == "live-harness", audit
+    recorded = tools.shell(
+        "from iki_server.audit.models import AuditEvent; "
+        "from iki_server.core import recovery; "
+        "from iki_server.entities import registry; "
+        "from iki_server.plugins import baseline; "
+        "audit = AuditEvent.objects.filter(action=recovery.FINISHED).first(); "
+        'lock = registry.installed()["lockfile_sha256"]; '
+        'assert audit.data["candidate"]["plugin_lockfile_sha256"] == lock == baseline.current()[0]'
+    )
+    assert "Traceback" not in recorded, recorded
 
 
 def check_recovery_mode(tools: Tools) -> None:

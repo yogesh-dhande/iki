@@ -8,6 +8,8 @@ source_image=${1:?Supply the published source server image by digest}
 candidate_image=${2:?Supply the published candidate server image by digest}
 for image in "$source_image" "$candidate_image"; do
   [[ "$image" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "Pin $image by digest" >&2; exit 1; }
+  gh attestation verify "oci://$image" --repo yogesh-dhande/iki \
+    --predicate-type https://slsa.dev/provenance/v1 >&2
   docker pull "$image" >&2
 done
 source_digest=${source_image##*@}
@@ -37,6 +39,7 @@ cleanup() {
     kc get pods -o wide >&2 || true
     kc logs source >&2 || true
     kc logs candidate >&2 || true
+    kc logs bootstrap >&2 || true
   fi
   kind delete cluster --name "$cluster" --kubeconfig "$work/kubeconfig" >&2
   rm -rf -- "$work"
@@ -56,23 +59,16 @@ kc exec -i pg -- sh >&2 <<'SQL_READY'
   exit 1
 SQL_READY
 
-# Use the shipped core plugin and an empty deployment lock, as build writes it. Mount
-# that metadata read-only so the published images themselves stay pinned and unchanged.
-cat >"$work/plugins.lock.yaml" <<'EOF'
-apiVersion: iki/v1
-kind: PluginLock
-plugins: []
-EOF
-plugin_lock=$(shasum -a 256 "$work/plugins.lock.yaml" | cut -d' ' -f1)
-jq -n --arg hash "$plugin_lock" '{
-  lockfile_sha256: $hash, lock: {apiVersion: "iki/v1", kind: "PluginLock", plugins: []}, plugins: []
-}' >"$work/lock.json"
-lock_for() {
-  python3 -c 'import sys; print(f"APPS = []\nIKI_VERSION = {sys.argv[1]!r}")' "$2" >"$work/__init__.py"
-  kc create configmap "$1" --from-file="$work/lock.json" --from-file="$work/__init__.py" >&2
-}
-lock_for source-plugins "$source_version"
-lock_for candidate-plugins "$candidate_version"
+for build in source candidate; do
+  if [[ "$build" == source ]]; then
+    image=$source_image revision=$source_revision
+  else
+    image=$candidate_image revision=$candidate_revision
+  fi
+  python3 deploy/stock-plugins/manifest.py "$build-stock" "$image" "$revision" \
+    | kc create -f - >&2
+done
+plugin_lock=$(kc get configmap source-stock -o json | jq -er '.data["lock.json"] | fromjson | .lockfile_sha256')
 
 printf 'IKI_SECRET_KEY=%s\nIKI_ENCRYPTION_KEYS=%s\n' \
   "$(openssl rand -hex 32)" "$(openssl rand -base64 32 | tr '+/' '-_')" >"$work/config"
@@ -82,15 +78,29 @@ kc create secret generic fixture-config --from-env-file="$work/config" >&2
 
 pod() {
   jq -n --arg name "$1" --arg image "$2" --arg database "$3" \
-    --argjson command "$4" --arg plugins "$5" '{
+    --argjson command "$4" --arg plugins "${5:-}" '{
     apiVersion: "v1", kind: "Pod", metadata: {name: $name},
     spec: {restartPolicy: "Never", containers: [{
       name: "iki", image: $image, imagePullPolicy: "IfNotPresent", command: $command,
       envFrom: [{secretRef: {name: "fixture-config"}}],
-      env: [{name: "IKI_DATABASE_URL", value: $database}, {name: "IKI_DEPLOYMENT_IMAGE", value: $image}],
-      volumeMounts: [{name: "plugins", mountPath: "/opt/iki/plugins/iki_installed_plugins", readOnly: true}]
-    }], volumes: [{name: "plugins", configMap: {name: $plugins}}]}
-  }' | kc create -f - >&2
+      env: [{name: "IKI_DATABASE_URL", value: $database}, {name: "IKI_DEPLOYMENT_IMAGE", value: $image}]
+    }]}
+  } | if $plugins == "" then . else
+    (if $plugins == "external" then "/etc/iki/external" else "/etc/iki/stock-plugins" end) as $path
+    | .spec.containers[0].env += [{name: "PYTHONPATH", value: $path}]
+    | .spec.containers[0].volumeMounts = [{name: "plugins", mountPath: ($path + "/iki_installed_plugins"), readOnly: true}]
+    | .spec.volumes = [{name: "plugins", configMap: {name: $plugins}}]
+    | if $plugins == "external" then
+      .spec.volumes[0].configMap.items = [
+        {key: "__init__.py", path: "__init__.py"},
+        {key: "lock.json", path: "lock.json"}
+      ]
+      | .spec.containers[0].volumeMounts += [
+        {name: "external-app", mountPath: ($path + "/iki_plugin_example__note"), readOnly: true}
+      ]
+      | .spec.volumes += [{name: "external-app", configMap: {name: "external-app"}}]
+    else . end
+  end' | kc create -f - >&2
   kc wait --for=condition=ready "pod/$1" --timeout=180s >&2
 }
 kc exec -i pg -- psql -v ON_ERROR_STOP=1 -U postgres -d iki >&2 <<'SQL'
@@ -99,12 +109,11 @@ CREATE ROLE fixture_reader LOGIN PASSWORD 'fixture-reader';
 ALTER ROLE fixture_reader SET default_transaction_read_only TO on;
 SQL
 owner_url=postgres://postgres:fixture-db@pg/iki
-pod bootstrap "$source_image" "$owner_url" '["sleep", "3600"]' source-plugins
+pod bootstrap "$source_image" "$owner_url" '["sleep", "3600"]' source-stock
 kc exec bootstrap -- iki-server migrate_deployment --require-recovery \
   --role fixture_app --deployment-image "$source_image" >&2
 kc exec bootstrap -- iki-server shell -c \
   'from iki_server.accounts.models import User; User.objects.create_user("operator@example.invalid")' >&2
-kc exec bootstrap -- iki-server prepare_recovery_point --operator "Dev check" --image "$source_image" >&2
 
 kc exec -i pg -- psql -v ON_ERROR_STOP=1 -U postgres -d iki >&2 <<'SQL'
 GRANT CONNECT ON DATABASE iki TO fixture_reader;
@@ -113,8 +122,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO fixture_reader;
 SQL
 app_url=postgres://fixture_app:fixture-app@pg/iki
 reader_url=postgres://fixture_reader:fixture-reader@pg/iki
-pod source "$source_image" "$app_url" '["iki-server", "serve"]' source-plugins
-pod candidate "$candidate_image" "$reader_url" '["sleep", "3600"]' candidate-plugins
+pod source "$source_image" "$app_url" '["iki-server", "serve"]' source-stock
+pod candidate "$candidate_image" "$reader_url" '["sleep", "3600"]' candidate-stock
 web_is_ready() {
   kc exec source -- python -c 'from urllib.request import urlopen; assert urlopen("http://localhost:8000/healthz/ready").status == 200'
 }
@@ -131,6 +140,20 @@ snapshot() {
 }
 snapshot >"$work/before.sql"
 source_version=$(kc exec source -- python -c 'from iki_server import __version__; print(__version__)')
+kc exec source -- iki-server shell -c '
+from iki_server.entities import registry
+assert set(registry.plugins()) == {"iki/core"}
+assert registry.installed()["lock"]["plugins"] == []
+'
+psql_db() {
+  kc exec -i pg -- psql -v ON_ERROR_STOP=1 -U postgres -qtAX -d "$1" "${@:2}"
+}
+recorded_lock() {
+  psql_db "$1" -c "SELECT data->'candidate'->>'plugin_lockfile_sha256'
+    FROM iki_audit_event WHERE action='deployment.migration_finished' ORDER BY occurred_at DESC LIMIT 1"
+}
+[[ "$(recorded_lock iki)" == "$plugin_lock" ]]
+[[ "$(psql_db iki -c 'SELECT revision FROM iki_plugin_baseline')" == "$plugin_lock" ]]
 jq -n --arg version "$source_version" --arg source "$source_digest" \
   --arg candidate "$candidate_digest" --arg commit "$source_revision" --arg hash "$plugin_lock" '{
   source: {version: $version, image_digest: $source, build_revision: $commit, plugin_lockfile_sha256: $hash},
@@ -146,16 +169,25 @@ for run in 1 2; do
   fi
   jq -es 'length == 1 and .[0].verdict == "approved"' "$work/report-$run.json" >/dev/null
 done
-if kc exec -i candidate -- iki-server migrate_deployment --no-grant --require-recovery \
-  --deployment-image "$candidate_image" --deployment-preflight /dev/stdin \
-  <"$work/report-1.json" >"$work/migration.log" 2>&1; then
-  echo "Upgrade passed without recovery evidence" >&2
-  exit 1
-fi
-grep -q 'No verified recovery point was supplied' "$work/migration.log" || {
-  cat "$work/migration.log" >&2
-  exit 1
+refuses() {
+  local expected=$1
+  shift
+  if "$@" >"$work/refusal.log" 2>&1 || ! grep -Fq "$expected" "$work/refusal.log"; then
+    cat "$work/refusal.log" >&2
+    echo "Expected refusal: $expected" >&2
+    exit 1
+  fi
 }
+apply() {
+  local pod=$1 image=$2
+  shift 2
+  kc exec -i "$pod" -- iki-server migrate_deployment --no-grant --require-recovery \
+    --deployment-image "$image" --deployment-preflight /dev/stdin "$@"
+}
+refuses "No verified recovery point was supplied" apply candidate "$candidate_image" \
+  <"$work/report-1.json"
+refuses "Deployment preflight drift (candidate)" apply bootstrap "$source_image" \
+  <"$work/report-1.json"
 snapshot >"$work/after.sql"
 diff -u "$work/before.sql" "$work/after.sql"
 diff -u "$work/report-1.json" "$work/report-2.json"
@@ -168,4 +200,86 @@ jq -e --arg candidate_revision "$candidate_revision" '
   and .capacity.status == "sufficient" and (.plugins | length > 0)
   and (.migration_plan | last.phase == "plugin_sync")
 ' "$work/report-1.json" >/dev/null
+
+# Watch an actual additional Django plugin app load under the regular deployment lock.
+printf 'APPS = ["iki_plugin_example__note"]\nIKI_VERSION = %s\n' \
+  "$(python3 -c 'import sys; print(repr(sys.argv[1]))' "$candidate_version")" >"$work/__init__.py"
+printf '' >"$work/empty.py"
+jq -n '{
+  lockfile_sha256: ("e" * 64),
+  lock: {apiVersion: "iki/v1", kind: "PluginLock", plugins: [{name: "example/note"}]},
+  plugins: [{name: "example/note"}]
+}' >"$work/lock.json"
+kc create configmap external --from-file="$work/__init__.py" --from-file="$work/lock.json" >&2
+kc create configmap external-app --from-file="__init__.py=$work/empty.py" >&2
+pod changed-lock "$candidate_image" "$owner_url" '["sleep", "3600"]' external
+kc exec changed-lock -- iki-server shell -c '
+from django.apps import apps
+assert apps.is_installed("iki_plugin_example__note")
+'
+refuses 'Deployment preflight drift (candidate)' apply changed-lock "$candidate_image" \
+  <"$work/report-1.json"
+
+# Create a restorable point the same way the runbook does. Keep the artifact and run
+# the real verification command in a source-build pod connected to the restored copy.
+verified_point() {
+  local pod=$1 database=$2 copy=$3 plugins=${4:-}
+  local marker point
+  read -r marker _ < <(kc exec "$pod" -- iki-server prepare_recovery_point \
+    --operator 'Kind preflight check' --image "$source_image" | tail -1)
+  point=$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())')
+  kc exec pg -- pg_dump -U postgres -Fc "$database" >"$work/$database.dump"
+  psql_db postgres -c "CREATE DATABASE $copy"
+  kc exec -i pg -- pg_restore --exit-on-error -U postgres -d "$copy" <"$work/$database.dump"
+  pod "$copy" "$source_image" "${owner_url%/*}/$copy" '["sleep", "3600"]' "$plugins"
+  kc exec "$copy" -- iki-server verify_recovery_point --image "$source_image" \
+    --marker "$marker" --restorable-at "$point" --backup "kind:$database.dump" \
+    --manifest "kind:$database.file-manifest" --manifest-output "/tmp/manifest.jsonl" \
+    --evidence-output "/tmp/evidence.json" >&2
+  kc exec "$copy" -- cat /tmp/evidence.json >"$work/$database-evidence.json"
+}
+
+verified_point bootstrap iki restored source-stock
+pod changed-db "$candidate_image" "${owner_url%/*}/restored" '["sleep", "3600"]' candidate-stock
+refuses 'Invalid deployment preflight approval' apply changed-db "$candidate_image" \
+  <"$work/report-1.json"
+pod apply "$candidate_image" "$owner_url" '["sleep", "3600"]' candidate-stock
+kc exec -i apply -- sh -c 'cat >/tmp/evidence.json' <"$work/iki-evidence.json"
+apply apply "$candidate_image" --recovery-evidence /tmp/evidence.json <"$work/report-1.json" >&2
+[[ "$(recorded_lock iki)" == "$plugin_lock" ]]
+[[ "$(psql_db iki -c "SELECT data->'candidate'->>'image_digest' FROM iki_audit_event
+  WHERE action='deployment.migration_finished' ORDER BY occurred_at DESC LIMIT 1")" == "$candidate_digest" ]]
+[[ "$(psql_db iki -c "SELECT count(*) FROM iki_audit_event
+  WHERE action='deployment.migration_started' AND data ? 'recovery'")" == 1 ]]
+
+# Reconcile a second database whose latest successful migration recorded the image
+# and plugin baseline while serving with the published build's original configuration.
+psql_db postgres -c 'CREATE DATABASE legacy'
+pod legacy "$source_image" "${owner_url%/*}/legacy" '["sleep", "3600"]'
+kc exec legacy -- iki-server migrate_deployment --no-grant --require-recovery \
+  --deployment-image "$source_image" >&2
+[[ -z "$(recorded_lock legacy)" ]]
+psql_db legacy -c 'GRANT CONNECT ON DATABASE legacy TO fixture_reader;
+GRANT USAGE ON SCHEMA public TO fixture_reader; GRANT SELECT ON ALL TABLES IN SCHEMA public TO fixture_reader'
+pod legacy-candidate "$candidate_image" "${reader_url%/*}/legacy" '["sleep", "3600"]' candidate-stock
+refuses 'source_identity_unavailable' kc exec -i legacy-candidate -- iki-server deployment_preflight \
+  --request /dev/stdin <"$work/request.json"
+verified_point legacy legacy legacy-restored
+pod reconcile "$source_image" "${owner_url%/*}/legacy" '["sleep", "3600"]' source-stock
+reconcile() {
+  kc exec reconcile -- iki-server shell -c \
+    "from iki_installed_plugins.reconcile import reconcile; reconcile('$1')"
+}
+refuses 'No verified recovery point was supplied' reconcile ""
+psql_db legacy -c "INSERT INTO iki_plugin_state (name, state, version, sha)
+  VALUES ('example/note', 'purged', '1.0', 'example')"
+refuses 'The database has a history of additional plugins' reconcile ""
+psql_db legacy -c "DELETE FROM iki_plugin_state WHERE name='example/note'"
+kc exec -i reconcile -- sh -c 'cat >/tmp/evidence.json' <"$work/legacy-evidence.json"
+reconcile /tmp/evidence.json >&2
+[[ "$(recorded_lock legacy)" == "$plugin_lock" ]]
+[[ "$(psql_db legacy -c 'SELECT revision FROM iki_plugin_baseline')" == "$plugin_lock" ]]
+kc exec -i legacy-candidate -- iki-server deployment_preflight --request /dev/stdin \
+  <"$work/request.json" | jq -e '.verdict == "approved"' >/dev/null
+echo 'Stock preflight approved both fresh and reconciled deployments. Apply required verified recovery and rejected changed builds, databases and plugin locks.' >&2
 cat "$work/report-1.json"

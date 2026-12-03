@@ -40,6 +40,9 @@
     "plugins": {
       "type": "object",
       "properties": {
+        "stockLockConfigMap": {
+          "type": "string"
+        },
         "allowLocal": {
           "type": "boolean"
         },
