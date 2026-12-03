@@ -185,7 +185,7 @@ function onEntry(body: ServerBlock[] = [REACTIONS, MIX]): void {
   answer(`GET ${DRAFT}`, draft({ body }));
   answer(`PUT ${DRAFT}`, saving());
   answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/children`, page([]));
-  answer("GET /api/v1/notebook-working-units", UNITS);
+  answer("GET /api/v1/notebook-working-units", { kinds: UNITS });
   answer(`POST ${PREVIEW}`, calculating);
   answer(`GET ${REFERENCES}`, page([]));
 }

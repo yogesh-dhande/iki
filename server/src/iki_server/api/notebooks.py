@@ -816,28 +816,34 @@ class WorkingUnitKindOut(Schema):
     )
 
 
+class WorkingUnitsOut(Schema):
+    kinds: list[WorkingUnitKindOut] = Field(description="Each kind of amount, and its units.")
+
+
 @router.get(
     "/notebook-working-units",
-    response=list[WorkingUnitKindOut],
+    response=WorkingUnitsOut,
     summary="List the units a working table offers",
 )
-def list_working_units(request: HttpRequest, response: HttpResponse) -> list[dict[str, Any]]:
+def list_working_units(request: HttpRequest, response: HttpResponse) -> dict[str, Any]:
     """The units labs type amounts in, by what they measure. A working table calculates
     with linear units only, so a temperature is offered in kelvin. Units of one kind
     convert to each other; a planned column and its actual column take units of one kind."""
     caller(request)
     response["Cache-Control"] = "private, max-age=86400"
-    return [
-        {
-            "label": WORKING_UNIT_KINDS[kind[0]],
-            "units": [
-                {"code": code, "symbol": units.symbol(code)}
-                for code in kind
-                if not units.parse(code).is_special
-            ],
-        }
-        for kind in units.COMMON_UNITS
-    ]
+    return {
+        "kinds": [
+            {
+                "label": WORKING_UNIT_KINDS[kind[0]],
+                "units": [
+                    {"code": code, "symbol": units.symbol(code)}
+                    for code in kind
+                    if not units.parse(code).is_special
+                ],
+            }
+            for kind in units.COMMON_UNITS
+        ]
+    }
 
 
 @router.post(

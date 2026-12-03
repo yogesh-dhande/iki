@@ -51021,6 +51021,23 @@
         "title": "WorkingUnitOut",
         "type": "object"
       },
+      "WorkingUnitsOut": {
+        "properties": {
+          "kinds": {
+            "description": "Each kind of amount, and its units.",
+            "items": {
+              "$ref": "#/components/schemas/WorkingUnitKindOut"
+            },
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds"
+        ],
+        "title": "WorkingUnitsOut",
+        "type": "object"
+      },
       "WorkingValue": {
         "additionalProperties": false,
         "properties": {
@@ -81813,11 +81830,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/WorkingUnitKindOut"
-                  },
-                  "title": "Response",
-                  "type": "array"
+                  "$ref": "#/components/schemas/WorkingUnitsOut"
                 }
               }
             },

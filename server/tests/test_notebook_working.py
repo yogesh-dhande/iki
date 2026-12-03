@@ -210,7 +210,7 @@ def test_starters_create_reusable_library_records(world: World, flow: str) -> No
 def test_working_units_offer_linear_units_by_what_they_measure(world: World) -> None:
     answer = Api(world.browser("viewer")).get("/notebook-working-units")
     assert answer.status_code == 200, answer.content
-    kinds: list[dict[str, Any]] = answer.json()
+    kinds: list[dict[str, Any]] = answer.json()["kinds"]
     by = {kind["label"]: kind["units"] for kind in kinds}
     assert {"code": "uL", "symbol": "μL"} in by["Volume"]
     assert {"code": "mg/mL", "symbol": "mg/mL"} in by["Mass concentration"]

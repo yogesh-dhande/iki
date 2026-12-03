@@ -98,7 +98,7 @@ export function workingUnitsQuery() {
   return queryOptions({
     queryKey: ["notebook", "working-units"],
     queryFn: async ({ signal }) =>
-      unwrap(await iki.GET("/api/v1/notebook-working-units", { signal })),
+      unwrap(await iki.GET("/api/v1/notebook-working-units", { signal })).kinds,
     staleTime: Infinity,
   });
 }

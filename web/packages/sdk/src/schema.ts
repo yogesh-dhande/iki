@@ -29921,6 +29921,14 @@ export interface components {
              */
             symbol: string;
         };
+        /** WorkingUnitsOut */
+        WorkingUnitsOut: {
+            /**
+             * Kinds
+             * @description Each kind of amount, and its units.
+             */
+            kinds: components["schemas"]["WorkingUnitKindOut"][];
+        };
         /** WorkingValue */
         WorkingValue: {
             /** Unit */
@@ -46832,7 +46840,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkingUnitKindOut"][];
+                    "application/json": components["schemas"]["WorkingUnitsOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

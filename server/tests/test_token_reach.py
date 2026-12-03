@@ -67,6 +67,7 @@ REACHABLE = {
     ("GET", "/entity-types/{name}/import-template.csv"),
     ("GET", "/formats"),
     ("GET", "/starters"),
+    ("GET", "/notebook-working-units"),
     # The installed review procedures, and a type's deployment default (ADR 0302).
     ("GET", "/review-procedures"),
     ("GET", "/review-choices/{name}"),

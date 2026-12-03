@@ -231,9 +231,9 @@ describe("a notebook entry's page", () => {
         ],
       }),
     );
-    answer("GET /api/v1/notebook-working-units", [
-      { label: "Volume", units: [{ code: "uL", symbol: "μL" }] },
-    ]);
+    answer("GET /api/v1/notebook-working-units", {
+      kinds: [{ label: "Volume", units: [{ code: "uL", symbol: "μL" }] }],
+    });
     await renderApp("/entities/NBK-000001/");
     const table = await screen.findByRole("table", { name: "Working table" });
     const planned = within(table).getByRole("columnheader", { name: /^Planned/ });
