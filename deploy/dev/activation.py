@@ -21,6 +21,7 @@ from unittest.mock import patch
 import requests
 import yaml
 from deploy.dev import sso
+from deploy.dev.virtual_passkey import VirtualPasskey
 
 DEV = Path(__file__).resolve().parent
 INTERCEPTOR = "keda-add-ons-http-interceptor-proxy"
@@ -383,6 +384,70 @@ def check_web(namespace: str, other: str, admin: str, *, read_only: bool) -> Non
         timed_write(namespace, session, read_only=read_only)
 
 
+def check_passkey(namespace: str) -> None:
+    origin = public_url(namespace)
+    config = {
+        "profile": "personal",
+        "organization_name": "Idle notebook",
+        "admin_name": "Notebook owner",
+        "admin_email": "owner@iki.test",
+    }
+    invitation = kc(
+        namespace,
+        "exec",
+        "-i",
+        "deploy/iki-tasks",
+        "-c",
+        "tasks",
+        "--",
+        "sh",
+        "-eu",
+        "-c",
+        """
+d=$(mktemp -d)
+trap 'if [ -f "$d/code" ]; then unlink "$d/code"; fi; rmdir "$d"' EXIT
+iki-server operator_bootstrap --config - --invitation-out "$d/code" >&2
+cat "$d/code"
+""",
+        stdin=json.dumps(config),
+    ).strip()
+    assert len(invitation) == 43
+    key = VirtualPasskey(origin)
+    wait_for("personal web at zero before enrollment", lambda: stopped(namespace, "web"))
+    with requests.Session() as session:
+        page = session.get(f"{origin}/login/", timeout=60)
+        assert page.ok and page.headers["X-KEDA-HTTP-Cold-Start"] == "true"
+        assert "Set up your passkey" in page.text
+        headers = {"Origin": origin, "X-CSRFToken": sso.csrf_token(page)}
+
+        def post(step: str, body: dict[str, Any]) -> requests.Response:
+            response = session.post(
+                f"{origin}/accounts/passkey/{step}/", json=body, headers=headers, timeout=60
+            )
+            assert response.ok, (step, response.status_code)
+            return response
+
+        registration = post("register", {"code": invitation}).json()
+        assert registration["publicKey"]["rp"]["id"] == f"{namespace}.localhost"
+        credential = key.register(registration["publicKey"])
+        wait_for("personal web at zero with a pending challenge", lambda: stopped(namespace, "web"))
+        confirmed = post(
+            "confirm", {"ceremony": registration["ceremony"], "credential": credential}
+        )
+        assert confirmed.headers["X-KEDA-HTTP-Cold-Start"] == "true"
+        options = confirmed.json()
+        post(
+            "enroll",
+            {
+                "ceremony": options["ceremony"],
+                "credential": key.assert_key(options["publicKey"]),
+            },
+        )
+        with using(namespace):
+            assert sso.api_call(session, "GET", "/projects").status_code == 200
+    sso.ok("personal enrollment survived two cold starts and signed in the first administrator")
+
+
 def timed_write(namespace: str, session: requests.Session, *, read_only: bool) -> None:
     if read_only:
         command(namespace, "read_only_mode", "enable", "--operator", "CI", "--reason", "Idle reads")
@@ -517,7 +582,8 @@ print(row.pk)
 
 
 def main() -> None:
-    a, b = "iki-idle-a", "iki-idle-b"
+    a, b, personal = "iki-idle-a", "iki-idle-b", "iki-idle-personal"
+    namespaces = (a, b, personal)
     server = get("iki", "deploy/iki-web")["spec"]["template"]["spec"]["containers"][0]["image"]
     worker = get("iki", "deploy/iki-worker")["spec"]["template"]["spec"]["containers"][0]["image"]
     built = json.loads(
@@ -537,7 +603,7 @@ def main() -> None:
         for p in built["plugins"]
     ]
     with ExitStack() as stack:
-        for namespace in (a, b):
+        for namespace in namespaces:
             kc("default", "create", "namespace", namespace)
             stack.callback(kc, "default", "delete", "namespace", namespace, "--wait=false")
             initialize_database(namespace)
@@ -545,7 +611,7 @@ def main() -> None:
         with ThreadPoolExecutor(max_workers=2) as deployments:
             list(
                 deployments.map(
-                    lambda namespace: deploy(namespace, server, worker, inventory), (a, b)
+                    lambda namespace: deploy(namespace, server, worker, inventory), namespaces
                 )
             )
         stack.enter_context(forward("keda", INTERCEPTOR, PROXY_PORT, 8080))
@@ -553,11 +619,12 @@ def main() -> None:
         sso.route(
             PROXY_PORT,
             KEYCLOAK_PORT,
-            extra={(f"{namespace}.localhost", PROXY_PORT): PROXY_PORT for namespace in (a, b)},
+            extra={(f"{namespace}.localhost", PROXY_PORT): PROXY_PORT for namespace in namespaces},
         )
         check_web(a, b, "alice", read_only=False)
         check_web(b, a, "carol", read_only=True)
         check_scheduler(a, b)
+        check_passkey(personal)
 
 
 if __name__ == "__main__":

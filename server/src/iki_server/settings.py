@@ -533,7 +533,7 @@ except ValueError as error:
     raise environ.ImproperlyConfigured(f"Bundle keys: {error}.") from None
 
 # --- Sign-in and sessions ---------------------------------------------------
-# Single sign-on only: there are no local passwords (see docs/adr/0023).
+# Organization single sign-on or the personal passkey (ADRs 0023 and 0357).
 
 AUTH_USER_MODEL = "iki_accounts.User"
 AUTHENTICATION_BACKENDS = ["allauth.account.auth_backends.AuthenticationBackend"]

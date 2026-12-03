@@ -50,7 +50,7 @@ class AccountAdapter(DefaultAccountAdapter):
         """Iki's pages say what happened themselves; allauth's generic messages are dropped."""
 
     def is_open_for_signup(self, request: HttpRequest) -> bool:
-        # No local sign-up. Accounts are created on first sign-in through SSO.
+        # People sign up through verified SSO or operator-invited personal setup.
         return False
 
 

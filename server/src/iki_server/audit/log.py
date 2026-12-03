@@ -45,6 +45,8 @@ ACTIONS: dict[str, str] = {
     "setup.link_created": "Created a setup link",
     "setup.bootstrap_invited": "Invited the first administrator through operator bootstrap",
     "setup.completed": "Finished setup",
+    "setup.sso_switch_invited": "Invited the owner to switch sign-in to SSO",
+    "setup.sso_switched": "Switched from personal passkey sign-in to SSO",
     "identity_provider.enabled": "Turned on an identity provider",
     "identity_provider.signing_assurance_changed": "Changed signing assurance",
     "user.signed_in": "Signed in",

@@ -15,7 +15,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="installation",
             name="passkey_origin",
-            field=models.URLField(blank=True, max_length=300),
+            field=models.URLField(blank=True, db_default="", max_length=300),
         ),
         migrations.AddField(
             model_name="installation",
@@ -23,6 +23,7 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 blank=True,
                 choices=[("organization", "Organization"), ("personal", "Personal")],
+                db_default="",
                 max_length=16,
             ),
         ),

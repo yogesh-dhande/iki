@@ -1,0 +1,52 @@
+{% extends "web/card_base.html" %}
+{% load static %}
+{% block title %}{% if enrolling %}Set up Iki{% elif signing_id %}Verify your signature{% else %}Sign in{% endif %}{% endblock %}
+{% block content %}
+<section class="card card-centered">
+  {% if enrolling %}
+  <h1>Set up your passkey</h1>
+  <p>Enter the invitation code your operator gave you. Then create a passkey and use it to sign in as the first administrator.</p>
+  {% elif signing_id %}
+  <h1>Verify your signature</h1>
+  <p>Use your passkey and unlock it to confirm that you’re signing.</p>
+  {% else %}
+  <h1>Sign in{% if organization_name %} to {{ organization_name }}{% endif %}</h1>
+  {% endif %}
+  <form method="post" id="passkey-form"
+    {% if enrolling %}
+      action="{% url 'passkey_register' %}"
+      data-confirm="{% url 'passkey_confirm' %}"
+      data-finish="{% url 'passkey_enroll' %}"
+    {% elif signing_id %}
+      action="{% url 'passkey_sign_begin' signing_id=signing_id %}"
+      data-finish="{% url 'passkey_sign_finish' signing_id=signing_id %}"
+    {% else %}
+      action="{% url 'passkey_login' %}"
+      data-finish="{% url 'passkey_authenticate' %}"
+    {% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if enrolling %}
+    <div class="field" data-code-field>
+      <label for="invitation-code">Invitation code</label>
+      <input type="password" id="invitation-code" name="code" required autocomplete="off"
+        autocapitalize="none" spellcheck="false" maxlength="64">
+    </div>
+    {% endif %}
+    <button type="submit" class="button button-primary button-block">
+      {% if enrolling %}Create a passkey{% elif signing_id %}Verify with your passkey{% else %}Sign in with your passkey{% endif %}
+    </button>
+    <p role="status" data-passkey-status></p>
+    <p role="alert" data-passkey-error></p>
+  </form>
+  <noscript><p>Turn on JavaScript to use a passkey.</p></noscript>
+  {% if conversion_provider %}
+  <form method="post" action="{{ conversion_provider.sign_in_url }}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="button button-block">Transfer my sign-in to {{ conversion_provider.display_name }}</button>
+  </form>
+  {% endif %}
+</section>
+<script defer src="{% static 'iki/passkeys.js' %}"></script>
+{% endblock %}

@@ -34,6 +34,10 @@ each, and Cloud SQL keeps a cross-region replica. After losing a region,
 replica and the same bucket, with `recovery` set
 ([production's README](production/README.md#recovering-from-a-lost-region)).
 
+For a single owner, use the [personal bootstrap instructions](../../docs/operator-bootstrap.md#personal-passkey-setup)
+after the deployment has migrated. The usual organization setup uses OIDC
+or SAML.
+
 ## Secrets
 
 OpenTofu makes the Secret Manager entries, never their values.

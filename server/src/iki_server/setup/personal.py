@@ -16,23 +16,26 @@ from iki_server.setup.bootstrap import INVITATION_LIFETIME, BootstrapRefusedErro
 from iki_server.setup.models import (
     BootstrapInvitation,
     Installation,
+    PasskeyChallenge,
     PasskeyInvitation,
     SetupProfile,
     SetupToken,
 )
 
 
-def origin() -> str:
+def origin_of(value: str) -> str:
     """The configured WebAuthn origin, independent of client-supplied headers."""
     try:
-        url = urlsplit(settings.IKI_PUBLIC_URL)
+        url = urlsplit(value)
         host = url.hostname
         port = url.port
         if (
             not host
             or not host.isascii()
+            or host.endswith(".")
+            or port == 0
             or url.scheme not in ("http", "https")
-            or (url.scheme == "http" and host != "localhost")
+            or (url.scheme == "http" and host != "localhost" and not host.endswith(".localhost"))
             or url.username is not None
             or url.path not in ("", "/")
             or url.query
@@ -48,6 +51,10 @@ def origin() -> str:
         raise BootstrapRefusedError(
             "Set IKI_PUBLIC_URL to an HTTPS origin or a localhost HTTP origin."
         ) from None
+
+
+def origin() -> str:
+    return origin_of(settings.IKI_PUBLIC_URL)
 
 
 def digest(token: str) -> str:
@@ -75,6 +82,7 @@ def stage(organization: str, name: str, email: str) -> tuple[PasskeyInvitation, 
             update_fields=["setup_profile", "passkey_origin", "organization_name", "updated_at"]
         )
         PasskeyInvitation.objects.filter(installation=installation).delete()
+        PasskeyChallenge.objects.filter(purpose__in=("register", "enroll")).delete()
         token = secrets.token_urlsafe(32)
         invitation = PasskeyInvitation.objects.create(
             installation=installation,

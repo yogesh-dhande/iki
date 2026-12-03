@@ -150,12 +150,24 @@ class Command(BaseCommand):
             "--invitation-out", help="Create this private file for the personal invitation code."
         )
 
+        parser.add_argument(
+            "--convert-to-sso",
+            action="store_true",
+            help="Invite the existing personal administrator to switch to OIDC or SAML.",
+        )
+
     def handle(self, *args: object, **options: Any) -> None:  # noqa: ANN401 - Django's signature
-        if Installation.get().is_set_up:
+        convert = options["convert_to_sso"]
+        installation = Installation.get()
+        if convert and (not installation.is_set_up or not installation.is_personal):
+            raise CommandError("Only a completed personal setup can switch to SSO.")
+        if not convert and installation.is_set_up:
             raise CommandError("Iki is already set up.")
         config = _read_config(options["config"])
         profile = config.pop("profile", "organization")
         if profile == "personal":
+            if convert:
+                raise CommandError("Use the organization profile to switch to SSO.")
             expires = _personal(config, options["invitation_out"])
             self.stdout.write(f"First administrator invited until {expires}. Open Iki to enroll.")
             return
@@ -163,7 +175,7 @@ class Command(BaseCommand):
             raise CommandError(
                 "Set profile to organization or personal. Only personal uses --invitation-out."
             )
-        if Installation.get().is_personal:
+        if installation.is_personal and not convert:
             raise CommandError("Personal setup has already been selected.")
         form = OrganizationForm(config)
         subject = config.get("admin_subject", "")
@@ -175,11 +187,15 @@ class Command(BaseCommand):
         try:
             with audit.cli():
                 invitation = bootstrap.stage(
-                    form.cleaned_data["organization_name"], provider, subject
+                    form.cleaned_data["organization_name"],
+                    provider,
+                    subject,
+                    convert_personal=convert,
                 )
         except bootstrap.BootstrapRefusedError as error:
             raise CommandError(str(error)) from None
+        action = "switch to SSO" if convert else "complete setup"
         self.stdout.write(
-            f"First administrator invited until {invitation.expires_at.isoformat()}. "
-            "They can open Iki's sign-in page to complete setup."
+            f"Administrator invited until {invitation.expires_at.isoformat()}. "
+            f"They can open Iki's sign-in page to {action}."
         )

@@ -88,6 +88,8 @@ def build_logging_config(level: str, fmt: str, stream: IO[str] | None = None) ->
             # already covers those, so keep only server errors with tracebacks.
             "django.request": {"level": "ERROR"},
             "django.server": {"level": "WARNING"},
+            # The verifier's INFO and DEBUG messages otherwise expose credential IDs.
+            "fido2": {"level": "WARNING"},
         },
     }
 

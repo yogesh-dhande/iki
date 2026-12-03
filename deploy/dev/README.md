@@ -283,6 +283,14 @@ deploy/dev/upgrade-preflight-test.sh "$SOURCE_IMAGE" "$CANDIDATE_IMAGE"
 
 The restore drill also runs the [database cutover](../../docs/database-cutover.md) in both directions between a database on the dev PostgreSQL instance and a disposable dedicated instance. It uses the seeded data and versioned objects, checks a neighboring database, and exercises write drain, copy drift, retry, readiness and rollback.
 
+## Personal setup
+
+Use the [personal bootstrap instructions](../../docs/operator-bootstrap.md#personal-passkey-setup)
+on an empty development deployment with a localhost public URL.
+`IKI_DEV_ACTIVATION=1 make dev-ci` also exercises first passkey enrollment
+through the activation proxy, starting with zero web pods and going idle
+again between challenge issuance and verification.
+
 ## Idle activation
 
 See [Wake idle web and managed workers](../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.

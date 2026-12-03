@@ -1,6 +1,6 @@
 # 0023. Single sign-on only, set up through a one-time link
 
-- Status: Accepted
+- Status: Accepted. Amended for personal setup by [0357](0357-personal-setup-uses-a-passkey-for-one-owner.md).
 - Date: 2026-11-09
 - Refines: [0003](0003-roles-and-permissions.md), [0004](0004-backend-stack-django.md)
 
