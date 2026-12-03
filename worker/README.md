@@ -329,24 +329,33 @@ the destination project. Entries without a unique match remain in the
 unmatched queue. Readers and opted-in format triggers run on the server
 through the same pipeline as ordinary files.
 
-### Project Files UI handoff
+### Collection rules in a project's Files tab
 
-Add **Collection rules** under a project's Files tab for project Admins.
-List the instrument, folder, worker or label, active edition, effective date,
-status, last heartbeat, last collection, backlog, and latest error from the
-rules endpoint. Show Starting, Online, Unresponsive, Folder not found, and
-Stopped. Starting and Unresponsive use a two-minute heartbeat grace period.
-A rule editor submits the current version with the revised configuration and
-gives the administrator a date and time picker, **When turned on**, or
-**All files**. Use the effective-date help text above.
+A project's Admins find **Collection rules** under its **Files** tab. The list
+shows each rule's instrument and folder, its collector or label, its edition,
+which files it takes, its status (Starting, Online, Unresponsive, Folder not
+found or Stopped, with a two-minute heartbeat grace), its last heartbeat and
+collection, the files waiting, and the collector's latest error.
 
-The rule detail needs approval state, Dry run, Start, Stop, and edition
-history. Show the dry run's before and on-or-after totals, candidate paths,
-completion state, acquisition groups, and proposed run or record links.
-Show source flags with both checksum slots and the observation time.
-On collected evidence provide file and acquisition links, original-version
-navigation, and an **Unmatched** filter. A row without a link opens a
-same-project run or record picker and posts to its link endpoint.
+**New rule** and **Edit** open the rule's editor, which saves a new edition
+from the one it opened. A collector is chosen from those approved for the
+project, or a label is given. The effective date is **When turned on**, **All
+files**, or a date and time in the browser's time zone, with the help text
+above. The editor says when a change alters the source, which a Compute admin
+approves again.
+
+A rule's page shows its approval, **Start**, **Stop** and **Dry run**, and its
+editions. The dry run shows the totals before and on or after the effective
+date, each candidate path, whether it's finished, its acquisition and the
+record or run it would link to. Collected files link to the file, filter by
+acquisition, link a later version to the original, and filter to
+**Unmatched only**. **Link** on an unlinked file picks a record or run in the
+same project. Changes at the source show both checksums and when they were
+seen.
+
+Compute admins approve new sources under **Compute → Workers**, in
+**Collection rules to approve**, after reading the project, folder,
+collector, file patterns and storage.
 
 ## Enrolling workers with a machine key
 

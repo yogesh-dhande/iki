@@ -84,6 +84,7 @@ const ProjectSettings = lazyRouteComponent(
 const AppDraft = lazyRouteComponent(() => import("./pages/app-draft"), "AppDraft");
 const filePages = () => import("./pages/files");
 const ProjectFiles = lazyRouteComponent(filePages, "ProjectFiles");
+const collectionPages = () => import("./pages/collection-rules");
 const AllFiles = lazyRouteComponent(filePages, "AllFiles");
 const FilePage = lazyRouteComponent(filePages, "FilePage");
 const storagePages = () => import("./pages/storage");
@@ -451,6 +452,42 @@ const projectFilesRoute = createRoute({
   // ?q=, ?format=, ?acquired_from=, ?acquired_to=, ?sample=, ?run=, ?sort= (ADR 0177).
   validateSearch: validateFileSearch,
   component: ProjectFiles,
+});
+
+// Its instrument collection rules (row 62ak), under Files, for its Admins. Each page reads
+// what it shows before it's shown.
+const collectionRulesRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "files/collection",
+  loader: ({ context, params }) =>
+    collectionPages().then((m) => m.loadRules(context.queryClient, params.slug)),
+  component: lazyRouteComponent(collectionPages, "CollectionRules"),
+});
+
+const collectionRuleNewRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "files/collection/new",
+  component: lazyRouteComponent(collectionPages, "NewCollectionRule"),
+});
+
+const collectionRuleRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "files/collection/$rule",
+  // ?show=unmatched: only the files nothing is linked to; ?acquisition=: one acquisition's.
+  validateSearch: ({ show, acquisition }: Record<string, unknown>) => ({
+    ...(show === "unmatched" ? { show: "unmatched" as const } : {}),
+    ...(typeof acquisition === "string" && acquisition ? { acquisition } : {}),
+  }),
+  loaderDeps: ({ search }) => search,
+  loader: ({ context, params, deps }) =>
+    collectionPages().then((m) => m.loadRule(context.queryClient, params.slug, params.rule, deps)),
+  component: lazyRouteComponent(collectionPages, "CollectionRulePage"),
+});
+
+const collectionRuleEditRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "files/collection/$rule/edit",
+  component: lazyRouteComponent(collectionPages, "EditCollectionRule"),
 });
 
 const projectRunNewRoute = createRoute({
@@ -950,6 +987,10 @@ const routeTree = rootRoute.addChildren([
       projectRunsRoute,
       projectRunNewRoute,
       projectFilesRoute,
+      collectionRulesRoute,
+      collectionRuleNewRoute,
+      collectionRuleRoute,
+      collectionRuleEditRoute,
       projectAutomationRoute.addChildren([
         projectAutomationIndexRoute,
         projectWorkflowsRoute,

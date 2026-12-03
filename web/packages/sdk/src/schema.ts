@@ -443,6 +443,28 @@ export interface paths {
         patch: operations["iki_server_api_costs_update_budget"];
         trace?: never;
     };
+    "/api/v1/compute/collection-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Collection rules waiting for a Compute admin
+         * @description Every active project's rule whose current edition's source no Compute admin has
+         *     approved yet, oldest first, with what a Compute admin approves: its project, instrument,
+         *     folder, worker or label, mode and paths.
+         */
+        get: operations["iki_server_api_instrument_collection_list_rules_to_approve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/compute/costs": {
         parameters: {
             query?: never;
@@ -4648,6 +4670,27 @@ export interface paths {
         };
         /** List Collection Rule Versions */
         get: operations["iki_server_api_instrument_collection_list_collection_rule_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/collection-workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The collectors a rule can name
+         * @description Approved instrument collectors whose teams and projects cover this project, by name:
+         *     a rule names one of them, or one of their labels.
+         */
+        get: operations["iki_server_api_instrument_collection_list_collection_workers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9926,6 +9969,11 @@ export interface components {
             /** Acquisition Id */
             acquisition_id: string | null;
             /**
+             * Acquisition Key
+             * @description Its acquisition's folder or shared prefix, as the rule's grouping found it.
+             */
+            acquisition_key: string | null;
+            /**
              * Collected At
              * Format: date-time
              */
@@ -9935,6 +9983,8 @@ export interface components {
              * Format: uuid
              */
             file_id: string;
+            /** File Name */
+            file_name: string;
             /** First Seen At */
             first_seen_at: string | null;
             /** Folder */
@@ -9952,6 +10002,11 @@ export interface components {
              * Format: date-time
              */
             observed_at: string;
+            /**
+             * Original File Id
+             * @description The file first collected from the same source path, when this is a later version of it.
+             */
+            original_file_id: string | null;
             /** Original Id */
             original_id: string | null;
             /** Relative Path */
@@ -10107,6 +10162,8 @@ export interface components {
             created_at: string;
             /** Entity Id */
             entity_id: string | null;
+            record?: components["schemas"]["LinkedRecordOut"] | null;
+            run?: components["schemas"]["LinkedRunOut"] | null;
             /** Run Id */
             run_id: string | null;
         };
@@ -10148,8 +10205,12 @@ export interface components {
              * Format: date-time
              */
             modified_at: string;
+            /** @description The record it would link to. */
+            record?: components["schemas"]["LinkedRecordOut"] | null;
             /** Relative Path */
             relative_path: string;
+            /** @description The run it would link to. */
+            run?: components["schemas"]["LinkedRunOut"] | null;
             /** Run Id */
             run_id: string | null;
             /** Size */
@@ -10236,7 +10297,17 @@ export interface components {
             approved_at: string | null;
             /** Backlog */
             backlog: number;
+            /** @description The worker its edition names, when it names one rather than a label. */
+            chosen_worker: components["schemas"]["CollectionWorkerRef"] | null;
             config: components["schemas"]["CollectionRuleConfig"];
+            /**
+             * Configured At
+             * Format: date-time
+             * @description When its current edition was saved.
+             */
+            configured_at: string;
+            /** @description Who saved its current edition. */
+            configured_by: components["schemas"]["PersonRef"];
             /** Effective From */
             effective_from: string | null;
             /** Error */
@@ -10268,8 +10339,76 @@ export interface components {
             status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
             /** Version */
             version: number;
-            /** Worker Id */
+            /**
+             * Worker Id
+             * @description The worker collecting for it now.
+             */
             worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name; empty when none is.
+             */
+            worker_name: string;
+        };
+        /** CollectionRuleToApproveOut */
+        CollectionRuleToApproveOut: {
+            /** Approved At */
+            approved_at: string | null;
+            /** Backlog */
+            backlog: number;
+            /** @description The worker its edition names, when it names one rather than a label. */
+            chosen_worker: components["schemas"]["CollectionWorkerRef"] | null;
+            config: components["schemas"]["CollectionRuleConfig"];
+            /**
+             * Configured At
+             * Format: date-time
+             * @description When its current edition was saved.
+             */
+            configured_at: string;
+            /** @description Who saved its current edition. */
+            configured_by: components["schemas"]["PersonRef"];
+            /** Effective From */
+            effective_from: string | null;
+            /** Error */
+            error: string;
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Collection At */
+            last_collection_at: string | null;
+            /** Preview At */
+            preview_at: string | null;
+            project: components["schemas"]["ProjectRef"];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Quiet Notified */
+            quiet_notified: boolean;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            /** Version */
+            version: number;
+            /**
+             * Worker Id
+             * @description The worker collecting for it now.
+             */
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name; empty when none is.
+             */
+            worker_name: string;
         };
         /** CollectionRuleUpdate */
         CollectionRuleUpdate: {
@@ -10283,6 +10422,7 @@ export interface components {
         /** CollectionRuleVersionOut */
         CollectionRuleVersionOut: {
             config: components["schemas"]["CollectionRuleConfig"];
+            configured_by: components["schemas"]["PersonRef"];
             /**
              * Configured By Id
              * Format: uuid
@@ -10328,6 +10468,37 @@ export interface components {
             /** Type */
             type?: string | null;
             where?: components["schemas"]["Condition"] | null;
+        };
+        /** CollectionWorkerOut */
+        CollectionWorkerOut: {
+            /** Hostname */
+            hostname: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Labels */
+            labels: string[];
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Name */
+            name: string;
+            /** Online */
+            online: boolean;
+        };
+        /** CollectionWorkerRef */
+        CollectionWorkerRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** ColumnReadingOut */
         ColumnReadingOut: {
@@ -15789,6 +15960,41 @@ export interface components {
              */
             on: string;
         };
+        /**
+         * LinkedRecordOut
+         * @description A record a collected file is (or would be) linked to.
+         */
+        LinkedRecordOut: {
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * LinkedRunOut
+         * @description A run a collected file is (or would be) linked to.
+         */
+        LinkedRunOut: {
+            /** Action */
+            action: string;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Label
+             * @description Its action's label.
+             */
+            label: string;
+        };
         /** ListCan */
         ListCan: {
             /**
@@ -18926,6 +19132,16 @@ export interface components {
         Page_CollectionRuleOut_: {
             /** Items */
             items: components["schemas"]["CollectionRuleOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[CollectionRuleToApproveOut] */
+        Page_CollectionRuleToApproveOut_: {
+            /** Items */
+            items: components["schemas"]["CollectionRuleToApproveOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -32768,6 +32984,72 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_instrument_collection_list_rules_to_approve: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_CollectionRuleToApproveOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */
@@ -51159,6 +51441,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_CollectionRuleVersionOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_instrument_collection_list_collection_workers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionWorkerOut"][];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

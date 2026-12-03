@@ -4170,6 +4170,18 @@
             ],
             "title": "Acquisition Id"
           },
+          "acquisition_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its acquisition's folder or shared prefix, as the rule's grouping found it.",
+            "title": "Acquisition Key"
+          },
           "collected_at": {
             "format": "date-time",
             "title": "Collected At",
@@ -4178,6 +4190,10 @@
           "file_id": {
             "format": "uuid",
             "title": "File Id",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
             "type": "string"
           },
           "first_seen_at": {
@@ -4219,6 +4235,19 @@
             "format": "date-time",
             "title": "Observed At",
             "type": "string"
+          },
+          "original_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file first collected from the same source path, when this is a later version of it.",
+            "title": "Original File Id"
           },
           "original_id": {
             "anyOf": [
@@ -4291,6 +4320,8 @@
         "required": [
           "id",
           "file_id",
+          "file_name",
+          "original_file_id",
           "folder",
           "relative_path",
           "rule_id",
@@ -4306,6 +4337,7 @@
           "observed_at",
           "collected_at",
           "acquisition_id",
+          "acquisition_key",
           "original_id",
           "link"
         ],
@@ -4562,6 +4594,26 @@
             ],
             "title": "Entity Id"
           },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedRecordOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "run_id": {
             "anyOf": [
               {
@@ -4719,9 +4771,31 @@
             "title": "Modified At",
             "type": "string"
           },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedRecordOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record it would link to."
+          },
           "relative_path": {
             "title": "Relative Path",
             "type": "string"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run it would link to."
           },
           "run_id": {
             "anyOf": [
@@ -5022,8 +5096,29 @@
             "title": "Backlog",
             "type": "integer"
           },
+          "chosen_worker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionWorkerRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The worker its edition names, when it names one rather than a label."
+          },
           "config": {
             "$ref": "#/components/schemas/CollectionRuleConfig"
+          },
+          "configured_at": {
+            "description": "When its current edition was saved.",
+            "format": "date-time",
+            "title": "Configured At",
+            "type": "string"
+          },
+          "configured_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "Who saved its current edition."
           },
           "effective_from": {
             "anyOf": [
@@ -5128,7 +5223,13 @@
                 "type": "null"
               }
             ],
+            "description": "The worker collecting for it now.",
             "title": "Worker Id"
+          },
+          "worker_name": {
+            "description": "That worker's name; empty when none is.",
+            "title": "Worker Name",
+            "type": "string"
           }
         },
         "required": [
@@ -5136,7 +5237,11 @@
           "project_id",
           "version",
           "config",
+          "configured_by",
+          "configured_at",
+          "chosen_worker",
           "worker_id",
+          "worker_name",
           "heartbeat_at",
           "last_collection_at",
           "backlog",
@@ -5149,6 +5254,188 @@
           "status"
         ],
         "title": "CollectionRuleOut",
+        "type": "object"
+      },
+      "CollectionRuleToApproveOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "backlog": {
+            "title": "Backlog",
+            "type": "integer"
+          },
+          "chosen_worker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionWorkerRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The worker its edition names, when it names one rather than a label."
+          },
+          "config": {
+            "$ref": "#/components/schemas/CollectionRuleConfig"
+          },
+          "configured_at": {
+            "description": "When its current edition was saved.",
+            "format": "date-time",
+            "title": "Configured At",
+            "type": "string"
+          },
+          "configured_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "Who saved its current edition."
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_collection_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Collection At"
+          },
+          "preview_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview At"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRef"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "quiet_notified": {
+            "title": "Quiet Notified",
+            "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "starting",
+              "online",
+              "unresponsive",
+              "folder_not_found",
+              "stopped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The worker collecting for it now.",
+            "title": "Worker Id"
+          },
+          "worker_name": {
+            "description": "That worker's name; empty when none is.",
+            "title": "Worker Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version",
+          "config",
+          "configured_by",
+          "configured_at",
+          "chosen_worker",
+          "worker_id",
+          "worker_name",
+          "heartbeat_at",
+          "last_collection_at",
+          "backlog",
+          "error",
+          "quiet_notified",
+          "approved_at",
+          "started_at",
+          "preview_at",
+          "effective_from",
+          "status",
+          "project"
+        ],
+        "title": "CollectionRuleToApproveOut",
         "type": "object"
       },
       "CollectionRuleUpdate": {
@@ -5175,6 +5462,9 @@
           "config": {
             "$ref": "#/components/schemas/CollectionRuleConfig"
           },
+          "configured_by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
           "configured_by_id": {
             "format": "uuid",
             "title": "Configured By Id",
@@ -5193,6 +5483,7 @@
         "required": [
           "version",
           "configured_by_id",
+          "configured_by",
           "created_at",
           "config"
         ],
@@ -5283,6 +5574,68 @@
           }
         },
         "title": "CollectionSearch",
+        "type": "object"
+      },
+      "CollectionWorkerOut": {
+        "properties": {
+          "hostname": {
+            "title": "Hostname",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "labels",
+          "online",
+          "last_seen_at"
+        ],
+        "title": "CollectionWorkerOut",
+        "type": "object"
+      },
+      "CollectionWorkerRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CollectionWorkerRef",
         "type": "object"
       },
       "ColumnReadingOut": {
@@ -17165,6 +17518,62 @@
         "title": "LineageReferenceOut",
         "type": "object"
       },
+      "LinkedRecordOut": {
+        "description": "A record a collected file is (or would be) linked to.",
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "type"
+        ],
+        "title": "LinkedRecordOut",
+        "type": "object"
+      },
+      "LinkedRunOut": {
+        "description": "A run a collected file is (or would be) linked to.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "Its action's label.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "action",
+          "label"
+        ],
+        "title": "LinkedRunOut",
+        "type": "object"
+      },
       "ListCan": {
         "properties": {
           "curate": {
@@ -24710,6 +25119,35 @@
           "next_cursor"
         ],
         "title": "Page[CollectionRuleOut]",
+        "type": "object"
+      },
+      "Page_CollectionRuleToApproveOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionRuleToApproveOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[CollectionRuleToApproveOut]",
         "type": "object"
       },
       "Page_CollectionRuleVersionOut_": {
@@ -56302,6 +56740,129 @@
         "summary": "Change a budget",
         "tags": [
           "costs"
+        ]
+      }
+    },
+    "/api/v1/compute/collection-rules": {
+      "get": {
+        "description": "Every active project's rule whose current edition's source no Compute admin has\napproved yet, oldest first, with what a Compute admin approves: its project, instrument,\nfolder, worker or label, mode and paths.",
+        "operationId": "iki_server_api_instrument_collection_list_rules_to_approve",
+        "parameters": [
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_CollectionRuleToApproveOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Collection rules waiting for a Compute admin",
+        "tags": [
+          "instrument collection"
         ]
       }
     },
@@ -89923,6 +90484,121 @@
           }
         ],
         "summary": "List Collection Rule Versions",
+        "tags": [
+          "instrument collection"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/collection-workers": {
+      "get": {
+        "description": "Approved instrument collectors whose teams and projects cover this project, by name:\na rule names one of them, or one of their labels.",
+        "operationId": "iki_server_api_instrument_collection_list_collection_workers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionWorkerOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The collectors a rule can name",
         "tags": [
           "instrument collection"
         ]

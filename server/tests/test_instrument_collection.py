@@ -196,6 +196,10 @@ def test_rule_permissions_scope_versions_and_audit(world: World) -> None:
 
     admin = api_as(world, "admin")
     path = f"{rules(world)}/{rule['id']}"
+    # Who saved its edition, and which worker holds it now, by name.
+    read = admin.get(path).json()
+    assert (read["configured_by"]["name"], read["chosen_worker"]) == ("Admin", None)
+    assert read["configured_at"] and read["worker_name"] == "Fake reader"
     assert admin.get(path).json()["backlog"] == 2
     assert admin.get(path).json()["heartbeat_at"]
     assert admin.get(path).json()["status"] == "online"
@@ -211,7 +215,12 @@ def test_rule_permissions_scope_versions_and_audit(world: World) -> None:
     assert admin.put(path, change).json()["version"] == 2
     assert admin.put(path, change).status_code == 409
     assert collector.call("GET", "/collection/rules").json() == []
-    assert [v["version"] for v in admin.every(f"{path}/versions")] == [2, 1]
+    assert [
+        (v["version"], v["configured_by"]["name"]) for v in admin.every(f"{path}/versions")
+    ] == [
+        (2, "Admin"),
+        (1, "Admin"),
+    ]
     [initial, revised] = AuditEvent.objects.filter(action="collection.rule_configured").order_by(
         "id"
     )
@@ -240,6 +249,12 @@ def test_resume_read_link_and_flag_without_replacing_bytes(world: World, s3: Any
     assert set(copies) == {first["id"], later["id"]}
     original = copies[first["id"]]
     assert copies[later["id"]]["original_id"] == first["id"]
+    # Each names its file, and a later version the file first collected from its path.
+    assert original["file_name"] == "Plate-RUN-000012.csv"
+    assert (original["original_file_id"], copies[later["id"]]["original_file_id"]) == (
+        None,
+        original["file_id"],
+    )
     file_id = original["file_id"]
     assert admin.get(f"/files/{file_id}").json()["facts"]["protocol"]["value"] == "QC Check"
     assert admin.get(f"/projects/{world.project.pk}/files/{file_id}/collection").json() == original
@@ -255,6 +270,13 @@ def test_resume_read_link_and_flag_without_replacing_bytes(world: World, s3: Any
     assert linked.status_code == 200, linked.content
     assert linked.json()["entity_id"] == str(entity.pk)
     assert len(admin.every(f"{public}/files", unmatched="true")) == 1
+    [now_linked] = [row for row in admin.every(f"{public}/files") if row["id"] == first["id"]]
+    assert now_linked["link"]["record"] == {
+        "id": str(entity.pk),
+        "hrid": "ELN-000012",
+        "type": "iki/core.NotebookEntry",
+    }
+    assert now_linked["link"]["run"] is None
 
     [restored, missing, changed] = admin.every(f"{public}/flags")
     assert (missing["kind"], missing["previous_sha256"], missing["observed_sha256"]) == (
@@ -341,6 +363,12 @@ def test_preview_content_link_group_and_backfill(world: World, s3: Any) -> None:
     [preview] = preview_page["items"]
     assert (preview_page["before"], preview_page["on_or_after"]) == (1, 0)
     assert preview["entity_id"] == str(plate.pk)
+    assert preview["record"] == {
+        "id": str(plate.pk),
+        "hrid": "ELN-000083",
+        "type": "iki/core.NotebookEntry",
+    }
+    assert preview["run"] is None
     assert preview["acquisition"] == "acquisition"
     assert admin.every(f"{public}/files") == []
 
@@ -363,6 +391,7 @@ def test_preview_content_link_group_and_backfill(world: World, s3: Any) -> None:
     assert collected["link"]["entity_id"] == str(plate.pk)
     [acquisition] = admin.every(f"{public}/acquisitions")
     assert collected["acquisition_id"] == acquisition["id"]
+    assert collected["acquisition_key"] == acquisition["key"] == "acquisition"
     assert collected["source_modified_at"].startswith("2026-10-01")
     assert collected["first_seen_at"]
     assert (
@@ -428,3 +457,60 @@ def test_recovery_pauses_collection_dispatch_and_leaves_rules_readable(world: Wo
 
     recovery_mode.disable(operator="Operator", explanation="File collection verified")
     assert collector.call("GET", "/collection/rules").json()[0]["id"] == rule["id"]
+
+
+def test_a_project_admin_picks_from_the_collectors_that_cover_the_project(world: World) -> None:
+    reader = machine(world, labels=["plates", "lab-3"])
+    machine(world, labels=["elsewhere"], projects=[second_project(world)])
+    backend_worker(world)
+    admin = api_as(world, "admin")
+    path = f"/projects/{world.project.pk}/collection-workers"
+    [listed] = admin.get(path).json()
+    assert (listed["id"], listed["name"], listed["labels"], listed["online"]) == (
+        reader.credential,
+        "Fake reader",
+        ["lab-3", "plates"],
+        True,
+    )
+    assert api_as(world, "editor").get(path).status_code == 403
+    # A rule that names it reads back with its name.
+    rule = create(world, label=None, worker_id=reader.credential)
+    assert rule["chosen_worker"] == {"id": reader.credential, "name": "Fake reader"}
+    assert admin.every(rules(world))[0]["chosen_worker"]["name"] == "Fake reader"
+
+
+def test_a_compute_admin_lists_the_rules_waiting_for_approval(world: World) -> None:
+    from iki_server.files.collection_config import CollectionRuleConfig
+    from iki_server.org.models import Project
+
+    waiting = create(world)
+    approved = create(world, instrument="Reader 13")
+    assert approve(world, approved).status_code == 200
+    # One in a project archived since: nobody collects for it, so nobody approves it.
+    archived = second_project(world)
+    instrument_collection.configure(
+        archived,
+        world.users["admin"],
+        CollectionRuleConfig.model_validate(configuration(instrument="Old reader")),
+    )
+    Project.objects.filter(pk=archived.pk).update(archived_at=timezone.now())
+    compute = api_as(world, "compute_admin")
+    [listed] = compute.every("/compute/collection-rules")
+    assert listed["id"] == waiting["id"]
+    assert listed["project"] == {
+        "id": str(world.project.pk),
+        "name": world.project.name,
+        "slug": world.project.slug,
+    }
+    assert (listed["config"]["instrument"], listed["config"]["folder"]) == ("Reader 12", "/results")
+    assert listed["configured_by"]["name"] == "Admin"
+    assert api_as(world, "admin").get("/compute/collection-rules").status_code == 403
+    # Approving it takes it off the list; a changed source puts it back.
+    assert approve(world, waiting).status_code == 200
+    assert compute.every("/compute/collection-rules") == []
+    moved = api_as(world, "admin").put(
+        f"{rules(world)}/{waiting['id']}",
+        {"version": 1, "config": configuration(folder="/results/plates")},
+    )
+    assert moved.status_code == 200, moved.content
+    assert [r["id"] for r in compute.every("/compute/collection-rules")] == [waiting["id"]]
