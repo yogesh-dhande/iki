@@ -1,0 +1,181 @@
+{
+  "events": [
+    {
+      "data": {
+        "body": {
+          "active": true,
+          "displayName": "Fixture Person",
+          "emails": [
+            {
+              "primary": true,
+              "type": "work",
+              "value": "person@example.test"
+            }
+          ],
+          "externalId": "00000000-0000-4000-8000-000000000003",
+          "name": {
+            "familyName": "Person",
+            "givenName": "Fixture"
+          },
+          "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+          "userName": "person@example.test"
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "POST",
+        "path": "/scim/v2/Users",
+        "status": 201
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "displayName": "Fixture Group",
+          "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "POST",
+        "path": "/scim/v2/Groups",
+        "status": 201
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "active": true,
+          "displayName": "Fixture Person",
+          "emails": [
+            {
+              "primary": true,
+              "type": "work",
+              "value": "person@example.test"
+            }
+          ],
+          "externalId": "00000000-0000-4000-8000-000000000003",
+          "name": {
+            "familyName": "Updated Fixture Value",
+            "givenName": "Fixture"
+          },
+          "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+          "userName": "person@example.test"
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PUT",
+        "path": "/scim/v2/Users/00000000-0000-4000-8000-000000000001",
+        "status": 200
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "add",
+              "path": "members",
+              "value": [
+                {
+                  "value": "00000000-0000-4000-8000-000000000001"
+                }
+              ]
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Groups/00000000-0000-4000-8000-000000000002",
+        "status": 204
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "remove",
+              "path": "members[value eq \"00000000-0000-4000-8000-000000000001\"]",
+              "value": []
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Groups/00000000-0000-4000-8000-000000000002",
+        "status": 204
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "replace",
+              "path": "active",
+              "value": false
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Users/00000000-0000-4000-8000-000000000001",
+        "status": 200
+      },
+      "kind": "scim"
+    },
+    {
+      "data": {
+        "body": {
+          "Operations": [
+            {
+              "op": "replace",
+              "path": "active",
+              "value": true
+            }
+          ],
+          "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"]
+        },
+        "headers": {
+          "accept": "application/scim+json",
+          "authorization": "Bearer [redacted]",
+          "content-type": "application/scim+json"
+        },
+        "method": "PATCH",
+        "path": "/scim/v2/Users/00000000-0000-4000-8000-000000000001",
+        "status": 200
+      },
+      "kind": "scim"
+    }
+  ],
+  "provider": "okta",
+  "source": "documented protocol examples"
+}

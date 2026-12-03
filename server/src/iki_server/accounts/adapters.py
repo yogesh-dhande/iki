@@ -27,7 +27,7 @@ from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.http import HttpRequest
 from django.shortcuts import render
 
-from iki_server.accounts import linking
+from iki_server.accounts import linking, live_capture
 from iki_server.accounts.models import (
     IdentityProvider,
     Kind,
@@ -195,6 +195,17 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             request.session[LOGIN_PROVIDER_SESSION_KEY] = str(provider.pk)
             return
         identity = _identity(sociallogin)
+        if not provider.is_saml and live_capture.armed():
+            shape = sociallogin.account.extra_data or {}
+            pairwise = linking.entra_tenant(provider.issuer) is not None
+            live_capture.record(
+                "oidc",
+                {
+                    key: live_capture.claims(shape[key], pairwise=pairwise)
+                    for key in ("id_token", "userinfo")
+                    if key in shape
+                },
+            )
         email, name = identity.email, identity.name
         if not email:
             raise sign_in_error(request, "no_email")
