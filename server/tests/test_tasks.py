@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 import task_fixtures
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.tasks import TaskResultStatus, task_backends
 from django.tasks.exceptions import InvalidTask, TaskResultDoesNotExist
 from django.utils import timezone
@@ -35,6 +35,7 @@ from task_fixtures import (
 
 from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
+from iki_server.runs import demand as worker_demand
 from iki_server.runs import imports as runs_imports
 from iki_server.runs import queue as runs_queue
 from iki_server.runs import scan_waits as runs_scan_waits
@@ -434,6 +435,25 @@ def test_the_runner_process_runs_tasks_answers_probes_and_stops_on_sigterm(
     assert "task_runner_started" in events
     assert "task_succeeded" in events
     assert "task_runner_stopped" in events
+
+
+def test_worker_demand_is_private_and_a_database_failure_is_not_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = Runner(queues=["default"])
+    path = "/worker-demand/v1/backend"
+
+    def unavailable(*args: Any) -> int:
+        raise DatabaseError("database unavailable")
+
+    with runner_module.HealthServer.start(runner, 0) as server:
+        try:
+            assert _get(server.server_port, path) == (404, {"status": "not_found"})
+            runner.backend_pool = ({}, [])
+            monkeypatch.setattr(worker_demand, "backend_demand", unavailable)
+            assert _get(server.server_port, path) == (503, {"status": "unavailable"})
+        finally:
+            server.shutdown()
 
 
 def test_health_answers_unavailable_when_the_runner_is_stuck() -> None:

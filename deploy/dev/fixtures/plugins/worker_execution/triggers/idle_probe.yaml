@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/trigger/v1
+apiVersion: iki/v1
+kind: Trigger
+name: idle_probe
+label: Check worker activation on a schedule
+on: schedule
+schedule: "0 3 * * *"
+action: idle_probe

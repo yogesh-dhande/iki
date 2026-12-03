@@ -197,12 +197,19 @@ def report_maintenance_memory(name: str) -> None:
     )
 
 
-def route(iki_port: int, keycloak_port: int, shibboleth_port: int = 8081) -> None:
+def route(
+    iki_port: int,
+    keycloak_port: int,
+    shibboleth_port: int = 8081,
+    *,
+    extra: dict[tuple[str, int], int] | None = None,
+) -> None:
     """Send connections for the public dev URLs to local ports."""
     routes = {
         ("localhost", 8000): iki_port,
         ("keycloak.iki.localhost", 8080): keycloak_port,
         ("shibboleth.iki.localhost", 8081): shibboleth_port,
+        **(extra or {}),
     }
     original = urllib3.util.connection.create_connection
 
@@ -368,10 +375,10 @@ def setup_link() -> str:
         out = kubectl(
             "exec", WEB["target"], "-c", "web", "--", "iki-server", "setup_link", "--recover"
         )
-    match = re.search(r"(http://localhost:8000/setup/)#(\S+)", out)
+    match = re.search(re.escape(f"{IKI}/setup/") + r"#(\S+)", out)
     if not match:
         fail(f"setup_link printed no link: {out}")
-    return match.group(2)
+    return match.group(1)
 
 
 def set_up(admin: str, protocol: str = "oidc", *, campus: bool = False) -> requests.Session:

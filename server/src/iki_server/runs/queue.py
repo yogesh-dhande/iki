@@ -307,23 +307,8 @@ def _shortlist(
     )
 
 
-def lease(worker: Worker) -> tuple[Job, dict[str, Any]] | None:
-    """Leases the best job this worker can run, with what it needs to run it; None if none.
-
-    The job, and the jobs packed with it, are claimed in a transaction of its own, which
-    holds the locks that keep limits exact (the tier's quotas', ADR 0045, and a Slurm
-    cluster's, ADR 0133) only while it counts and claims: every lease they cover waits for
-    them. Then, holding the pack, the lease reads what its runs read and starts them. If it
-    can't start after all, as when its launcher lost their role or a record it reads left
-    its project, the claim is undone, and the attempt ends or waits as it would have queued.
-    """
-    now = timezone.now()
-    active = (
-        Job.objects.filter(project=OuterRef("project"), state__in=HELD, packed_into__isnull=True)
-        .values("project")
-        .annotate(n=Count("pk"))
-        .values("n")
-    )
+def worker_candidates(worker: Worker) -> QuerySet[Job]:
+    """The ready queue for a worker's class, code, environment and capacity."""
     # A cluster's worker leases what its Slurm templates take, rather than what fits it.
     cluster = worker.slurm_cluster
     # Only a machine with the run's pinned reference data can execute it. A run
@@ -357,6 +342,28 @@ def lease(worker: Worker) -> tuple[Job, dict[str, Any]] | None:
         # Customer images run on their launch or as a provisioned Slurm job, not on a
         # worker that registered its own environment under the same name.
         candidates = candidates.filter(run__environment_image="")
+    return candidates
+
+
+def lease(worker: Worker) -> tuple[Job, dict[str, Any]] | None:
+    """Leases the best job this worker can run, with what it needs to run it; None if none.
+
+    The job, and the jobs packed with it, are claimed in a transaction of its own, which
+    holds the locks that keep limits exact (the tier's quotas', ADR 0045, and a Slurm
+    cluster's, ADR 0133) only while it counts and claims: every lease they cover waits for
+    them. Then, holding the pack, the lease reads what its runs read and starts them. If it
+    can't start after all, as when its launcher lost their role or a record it reads left
+    its project, the claim is undone, and the attempt ends or waits as it would have queued.
+    """
+    now = timezone.now()
+    active = (
+        Job.objects.filter(project=OuterRef("project"), state__in=HELD, packed_into__isnull=True)
+        .values("project")
+        .annotate(n=Count("pk"))
+        .values("n")
+    )
+    candidates = worker_candidates(worker)
+    volumes = dict(worker.launch.volumes) if worker.launch is not None else {}
     scope: list[uuid.UUID] | None = None
     labels: list[str] | None = None
     if worker.tier == workers.SELF_HOSTED:
@@ -414,6 +421,28 @@ class _Claim(NamedTuple):
     packed: dict[uuid.UUID, dict[str, Any]]
 
 
+def dispatchable(candidates: QuerySet[Job], tier: str, *, lock: bool = False) -> QuerySet[Job]:
+    """Filter work held by quotas or enforced budgets. Claims check again with locks."""
+    stop = quotas.blocked(tier, lock=lock)
+    if stop.organization:
+        return candidates.none()
+    if stop.projects:
+        candidates = candidates.exclude(project__in=list(stop.projects))
+    if stop.teams:
+        candidates = candidates.exclude(project__team__in=list(stop.teams))
+    if tier not in costs.PRICED_TIERS:
+        # Runs that call priced outside APIs cost on any tier (ADR 0130).
+        spent = quotas.Blocked()
+        budgets.hold(spent, tier, outside=True)
+        if spent.organization:
+            candidates = candidates.exclude(outside=True)
+        if spent.projects:
+            candidates = candidates.exclude(outside=True, project__in=list(spent.projects))
+        if spent.teams:
+            candidates = candidates.exclude(outside=True, project__team__in=list(spent.teams))
+    return candidates
+
+
 def _claim(
     worker: Worker,
     candidates: QuerySet[Job],
@@ -442,23 +471,7 @@ def _claim(
         elif worker.tier == "container" and (theirs := slurm.taken()) is not None:
             # Nor does any other worker lease a cluster's jobs.
             candidates = candidates.exclude(theirs)
-        stop = quotas.blocked(worker.tier, lock=True)
-        if stop.organization:
-            return None
-        if stop.projects:
-            candidates = candidates.exclude(project__in=list(stop.projects))
-        if stop.teams:
-            candidates = candidates.exclude(project__team__in=list(stop.teams))
-        if worker.tier not in costs.PRICED_TIERS:
-            # Runs that call priced outside APIs cost on any tier (ADR 0130).
-            spent = quotas.Blocked()
-            budgets.hold(spent, worker.tier, outside=True)
-            if spent.organization:
-                candidates = candidates.exclude(outside=True)
-            if spent.projects:
-                candidates = candidates.exclude(outside=True, project__in=list(spent.projects))
-            if spent.teams:
-                candidates = candidates.exclude(outside=True, project__team__in=list(spent.teams))
+        candidates = dispatchable(candidates, worker.tier, lock=True)
         shortlist = _shortlist(candidates, worker.tier, scope, labels)
         if shortlist is None:
             return None

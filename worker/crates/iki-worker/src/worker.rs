@@ -10,7 +10,7 @@ use std::time::Duration;
 use iki_protocol::{PluginCode, RegisterIn, UpdateOut, WorkerIn, WorkerOut, paths};
 
 use crate::api::{self, Api, Error};
-use crate::config::Config;
+use crate::config::{Config, Shutdown};
 use crate::job::{self, Ended};
 use crate::say;
 use crate::{between, bundles, plugins, slurm, update};
@@ -398,32 +398,33 @@ fn warn_about(config: &Config, local: Option<&plugins::Have>) {
     }
 }
 
-fn interrupt_on_signal() -> Result<Arc<AtomicBool>, String> {
+/// A stopping worker takes no more leases. An interrupted worker also ends its command.
+fn watch_signals(shutdown: Shutdown) -> Result<(Arc<AtomicBool>, Arc<AtomicBool>), String> {
     let interrupted = Arc::new(AtomicBool::new(false));
+    let stopping = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
-        signal_hook::flag::register(signal, Arc::clone(&interrupted))
+        signal_hook::flag::register(signal, Arc::clone(&stopping))
             .map_err(|error| format!("Couldn't watch for signals: {error}"))?;
+        if signal == signal_hook::consts::SIGINT || shutdown == Shutdown::Interrupt {
+            signal_hook::flag::register(signal, Arc::clone(&interrupted))
+                .map_err(|error| format!("Couldn't watch for signals: {error}"))?;
+        }
     }
-    Ok(interrupted)
+    Ok((stopping, interrupted))
 }
 
-/// Runs until SIGTERM or SIGINT, or after one job with `once`. Stopping stops the job's
-/// command too (SIGTERM, then SIGKILL after 10 seconds) and reports it `interrupted`, so
-/// it can be retried elsewhere.
+/// Runs until SIGTERM or SIGINT, or after one job with `once`. Managed workers can drain
+/// on SIGTERM. An interrupt stops the command and reports it so it can be retried.
 pub fn start(config: &Config, once: bool) -> Result<(), String> {
     between::guard_memory();
-    let interrupted = interrupt_on_signal()?;
+    let (stopping, interrupted) = watch_signals(config.shutdown)?;
     let local = config
         .plugins_dir
         .as_deref()
         .map(plugins::discover)
         .transpose()?;
     warn_about(config, local.as_ref());
-    let (api, ephemeral) = sign_in(
-        config,
-        local.as_ref().map(|h| h.code.as_slice()),
-        &interrupted,
-    )?;
+    let (api, ephemeral) = sign_in(config, local.as_ref().map(|h| h.code.as_slice()), &stopping)?;
     let (mut listed, mut have) = plugins_for(&api, config, local)?;
     let mut synced = std::time::Instant::now();
     let mut tried = None;
@@ -431,14 +432,14 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
         return Err(failed);
     }
     if let Some(settings) = for_cluster(&api, config, ephemeral)? {
-        return serve_cluster(&api, config, settings, listed, have, tried, &interrupted);
+        return serve_cluster(&api, config, settings, listed, have, tried, &stopping);
     }
     let lease = format!("{}?wait={LEASE_WAIT}", paths::LEASE);
     let mut failures = 0;
     let mut outcome = Ok(());
     let mut idle_since = std::time::Instant::now();
     say::info("Waiting for jobs.", &[("server", &config.url)]);
-    while !interrupted.load(Ordering::SeqCst) {
+    while !stopping.load(Ordering::SeqCst) {
         match api.post::<_, serde_json::Value>(&lease, &serde_json::json!({})) {
             Ok(Some(raw)) => {
                 failures = 0;
@@ -454,7 +455,7 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
                     outcome = Err(revoked(config));
                     break;
                 }
-                if once {
+                if once || stopping.load(Ordering::SeqCst) {
                     break;
                 }
                 if let Some(stop) = ready_for_next(&api, config, &listed, &mut have) {
@@ -465,7 +466,8 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
             }
             Ok(None) => {
                 failures = 0;
-                if done_idling(&api, config, &listed, idle_since) {
+                if stopping.load(Ordering::SeqCst) || done_idling(&api, config, &listed, idle_since)
+                {
                     break;
                 }
                 if synced.elapsed() >= RESYNC_EVERY {
@@ -500,7 +502,7 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
                     "Couldn't lease; trying again.",
                     &[("detail", &error), ("in_seconds", &wait.as_secs())],
                 );
-                pause(wait, &interrupted);
+                pause(wait, &stopping);
             }
         }
     }
