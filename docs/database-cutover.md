@@ -17,9 +17,8 @@ verifies a committed copy boundary and reconnects web pods to the destination.
    version manifest. Keep them available through the rollback window. The seal requires
    recovery evidence less than 24 hours old, prepared for the current build and keys.
 2. For logical replication, prepare a publication and initial copy of this database. Plan
-   how you will copy schema and sequence state, including each sequence's `is_called`
-   flag. Logical replication does not advance the target's sequences. A database-scoped
-   dump from the fenced source can also serve as the final copy.
+   a separate transfer of schema and sequence state, including each sequence's `is_called` flag.
+   A database-scoped dump from the fenced source can also serve as the final copy.
 3. Have a direct PostgreSQL connection to each primary with privileges to inspect the
    schema, read every row and sequence, and run the recovery checks. Run the operator jobs
    with the deployed image and storage configuration. Set `IKI_DEPLOYMENT_IMAGE` to the
@@ -29,8 +28,8 @@ verifies a committed copy boundary and reconnects web pods to the destination.
 
 ## Fence and seal the source
 
-1. Enter audited [read-only mode](read-only-mode.md) and enable the persisted recovery
-   pause. For example, from the source deployment's operator Job:
+1. Enter audited [read-only mode](read-only-mode.md) and enable the persisted **recovery
+   pause** from the source deployment's operator Job.
 
    ```sh
    iki-server read_only_mode enable --reason "Move the database" --operator "$operator"
@@ -51,11 +50,11 @@ verifies a committed copy boundary and reconnects web pods to the destination.
    behind already-issued URLs or allow them to expire with ingress and write paths
    closed. Check outstanding multipart uploads and active writes before sealing.
    Preserve versioned objects and any external-effect receipts. Keep read access for
-   verification. Do not change bucket-wide access that another database relies on.
+   verification and scope access changes to the prefixes used for the move.
 4. Isolate this database from direct client and pool connections, except the operator
    verifier and the database-scoped copy transport. Disable automatic reconnects from
    stopped processes and restrict privileges and network access to approved identities.
-   From an administrative connection to another database, set:
+   Set the read-only default for the source from an administrative connection to another database.
 
    ```sql
    ALTER DATABASE iki SET default_transaction_read_only = on;
@@ -64,7 +63,9 @@ verifies a committed copy boundary and reconnects web pods to the destination.
    Use the actual source database name. This setting is a second fence and applies to
    new sessions. Privileged sessions can override it. Drain or terminate the existing
    client sessions of this database and resolve its prepared transactions. Leave sessions
-   for neighboring databases alone. Use a direct connection for the seal job.
+   for neighboring databases alone. The seal leaves autovacuum and positively identified
+   outbound streaming sessions in place. If the verifier cannot inspect an outbound
+   stream, disconnect it for the seal. Use a direct connection for the seal job.
 
 5. Seal the source. This command makes one deliberate write, the
    `deployment.database_cutover_sealed` audit event, in an explicit read-write
@@ -182,7 +183,7 @@ fail.
 ## Roll back before destination writes
 
 Keep the destination fenced and stop its preview pods. Check the retained source with
-its original image, key set and direct PostgreSQL connection:
+its original image, key set and direct PostgreSQL connection.
 
 ```sh
 iki-server database_cutover rollback --seal seal.json --destination-stayed-fenced > rollback.json

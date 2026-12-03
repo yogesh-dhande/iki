@@ -118,9 +118,12 @@ def require_fence(*, isolated: bool = True) -> None:
         if isolated:
             cursor.execute("SELECT pg_stat_clear_snapshot()")
             cursor.execute(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND pid <> pg_backend_pid() "
-                "AND COALESCE(backend_type, '') NOT IN ('walsender', 'autovacuum worker')"
+                "SELECT count(*) FROM pg_stat_activity a "
+                "WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() "
+                "AND a.backend_type IS DISTINCT FROM 'autovacuum worker' "
+                "AND (a.backend_type IS DISTINCT FROM 'walsender' OR NOT EXISTS ("
+                "SELECT 1 FROM pg_stat_replication r WHERE r.pid = a.pid "
+                "AND r.state IN ('catchup', 'streaming')))"
             )
             if count := cursor.fetchone()[0]:
                 raise CutoverError(

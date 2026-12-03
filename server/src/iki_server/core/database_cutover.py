@@ -241,6 +241,10 @@ def _file_evidence() -> FileEvidence:
     versions: list[tuple[str, str, str, str, int]] = []
 
     def keep(stored: restore.Stored, version: str) -> None:
+        if stored.version and stored.version != version:
+            raise CutoverError(
+                "file_version_mismatch", "Storage returned a different version from the record."
+            )
         versions.append((stored.what, stored.storage_uri, version, stored.sha256, stored.size))
 
     checks = (

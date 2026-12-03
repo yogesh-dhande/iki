@@ -3,13 +3,14 @@
 set -euo pipefail
 dump=${1:?Supply the seeded restore-drill dump}
 work=$(mktemp -d)
-ops=iki-cutover-ops
-pg=iki-cutover-pg
-preview=iki-cutover-preview
-reader=iki_cutover_reader
-db=iki_cutover_copy
-returned=iki_cutover_return
-neighbor=iki_cutover_neighbor
+suffix=$(openssl rand -hex 4)
+ops="iki-cutover-ops-$suffix"
+pg="iki-cutover-pg-$suffix"
+preview="iki-cutover-preview-$suffix"
+db="iki_cutover_$suffix"
+reader="$db"_reader
+returned="$db"_return
+neighbor="$db"_neighbor
 pg_image=postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
 kc() { kubectl --context kind-iki -n iki "$@"; }
 pg_command() {
@@ -54,12 +55,12 @@ run() {
     if [ "$1" = shared ]; then
       export IKI_DATABASE_URL="${CUTOVER_SHARED_URI%/*}/$2"
     else
-      export IKI_DATABASE_URL="postgres://iki:fixture-cutover@iki-cutover-pg/$2"
+      export IKI_DATABASE_URL="postgres://iki:fixture-cutover@$4/$2"
       export IKI_DB_SSLMODE=disable
     fi
-    shift 3
+    shift 4
     exec iki-server "$@"
-  ' sh "$side" "$database" "$image" "$@"
+  ' sh "$side" "$database" "$image" "$pg" "$@"
 }
 assert_failed() {
   local code=$1 result=$2
@@ -118,6 +119,7 @@ fixture_pod() {
   kc get deployment iki-web -o json | jq --arg name "$1" --arg image "${IKI_CUTOVER_TEST_IMAGE:-}" '
     {apiVersion: "v1", kind: "Pod", metadata: {name: $name}, spec: .spec.template.spec}
     | .spec.restartPolicy = "Never"
+    | .spec.terminationGracePeriodSeconds = 5
     | del(.spec.initContainers)
     | if $image == "" then . else .spec.containers[0].image = $image end
   '
@@ -132,8 +134,6 @@ kc wait --for=condition=Ready "pod/$ops" --timeout=180s
 digest=$(kc get pod "$ops" -o jsonpath='{.status.containerStatuses[0].imageID}')
 image="iki-server@sha256:${digest##*sha256:}"
 [[ $image =~ @sha256:[a-f0-9]{64}$ ]]
-# Bring the isolated fixture up to this build before preparing its recovery point.
-run shared "$db" migrate_deployment --no-grant
 
 verify() {
   run "$to" "$to_db" database_cutover verify --seal "/tmp/cutover-$from-seal.json" \
@@ -153,7 +153,8 @@ preview_destination() {
   kc create secret generic "$preview" --from-file=report.json="$work/approval.json" \
     --from-file=seal.json="$work/seal.json" --dry-run=client -o json |
     jq '.immutable = true' | kc create -f -
-  fixture_pod "$preview" | jq --arg url "$url" --arg sslmode "$sslmode" --arg image "$image" '
+  fixture_pod "$preview" | jq --arg url "$url" --arg sslmode "$sslmode" \
+    --arg image "$image" --arg secret "$preview" '
     .spec.containers[0] |= (
       .env |= map(select(.name as $n | ["IKI_DATABASE_URL", "IKI_DB_SSLMODE", "IKI_DB_POOL",
         "IKI_DEPLOYMENT_IMAGE", "IKI_RECOVERY_MODE_REASON"] | index($n) | not))
@@ -165,7 +166,7 @@ preview_destination() {
       ]
       | .volumeMounts += [{name: "cutover", mountPath: "/etc/cutover", readOnly: true}]
     )
-    | .spec.volumes += [{name: "cutover", secret: {secretName: "iki-cutover-preview"}}]
+    | .spec.volumes += [{name: "cutover", secret: {secretName: $secret}}]
   ' | kc create -f -
   kc wait --for=condition=Ready "pod/$preview" --timeout=180s
   kc exec "$preview" -- python -c '
@@ -176,7 +177,8 @@ with urlopen("http://localhost:8000/healthz/ready", timeout=10) as response:
     assert json.load(response)["checks"]["database_cutover"] == "ok"
 '
   kc exec "$preview" -- iki-server database_cutover confirm --seal /etc/cutover/seal.json \
-    --approval /etc/cutover/report.json >"$work/confirmed.json"
+    --approval /etc/cutover/report.json >"$work/confirmed.json" ||
+    { cat "$work/confirmed.json" >&2; return 1; }
   jq -e '.verdict == "passed" and .operation == "confirm"' "$work/confirmed.json" >/dev/null
   kc delete pod "$preview" --wait=true
   kc delete secret "$preview"
@@ -238,7 +240,8 @@ recovery.finish(None, '$image')
   wait "$late" || true
   run "$from" "$from_db" database_cutover seal --operator deploy/dev \
     --recovery-evidence "/tmp/cutover-$from-point.json" \
-    --seal-output "/tmp/cutover-$from-seal.json" >"$work/source.json"
+    --seal-output "/tmp/cutover-$from-seal.json" >"$work/source.json" ||
+    { cat "$work/source.json" >&2; return 1; }
   kc exec "$ops" -- cat "/tmp/cutover-$from-seal.json" >"$work/seal.json"
   position=$(jq -er '.source_lsn' "$work/seal.json")
   jq -e '.files.checked > 0 and .state.usage.final_cursor != ""' "$work/seal.json" >/dev/null
@@ -282,12 +285,14 @@ recovery.finish(None, '$image')
     GRANT SELECT ON ALL TABLES IN SCHEMA public, iki_views TO $reader;
     GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO $reader"
   fence "$to" "$to_db"
-  verify "$position" >"$work/approval.json"
+  verify "$position" >"$work/approval.json" ||
+    { cat "$work/approval.json" >&2; return 1; }
   jq -e '.verdict == "passed" and .approval != null' "$work/approval.json" >/dev/null
   preview_destination
 
   run "$from" "$from_db" database_cutover rollback --seal "/tmp/cutover-$from-seal.json" \
-    --destination-stayed-fenced >"$work/rollback.json"
+    --destination-stayed-fenced >"$work/rollback.json" ||
+    { cat "$work/rollback.json" >&2; return 1; }
   jq -e '.verdict == "passed" and .operation == "rollback"' "$work/rollback.json" >/dev/null
   [[ $(query shared "$neighbor" -c 'TABLE sentinel') == "$neighbor_before" ]]
   printf 'Passed database cutover %s -> %s, including retry, readiness and rollback\n' "$from" "$to"

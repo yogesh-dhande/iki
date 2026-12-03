@@ -6,10 +6,18 @@ from typing import Any
 import pytest
 from django.core.management import call_command
 from django.db import connection
+from django.test import override_settings
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.core import cutover_data, database_cutover, read_only, recovery, recovery_mode
+from iki_server.core import (
+    cutover_data,
+    database_cutover,
+    read_only,
+    recovery,
+    recovery_mode,
+    restore,
+)
 from iki_server.core.models import UsageJournal
 from iki_server.entities import registry
 from iki_server.plugins.models import PluginBaseline
@@ -60,7 +68,7 @@ def sealed(settings: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> da
 
 
 def test_verification_binds_position_and_copied_state(
-    sealed: database_cutover.Seal, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, settings: Any
+    sealed: database_cutover.Seal, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     target = sealed.source.model_copy(update={"name": "target", "oid": sealed.source.oid + 1})
     monkeypatch.setattr(database_cutover.Database, "current", lambda: target)
@@ -89,8 +97,7 @@ def test_verification_binds_position_and_copied_state(
 
     monkeypatch.setattr(cutover_data, "require_read_only_role", lambda: None)
     database_cutover.ready(approval)
-    with monkeypatch.context() as drift:
-        drift.setattr(settings, "IKI_BUILD_REVISION", "3" * 40)
+    with override_settings(IKI_BUILD_REVISION="3" * 40):
         with pytest.raises(cutover_data.CutoverError) as caught:
             database_cutover.ready(approval)
         assert caught.value.code == "build_drift"
@@ -162,3 +169,18 @@ def test_seal_refuses_a_session_left_open() -> None:
             transaction.set_rollback(True)
     finally:
         late.close()
+
+
+def test_file_evidence_refuses_a_replaced_object_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("schema", "encryption"):
+        monkeypatch.setattr(restore, name, lambda: restore.Check("complete"))
+
+    def files(**options: Any) -> restore.Check:
+        stored = restore.Stored("file", "s3://fixture/object", "saved-version", 10, "a" * 64)
+        options["keep_version"](stored, "current-version")
+        return restore.Check("files", checked=1)
+
+    monkeypatch.setattr(restore, "files", files)
+    with pytest.raises(cutover_data.CutoverError) as caught:
+        database_cutover._file_evidence()
+    assert caught.value.code == "file_version_mismatch"
