@@ -80,6 +80,9 @@ const STATUS = {
   online: { label: WORKER_STATUS.online, tone: "badge-good" },
   offline: { label: WORKER_STATUS.offline, tone: "badge-bad" },
   revoked: { label: WORKER_STATUS.revoked, tone: "badge-muted" },
+  rejected: { label: WORKER_STATUS.rejected, tone: "badge-bad" },
+  pending: { label: WORKER_STATUS.pending, tone: "badge-muted" },
+  quarantined: { label: WORKER_STATUS.quarantined, tone: "badge-bad" },
 } as const;
 
 function Workers() {
@@ -199,7 +202,9 @@ function WorkerRow({
       <th scope="row">
         {worker.name}
         <span className="cell-meta">
-          iki-worker {worker.version} · token …{worker.hint}
+          iki-worker {worker.version}
+          {worker.operating_system ? ` · ${worker.operating_system}` : ""}
+          {worker.key_fingerprint ? ` · key ${worker.key_fingerprint}` : ""}
         </span>
       </th>
       <td>
@@ -208,6 +213,12 @@ function WorkerRow({
       </td>
       <td>
         <span className={`badge ${status.tone}`}>{status.label}</span>
+        {worker.duplicate_key_at ? <span className="cell-meta">Key seen on two hosts</span> : null}
+        {worker.key_created_at ? (
+          <span className="cell-meta">
+            Key created <RelativeTime value={worker.key_created_at} />
+          </span>
+        ) : null}
       </td>
       <td>
         {selfHosted ? (

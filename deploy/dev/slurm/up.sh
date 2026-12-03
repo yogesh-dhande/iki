@@ -149,8 +149,13 @@ if [[ -z "$saved" ]] || ! connect registered "$saved"; then
   say "Registering the login node: a Container token for hpc1 (Compute → Workers), as the dev admin"
   read -r token_id token < <(connect token)
   registering=0
-  in_cluster env "${env[@]}" /opt/iki/bin/iki-worker register --token "$token" --name hpc1-login1 ||
-    registering=$?
+  printf '%s' "$token" | docker exec -i -u iki "$container" env "${env[@]}" sh -c '
+    umask 077
+    credential=$(mktemp)
+    trap "rm -f \"$credential\"" EXIT
+    cat >"$credential"
+    /opt/iki/bin/iki-worker register --token-file "$credential" --name hpc1-login1
+  ' || registering=$?
   connect revoke-token "$token_id"
   (( registering == 0 )) || fail "the login node couldn't register"
   changed=1

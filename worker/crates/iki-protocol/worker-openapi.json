@@ -1551,11 +1551,23 @@
             "title": "Collection Only",
             "type": "boolean"
           },
+          "hostname": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Hostname",
+            "type": "string"
+          },
           "name": {
             "description": "Its host or pod name, for people to tell it by.",
             "maxLength": 200,
             "minLength": 1,
             "title": "Name",
+            "type": "string"
+          },
+          "operating_system": {
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Operating System",
             "type": "string"
           },
           "plugins": {
@@ -1579,6 +1591,8 @@
           "version",
           "capacity",
           "plugins",
+          "hostname",
+          "operating_system",
           "name"
         ],
         "title": "RegisterIn",
@@ -1586,6 +1600,10 @@
       },
       "RegisteredOut": {
         "properties": {
+          "admission": {
+            "title": "Admission",
+            "type": "string"
+          },
           "heartbeat_every": {
             "description": "Seconds between heartbeats while it holds a job.",
             "title": "Heartbeat Every",
@@ -1594,6 +1612,15 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "key_created_at": {
+            "format": "date-time",
+            "title": "Key Created At",
+            "type": "string"
+          },
+          "key_fingerprint": {
+            "title": "Key Fingerprint",
             "type": "string"
           },
           "slurm_cluster": {
@@ -1605,17 +1632,14 @@
           "tier": {
             "title": "Tier",
             "type": "string"
-          },
-          "token": {
-            "description": "Its own token, for everything else. Shown once.",
-            "title": "Token",
-            "type": "string"
           }
         },
         "required": [
           "id",
           "tier",
-          "token",
+          "admission",
+          "key_fingerprint",
+          "key_created_at",
           "heartbeat_every"
         ],
         "title": "RegisteredOut",
@@ -2154,6 +2178,76 @@
         "title": "UploadOut",
         "type": "object"
       },
+      "WorkerFederateIn": {
+        "properties": {
+          "capacity": {
+            "$ref": "#/components/schemas/Capacity"
+          },
+          "collection_only": {
+            "default": false,
+            "title": "Collection Only",
+            "type": "boolean"
+          },
+          "federation_id": {
+            "format": "uuid",
+            "title": "Federation Id",
+            "type": "string"
+          },
+          "hostname": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Hostname",
+            "type": "string"
+          },
+          "identity": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Identity",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its host or pod name, for people to tell it by.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "operating_system": {
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Operating System",
+            "type": "string"
+          },
+          "plugins": {
+            "description": "All it runs. A worker without plugins leases nothing.",
+            "items": {
+              "$ref": "#/components/schemas/PluginCode"
+            },
+            "maxItems": 200,
+            "title": "Plugins",
+            "type": "array"
+          },
+          "version": {
+            "description": "The iki-worker version.",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "capacity",
+          "plugins",
+          "hostname",
+          "operating_system",
+          "name",
+          "federation_id",
+          "identity"
+        ],
+        "title": "WorkerFederateIn",
+        "type": "object"
+      },
       "WorkerIn": {
         "properties": {
           "capacity": {
@@ -2182,6 +2276,25 @@
           "plugins"
         ],
         "title": "WorkerIn",
+        "type": "object"
+      },
+      "WorkerKeyOut": {
+        "properties": {
+          "key_created_at": {
+            "format": "date-time",
+            "title": "Key Created At",
+            "type": "string"
+          },
+          "key_fingerprint": {
+            "title": "Key Fingerprint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_fingerprint",
+          "key_created_at"
+        ],
+        "title": "WorkerKeyOut",
         "type": "object"
       },
       "WorkerOut": {
@@ -2253,6 +2366,87 @@
         ],
         "title": "WorkerOut",
         "type": "object"
+      },
+      "WorkerRotateIn": {
+        "properties": {
+          "authorization": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Authorization",
+            "type": "string"
+          },
+          "possession": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Possession",
+            "type": "string"
+          },
+          "public_key": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Public Key",
+            "type": "object"
+          }
+        },
+        "required": [
+          "public_key",
+          "authorization",
+          "possession"
+        ],
+        "title": "WorkerRotateIn",
+        "type": "object"
+      },
+      "WorkerTokenIn": {
+        "properties": {
+          "assertion": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Assertion",
+            "type": "string"
+          },
+          "identity": {
+            "default": "",
+            "maxLength": 12000,
+            "title": "Identity",
+            "type": "string"
+          },
+          "worker_id": {
+            "format": "uuid",
+            "title": "Worker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker_id",
+          "assertion"
+        ],
+        "title": "WorkerTokenIn",
+        "type": "object"
+      },
+      "WorkerTokenOut": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "token_type": {
+            "const": "DPoP",
+            "default": "DPoP",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "expires_in"
+        ],
+        "title": "WorkerTokenOut",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -2261,7 +2455,7 @@
         "type": "http"
       },
       "WorkerAuth": {
-        "scheme": "bearer",
+        "scheme": "dpop",
         "type": "http"
       }
     }
@@ -2628,6 +2822,35 @@
           }
         ],
         "summary": "Stop being a worker"
+      }
+    },
+    "/worker/v1/federate": {
+      "post": {
+        "operationId": "iki_server_api_worker_federate",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerFederateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Enroll with a workload identity"
       }
     },
     "/worker/v1/jobs/{job_id}/artifacts": {
@@ -3310,6 +3533,40 @@
         "summary": "Sign a result file's parts again"
       }
     },
+    "/worker/v1/keys/rotate": {
+      "post": {
+        "operationId": "iki_server_api_worker_rotate_key",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerRotateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerKeyOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Rotate the worker key"
+      }
+    },
     "/worker/v1/me": {
       "get": {
         "description": "Whether its token still works, and what the server knows of it.",
@@ -3640,6 +3897,35 @@
           }
         ],
         "summary": "Report a setup's progress"
+      }
+    },
+    "/worker/v1/token": {
+      "post": {
+        "operationId": "iki_server_api_worker_worker_token",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerTokenOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Exchange a signed assertion"
       }
     }
   },

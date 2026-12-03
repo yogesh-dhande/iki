@@ -1053,7 +1053,7 @@ def _registration(w: World) -> Any:
     from iki_server.runs import workers
 
     token, _ = workers.create_registration(
-        label="Pods", tier="backend", by=w.users["compute_admin"]
+        label="Pods", tier="backend", by=w.users["compute_admin"], auto_approve=True
     )
     return token
 
@@ -1066,11 +1066,36 @@ def _self_hosted(w: World) -> Any:
         tier="self_hosted",
         by=w.users["compute_admin"],
         scope=workers.make_scope([w.team.pk], []),
+        auto_approve=True,
     )
-    worker, _ = workers.register(
+    return workers.register(
         token, name="hplc-pc-1", version="0.1.0", capacity={"cpu": 2}, plugins=[]
     )
+
+
+def _pending_worker(w: World) -> Any:
+    from iki_server.runs.models import WorkerAdmission
+
+    worker = _self_hosted(w)
+    worker.admission = WorkerAdmission.PENDING
+    worker.save(update_fields=["admission"])
     return worker
+
+
+def _federation_fields(w: World) -> dict[str, str]:
+    return {
+        "registration_id": str(_registration(w).pk),
+        "issuer": "https://issuer.example.test",
+        "keys_url": "https://issuer.example.test/jwks",
+        "audience": "iki",
+        "subject": "instrument-room",
+    }
+
+
+def _federation(w: World) -> Any:
+    from iki_server.runs.models import WorkerFederation
+
+    return WorkerFederation.objects.create(**_federation_fields(w))
 
 
 def _budget(w: World) -> Any:
@@ -1111,14 +1136,13 @@ def _quota(w: World) -> Any:
 def _worker(w: World) -> Any:
     from iki_server.runs import workers
 
-    worker, _ = workers.register(
+    return workers.register(
         _registration(w),
         name="pod-1",
         version="0.1.0",
         capacity={"cpu": 2, "memory": 2**31},
         plugins=[],
     )
-    return worker
 
 
 # --- Storage (ADR 0180) -------------------------------------------------------------------------
@@ -2322,6 +2346,42 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "PUT",
         "/compute/worker-fleet",
         fixed("/compute/worker-fleet", {"max_self_hosted": 1}),
+        row(403, org_admin=200),
+    ),
+    (
+        "POST",
+        "/compute/registration-tokens/{token_id}/approve-workers",
+        lambda w: (f"/compute/registration-tokens/{_registration(w).pk}/approve-workers", {}),
+        COMPUTE_ONLY,
+    ),
+    (
+        "POST",
+        "/compute/workers/{worker_id}/approve",
+        lambda w: (f"/compute/workers/{_pending_worker(w).pk}/approve", {}),
+        COMPUTE_ONLY,
+    ),
+    (
+        "POST",
+        "/compute/workers/{worker_id}/reject",
+        lambda w: (f"/compute/workers/{_pending_worker(w).pk}/reject", {}),
+        COMPUTE_ONLY,
+    ),
+    (
+        "GET",
+        "/compute/worker-federations",
+        fixed("/compute/worker-federations"),
+        row(403, compute_admin=200, org_admin=200),
+    ),
+    (
+        "POST",
+        "/compute/worker-federations",
+        lambda w: ("/compute/worker-federations", _federation_fields(w)),
+        row(403, org_admin=201),
+    ),
+    (
+        "POST",
+        "/compute/worker-federations/{federation_id}/revoke",
+        lambda w: (f"/compute/worker-federations/{_federation(w).pk}/revoke", {}),
         row(403, org_admin=200),
     ),
     ("GET", "/compute/overview", fixed("/compute/overview"), COMPUTE_ONLY),

@@ -84,6 +84,7 @@ def token() -> None:
             "projects": [],
             "labels": [],
             "slurm_cluster": CLUSTER,
+            "auto_approve": True,
         },
     )
     if made.status_code != 201:

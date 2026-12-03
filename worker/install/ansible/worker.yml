@@ -1,0 +1,72 @@
+---
+- name: Install a verified Iki worker
+  hosts: iki_workers
+  become: true
+  tasks:
+    - name: Create the worker group and account
+      block:
+        - ansible.builtin.group:
+            name: iki-worker
+            system: true
+        - ansible.builtin.user:
+            name: iki-worker
+            group: iki-worker
+            system: true
+            home: /var/lib/iki-worker
+            create_home: false
+            shell: /usr/sbin/nologin
+
+    - name: Install the worker binary
+      ansible.builtin.copy:
+        src: "{{ iki_verified_worker_binary }}"
+        dest: /usr/local/bin/iki-worker
+        mode: "0755"
+      notify: Restart Iki worker
+
+    - name: Create the configuration directory
+      ansible.builtin.file:
+        path: /etc/iki
+        state: directory
+        owner: root
+        group: iki-worker
+        mode: "0750"
+
+    - name: Set the deployment URL
+      ansible.builtin.copy:
+        content: "IKI_URL={{ iki_server_url }}\n"
+        dest: /etc/iki/worker.env
+        owner: root
+        group: iki-worker
+        mode: "0640"
+      notify: Restart Iki worker
+
+    - name: Install the bootstrap credential from Ansible Vault
+      ansible.builtin.copy:
+        content: "{{ iki_registration_token }}\n"
+        dest: /etc/iki/worker-registration
+        owner: root
+        group: iki-worker
+        mode: "0640"
+      no_log: true
+      when: iki_registration_token is defined
+
+    - name: Install the systemd unit
+      ansible.builtin.copy:
+        src: ../linux/iki-worker.service
+        dest: /etc/systemd/system/iki-worker.service
+        mode: "0644"
+      notify: Restart Iki worker
+
+    - name: Enable and start the worker
+      ansible.builtin.systemd_service:
+        name: iki-worker
+        daemon_reload: true
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart Iki worker
+      ansible.builtin.systemd_service:
+        name: iki-worker
+        daemon_reload: true
+        state: restarted

@@ -520,7 +520,7 @@ def test_the_pods_worker_runs_one_job_of_its_environment_with_its_image(world: W
     launch = Launch.objects.get()
     assert launch.state == LaunchState.RUNNING
     # Another environment's runs aren't for it, even on its tier.
-    pod = WorkerClient(made.json()["token"])
+    pod = WorkerClient(made.json()["id"])
     leased = pod.lease()
     assert leased.status_code == 200, leased.content
     job = Job.objects.get(pk=leased.json()["job"]["id"])
@@ -586,7 +586,7 @@ def test_a_running_pod_that_disappears_interrupts_its_job(world: World) -> None:
     provisioner.tick(cluster)
     name, _ = cluster.only()
     made = register(cluster.token(name))
-    pod = WorkerClient(made.json()["token"])
+    pod = WorkerClient(made.json()["id"])
     assert pod.lease().status_code == 200
     # Someone deleted the Job, or its node went away with it.
     cluster.made.clear()
@@ -683,7 +683,7 @@ def screen(world: World, name: str = "ACDE") -> dict[str, Any]:
 def start_pod(cluster: FakeCluster, name: str) -> WorkerClient:
     made = register(cluster.token(name), name=f"{name}-x1y2z")
     assert made.status_code == 201, made.content
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def fail(pod: WorkerClient, leased: Any) -> None:

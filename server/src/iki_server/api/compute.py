@@ -29,7 +29,7 @@ from iki_server.org import permissions
 from iki_server.org.models import Project, Team
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
-from iki_server.runs import catalog, overview, queue, slurm, workers
+from iki_server.runs import catalog, overview, queue, slurm, worker_federation, workers
 from iki_server.runs.models import (
     HELD,
     MAX_LABELS,
@@ -41,6 +41,8 @@ from iki_server.runs.models import (
     RunStatus,
     SlurmAccount,
     Worker,
+    WorkerAdmission,
+    WorkerFederation,
 )
 from iki_spec import releases
 from iki_spec.compute import ImageBinding, Template
@@ -248,6 +250,7 @@ class WorkerRegistrationIn(ScopeIn):
     )
     tier: Literal["self_hosted", "backend", "container", "vm"]
     collection_only: bool = Field(False, description="Its workers only collect instrument files.")
+    auto_approve: bool = Field(False, description="Approve workers registered with this token.")
     expires_at: datetime | None = Field(
         None, description="When it stops working. Workers already registered keep working."
     )
@@ -305,6 +308,7 @@ class WorkerRegistrationOut(Schema):
     label: str
     tier: str
     collection_only: bool = False
+    auto_approve: bool
     teams: list[ScopeOut] = Field(description="Self-hosted: whose runs its workers take.")
     projects: list[ProjectScopeOut] = Field(
         description="Self-hosted: within a team, only these of its projects."
@@ -343,6 +347,7 @@ def _registration_out(token: RegistrationToken) -> dict[str, Any]:
         "label": token.label,
         "tier": token.tier,
         "collection_only": token.collection_only,
+        "auto_approve": token.auto_approve,
         "teams": _teams_out(token.teams.all()),
         "projects": _projects_out(token.projects.all()),
         "labels": token.labels,
@@ -410,6 +415,7 @@ def create_registration(
         labels=workers.clean_labels(payload.labels),
         slurm_cluster=payload.slurm_cluster,
         collection_only=payload.collection_only,
+        auto_approve=payload.auto_approve,
     )
     response["Location"] = f"/api/v1/compute/registration-tokens/{token.pk}"
     response["Cache-Control"] = "no-store"
@@ -443,6 +449,66 @@ def revoke_registration(request: HttpRequest, token_id: UUID, payload: RevokeIn)
     return _registration_out(_registration(token_id))
 
 
+class WorkerFederationIn(Schema):
+    registration_id: UUID
+    issuer: str = Field(min_length=1, max_length=500)
+    keys_url: str = Field(min_length=1, max_length=500)
+    audience: str = Field(min_length=1, max_length=500)
+    subject: str = Field(min_length=1, max_length=500)
+
+
+class WorkerFederationOut(WorkerFederationIn):
+    id: UUID
+    revoked_at: datetime | None
+
+
+@router.get(
+    "/compute/worker-federations",
+    response=Page[WorkerFederationOut],
+    summary="List workload identity federations",
+)
+def list_worker_federations(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
+    me = caller(request)
+    if not permissions.can(me, Action.ORG_MANAGE):
+        require(me, Action.COMPUTE_MANAGE)
+    return page(WorkerFederation.objects.all(), params, newest_first=True)
+
+
+@router.post(
+    "/compute/worker-federations",
+    response={201: WorkerFederationOut},
+    summary="Trust one workload identity",
+)
+def create_worker_federation(
+    request: HttpRequest, payload: WorkerFederationIn
+) -> Status[WorkerFederation]:
+    me = caller(request)
+    require(me, Action.ORG_MANAGE)
+    found = worker_federation.create(
+        _registration(payload.registration_id),
+        issuer=payload.issuer,
+        keys_url=payload.keys_url,
+        audience=payload.audience,
+        subject=payload.subject,
+        by=me,
+    )
+    return Status(201, found)
+
+
+@router.post(
+    "/compute/worker-federations/{federation_id}/revoke",
+    response=WorkerFederationOut,
+    summary="Revoke a workload identity federation",
+)
+def revoke_worker_federation(request: HttpRequest, federation_id: UUID) -> WorkerFederation:
+    me = caller(request)
+    require(me, Action.ORG_MANAGE)
+    found = WorkerFederation.objects.filter(pk=federation_id).first()
+    if found is None:
+        raise Problem(404, "No such worker federation.")
+    return worker_federation.revoke(found, by=me)
+
+
 class RunningOut(Schema):
     id: UUID
     hrid: str
@@ -455,7 +521,12 @@ class WorkerOut(Schema):
     name: str
     tier: str
     collection_only: bool = False
-    hint: str
+    key_fingerprint: str
+    key_created_at: datetime | None
+    hostname: str
+    operating_system: str
+    source_ip: str | None
+    duplicate_key_at: datetime | None
     version: str
     capacity: dict[str, Any] = Field(
         description="What it can give one job: cpu, memory, gpu_count, gpu_memory and "
@@ -476,7 +547,7 @@ class WorkerOut(Schema):
     registered_at: datetime
     last_seen_at: datetime
     revoked_at: datetime | None
-    status: Literal["online", "offline", "revoked"]
+    status: Literal["online", "offline", "revoked", "pending", "rejected", "quarantined"]
     jobs: int = Field(description="Jobs it holds now.")
     running: list[RunningOut] = Field(description="The runs it's running now.")
 
@@ -484,6 +555,8 @@ class WorkerOut(Schema):
 def _worker_out(worker: Worker) -> dict[str, Any]:
     if worker.revoked_at is not None:
         status = "revoked"
+    elif worker.admission != WorkerAdmission.APPROVED:
+        status = worker.admission
     elif timezone.now() - worker.last_seen_at > OFFLINE_AFTER:
         status = "offline"
     else:
@@ -496,7 +569,12 @@ def _worker_out(worker: Worker) -> dict[str, Any]:
                 "name",
                 "tier",
                 "collection_only",
-                "hint",
+                "key_fingerprint",
+                "key_created_at",
+                "hostname",
+                "operating_system",
+                "source_ip",
+                "duplicate_key_at",
                 "version",
                 "capacity",
                 "plugins",
@@ -541,6 +619,7 @@ def _workers() -> QuerySet[Worker]:
 class WorkerFilters(PageParams):
     tier: Literal["self_hosted", "backend", "container", "vm"] | None = None
     revoked: bool = Field(False, description="Include revoked workers.")
+    admission: WorkerAdmission | None = None
 
 
 @router.get("/compute/workers", response=Page[WorkerOut], summary="Workers")
@@ -550,6 +629,8 @@ def list_workers(request: HttpRequest, filters: Query[WorkerFilters]) -> dict[st
     found = _workers()
     if filters.tier is not None:
         found = found.filter(tier=filters.tier)
+    if filters.admission is not None:
+        found = found.filter(admission=filters.admission)
     if not filters.revoked:
         found = found.filter(revoked_at__isnull=True)
     result = page(found, filters, newest_first=True)
@@ -562,6 +643,44 @@ def _worker(worker_id: UUID) -> Worker:
     if found is None:
         raise Problem(404, "No such worker.")
     return found
+
+
+@router.post("/compute/workers/{worker_id}/approve", response=WorkerOut, summary="Approve a worker")
+def approve_worker(request: HttpRequest, worker_id: UUID) -> dict[str, Any]:
+    me = caller(request)
+    require(me, Action.COMPUTE_MANAGE)
+    try:
+        workers.approve(by=me, worker_id=worker_id)
+    except workers.FleetFull as exc:
+        raise Problem(409, str(exc), code="worker_fleet_full") from None
+    return _worker_out(_worker(worker_id))
+
+
+@router.post("/compute/workers/{worker_id}/reject", response=WorkerOut, summary="Reject a worker")
+def reject_worker(request: HttpRequest, worker_id: UUID) -> dict[str, Any]:
+    me = caller(request)
+    require(me, Action.COMPUTE_MANAGE)
+    workers.reject(worker_id, by=me)
+    return _worker_out(_worker(worker_id))
+
+
+class ApprovedWorkersOut(Schema):
+    approved: int
+
+
+@router.post(
+    "/compute/registration-tokens/{token_id}/approve-workers",
+    response=ApprovedWorkersOut,
+    summary="Approve the pending workers from a registration token",
+)
+def approve_token_workers(request: HttpRequest, token_id: UUID) -> dict[str, int]:
+    me = caller(request)
+    require(me, Action.COMPUTE_MANAGE)
+    _registration(token_id)
+    try:
+        return {"approved": workers.approve(by=me, token_id=token_id)}
+    except workers.FleetFull as exc:
+        raise Problem(409, str(exc), code="worker_fleet_full") from None
 
 
 class WorkerPatch(Schema):

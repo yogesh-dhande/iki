@@ -50,6 +50,7 @@ def machine(
             "label": "Instrument collector",
             "tier": "self_hosted",
             "collection_only": True,
+            "auto_approve": True,
             "teams": [str(world.team.pk)],
             "projects": [str(project.pk) for project in projects or []],
             "labels": labels or [],
@@ -61,7 +62,7 @@ def machine(
     assert registration.post("/register", body).status_code == 403
     registered = registration.post("/register", {**body, "collection_only": True})
     assert registered.status_code == 201, registered.content
-    worker = WorkerClient(registered.json()["token"])
+    worker = WorkerClient(registered.json()["id"])
     assert worker.call("GET", "/plugins").status_code == 401
     assert worker.lease().status_code == 401
     return worker

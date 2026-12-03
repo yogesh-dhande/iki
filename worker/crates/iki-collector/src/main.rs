@@ -7,15 +7,16 @@ mod scan;
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::time::Duration;
 
 use cap_std::{ambient_authority, fs::Dir};
 use iki_protocol::{Capacity, CollectionTransferOutState, CollectionWorkerRule, RegisterIn};
-use iki_worker_client::token::{self, Saved};
+use iki_worker_client::token;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::api::{Api, Error, UploadProgress};
@@ -40,21 +41,28 @@ fn state_file() -> Result<PathBuf, String> {
         .ok_or_else(|| "Set IKI_WORKER_STATE to the collector's private state file.".to_owned())
 }
 
-fn register(state: &Path, server: &str, name: &str) -> Result<(), String> {
-    if state.exists() {
+fn register(
+    state: &Path,
+    server: &str,
+    name: &str,
+    token_file: Option<&Path>,
+) -> Result<(), String> {
+    if token::load_any(state).is_some_and(|worker| !worker.id.is_empty()) {
         return Err("The collector is already registered. Use a separate state file for a new registration.".to_owned());
     }
-    let mut token = String::new();
-    io::stdin()
-        .read_to_string(&mut token)
-        .map_err(|err| err.to_string())?;
-    let token = token.trim();
-    if !token.starts_with("iki_wreg_") || token.chars().any(char::is_whitespace) {
-        return Err("Pass the self-hosted registration token on standard input.".to_owned());
+    let token = token::registration_token(token_file, &|name| env::var(name).ok())?
+        .ok_or("Provide the registration token in a file or in IKI_REGISTRATION_TOKEN.")?;
+    if !token.starts_with("iki_wreg_") || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err("Use an Iki registration token for self-hosted file collection.".to_owned());
     }
     let url = api::safe_url(server)?;
-    let registered = Api::new(&url, token)
-        .register(&RegisterIn {
+    if let Some(parent) = state.parent().filter(|p| !p.as_os_str().is_empty()) {
+        journal::private_dir(parent).map_err(|err| err.to_string())?;
+    }
+    let (saved, registered) = iki_worker_client::enroll(
+        &url,
+        &token,
+        &RegisterIn {
             collection_only: Some(true),
             capacity: Capacity {
                 cpu: 1.0,
@@ -64,25 +72,19 @@ fn register(state: &Path, server: &str, name: &str) -> Result<(), String> {
                 scratch_disk: None,
             },
             name: name.to_owned(),
+            hostname: iki_worker_client::hostname(),
+            operating_system: env::consts::OS.to_owned(),
             plugins: Vec::new(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
-        })
-        .map_err(|err| err.to_string())?;
-    if registered.tier != "self_hosted" {
-        return Err("Use a registration token for a self-hosted worker.".to_owned());
-    }
-    if let Some(parent) = state.parent().filter(|p| !p.as_os_str().is_empty()) {
-        journal::private_dir(parent).map_err(|err| err.to_string())?;
-    }
-    token::save(
-        state,
-        &Saved {
-            url,
-            id: registered.id,
-            token: registered.token,
         },
+        Some(state),
     )
-    .map_err(|err| err.to_string())
+    .map_err(|err| err.to_string())?;
+    eprintln!(
+        "Collector {} at {}. Status: {}. Key fingerprint: {}.",
+        saved.id, url, registered.admission, saved.fingerprint,
+    );
+    Ok(())
 }
 
 fn watcher(sender: SyncSender<()>) -> notify::Result<RecommendedWatcher> {
@@ -363,10 +365,11 @@ fn process_rule(
     })
 }
 
-fn run(state: &Path) -> Result<(), String> {
+fn run(state: &Path, stop: &AtomicBool) -> Result<(), String> {
     let registration =
         token::load_any(state).ok_or("The collector's worker registration could not be read.")?;
-    let api = Api::new(&api::safe_url(&registration.url)?, &registration.token);
+    api::safe_url(&registration.url)?;
+    let api = Api::registered(registration, state.to_owned()).map_err(|error| error.to_string())?;
     let dir = state.with_extension("collection");
     let mut journal =
         Journal::open(dir.clone()).map_err(|err| format!("Open the collection journal: {err}"))?;
@@ -379,7 +382,7 @@ fn run(state: &Path) -> Result<(), String> {
     let mut watch = watcher(event).ok();
     let mut watching = HashSet::new();
     let mut progress = HashMap::<String, RuleProgress>::new();
-    loop {
+    while !stop.load(Ordering::SeqCst) {
         let online = match api.rules() {
             Ok(rules) => {
                 if rules != journal.state.rules {
@@ -448,17 +451,54 @@ fn run(state: &Path) -> Result<(), String> {
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn windows_service(settings: PathBuf) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct ServiceSettings {
+        server: String,
+        name: String,
+        token_file: PathBuf,
+        state_file: PathBuf,
+    }
+
+    iki_worker_client::windows_service::dispatch(move |stop| {
+        let contents = fs::read(settings).map_err(|error| error.to_string())?;
+        let config: ServiceSettings =
+            serde_json::from_slice(&contents).map_err(|error| error.to_string())?;
+        if token::load_any(&config.state_file).is_none_or(|worker| worker.id.is_empty()) {
+            register(
+                &config.state_file,
+                &config.server,
+                &config.name,
+                Some(&config.token_file),
+            )?;
+        }
+        run(&config.state_file, stop)
+    })
 }
 
 fn execute(args: &[String]) -> Result<(), String> {
     match args {
-        [command, url, name] if command == "register" => register(&state_file()?, url, name),
-        [command] if command == "start" => run(&state_file()?),
+        [command, url, name] if command == "register" => register(&state_file()?, url, name, None),
+        [command, url, name, flag, file] if command == "register" && flag == "--token-file" => {
+            register(&state_file()?, url, name, Some(Path::new(file)))
+        }
+        [command] if command == "status" => {
+            let saved = token::load_any(&state_file()?).ok_or("This machine has no collector registration.")?;
+            writeln!(io::stdout().lock(), "Collector {} at {}. Key fingerprint: {}.", saved.id, saved.url, saved.fingerprint)
+                .map_err(|error| error.to_string())
+        }
+        [command] if command == "start" => run(&state_file()?, &AtomicBool::new(false)),
+        #[cfg(windows)]
+        [command, settings] if command == "service" => windows_service(PathBuf::from(settings)),
         [flag] if flag == "--version" => {
             writeln!(io::stdout().lock(), "iki-collector {}", env!("CARGO_PKG_VERSION"))
                 .map_err(|error| error.to_string())
         }
-        _ => Err("Usage: iki-collector register <server-url> <name> (token on stdin) | start | --version".to_owned()),
+        _ => Err("Usage: iki-collector register <server-url> <name> [--token-file <path>] | status | start | --version".to_owned()),
     }
 }
 

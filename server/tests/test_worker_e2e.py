@@ -669,7 +669,7 @@ def test_a_command_gives_many_creates_in_a_file_and_they_are_imported(
 def test_an_admin_registers_a_self_hosted_machine_and_it_runs_its_teams_runs(
     world: World, worker_bin: Path, server: Server, tmp_path: Path
 ) -> None:
-    """``iki-worker register --url --token`` once, ``start`` with nothing set but where
+    """``iki-worker register --url --token-file`` once, ``start`` with nothing set but where
     plugins are, and ``deregister`` (ADR 0112). ``login`` says where it went."""
     from test_self_hosted import on_self_hosted, token
 
@@ -695,15 +695,26 @@ def test_an_admin_registers_a_self_hosted_machine_and_it_runs_its_teams_runs(
     assert gone.returncode == 2
     assert "iki-worker register --url" in gone.stderr
 
-    made = token(world, labels=["chromeleon"])
-    out = worker("register", "--url", server.url, "--token", made["token"], "--name", "hplc-pc-1")
+    made = token(world, labels=["chromeleon"], auto_approve=False)
+    credential = tmp_path / "registration-token"
+    credential.write_text(made["token"])
+    credential.chmod(0o600)
+    out = worker(
+        "register", "--url", server.url, "--token-file", str(credential), "--name", "hplc-pc-1"
+    )
     assert out.returncode == 0, out.stderr
-    assert "Registered hplc-pc-1" in out.stderr and "labelled chromeleon" in out.stderr
+    assert "Registered hplc-pc-1" in out.stderr and "pending" in out.stderr
+    credential.unlink()
     state = tmp_path / "home" / ".config" / "iki" / "worker.json"
     assert state.stat().st_mode & 0o777 == 0o600
     registered = Worker.objects.get(name="hplc-pc-1")
     assert (registered.tier, registered.labels) == ("self_hosted", ["chromeleon"])
     assert list(registered.teams.all()) == [world.team]
+    status = worker("status")
+    assert status.returncode == 0
+    assert registered.key_fingerprint in status.stderr
+    approved = api_as(world, "compute_admin").post(f"/compute/workers/{registered.pk}/approve", {})
+    assert approved.status_code == 200, approved.content
 
     run = on_self_hosted(queued(world))
     started = subprocess.Popen(  # noqa: S603 - our own binary
@@ -715,9 +726,8 @@ def test_an_admin_registers_a_self_hosted_machine_and_it_runs_its_teams_runs(
     )
     code, said = Running(started).wait(120)
     assert code == 0, said
-    assert "Signed in with the saved token." in said
     assert api_as(world).get(f"/runs/{run['id']}").json()["status"] == "succeeded"
-    # It kept its token: a registered machine isn't for one process.
+    # An approved machine can start again with its saved key.
     registered.refresh_from_db()
     assert registered.revoked_at is None
     assert {p["name"] for p in registered.plugins} >= {"acme/protein"}

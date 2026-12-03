@@ -342,6 +342,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "run_workflow",
         "cancel_workflow_run",
         "rerun_workflow_run",
+        "set_worker_fleet_limit",
         "create_collection_rule",
         "update_collection_rule",
         "link_collected_file",

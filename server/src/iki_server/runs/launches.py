@@ -21,7 +21,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.runs.models import Job, Launch, LaunchState, SetupBuild, Worker
+from iki_server.runs import worker_auth
+from iki_server.runs.models import Job, Launch, LaunchState, SetupBuild, Worker, WorkerAdmission
 from iki_spec.compute import TIER, Template
 
 __all__ = [
@@ -127,25 +128,23 @@ def register(
     version: str,
     capacity: dict[str, Any],
     template_capacity: dict[str, Any],
-) -> tuple[Worker, str]:
-    """The launch's worker, and its own token (shown once). Registering spends the launch's
+    enrollment: worker_auth.Enrollment,
+) -> Worker:
+    """Register the launch's worker. Registering spends the launch's
     token. The worker gets the environment it was launched for and the template's
     capacity, whatever it says it has."""
-    from iki_server.runs import workers
-
-    value = workers.new_worker_token()
     now = timezone.now()
     plugin = launch.environment.partition(".")
     with transaction.atomic():
         locked = Launch.objects.select_for_update().get(pk=launch.pk)
-        if locked.state != LaunchState.STARTING:
+        if locked.state != LaunchState.STARTING or locked.expires_at <= now:
             raise Launch.DoesNotExist
         worker = Worker.objects.create(
             name=name,
             tier=TIER.get(locked.provisioner, "container"),
-            token_hash=_hash(value),
-            hint=value[-4:],
             launch=locked,
+            admission=WorkerAdmission.APPROVED,
+            **enrollment.fields(now),
             version=version,
             capacity=template_capacity,
             plugins=[
@@ -169,9 +168,12 @@ def register(
                 "launch": str(locked.pk),
                 "version": version,
                 "reported_capacity": capacity,
+                "fingerprint": worker.key_fingerprint,
+                "admission": WorkerAdmission.APPROVED,
             },
         )
-    return worker, value
+        audit.record("worker.approved", target=worker, data={"method": "launch"})
+    return worker
 
 
 def capacity_of(template: Template) -> dict[str, Any]:

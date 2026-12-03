@@ -928,10 +928,15 @@ dependencies = [
 name = "iki-worker-client"
 version = "0.1.0-dev.0"
 dependencies = [
+ "base64 0.23.1",
+ "iki-protocol",
+ "ring",
  "rustls",
+ "security-framework",
  "serde",
  "serde_json",
  "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

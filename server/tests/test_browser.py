@@ -866,6 +866,7 @@ def test_a_compute_admin_registers_and_changes_self_hosted_machines(
         by=world.users["compute_admin"],
         scope=workers.make_scope([world.team.pk], []),
         labels=["chromeleon"],
+        auto_approve=True,
     )
     workers.register(registration, name="hplc-pc-1", version="0.1.0", capacity=ROOMY, plugins=LOCAL)
     page = open_as("compute_admin", "/admin/compute/workers/")
@@ -2551,9 +2552,9 @@ def test_starting_a_run_and_following_it_live(open_as: Any, world: World) -> Non
 
     # A worker takes it, prints and reports progress: the page follows, live.
     registration, _ = workers.create_registration(
-        label="Pods", tier="backend", by=world.users["admin"]
+        label="Pods", tier="backend", by=world.users["admin"], auto_approve=True
     )
-    pod, _ = workers.register(
+    pod = workers.register(
         registration, name="pod-1", version="0.1.0", capacity=ROOMY, plugins=LOCAL
     )
     leased = queue.lease(pod)

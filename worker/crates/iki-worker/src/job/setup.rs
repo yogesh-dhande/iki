@@ -850,6 +850,7 @@ mod tests {
         Config {
             url: url.to_owned(),
             registration_token: None,
+            federation: None,
             state_file: None,
             name: "iki-setup-x".into(),
             work_dir: dir.join("work"),

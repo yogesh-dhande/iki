@@ -998,6 +998,7 @@ class RegistrationToken(models.Model):
     label = models.CharField(max_length=100)
     tier = models.CharField(max_length=16)
     collection_only = models.BooleanField(default=False, db_default=False)
+    auto_approve = models.BooleanField(default=False, db_default=False)
     #: Self-hosted: the teams whose runs its workers take, and, within a team, only these
     #: projects if any of the team's are listed.
     teams = models.ManyToManyField(Team, blank=True, related_name="+")
@@ -1318,6 +1319,31 @@ class Launch(models.Model):
         return f"{self.name} ({self.template})"
 
 
+class WorkerFederation(models.Model):
+    """An exact workload identity allowed to enroll under a registration's scope."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    registration = models.ForeignKey(RegistrationToken, on_delete=models.PROTECT)
+    issuer = models.URLField(max_length=500)
+    keys_url = models.URLField(max_length=500)
+    audience = models.CharField(max_length=500)
+    subject = models.CharField(max_length=500)
+    revoked_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_worker_federation"
+
+    def __str__(self) -> str:
+        return f"{self.issuer} ({self.subject})"
+
+
+class WorkerAdmission(models.TextChoices):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    QUARANTINED = "quarantined"
+
+
 class Worker(models.Model):
     """One running ``iki-worker``: what it can run, and when it was last heard from."""
 
@@ -1325,8 +1351,21 @@ class Worker(models.Model):
     name = models.CharField(max_length=200, db_comment="Such as its host or pod name.")
     tier = models.CharField(max_length=16)
     collection_only = models.BooleanField(default=False, db_default=False)
-    token_hash = models.CharField(max_length=64, unique=True)
-    hint = models.CharField(max_length=4)
+    admission = models.CharField(
+        max_length=16, choices=WorkerAdmission.choices, default=WorkerAdmission.APPROVED
+    )
+    public_key = models.JSONField(default=dict)
+    key_fingerprint = models.CharField(max_length=64, blank=True, default="")
+    key_created_at = models.DateTimeField(null=True)
+    federation = models.ForeignKey(
+        WorkerFederation, null=True, on_delete=models.PROTECT, related_name="workers"
+    )
+    hostname = models.CharField(max_length=200, blank=True, default="")
+    operating_system = models.CharField(max_length=30, blank=True, default="")
+    source_ip = models.GenericIPAddressField(null=True)
+    host_contact = models.JSONField(default=dict)
+    duplicate_key_at = models.DateTimeField(null=True)
+    certificate_fingerprint = models.CharField(max_length=64, blank=True, default="")
     registration = models.ForeignKey(
         RegistrationToken, null=True, blank=True, on_delete=models.PROTECT, related_name="workers"
     )
@@ -1358,9 +1397,14 @@ class Worker(models.Model):
 
     class Meta:
         db_table = "iki_worker"
-        db_table_comment = "Every registered worker. Only hashes of their tokens are kept."
+        db_table_comment = "Every worker registration and its public key."
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(condition=Q(tier__in=TIERS), name="iki_worker_tier"),
+            models.UniqueConstraint(
+                fields=["key_fingerprint"],
+                condition=~Q(key_fingerprint="") & Q(revoked_at__isnull=True),
+                name="iki_worker_live_key",
+            ),
             models.CheckConstraint(
                 condition=Q(registration__isnull=False)
                 | Q(tier__in=["container", "vm"], launch__isnull=False),
@@ -1377,6 +1421,16 @@ class Worker(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.tier})"
+
+
+class WorkerProof(models.Model):
+    """A spent proof identifier. Shared by every server process."""
+
+    id = models.CharField(max_length=64, primary_key=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        db_table = "iki_worker_proof"
 
 
 class Job(models.Model):

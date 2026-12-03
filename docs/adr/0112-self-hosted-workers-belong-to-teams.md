@@ -1,6 +1,6 @@
 # 0112. Self-hosted workers belong to teams, and an admin registers each one
 
-- Status: Accepted
+- Status: Accepted, amended by [0347](0347-workers-prove-possession-of-a-machine-key.md)
 - Date: 2026-11-17
 - Supersedes: [0058](0058-workers-on-peoples-computers-sign-in-as-them.md)
 - Refines: [0009](0009-compute-tiers-and-templates.md),

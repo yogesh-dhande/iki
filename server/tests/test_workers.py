@@ -1,6 +1,7 @@
 """Workers: registering, leasing jobs, reporting on them, retries and recovery (ADR 0043)."""
 
 import asyncio
+import base64
 import io
 import json
 import logging
@@ -9,11 +10,13 @@ import sys
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, ClassVar
 
+import jwt
 import pytest
 from api_client import problem
 from asgiref.sync import sync_to_async
+from cryptography.hazmat.primitives.asymmetric import ec
 from django.core.management import CommandError, call_command
 from django.db import connection
 from django.db.models.functions import Now
@@ -62,22 +65,116 @@ def keep_connection(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequ
 
 
 class WorkerClient:
-    """Calls ``/worker/v1`` as iki-worker does: JSON, with its own token."""
+    """The test client speaks the worker proof protocol with a test-only private key."""
 
-    def __init__(self, token: str) -> None:
-        self.token = token
+    identities: ClassVar[dict[str, ec.EllipticCurvePrivateKey]] = {}
+
+    def __init__(self, credential: str) -> None:
+        self.credential = credential
         self.client = Client(raise_request_exception=False)
+        self.access = ""
+
+    @staticmethod
+    def key() -> ec.EllipticCurvePrivateKey:
+        return ec.generate_private_key(ec.SECP256R1())
+
+    @staticmethod
+    def jwk(key: ec.EllipticCurvePrivateKey) -> dict[str, str]:
+        public = key.public_key().public_numbers()
+
+        def coordinate(number: int) -> str:
+            return base64.urlsafe_b64encode(number.to_bytes(32)).decode().rstrip("=")
+
+        return {"kty": "EC", "crv": "P-256", "x": coordinate(public.x), "y": coordinate(public.y)}
+
+    @classmethod
+    def proof(cls, key: ec.EllipticCurvePrivateKey, method: str, uri: str, **claims: Any) -> str:
+        return jwt.encode(
+            {
+                "htm": method,
+                "htu": uri.split("?")[0],
+                "jti": uuid.uuid4().hex,
+                "iat": int(timezone.now().timestamp()),
+                "host": "test-host",
+                **claims,
+            },
+            key,
+            algorithm="ES256",
+            headers={"typ": "dpop+jwt", "jwk": cls.jwk(key)},
+        )
+
+    @staticmethod
+    def assertion(
+        key: ec.EllipticCurvePrivateKey, identity: str, audience: str, **claims: Any
+    ) -> str:
+        issued = int(timezone.now().timestamp())
+        return jwt.encode(
+            {
+                "iss": identity,
+                "sub": identity,
+                "aud": audience,
+                "jti": uuid.uuid4().hex,
+                "iat": issued,
+                "exp": issued + 60,
+                **claims,
+            },
+            key,
+            algorithm="ES256",
+        )
+
+    def exchange(self, **claims: Any) -> Any:
+        identity = self.credential
+        key = self.identities[identity]
+        audience = "https://testserver/worker/v1/token"
+        return self.client.post(
+            "/worker/v1/token",
+            {"worker_id": identity, "assertion": self.assertion(key, identity, audience, **claims)},
+            content_type="application/json",
+            secure=True,
+            headers={"DPoP": self.proof(key, "POST", audience)},
+        )
 
     def call(self, method: str, path: str, body: Any = None, **extra: Any) -> Any:
-        return self.client.generic(
+        from iki_server.runs.worker_auth import sha256
+
+        headers = {"Authorization": f"Bearer {self.credential}"}
+        path = f"/worker/v1{path}"
+        uri = f"https://testserver{path}"
+        key = None
+        if path == "/worker/v1/register" and isinstance(body, dict):
+            key = self.key()
+            body = {"hostname": "test-host", "operating_system": "linux", **body}
+            headers["DPoP"] = self.proof(
+                key,
+                method,
+                uri,
+                ath=sha256(self.credential.encode()),
+                bht=sha256(json.dumps(body).encode()),
+            )
+        elif self.credential in self.identities:
+            if not self.access:
+                exchanged = self.exchange()
+                if exchanged.status_code != 200:
+                    return exchanged
+                self.access = exchanged.json()["access_token"]
+            headers = {
+                "Authorization": f"DPoP {self.access}",
+                "DPoP": self.proof(
+                    self.identities[self.credential], method, uri, ath=sha256(self.access.encode())
+                ),
+            }
+        response = self.client.generic(
             method,
-            f"/worker/v1{path}",
+            path,
             "" if body is None else json.dumps(body),
             content_type="application/json",
             secure=True,
-            headers={"Authorization": f"Bearer {self.token}"},
+            headers=headers,
             **extra,
         )
+        if key is not None and response.status_code == 201:
+            self.identities[response.json()["id"]] = key
+        return response
 
     def post(self, path: str, body: Any = None) -> Any:
         return self.call("POST", path, body)
@@ -92,7 +189,9 @@ class WorkerClient:
 
 
 def registration(world: World, tier: str = "backend") -> str:
-    _, value = workers.create_registration(label="Pods", tier=tier, by=world.users["compute_admin"])
+    _, value = workers.create_registration(
+        label="Pods", tier=tier, by=world.users["compute_admin"], auto_approve=True
+    )
     return value
 
 
@@ -113,7 +212,7 @@ def worker(
         },
     )
     assert made.status_code == 201, made.content
-    return WorkerClient(made.json()["token"])
+    return WorkerClient(made.json()["id"])
 
 
 def queued(world: World, project: Project | None = None) -> dict[str, Any]:
@@ -225,9 +324,10 @@ def test_workers_register_with_a_registration_token(world: World) -> None:
     assert made.status_code == 201, made.content
     body = made.json()
     assert body["tier"] == "backend"
-    assert body["token"].startswith("iki_wkr_")
+    assert body["admission"] == "approved"
+    assert len(body["key_fingerprint"]) == 43
     assert body["heartbeat_every"] == 20
-    me = WorkerClient(body["token"]).call("GET", "/me").json()
+    me = WorkerClient(body["id"]).call("GET", "/me").json()
     assert me["name"] == "pod-1"
     assert me["capacity"] == {
         "cpu": 4.0,
@@ -237,12 +337,12 @@ def test_workers_register_with_a_registration_token(world: World) -> None:
         "scratch_disk": 0,
     }
     stored = Worker.objects.get()
-    assert body["token"] not in (stored.token_hash, stored.hint)
+    assert stored.key_fingerprint == body["key_fingerprint"]
     assert AuditEvent.objects.get(action="worker.registered").via == "system"
     # A registration token isn't a worker token, and the other way round.
     problem(WorkerClient(value).call("GET", "/me"), 401, "not_authenticated")
     problem(
-        WorkerClient(body["token"]).post(
+        WorkerClient(body["id"]).post(
             "/register", {"name": "x", "version": "0.1.0", "capacity": ROOMY, "plugins": LOCAL}
         ),
         401,
@@ -279,6 +379,7 @@ def test_revoked_and_expired_registration_tokens_register_no_one(world: World) -
         tier="backend",
         by=world.users["compute_admin"],
         expires_at=timezone.now() - timedelta(seconds=1),
+        auto_approve=True,
     )[1]
     late = WorkerClient(soon).post(
         "/register", {"name": "pod-3", "version": "0.1.0", "capacity": ROOMY, "plugins": LOCAL}
@@ -292,7 +393,7 @@ def test_revoking_a_leaked_registration_token_can_revoke_its_workers(world: Worl
     made = WorkerClient(value).post(
         "/register", {"name": "pod-1", "version": "0.1.0", "capacity": ROOMY, "plugins": LOCAL}
     )
-    pod = WorkerClient(made.json()["token"])
+    pod = WorkerClient(made.json()["id"])
     reg = admin.get("/compute/registration-tokens").json()["items"][0]
     assert reg["workers"] == 1
     # By default its workers keep working, as GitHub's runners do.
@@ -318,6 +419,7 @@ def test_the_fleet_limit_refuses_new_workers_without_restricting_existing_ones(
             tier="self_hosted",
             by=world.users["compute_admin"],
             scope=workers.make_scope([world.team.pk], []),
+            auto_approve=True,
         )[1]
     )
     payload = {"name": "PC", "version": "0.1.0", "capacity": ROOMY, "plugins": LOCAL}
@@ -332,7 +434,7 @@ def test_the_fleet_limit_refuses_new_workers_without_restricting_existing_ones(
     refused = registering.post("/register", payload)
     assert refused.status_code == 409
     assert "Remove a worker" in refused.json()["detail"]
-    assert WorkerClient(made.json()["token"]).call("GET", "/me").status_code == 200
+    assert WorkerClient(made.json()["id"]).call("GET", "/me").status_code == 200
     assert org.put(policy, {"max_self_hosted": None}).status_code == 200
     assert registering.post("/register", payload).status_code == 201
 
@@ -420,7 +522,7 @@ def test_workers_lease_only_what_fits_on_their_tier(world: World) -> None:
     vm = WorkerClient(
         WorkerClient(vm_value)
         .post("/register", {"name": "vm", "version": "0.1.0", "capacity": ROOMY, "plugins": LOCAL})
-        .json()["token"]
+        .json()["id"]
     )
     queued(world)
     assert small.lease().status_code == 204

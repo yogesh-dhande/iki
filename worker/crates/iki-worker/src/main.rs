@@ -2,7 +2,7 @@
 //!
 //! `iki-worker start` registers with `IKI_REGISTRATION_TOKEN` and runs jobs until it's
 //! stopped. Everything else it needs comes from the environment too; see `config`.
-//! A self-hosted machine registers once with `iki-worker register --url … --token …`
+//! A self-hosted machine registers once with `iki-worker register --url … --token-file …`
 //! instead (ADR 0112), and `iki-worker deregister` takes it off.
 //! `iki-worker run --local input.json` runs one action's command offline, the same way.
 //! `iki-worker host config.json` runs a cloud machine's run container (ADR 0074).
@@ -42,6 +42,7 @@ enum Command {
         name: Option<String>,
     },
     Deregister,
+    Status,
     /// A command self-hosted workers replaced (ADR 0112): `login` and `logout`.
     Removed,
     Verify {
@@ -106,6 +107,7 @@ fn parse(args: &[String]) -> Command {
         ["slurm-step", ..] => Command::Unknown("slurm-step needs the job's directory".into()),
         ["register", rest @ ..] => parse_register(rest),
         ["deregister"] => Command::Deregister,
+        ["status"] => Command::Status,
         ["login" | "logout", ..] => Command::Removed,
         ["verify", file, bundle, "--identity", identity] => Command::Verify {
             file: PathBuf::from(file),
@@ -132,7 +134,7 @@ fn parse(args: &[String]) -> Command {
     }
 }
 
-/// `register [--url URL] [--token TOKEN] [--name NAME]`, in any order. What's left out
+/// `register [--url URL] [--token-file PATH] [--name NAME]`, in any order. What's left out
 /// comes from `IKI_URL`, `IKI_REGISTRATION_TOKEN` and `IKI_WORKER_NAME`.
 fn parse_register(args: &[&str]) -> Command {
     let (mut url, mut token, mut name) = (None, None, None);
@@ -140,7 +142,12 @@ fn parse_register(args: &[&str]) -> Command {
     while let Some(arg) = rest.next() {
         let slot = match *arg {
             "--url" => &mut url,
-            "--token" => &mut token,
+            "--token-file" => &mut token,
+            "--token" => {
+                return Command::Unknown(
+                    "Pass the registration token through a file or the environment.".to_owned(),
+                );
+            }
             "--name" => &mut name,
             other => return Command::Unknown(format!("register doesn't take '{other}'")),
         };
@@ -208,10 +215,11 @@ fn version_line() -> String {
 }
 
 const USAGE: &str = "\
-Usage: iki-worker register --url <server> --token <registration token> [--name NAME]
+Usage: iki-worker register --url <server> --token-file <path> [--name NAME]
                                    Register this machine as a self-hosted worker, with a
                                    token a Compute admin made for its teams, and keep its
                                    own token for iki-worker start
+       iki-worker status           Print the worker's key fingerprint
        iki-worker deregister       Take this machine's worker off its server
        iki-worker verify <release.tar.gz> <release.tar.gz.sigstore.json> --version V
                                    Check a release was signed by Iki's release workflow at
@@ -354,6 +362,11 @@ fn main() -> ExitCode {
                 })
                 .map_err(|e| format!("{}: {e}", file.display())),
         ),
+        Command::Status => finish(
+            state_file(&|name| std::env::var(name).ok())
+                .ok_or_else(|| NO_STATE.to_owned())
+                .and_then(|path| register::status(&path)),
+        ),
         Command::Deregister => finish(
             state_file(&|name| std::env::var(name).ok())
                 .ok_or_else(|| NO_STATE.to_owned())
@@ -435,13 +448,12 @@ fn register_here(url: Option<&str>, token: Option<&str>, name: Option<&str>) -> 
         .map(str::to_owned)
         .or_else(|| var("IKI_URL"))
         .ok_or("register needs your Iki's address: --url https://iki.example.com, or IKI_URL.")?;
-    let token = token
-        .map(str::to_owned)
-        .or_else(|| var("IKI_REGISTRATION_TOKEN"))
-        .ok_or(
-            "register needs a registration token from a Compute admin (Compute → Workers): \
-             --token iki_wreg_…, or IKI_REGISTRATION_TOKEN.",
-        )?;
+    let token =
+        iki_worker_client::token::registration_token(token.map(std::path::Path::new), &var)?
+            .ok_or(
+                "register needs a registration token from a Compute admin (Compute → Workers): \
+             --token-file <path>, IKI_REGISTRATION_TOKEN_FILE, or IKI_REGISTRATION_TOKEN.",
+            )?;
     let token = token.trim();
     if !token.starts_with("iki_wreg_") || !token.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(

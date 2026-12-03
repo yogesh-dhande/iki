@@ -23,7 +23,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.core.handlers.asgi import ASGIRequest
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import (
     FileResponse,
     HttpRequest,
@@ -70,9 +70,11 @@ from iki_server.runs import (
     slurm,
     uploads,
     wakeup,
+    worker_auth,
+    worker_federation,
     workers,
 )
-from iki_server.runs.models import Launch, RegistrationToken, Worker
+from iki_server.runs.models import Launch, RegistrationToken, Worker, WorkerFederation
 from iki_server.usage import execution as usage_execution
 from iki_server.web.ratelimit import RateLimiter, client_key
 from iki_server.web.read_only import problem as read_only_problem
@@ -104,14 +106,16 @@ class RegistrationAuth(HttpBearer):
 
 
 class WorkerAuth(HttpBearer):
-    """A worker's own token."""
+    """A worker's key-bound access token and a fresh DPoP proof."""
 
-    def __init__(self, *, collection_only: bool = False) -> None:
+    openapi_scheme = "dpop"
+
+    def __init__(self, *, collection_only: bool | None = False) -> None:
         super().__init__()
         self.collection_only = collection_only
 
-    def authenticate(self, request: HttpRequest, token: str) -> Worker | None:
-        worker = workers.authenticate(f"Bearer {token}", collection_only=self.collection_only)
+    def authenticate(self, request: HttpRequest, _token: str) -> Worker | None:
+        worker = worker_auth.authenticate(request, collection_only=self.collection_only)
         if worker is None:
             _refuse(request)
             return None
@@ -272,6 +276,8 @@ class WorkerIn(Schema):
 
 class RegisterIn(WorkerIn):
     collection_only: bool = False
+    hostname: str = Field(min_length=1, max_length=200)
+    operating_system: str = Field(min_length=1, max_length=30)
     name: str = Field(
         min_length=1, max_length=200, description="Its host or pod name, for people to tell it by."
     )
@@ -284,7 +290,9 @@ def _plugins(payload: WorkerIn) -> list[dict[str, Any]]:
 class RegisteredOut(Schema):
     id: UUID
     tier: str
-    token: str = Field(description="Its own token, for everything else. Shown once.")
+    admission: str
+    key_fingerprint: str
+    key_created_at: datetime
     heartbeat_every: int = Field(description="Seconds between heartbeats while it holds a job.")
     slurm_cluster: str = Field(
         "",
@@ -314,42 +322,187 @@ def register(request: HttpRequest, payload: RegisterIn) -> Any:  # noqa: ANN401
         raise Problem(403, "This registration token is for a different worker capability.")
     if payload.collection_only and payload.plugins:
         raise Refused("A collection worker cannot register compute plugins.", field="plugins")
-    if isinstance(auth, Launch):
-        template = catalog.compute().templates.get(auth.template)
-        if template is None:
-            raise Problem(
-                409,
-                f"This deployment no longer has the compute template `{auth.template}` it was "
-                "launched for.",
-                code="template_gone",
-            )
-        try:
-            worker, token = launches.register(
+    try:
+        enrollment = worker_auth.enroll(
+            request,
+            bearer=request.headers["Authorization"].partition(" ")[2].strip(),
+            hostname=payload.hostname,
+            operating_system=payload.operating_system,
+        )
+        if isinstance(auth, Launch):
+            template = catalog.compute().templates.get(auth.template)
+            if template is None:
+                raise Problem(
+                    409,
+                    f"This deployment no longer has the compute template `{auth.template}` it was "
+                    "launched for.",
+                    code="template_gone",
+                )
+            worker = launches.register(
                 auth,
                 name=payload.name,
                 version=payload.version,
                 capacity=details["capacity"],
                 template_capacity=launches.capacity_of(template),
+                enrollment=enrollment,
             )
-        except Launch.DoesNotExist:
-            _refuse(request)
-            raise Problem(401) from None
-    else:
-        assert isinstance(auth, RegistrationToken)  # noqa: S101 - RegistrationAuth set it
-        try:
-            worker, token = workers.register(auth, **details)
-        except workers.FleetFull as exc:
-            raise Problem(409, str(exc), code="worker_fleet_full") from None
+        else:
+            assert isinstance(auth, RegistrationToken)  # noqa: S101 - RegistrationAuth set it
+            worker = workers.register(auth, **details, enrollment=enrollment)
+    except (Launch.DoesNotExist, worker_auth.ProofError):
+        _refuse(request)
+        raise Problem(401, "The registration proof is missing, invalid, or already used.") from None
+    except workers.FleetFull as exc:
+        raise Problem(409, str(exc), code="worker_fleet_full") from None
+    except IntegrityError as exc:
+        _check_key_conflict(exc)
+        raise
+    return _registered(worker)
+
+
+class WorkerFederateIn(RegisterIn):
+    federation_id: UUID
+    identity: str = Field(min_length=1, max_length=12000)
+
+
+@api.post(
+    "/federate", auth=None, response={201: RegisteredOut}, summary="Enroll with a workload identity"
+)
+def federate(request: HttpRequest, payload: WorkerFederateIn) -> Any:  # noqa: ANN401
+    _limit(request, RateLimiter("worker_federation", 30), client_key(request))
+    federation = (
+        WorkerFederation.objects.select_related("registration")
+        .filter(pk=payload.federation_id, revoked_at__isnull=True)
+        .first()
+    )
+    if federation is None:
+        raise Problem(401)
+    if payload.collection_only != federation.registration.collection_only:
+        raise Problem(403, "This federation is for a different worker capability.")
+    if payload.collection_only and payload.plugins:
+        raise Refused("A collection worker cannot register compute plugins.", field="plugins")
+    try:
+        enrollment = worker_auth.enroll(
+            request,
+            bearer=payload.identity,
+            hostname=payload.hostname,
+            operating_system=payload.operating_system,
+        )
+        worker_federation.verify(federation, payload.identity)
+        worker = workers.register(
+            federation.registration,
+            name=payload.name,
+            version=payload.version,
+            capacity=payload.capacity.model_dump(),
+            plugins=_plugins(payload),
+            enrollment=enrollment,
+            federation=federation,
+        )
+    except (worker_auth.ProofError, worker_federation.InvalidIdentity):
+        raise Problem(401, "The workload identity or registration proof is invalid.") from None
+    except workers.FleetFull as exc:
+        raise Problem(409, str(exc), code="worker_fleet_full") from None
+    except IntegrityError as exc:
+        _check_key_conflict(exc)
+        raise
+    return _registered(worker)
+
+
+def _registered(worker: Worker) -> Any:  # noqa: ANN401 - Ninja's response wrapper
     return Status(
         201,
         {
             "id": worker.pk,
             "tier": worker.tier,
-            "token": token,
+            "admission": worker.admission,
+            "key_fingerprint": worker.key_fingerprint,
+            "key_created_at": worker.key_created_at,
             "heartbeat_every": int(leases.HEARTBEAT_EVERY.total_seconds()),
             "slurm_cluster": worker.slurm_cluster,
         },
     )
+
+
+def _check_key_conflict(exc: IntegrityError) -> None:
+    if (
+        getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
+        == "iki_worker_live_key"
+    ):
+        raise Problem(409, "This public key is already registered.") from None
+
+
+class WorkerTokenIn(Schema):
+    worker_id: UUID
+    assertion: str = Field(min_length=1, max_length=4096)
+    identity: str = Field(default="", max_length=12000)
+
+
+class WorkerTokenOut(Schema):
+    access_token: str
+    token_type: Literal["DPoP"] = "DPoP"  # noqa: S105 - HTTP scheme
+    expires_in: int
+
+
+@api.post("/token", auth=None, response=WorkerTokenOut, summary="Exchange a signed assertion")
+def worker_token(
+    request: HttpRequest, payload: WorkerTokenIn, response: HttpResponse
+) -> dict[str, Any]:
+    # The unauthenticated exchange still verifies both signatures before revealing admission.
+    try:
+        access = worker_auth.exchange(
+            request, payload.worker_id, payload.assertion, payload.identity
+        )
+    except worker_auth.ProofError:
+        _refuse(request)
+        raise Problem(
+            401, "The worker assertion or proof is invalid, expired, or already used."
+        ) from None
+    except worker_auth.AdmissionRequired as exc:
+        _refuse(request)
+        raise Problem(
+            403,
+            f"This worker is {exc.admission}. A Compute Admin manages worker approval.",
+            code="worker_admission_required",
+        ) from None
+    _limit(request, RateLimiter("worker_token", 30), f"worker:{payload.worker_id}")
+    response["Cache-Control"] = "no-store"
+    return {"access_token": access, "expires_in": worker_auth.ACCESS_SECONDS}
+
+
+class WorkerRotateIn(Schema):
+    public_key: dict[str, str]
+    authorization: str = Field(min_length=1, max_length=4096)
+    possession: str = Field(min_length=1, max_length=4096)
+
+
+class WorkerKeyOut(Schema):
+    key_fingerprint: str
+    key_created_at: datetime
+
+
+@api.post(
+    "/keys/rotate",
+    auth=WorkerAuth(collection_only=None),
+    response=WorkerKeyOut,
+    summary="Rotate the worker key",
+)
+def rotate_key(request: HttpRequest, payload: WorkerRotateIn) -> dict[str, Any]:
+    try:
+        worker = worker_auth.rotate(
+            request,
+            _worker(request),
+            new_key=worker_auth.Key.read(payload.public_key),
+            authorization=payload.authorization,
+            possession=payload.possession,
+        )
+    except worker_auth.ProofError:
+        raise Problem(
+            401, "Both the current and replacement keys must sign the rotation."
+        ) from None
+    except IntegrityError as exc:
+        _check_key_conflict(exc)
+        raise
+    return {"key_fingerprint": worker.key_fingerprint, "key_created_at": worker.key_created_at}
 
 
 class UpdateOut(Schema):
@@ -1067,7 +1220,7 @@ def download(request: HttpRequest, job_id: UUID, file_id: UUID, payload: LeaseIn
 
 
 def _authenticate(request: HttpRequest) -> Worker:
-    worker = workers.authenticate(request.headers.get("Authorization", ""))
+    worker = worker_auth.authenticate(request)
     if worker is None:
         _refuse(request)
         raise Problem(401, "The worker token is missing, wrong or revoked.")

@@ -316,7 +316,9 @@ class Facility:
             environment=ENVIRONMENT, templates=(("backend-small", 0),)
         )
         triggers.enable(self.manager, self.project, TRIGGER)
-        _, token = workers.create_registration(label="Pods", tier="backend", by=compute_admin)
+        _, token = workers.create_registration(
+            label="Pods", tier="backend", by=compute_admin, auto_approve=True
+        )
         made = WorkerClient(token).post(
             "/register",
             {
@@ -334,7 +336,7 @@ class Facility:
             },
         )
         assert made.status_code == 201, made.content
-        self.pod = WorkerClient(made.json()["token"])
+        self.pod = WorkerClient(made.json()["id"])
         self.module = _uploader_module()
         self.exports = root / "exports"
         self.exports.mkdir()
