@@ -13,12 +13,16 @@ def test_each_generation_is_saved_and_a_restore_uses_the_database_cutoff(gcs: Fa
     gcs.bucket("archive")
     gcs.bucket("restore")
     cutoff = datetime(2026, 12, 3, 12, tzinfo=UTC)
+
+    def when(offset_minutes: int) -> str:
+        return (cutoff + timedelta(minutes=offset_minutes)).isoformat().replace("+00:00", "Z")
+
     before = gcs.write("source", key, b"before", "text/plain")
-    before.updated = (cutoff - timedelta(minutes=1)).isoformat()
+    before.updated = when(-1)
     after = gcs.write("source", key, b"after", "text/plain")
-    after.updated = (cutoff + timedelta(minutes=1)).isoformat()
+    after.updated = when(1)
     ack = gcs.write("source", receipt, b"late receipt", "application/json")
-    ack.updated = (cutoff + timedelta(minutes=2)).isoformat()
+    ack.updated = when(2)
     gcs.write("source", "lab/uploads/staged", b"temporary", "text/plain")
     client = backend.clients().client
 
