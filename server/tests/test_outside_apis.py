@@ -881,6 +881,7 @@ def test_a_park_that_isnt_one_of_its_apis_fails(world: World) -> None:
 
 
 @pytest.mark.usefixtures("s3")
+@pytest.mark.django_db
 def test_a_parked_outside_job_is_not_polled_again_after_recovery(world: World) -> None:
     from iki_server.core import recovery_mode, recovery_receipts, recovery_reconcile
     from iki_server.core.models import RecoveryKind, RecoveryOutcome

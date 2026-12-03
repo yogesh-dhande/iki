@@ -205,6 +205,7 @@ def test_a_failed_restore_check_leaves_the_pause_enabled(monkeypatch: pytest.Mon
     from iki_server.core import recovery_mode, restore
 
     point = timezone.now()
+    data_until = restore.data_until(point)
 
     def check(**options: object) -> restore.Report:
         assert options["restored_at"] == point
@@ -217,4 +218,4 @@ def test_a_failed_restore_check_leaves_the_pause_enabled(monkeypatch: pytest.Mon
     with pytest.raises(CommandError, match="isn't whole"):
         call_command("check_restore", "--restored-at", point.isoformat(), "--operator", "Operator")
     assert recovery_mode.reason()
-    assert restore.data_until(point) is None
+    assert restore.data_until(point) == data_until
