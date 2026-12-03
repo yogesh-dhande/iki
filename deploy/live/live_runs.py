@@ -41,6 +41,7 @@ SHARED = (
     # The chart, the images it builds and their Dockerfiles, and the harness itself.
     ".dockerignore",
     "deploy/helm/",
+    "deploy/stock-plugins/",
     "deploy/live/iki_live.py",
     "deploy/plugins.Dockerfile",
     "deploy/worker.Dockerfile",

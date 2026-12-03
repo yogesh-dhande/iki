@@ -96,10 +96,6 @@ spec:
             {{- end }}
           env:
             {{- include "iki.migratorEnv" . | nindent 12 }}
-            {{- if .Values.image.digest }}
-            - name: IKI_DEPLOYMENT_IMAGE
-              value: {{ include "iki.image" . | quote }}
-            {{- end }}
             # One short-lived connection is enough for migrations.
             - name: IKI_DB_POOL
               value: "false"

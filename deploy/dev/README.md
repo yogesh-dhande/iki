@@ -272,10 +272,13 @@ builds itself on start.
 ### Preflight two published builds
 
 Use the disposable kind check with two development images pinned to their
-published digests. The candidate must include the deployment preflight
-command. The script starts the source, checks the hop twice with a read-only
-database role, and compares the reports and source database before cleaning up
-the cell.
+published digests. Both builds need the deployment preflight and recovery
+commands. The script verifies build provenance and uses the
+[operator stock lock](../../docs/upgrade-preflight.md#deploy-with-only-the-built-in-plugins)
+to install and reconcile stock databases. It checks the hop twice with a
+read-only database role, verifies a restored copy and applies the exact hop.
+It also exercises refusals for an unverified recovery point and changes to the
+build, plugin lock or database.
 
 ```sh
 deploy/dev/upgrade-preflight-test.sh "$SOURCE_IMAGE" "$CANDIDATE_IMAGE"
