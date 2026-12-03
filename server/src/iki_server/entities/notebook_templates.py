@@ -41,7 +41,9 @@ REVIEW = "review"
 FINAL = ("signed", "approved")
 REGULATED = "regulated_qc"
 LEGACY = "legacy"
-BLOCKS = frozenset({"section", "prose", "checklist", "prompt", "table"})
+BLOCKS = frozenset(
+    {"section", "prose", "checklist", "prompt", "table", "working_table", "working_values"}
+)
 
 
 def experiment_body() -> list[dict[str, Any]]:
@@ -185,6 +187,8 @@ def validate_body(body: list[dict[str, Any]]) -> None:
             problems[f"{i}/steps"] = ["Leave checklist steps unticked in a template."]
         elif kind == "table" and (block["table"]["rows"] or block["table"].get("step_id")):
             problems[f"{i}/table"] = ["A template table has columns only."]
+        elif kind == "working_table" and block["working_table"]["rows"]:
+            problems[f"{i}/working_table"] = ["A template table has columns only."]
     if problems:
         raise RowProblems(problems)
 

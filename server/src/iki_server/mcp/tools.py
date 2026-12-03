@@ -41,7 +41,9 @@ from iki_server.api.notebooks import (
     NotebookCaptureCheckIn,
     NotebookCaptureSubmitIn,
     NotebookCheckpointIn,
+    NotebookFileAttach,
     NotebookStartFromIn,
+    NotebookWorkingPreview,
 )
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.protocols import (
@@ -1380,6 +1382,103 @@ def build() -> MCPServer:
             await call(
                 "GET",
                 path("/notebook-references/{record_id}/mentioned-in", record_id=str(record_id)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Calculate notebook working tables")
+    async def preview_notebook_working_tables(
+        ref: Ref, document: NotebookWorkingPreview
+    ) -> CallToolResult:
+        """Calculate working table cells and differences without saving. Send the tables
+        and named values from this entry together. Save the returned cells before checkpointing."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-entries/{ref}/working-tables/preview", ref=ref),
+                body=document.model_dump(mode="json", exclude_none=False),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Attach or replace a notebook file")
+    async def attach_notebook_file(
+        ref: Ref, revision: Revision, attachment: NotebookFileAttach
+    ) -> CallToolResult:
+        """Attach a project's file ID to the saved draft. Upload new bytes through Files first.
+        A replacement keeps the block ID and caption. Attaching never runs format triggers."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-entries/{ref}/file-blocks", ref=ref),
+                if_match=f'"{revision}"',
+                body=attachment.model_dump(mode="json", exclude_none=True),
+            )
+        )
+
+    @server.tool(annotations=READ, title="List actions that accept a file")
+    async def list_file_actions(
+        file_id: UUID, project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List available actions and the file parameters the caller can use in this project."""
+        return answer(
+            await call(
+                "GET",
+                path("/files/{file_id}/actions", file_id=str(file_id)),
+                query={"project_id": str(project), "limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read results imported from a notebook file")
+    async def list_notebook_file_records(
+        ref: Ref,
+        block_id: UUID,
+        revision: Revision | None = None,
+        draft: bool = False,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Read import results visible to the caller, live in a draft or pinned at a revision."""
+        return answer(
+            await call(
+                "GET",
+                path(
+                    "/notebook-entries/{ref}/file-blocks/{block_id}/records",
+                    ref=ref,
+                    block_id=str(block_id),
+                ),
+                query={
+                    "revision": revision,
+                    "draft": str(draft).lower(),
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="Find notebook file blocks that supplied a record")
+    async def list_notebook_file_sources(
+        ref: Ref,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Find the readable notebook blocks and versions that attached a record's source file."""
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/notebook-file-sources", ref=ref),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="List notebook template starters")
+    async def list_notebook_template_starters(
+        project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List stock working table layouts. Give a starter ID to create_notebook_template."""
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{project_id}/notebook/template-starters", project_id=str(project)),
                 query={"limit": limit, "cursor": cursor},
             )
         )

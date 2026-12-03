@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: FieldGroup
 name: NotebookDocument
 label: Notebook document
-schema_version: 3
+schema_version: 4
 description: The ordered blocks in a notebook entry or protocol method.
 fields:
   body:
@@ -21,7 +21,21 @@ fields:
           {
             type: enum,
             required: true,
-            values: [section, prose, checklist, image, file, step, table, prompt, mention, record],
+            values:
+              [
+                section,
+                prose,
+                checklist,
+                image,
+                file,
+                step,
+                table,
+                prompt,
+                mention,
+                record,
+                working_table,
+                working_values,
+              ],
           }
         date: { type: date, description: A dated section's date. }
         heading: { type: string, max_length: 200, description: A dated section's heading. }
@@ -128,6 +142,114 @@ fields:
                             items:
                               type: [string, number, boolean, "null"]
                               maxLength: 10000
+
+        working_values:
+          type: json
+          description: Named quantities available to working table formulas in this entry.
+          schema:
+            type: object
+            maxProperties: 50
+            propertyNames: { pattern: "^[A-Za-z_][A-Za-z_0-9]{0,63}$" }
+            additionalProperties:
+              type: object
+              additionalProperties: false
+              required: [value]
+              properties:
+                value: { type: [number, "null"] }
+                unit: { type: [string, "null"], maxLength: 80 }
+
+        working_table:
+          type: json
+          description: Bench calculations kept with an entry, with stable row IDs.
+          schema:
+            type: object
+            additionalProperties: false
+            required: [columns, rows]
+            properties:
+              columns:
+                type: array
+                minItems: 1
+                maxItems: 50
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [name, label]
+                  properties:
+                    name: { type: string, pattern: "^[A-Za-z_][A-Za-z_0-9]{0,63}$" }
+                    label: { type: string, minLength: 1, maxLength: 200 }
+                    unit: { type: [string, "null"], maxLength: 80 }
+                    formula: { type: [string, "null"], minLength: 1, maxLength: 240 }
+                    planned: { type: [string, "null"], pattern: "^[A-Za-z_][A-Za-z_0-9]{0,63}$" }
+              rows:
+                type: array
+                maxItems: 100
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, cells]
+                  properties:
+                    id:
+                      {
+                        type: string,
+                        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      }
+                    cells:
+                      type: object
+                      maxProperties: 50
+                      propertyNames: { pattern: "^[A-Za-z_][A-Za-z_0-9]{0,63}$" }
+                      additionalProperties:
+                        anyOf:
+                          - { type: [number, "null"] }
+                          - type: object
+                            additionalProperties: false
+                            required: [record_id]
+                            properties:
+                              record_id:
+                                {
+                                  type: string,
+                                  pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                }
+                    differences:
+                      type: object
+                      maxProperties: 50
+                      propertyNames: { pattern: "^[A-Za-z_][A-Za-z_0-9]{0,63}$" }
+                      additionalProperties: { type: number }
+                    pins:
+                      type: object
+                      maxProperties: 50
+                      propertyNames: { pattern: "^[A-Za-z_][A-Za-z_0-9]{0,63}$" }
+                      additionalProperties:
+                        type: object
+                        additionalProperties: false
+                        required: [record_id, record_revision]
+                        properties:
+                          record_id:
+                            {
+                              type: string,
+                              pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            }
+                          record_revision: { type: integer, minimum: 1, maximum: 2147483647 }
+                          entry_revision:
+                            { type: [integer, "null"], minimum: 1, maximum: 2147483647 }
+
+        file_records:
+          type: json
+          description: Revisions of imported records pinned by Iki at a signing checkpoint.
+          schema:
+            type: array
+            maxItems: 10000
+            items:
+              type: object
+              additionalProperties: false
+              required: [record_id, record_revision]
+              properties:
+                record_id:
+                  {
+                    type: string,
+                    pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  }
+                record_revision: { type: integer, minimum: 1, maximum: 2147483647 }
+                entry_revision: { type: [integer, "null"], minimum: 1, maximum: 2147483647 }
 
         record_id:
           type: string

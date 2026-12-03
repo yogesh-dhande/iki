@@ -70,6 +70,18 @@ def run_digest(document: dict[str, Any]) -> str:
     return sha256(canonical_bytes(document)).hexdigest()
 
 
+def entry_revision(record: Entity) -> int | None:
+    return record.entry.revision if record.entry is not None else None
+
+
+def record_pin(record: Entity) -> dict[str, Any]:
+    return {
+        "record_id": str(record.pk),
+        "record_revision": record.revision,
+        "entry_revision": entry_revision(record),
+    }
+
+
 def prepare(
     user: User,
     type_name: str,
@@ -141,9 +153,10 @@ def prepare(
                     continue
                 record = records.get(target)
                 # File rows are immutable. Their one version is identified by the file ID.
-                row["record_revision"] = record.revision if record is not None else 1
-                if record is not None and record.entry is not None:
-                    row["entry_revision"] = record.entry.revision
+                if record is None:
+                    row["record_revision"] = 1
+                else:
+                    row.update(record_pin(record))
     if problems:
         raise RowProblems(problems)
 
@@ -169,7 +182,7 @@ def current_checkpoints(entities: Sequence[Entity]) -> set[UUID]:
 
 
 def has_blocks(body: Sequence[Mapping[str, Any]]) -> bool:
-    return any(row["kind"] == "record" for row in body)
+    return any(row["kind"] in {"record", "file", "working_table"} for row in body)
 
 
 def body_at(entry: Entity, revision: int) -> list[dict[str, Any]]:
