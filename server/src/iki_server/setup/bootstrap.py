@@ -17,6 +17,7 @@ from iki_server.setup.models import (
     GRANT_LIFETIME,
     BootstrapInvitation,
     Installation,
+    SetupProfile,
     SetupToken,
     hash_token,
 )
@@ -38,6 +39,8 @@ def stage(organization: str, provider: IdentityProvider, subject: str) -> Bootst
         installation = Installation.locked()
         if installation.is_set_up:
             raise BootstrapRefusedError("Iki is already set up.")
+        if installation.is_personal:
+            raise BootstrapRefusedError("Personal setup has already been selected.")
         now = timezone.now()
         manual_setup = SetupToken.objects.live().filter(
             Q(exchanged_at__isnull=True, expires_at__gt=now)
@@ -62,7 +65,8 @@ def stage(organization: str, provider: IdentityProvider, subject: str) -> Bootst
             raise BootstrapRefusedError("The provider ID is already in use.")
         provider.save(force_insert=existing is None, force_update=existing is not None)
         installation.organization_name = organization
-        installation.save(update_fields=["organization_name", "updated_at"])
+        installation.setup_profile = SetupProfile.ORGANIZATION
+        installation.save(update_fields=["organization_name", "setup_profile", "updated_at"])
         BootstrapInvitation.objects.filter(installation=installation).delete()
         invitation = BootstrapInvitation.objects.create(
             installation=installation,

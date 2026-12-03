@@ -18,12 +18,19 @@ LINK_LIFETIME = timedelta(minutes=60)
 GRANT_LIFETIME = timedelta(minutes=60)
 
 
+class SetupProfile(models.TextChoices):
+    ORGANIZATION = "organization", "Organization"
+    PERSONAL = "personal", "Personal"
+
+
 class Installation(models.Model):
     """The single row describing this deployment (one organization per deployment)."""
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     organization_name = models.CharField(max_length=100, blank=True)
     setup_completed_at = models.DateTimeField(null=True, blank=True)
+    setup_profile = models.CharField(max_length=16, choices=SetupProfile.choices, blank=True)
+    passkey_origin = models.URLField(max_length=300, blank=True)
     #: New self-registered OAuth clients wait for an Org Admin's approval (ADR 0028).
     require_oauth_app_approval = models.BooleanField(default=True)
     #: Notification emails say what happened (project names, who did it).
@@ -57,6 +64,24 @@ class Installation(models.Model):
     @property
     def is_set_up(self) -> bool:
         return self.setup_completed_at is not None
+
+    @property
+    def is_personal(self) -> bool:
+        return self.setup_profile == SetupProfile.PERSONAL
+
+
+class PasskeyInvitation(models.Model):
+    """One first-administrator grant in a personal deployment."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    installation = models.OneToOneField(Installation, on_delete=models.CASCADE)
+    token_digest = models.CharField(max_length=64)
+    admin_name = models.CharField(max_length=200)
+    admin_email = models.EmailField(max_length=254)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "iki_passkey_invitation"
 
 
 class BootstrapInvitation(models.Model):
