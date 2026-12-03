@@ -164,8 +164,8 @@ fail.
 2. Put the signed passing `report.json` into an immutable Kubernetes Secret. Update the
    Helm values for the destination credentials and CA, keep `recoveryMode` and
    `recoveryVerificationOnly` true, and set `databaseCutover.reportSecret` to the Secret.
-   The chart brings up only fresh web pods; tasks and other writers stay suspended and
-   the migration hook remains disabled. A fresh pod and direct destination URL prevent
+   The chart brings up fresh web pods and keeps tasks, other writers and the migration hook
+   suspended. A fresh pod and direct destination URL prevent
    reuse of a source connection pool. Wait for all new pods to report ready and for the
    Service to list only those pods. Check `/healthz/ready` through each pod and through
    the intended private route. The `database_cutover` check must be `ok`. It checks
