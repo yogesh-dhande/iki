@@ -534,6 +534,20 @@ def test_the_pods_worker_runs_one_job_of_its_environment_with_its_image(world: W
     assert (launch.state, launch.ended_reason) == (LaunchState.ENDED, "finished")
 
 
+def test_a_newly_launched_worker_can_read_its_status_with_local_plugin_code(world: World) -> None:
+    queue_run(world)
+    cluster = FakeCluster()
+    provisioner.tick(cluster)
+    name, _ = cluster.only()
+    Launch.objects.filter(name=name).update(plugin_sha="")
+    enrolled = register(cluster.token(name))
+    assert enrolled.status_code == 201, enrolled.content
+    pod = WorkerClient(enrolled.json()["id"])
+    status = pod.call("GET", "/me")
+    assert status.status_code == 200, status.content
+    assert status.json()["plugins"][0]["sha"] is None
+
+
 def test_launch_tokens_work_once_and_not_for_long(world: World) -> None:
     queue_run(world)
     cluster = FakeCluster()

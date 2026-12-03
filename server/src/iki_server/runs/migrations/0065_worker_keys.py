@@ -115,5 +115,5 @@ class Migration(migrations.Migration):
                 name="iki_worker_live_key",
             ),
         ),
-        migrations.RunPython(retire_bearer_registrations),
+        migrations.RunPython(retire_bearer_registrations, migrations.RunPython.noop),
     ]

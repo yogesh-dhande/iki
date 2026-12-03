@@ -150,7 +150,7 @@ def register(
             plugins=[
                 {
                     "name": plugin[0],
-                    "sha": locked.plugin_sha,
+                    "sha": locked.plugin_sha or None,
                     "environments": {plugin[2]: image_digest(locked.image)},
                 }
             ],
