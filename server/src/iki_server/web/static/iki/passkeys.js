@@ -10,7 +10,7 @@
 
   function decode(text) {
     const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
-    return Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+    return Uint8Array.from(window.atob(base64), (letter) => letter.charCodeAt(0));
   }
 
   function encode(buffer) {
@@ -18,7 +18,7 @@
     const bytes = new Uint8Array(buffer);
     let text = "";
     for (const byte of bytes) text += String.fromCharCode(byte);
-    return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return window.btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
   function options(publicKey) {
@@ -40,7 +40,7 @@
   }
 
   async function post(url, data) {
-    const response = await fetch(url, {
+    const response = await window.fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -81,7 +81,7 @@
       }
       const challenge = pendingAssertion || (await post(form.action, {}));
       const assertion = await navigator.credentials.get(
-        options(structuredClone(challenge.publicKey)),
+        options(window.structuredClone(challenge.publicKey)),
       );
       const credential = serialize(assertion);
       // The server consumes a submitted challenge. After a rejection, start a new one.
