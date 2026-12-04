@@ -199,8 +199,8 @@ def _freeze(
             for entity in access.visible(user).filter(pk__in={pin.record for pin in batch})
         }
         chains = notebook_amendments.chains(user, readable.values())
-        for pk, chain in chains.items():
-            amendments[str(pk)] = export._json(asdict(chain))
+        for pk, links in chains.items():
+            amendments[str(pk)] = export._json(asdict(links))
         for pin in batch:
             entity = readable.get(pin.record)
             if entity is None or not 0 < pin.revision <= entity.revision:

@@ -7,21 +7,23 @@ from typing import Any
 import pytest
 from api_client import Api, seen
 from org_world import World
-from test_bundle_exports import TRUSTED
+from test_bundle_exports import run_tasks
+from test_bundle_imports import SOURCE, applied, bundle_of, upload
 from test_inspection_exports import _text, start
 from test_notebook_amendments import release
 from test_notebook_entries import draft_path, prose, response
 from test_notebook_entries import world as world
-from test_signature_bundles import SOURCE, applied, bundle_of, upload
+from test_signature_bundles import TRUSTED
 from test_signatures import signed
 
 from iki_server.bundles import amendments, reading
 from iki_server.entities.models import Entity
+from iki_server.org.models import OrgRole, OrgRoleAssignment
 from iki_server.signatures import offline
 from iki_server.signatures import services as signing
 from iki_server.signatures.models import Signature
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("s3")]
 
 
 def addendum(world: World, source: dict[str, Any], revision: int) -> dict[str, Any]:
@@ -36,7 +38,11 @@ def addendum(world: World, source: dict[str, Any], revision: int) -> dict[str, A
     )
 
 
-def test_bundle_of_the_original_keeps_both_signed_versions(world: World, tmp_path: Path) -> None:
+def test_bundle_of_the_original_keeps_both_signed_versions(
+    world: World, tmp_path: Path, settings: Any
+) -> None:
+    settings.IKI_BUNDLE_TRUSTED_KEYS = TRUSTED
+    OrgRoleAssignment.objects.create(user=world.users["admin"], role=OrgRole.ORG_ADMIN)
     ids: dict[str, str] = {}
 
     def signed_pair() -> list[Entity]:
@@ -65,7 +71,6 @@ def test_bundle_of_the_original_keeps_both_signed_versions(world: World, tmp_pat
     assert all(check.ok for signature in found for check in signing.verify(signature))
 
 
-@pytest.mark.usefixtures("s3")
 def test_inspection_pack_freezes_amendment_status_before_release(
     world: World, tmp_path: Path
 ) -> None:
@@ -75,8 +80,6 @@ def test_inspection_pack_freezes_amendment_status_before_release(
     signed(world, "editor", fixed["id"], "signed", field="review")
     pdf_api, pdf_href = start(world, [{"record": source["id"]}], "copy")
     # Complete the pack before the copy so the test exercises both output formats.
-    from test_bundle_exports import run_tasks
-
     assert run_tasks() == 2
 
     # The runner has already completed both. Fetch the exact retained artifacts.

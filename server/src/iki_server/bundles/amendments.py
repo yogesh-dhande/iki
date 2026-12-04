@@ -71,10 +71,10 @@ def validate(lines: Iterable[dict[str, Any]], *, partial: bool = False) -> None:
         visited.update(path)
 
     for key, chain in chains.items():
-        source = sources.get(key)
-        if chain["amends"] != (source.version() if source else None) or chain["reason"] != (
-            source.reason if source else None
-        ):
+        parent = sources.get(key)
+        if chain["amends"] != (parent.version() if parent is not None else None) or chain[
+            "reason"
+        ] != (parent.reason if parent is not None else None):
             raise BundleError(f"The amendment chain of {key} disagrees with its signed history.")
         child = chain["amended_by"] or chain["pending"]
         if (child["id"] if child else None) != successors.get(key) or (
@@ -92,7 +92,7 @@ def validate(lines: Iterable[dict[str, Any]], *, partial: bool = False) -> None:
             cursor = current["id"]
             while cursor != key and cursor in sources:
                 cursor = sources[cursor].id
-            if cursor != key and (source is None or current != source.version()):
+            if cursor != key and (parent is None or current != parent.version()):
                 raise BundleError(f"The current conclusion of {key} is outside its chain.")
 
 
