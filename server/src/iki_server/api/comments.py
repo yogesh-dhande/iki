@@ -20,7 +20,7 @@ from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
-from iki_server.entities import comments
+from iki_server.entities import access, comments
 from iki_server.entities.models import CommentAnchor, CommentMessage, CommentThread, Revision
 from iki_server.entities.values import Invalid
 from iki_server.notifications import kinds
@@ -247,7 +247,14 @@ def open_comment_thread(
                 else []
             )
     except Invalid as invalid:
-        raise Problem(422, str(invalid)) from invalid
+        raise Problem(
+            422,
+            "Some fields are invalid.",
+            errors=[
+                {"pointer": f"#/{field}", "detail": " ".join(messages)}
+                for field, messages in invalid.errors.items()
+            ],
+        ) from invalid
     preconditions.tagged(response, thread.version)
     return Status(201, {**_threads_out([thread])[0], "unavailable_mentions": unavailable})
 
@@ -460,7 +467,9 @@ def search_comments(request: HttpRequest, params: Query[CommentSearchParams]) ->
     user = caller(request)
     threads = comments.visible(user)
     if params.project is not None:
-        threads = threads.filter(pin__entity__links__project_id=params.project)
+        threads = threads.filter(
+            pin__entity__links__project__in=access.readable_projects(user).filter(pk=params.project)
+        )
     query = params.q.strip()
     if len(query) < 3:
         raise Problem(

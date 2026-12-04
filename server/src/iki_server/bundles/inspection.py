@@ -96,7 +96,7 @@ def start(
         revisions: dict[str, set[int]] = {}
         for pin in pins:
             revisions.setdefault(pin.record, set()).add(pin.revision)
-        discussion = comments.frozen_event_ids(user, revisions, MAX_COMMENT_EVENTS + 1)
+        discussion = comments.frozen_event_ids(user, revisions, frozen_at, MAX_COMMENT_EVENTS + 1)
     limits = permissions.token_limits(user)
     with transaction.atomic():
         _limit_pending(user)
