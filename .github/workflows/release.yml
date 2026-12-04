@@ -16,7 +16,9 @@ name: Release
 #     beside it (which Iki's own writers' Cargo.locks pin), then published;
 #     its version moves with the workspace's, so the commit that bumps it runs
 #     scripts/pin-iki-writer.sh and rebuilds Iki's writers' digests;
-#   - a GitHub release with the worker, chart, plugin runtime and iki-wasm artifacts,
+#   - a signed Linux installer package containing the Iki chart, release manifest,
+#     k3s dependency lock and read-only preflight;
+#   - a GitHub release with the installer, worker, chart, plugin runtime and iki-wasm artifacts,
 #     plus the signed release manifest of OpenTofu modules and the server's migration anchor.
 # Container images are published by publish.yml on the same tag.
 #
@@ -716,6 +718,63 @@ jobs:
           overwrite: true
           retention-days: 7
 
+  installer:
+    name: Package and attest the installer
+    needs: [version, chart, sign-release-manifest]
+    if: github.ref_type == 'tag' && needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # sign the installer archive provenance
+      attestations: write # store the installer attestation on GitHub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chart
+          path: inputs/chart
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-manifest
+          path: inputs/manifest
+      - name: Package the chart and release manifest with the installer
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 scripts/ci/package_installer.py \
+            --chart "inputs/chart/iki-$VERSION.tgz" \
+            --manifest inputs/manifest/iki-release-manifest.json \
+            --tag "$TAG" --commit "$(git rev-parse HEAD)" --repo "$REPO" --output dist
+      - name: Sign and attest the installer archive
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/iki-installer-${{ needs.version.outputs.version }}.tar.gz
+      - name: Verify installer provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh attestation verify "dist/iki-installer-$VERSION.tar.gz" --repo "$REPO" \
+            --cert-identity "$IDENTITY" --source-ref "$REF" \
+            --source-digest "$(git rev-parse HEAD)" \
+            --predicate-type https://slsa.dev/provenance/v1 --deny-self-hosted-runners
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+
   github-release:
     name: GitHub release
     needs:
@@ -728,6 +787,7 @@ jobs:
         publish-plugin-runtime,
         sign-iki-wasm,
         sign-release-manifest,
+        installer,
       ]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
@@ -737,7 +797,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{worker-signed,chart,plugin-runtime,iki-wasm,release-manifest}"
+          pattern: "{worker-signed,chart,plugin-runtime,iki-wasm,release-manifest,installer}"
           path: dist
           merge-multiple: true
       - name: Create release
