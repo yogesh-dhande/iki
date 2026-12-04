@@ -30,7 +30,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from iki_server.bundles import reading
+from iki_server.bundles import amendments, reading
 from iki_server.signatures import proof
 
 
@@ -59,6 +59,7 @@ def verify(bundle: reading.Bundle, keys: Mapping[str, str] | None = None) -> lis
         for item in bundle.manifest.get("signing_keys", []):
             trusted.setdefault(item["key"], item["deployment"])
     records = {line["id"]: line for line in bundle.lines("entities.ndjson")}
+    amendments.validate(records.values(), partial="inspection" in bundle.manifest)
     files = {line["id"]: line["sha256"] for line in bundle.lines("files.ndjson")}
     lines: dict[str, dict[str, Any]] = {}
     for line in bundle.lines("signatures.ndjson"):
