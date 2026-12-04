@@ -1185,7 +1185,8 @@ def _origin(me: User, f: File) -> dict[str, Any]:
     return out
 
 
-def _titles(entities: list[Entity]) -> dict[Any, str]:
+def titles_of(entities: list[Entity]) -> dict[Any, str]:
+    """Each record's display title, from its current values, by ID."""
     from iki_server.entities import registry
     from iki_spec import titles
 
@@ -1250,7 +1251,7 @@ def file_samples(request: HttpRequest, file_id: UUID, params: Query[PageParams])
     found = _file(me, file_id)
     result = page_by(listing.samples(me, found), params, by=listing.SAMPLE_ORDER)
     samples: list[Entity] = result["items"]
-    titles = _titles(samples)
+    titles = titles_of(samples)
     runs = listing.through_runs(me, found, [e for e in samples if not e.own])  # type: ignore[attr-defined]
     result["items"] = [
         {
@@ -1277,7 +1278,7 @@ def file_records(request: HttpRequest, file_id: UUID, params: Query[PageParams])
     found = _file(me, file_id)
     result = page(listing.holding_records(me, found), params)
     records: list[Entity] = result["items"]
-    titles = _titles(records)
+    titles = titles_of(records)
     result["items"] = [
         {
             "id": e.pk,

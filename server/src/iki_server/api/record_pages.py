@@ -17,6 +17,7 @@ from iki_server.api import (
     notebooks,
     notifications,
     registries,
+    reviews,
     signatures,
 )
 from iki_server.api.common import caller
@@ -91,6 +92,10 @@ class RecordPageOut(Schema):
         "its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. "
         "Null for a record that isn't pinned to one."
     )
+    review_assignments: reviews.ReviewAssignmentsOut | None = Field(
+        description="Who reviews each of its signed review stages: as `GET "
+        "/entities/{ref}/review-assignments` answers. Null for a record with none."
+    )
 
 
 def _record(me: User, ref: str, params: RecordPageParams) -> Entity:
@@ -121,6 +126,11 @@ def _review_flow(me: User, entity: Entity, record: dict[str, Any]) -> dict[str, 
         return entities.type_flow(entity.type, found.label or found.name, readable, procedure, flow)
     except Problem:
         return None
+
+
+def _review_assignments(me: User, entity: Entity) -> dict[str, Any] | None:
+    found = reviews.review_assignments(me, entity)
+    return found if found["stages"] else None
 
 
 def _component_tabs(me: User, entity: Entity) -> list[dict[str, str]]:
@@ -220,6 +230,7 @@ def record_page(
         "lineage_preview": preview,
         "signatures": signatures.record_signatures(me, entity),
         "review_flow": _review_flow(me, entity, record),
+        "review_assignments": _review_assignments(me, entity),
         "filing": {
             "placements": folders.placement_paths(
                 list(filing.placements(me, entity).order_by("pk"))

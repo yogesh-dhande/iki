@@ -18045,6 +18045,59 @@
         "title": "MakingSourceOut",
         "type": "object"
       },
+      "ManagedAssignmentFilters": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this project's.",
+            "title": "Project"
+          },
+          "status": {
+            "description": "Only assignments with these statuses.",
+            "items": {
+              "enum": [
+                "planned",
+                "pending",
+                "needs_reassignment",
+                "completed"
+              ],
+              "type": "string"
+            },
+            "title": "Status",
+            "type": "array"
+          }
+        },
+        "title": "ManagedAssignmentFilters",
+        "type": "object"
+      },
       "MappingFilters": {
         "properties": {
           "cursor": {
@@ -36015,6 +36068,17 @@
           "record": {
             "$ref": "#/components/schemas/EntityOut"
           },
+          "review_assignments": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewAssignmentsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who reviews each of its signed review stages: as `GET /entities/{ref}/review-assignments` answers. Null for a record with none."
+          },
           "review_flow": {
             "anyOf": [
               {
@@ -36061,7 +36125,8 @@
           "lineage_preview",
           "signatures",
           "filing",
-          "review_flow"
+          "review_flow",
+          "review_assignments"
         ],
         "title": "RecordPageOut",
         "type": "object"
@@ -37673,6 +37738,140 @@
         "title": "ResultTypeOut",
         "type": "object"
       },
+      "ReviewAssignmentEventOut": {
+        "description": "A change to a stage's assignment, from the audit log: who was asked, by whom, when\nand why.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent that acted for them, if one did."
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who did it. Null for Iki itself."
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`assigned`: first named; `changed`: moved to someone else or given another due date; `ready`: its stage was reached; `flagged`: the assignee lost eligibility; `returned`: returned for correction; `completed`: decided.",
+            "enum": [
+              "assigned",
+              "changed",
+              "ready",
+              "flagged",
+              "returned",
+              "completed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "previous_assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `changed`: who was named before."
+          },
+          "previous_due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `changed`: the due date before.",
+            "title": "Previous Due At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record's revision at the time.",
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "by",
+          "agent",
+          "assignee",
+          "due_at",
+          "previous_assignee",
+          "previous_due_at",
+          "reason",
+          "revision"
+        ],
+        "title": "ReviewAssignmentEventOut",
+        "type": "object"
+      },
       "ReviewAssignmentIn": {
         "additionalProperties": false,
         "properties": {
@@ -37777,6 +37976,10 @@
             "title": "Stage",
             "type": "string"
           },
+          "stage_label": {
+            "title": "Stage Label",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "planned",
@@ -37785,6 +37988,11 @@
               "completed"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "description": "The record's display title, or its HRID.",
+            "title": "Title",
             "type": "string"
           },
           "version": {
@@ -37796,9 +38004,11 @@
           "id",
           "entity",
           "hrid",
+          "title",
           "entity_type",
           "project",
           "stage",
+          "stage_label",
           "assignee",
           "assigned_by",
           "due_at",
@@ -38214,6 +38424,14 @@
             "title": "Can Assign",
             "type": "boolean"
           },
+          "history": {
+            "description": "Every change to its assignment, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ReviewAssignmentEventOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -38225,6 +38443,33 @@
           "ready": {
             "title": "Ready",
             "type": "boolean"
+          },
+          "role_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Role Labels",
+            "type": "array"
+          },
+          "roles": {
+            "description": "The lab roles whose holders can sign it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whom else it must be signed by, in words, from its maker and independence rules. Null when holding a role is enough.",
+            "title": "Rule"
           }
         },
         "required": [
@@ -38232,7 +38477,11 @@
           "label",
           "ready",
           "can_assign",
-          "assignment"
+          "roles",
+          "role_labels",
+          "rule",
+          "assignment",
+          "history"
         ],
         "title": "ReviewStageOut",
         "type": "object"
@@ -103110,6 +103359,168 @@
         "summary": "A registry role",
         "tags": [
           "registries"
+        ]
+      }
+    },
+    "/api/v1/review-assignments": {
+      "get": {
+        "description": "The review assignments on records you can read, in the projects whose Admin you\nare: with `status=needs_reassignment`, those waiting for you to name a substitute.",
+        "operationId": "iki_server_api_reviews_list_managed_review_assignments",
+        "parameters": [
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only this project's.",
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this project's.",
+              "title": "Project"
+            }
+          },
+          {
+            "description": "Only assignments with these statuses.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "description": "Only assignments with these statuses.",
+              "items": {
+                "enum": [
+                  "planned",
+                  "pending",
+                  "needs_reassignment",
+                  "completed"
+                ],
+                "type": "string"
+              },
+              "title": "Status",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ReviewAssignmentOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Review assignments in projects you administer, by due date",
+        "tags": [
+          "reviews"
         ]
       }
     },

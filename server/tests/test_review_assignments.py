@@ -9,7 +9,7 @@ from test_api_entities import api_as
 from test_review_pins import chosen, made
 from test_runs import world
 from test_signatures import begin, evidence, ready, second_factor_provider, signed, standing
-from test_states import ANALYST, QA, REVIEWER, roles
+from test_states import ANALYST, QA, REVIEWER, roles, sample
 
 from iki_server.audit.models import AuditEvent
 from iki_server.notifications.models import Notification
@@ -155,6 +155,9 @@ def test_an_assigned_reviewer_who_edits_needs_a_substitute(world: World) -> None
 
     invalid = assignment(world, ref, "signed_off")
     assert invalid["status"] == "needs_reassignment"
+    assert invalid["invalid_reason"] == (
+        "The assigned reviewer edited the record, so they can't review it."
+    )
     assert invalid["version"] == row["version"] + 1
     assert str(world.users["runner"].pk) not in eligible(world, ref, "signed_off")
     assert inbox(world, "runner") == []
@@ -269,3 +272,124 @@ def test_deprovisioning_a_reviewer_flags_the_assignment(world: World) -> None:
     assert AuditEvent.objects.filter(
         action="review.assignment_invalidated", data__assignment=row["id"]
     ).exists()
+
+
+def test_a_stage_says_who_can_sign_it_and_every_change_to_who_does(world: World) -> None:
+    """The picker says each stage's rule, and the record keeps who was asked, by whom,
+    when and why: the assignment's history, beside the stage."""
+    chosen(world, "research")
+    roles(world, viewer=(REVIEWER,), runner=(REVIEWER,))
+    record = made(world)
+    ref = record["id"]
+    (stage,) = routes(world, ref)["stages"]
+    assert stage["roles"] == [REVIEWER]
+    assert stage["role_labels"] == ["Reviewer"]
+    assert stage["rule"] == (
+        "It must be signed by someone other than whoever created the record, whoever "
+        "changed it since it was Recorded and the person its analysts names."
+    )
+    assert stage["history"] == []
+
+    row = assign(world, ref, "signed_off", "viewer")
+    assert row["title"] == record["title"] and row["stage_label"] == "Signed off"
+    assert inbox(world, "viewer")[0]["stage_label"] == "Signed off"
+    assign(
+        world,
+        ref,
+        "signed_off",
+        "runner",
+        who="admin",
+        version=row["version"],
+        reason="Primary reviewer is on leave",
+        due="2027-01-20T18:00:00Z",
+    )
+    history = next(s for s in routes(world, ref)["stages"])["history"]
+    assert [e["kind"] for e in history] == ["assigned", "ready", "changed", "ready"]
+    named, _, moved, _ = history
+    assert named["by"]["id"] == str(world.users["editor"].pk)
+    assert named["assignee"]["name"] == world.users["viewer"].name
+    assert named["due_at"] == DUE and named["reason"] is None
+    assert moved["by"]["id"] == str(world.users["admin"].pk)
+    assert moved["assignee"]["id"] == str(world.users["runner"].pk)
+    assert moved["previous_assignee"]["id"] == str(world.users["viewer"].pk)
+    assert moved["previous_due_at"] == DUE and moved["due_at"] == "2027-01-20T18:00:00Z"
+    assert moved["reason"] == "Primary reviewer is on leave"
+    assert moved["revision"] == record["revision"]
+
+    # The record page has the same, so it's drawn with it.
+    page = api_as(world, "viewer").get(f"/entities/{ref}/page").json()
+    assert page["review_assignments"] == routes(world, ref, "viewer")
+
+
+def test_a_record_without_signed_review_stages_has_none_on_its_page(world: World) -> None:
+    ref = sample(world)["id"]
+    assert routes(world, ref)["stages"] == []
+    assert api_as(world, "editor").get(f"/entities/{ref}/page").json()["review_assignments"] is None
+
+
+def test_admins_find_the_reviews_that_need_a_substitute(world: World) -> None:
+    chosen(world, "research")
+    roles(world, viewer=(REVIEWER,), runner=(REVIEWER,))
+    flagged_ref = made(world)["id"]
+    kept_ref = made(world)["id"]
+    assign(world, flagged_ref, "signed_off", "viewer")
+    kept = assign(world, kept_ref, "signed_off", "runner", due="2027-01-10T18:00:00Z")
+    roles(world, viewer=())
+
+    def managed(who: str, **query: Any) -> list[dict[str, Any]]:
+        return api_as(world, who).every("/review-assignments", **query)
+
+    flagged = assignment(world, flagged_ref, "signed_off")
+    assert flagged["status"] == "needs_reassignment"
+    assert flagged["invalid_reason"] == (
+        "The assigned reviewer no longer holds an eligible project role."
+    )
+    assert managed("admin") == [kept, flagged]
+    assert managed("admin", status="needs_reassignment") == [flagged]
+    assert managed("admin", status=["pending", "planned"]) == [kept]
+    assert managed("admin", project=str(world.archived.pk)) == []
+    # Only a project's Admins: its author and reviewers have their own notifications.
+    assert managed("editor") == managed("runner") == []
+
+    assign(
+        world,
+        flagged_ref,
+        "signed_off",
+        "runner",
+        who="admin",
+        version=flagged["version"],
+        reason="Viewer left the reviewer rota",
+    )
+    assert managed("admin", status="needs_reassignment") == []
+    history = routes(world, flagged_ref)["stages"][0]["history"]
+    assert [e["kind"] for e in history] == ["assigned", "ready", "flagged", "changed", "ready"]
+    assert history[2]["by"]["id"] == str(world.users["admin"].pk)
+    assert history[2]["reason"] == flagged["invalid_reason"]
+
+
+def test_a_reviewers_open_inbox_reads_again_when_their_reviews_change(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.realtime import events
+
+    chosen(world, "research")
+    roles(world, viewer=(REVIEWER,), runner=(REVIEWER,))
+    ready(world)
+    ref = made(world)["id"]
+    published: list[tuple[str, str]] = []
+    real = events.publish
+
+    def publish(user: Any, kind: str, data: Any = None) -> None:
+        published.append((str(user), kind))
+        real(user, kind, data)
+
+    monkeypatch.setattr(events, "publish", publish)
+    viewer, runner = (str(world.users[who].pk) for who in ("viewer", "runner"))
+    row = assign(world, ref, "signed_off", "viewer")
+    assert (viewer, "work") in published
+    published.clear()
+    assign(world, ref, "signed_off", "runner", who="admin", version=row["version"], reason="Leave")
+    assert {(viewer, "work"), (runner, "work")} <= set(published)
+    published.clear()
+    signed(world, "runner", ref, "signed_off", field="review")
+    assert (runner, "work") in published

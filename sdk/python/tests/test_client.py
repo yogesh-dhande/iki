@@ -1487,6 +1487,9 @@ def test_review_assignments_use_the_versions_and_due_date_from_the_client(
         "reason": "Covering leave",
     }
     assert list(assignments.inbox()) == [changed]
+    fake.on("GET", "/api/v1/review-assignments", page([changed]))
+    assert list(assignments.managed(status=["needs_reassignment"])) == [changed]
+    assert fake.requests[-1].url.params.get_list("status") == ["needs_reassignment"]
 
 
 def test_signatures_are_read_and_checked_never_given(fake: FakeIki, client: Client) -> None:

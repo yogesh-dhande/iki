@@ -1780,6 +1780,34 @@ main.admin-main {
   margin-bottom: 0;
 }
 
+/* --- Who reviews a record (ADR 0340) ----------------------------------------- */
+
+/* Each change to who reviews a stage, oldest first, under its row. */
+.review-history {
+  list-style: none;
+  margin: calc(8rem / 13) 0 0;
+  padding: 0 0 0 calc(12rem / 13);
+  border-left: 2px solid var(--border);
+  display: grid;
+  gap: calc(6rem / 13);
+  overflow-wrap: anywhere;
+}
+
+/* As it's submitted: each stage's reviewer, one under another. */
+.review-route {
+  margin: 1rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.review-stage {
+  margin: 0 0 1rem;
+}
+
+.review-stage > .muted {
+  margin: 0 0 0.5rem;
+}
+
 /* --- Exporting records as one file (ADR 0229) ------------------------------ */
 
 .export-progress {

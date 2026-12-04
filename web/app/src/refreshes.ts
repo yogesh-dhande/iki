@@ -106,6 +106,8 @@ export const REFRESHES = {
   "POST /api/v1/notebook-templates/{ref}/start-from": () => [ENTITIES, VIEWS],
   "POST /api/v1/entities/assign": () => [WORK, ENTITIES],
   "POST /api/v1/entities/{ref}/take": () => [WORK, ENTITIES],
+  // Who reviews a stage (ADR 0340): the record's page and My work's reviews.
+  "PUT /api/v1/entities/{ref}/review-assignments/{stage}": () => [ENTITIES, WORK],
   // Storage shows how much is left in each thing it keeps, and whether it's held.
   "POST /api/v1/entities/{ref}/aliquots": () => [ENTITIES, STORAGE],
   "POST /api/v1/entities/{ref}/amount/adjust": () => [ENTITIES, STORAGE],

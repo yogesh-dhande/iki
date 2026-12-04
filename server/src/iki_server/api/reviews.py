@@ -24,12 +24,17 @@ from pydantic import AwareDatetime, ConfigDict
 from iki_server.accounts.models import User
 from iki_server.api import common, preconditions
 from iki_server.api.entities import _find
+from iki_server.api.files import titles_of
 from iki_server.api.pagination import PageParams, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import Page
+from iki_server.api.schemas import AgentOut, Page, agent_out
+from iki_server.audit.models import AuditEvent
 from iki_server.core.postgresql.patterns import contains_text
+from iki_server.entities import access
 from iki_server.entities import services as entity_services
+from iki_server.entities.models import Entity
+from iki_server.org import lab_roles, permissions
 from iki_server.org.permissions import Action
 from iki_server.reviews import assignments, choices, pins, readiness, sync
 from iki_server.reviews.models import Assignment, Choice
@@ -290,20 +295,48 @@ class EligibleReviewerOut(ReviewPersonOut):
     email: str
 
 
+AssignmentStatus = Literal["planned", "pending", "needs_reassignment", "completed"]
+
+
 class ReviewAssignmentOut(Schema):
     id: UUID
     entity: UUID
     hrid: str
+    title: str = Field(description="The record's display title, or its HRID.")
     entity_type: str
     project: UUID
     stage: str
+    stage_label: str
     assignee: ReviewPersonOut
     assigned_by: ReviewPersonOut
     due_at: datetime
     version: int
-    status: Literal["planned", "pending", "needs_reassignment", "completed"]
+    status: AssignmentStatus
     invalid_reason: str | None
     completed_revision: int | None
+
+
+class ReviewAssignmentEventOut(Schema):
+    """A change to a stage's assignment, from the audit log: who was asked, by whom, when
+    and why."""
+
+    id: UUID
+    kind: Literal["assigned", "changed", "ready", "flagged", "returned", "completed"] = Field(
+        description="`assigned`: first named; `changed`: moved to someone else or given "
+        "another due date; `ready`: its stage was reached; `flagged`: the assignee lost "
+        "eligibility; `returned`: returned for correction; `completed`: decided."
+    )
+    at: datetime
+    by: ReviewPersonOut | None = Field(description="Who did it. Null for Iki itself.")
+    agent: AgentOut | None = Field(description="The agent that acted for them, if one did.")
+    assignee: ReviewPersonOut | None
+    due_at: datetime | None
+    previous_assignee: ReviewPersonOut | None = Field(
+        description="For `changed`: who was named before."
+    )
+    previous_due_at: datetime | None = Field(description="For `changed`: the due date before.")
+    reason: str | None
+    revision: int | None = Field(description="The record's revision at the time.")
 
 
 class ReviewStageOut(Schema):
@@ -311,7 +344,16 @@ class ReviewStageOut(Schema):
     label: str
     ready: bool
     can_assign: bool
+    roles: list[str] = Field(description="The lab roles whose holders can sign it.")
+    role_labels: list[str]
+    rule: str | None = Field(
+        description="Whom else it must be signed by, in words, from its maker and "
+        "independence rules. Null when holding a role is enough."
+    )
     assignment: ReviewAssignmentOut | None
+    history: list[ReviewAssignmentEventOut] = Field(
+        description="Every change to its assignment, oldest first."
+    )
 
 
 class ReviewAssignmentsOut(Schema):
@@ -337,30 +379,150 @@ class ReviewAssignmentIn(Schema):
 
 
 def _person_out(user: User) -> dict[str, Any]:
-    return {"id": user.pk, "name": user.name}
+    return {"id": user.pk, "name": user.name or user.email}
+
+
+def _status(row: Assignment) -> str:
+    if row.completed_revision is not None:
+        return "completed"
+    if row.invalid_reason:
+        return "needs_reassignment"
+    return "pending" if row.active else "planned"
+
+
+def _assignments_out(rows: list[Assignment]) -> list[dict[str, Any]]:
+    """Assignments as `ReviewAssignmentOut`, with their records' titles and their stages'
+    labels in their pinned procedures."""
+    entities = list({row.entity_id: row.entity for row in rows}.values())
+    titles = titles_of(entities)
+    plans = {e.pk: assignments.plan_of(e) for e in entities}
+    out = []
+    for row in rows:
+        plan = plans[row.entity_id]
+        stage = plan.stages.get(row.stage) if plan else None
+        out.append(
+            {
+                "id": row.pk,
+                "entity": row.entity_id,
+                "hrid": row.entity.hrid,
+                "title": titles.get(row.entity_id) or row.entity.hrid,
+                "entity_type": row.entity.type,
+                "project": row.entity.owner_project_id,
+                "stage": row.stage,
+                "stage_label": stage.label if stage else row.stage,
+                "assignee": _person_out(row.assignee),
+                "assigned_by": _person_out(row.assigned_by),
+                "due_at": row.due_at,
+                "version": row.version,
+                "status": _status(row),
+                "invalid_reason": row.invalid_reason or None,
+                "completed_revision": row.completed_revision,
+            }
+        )
+    return out
 
 
 def _assignment_out(row: Assignment) -> dict[str, Any]:
-    if row.completed_revision is not None:
-        status = "completed"
-    elif row.invalid_reason:
-        status = "needs_reassignment"
-    else:
-        status = "pending" if row.active else "planned"
+    return _assignments_out([row])[0]
+
+
+#: Each assignment event the audit log keeps, as `ReviewAssignmentEventOut.kind`.
+_EVENTS = {
+    "review.assigned": "assigned",
+    "review.assignment_changed": "changed",
+    "review.assignment_ready": "ready",
+    "review.assignment_invalidated": "flagged",
+    "review.assignment_returned": "returned",
+    "review.assignment_completed": "completed",
+}
+
+
+def _histories(entity: Entity) -> dict[str, list[dict[str, Any]]]:
+    """Each stage's assignment events, oldest first."""
+    events = list(
+        AuditEvent.objects.filter(
+            target_type=Entity._meta.model_name,
+            target_id=str(entity.pk),
+            action__in=_EVENTS,
+        )
+        .select_related("actor", "agent")
+        .order_by("occurred_at", "id")
+    )
+    ids = {
+        value
+        for e in events
+        for key in ("assignee", "previous_assignee")
+        if isinstance(value := e.data.get(key), str)
+    }
+    people = {str(u.pk): u for u in User.objects.filter(pk__in=ids)}
+
+    def person(key: object) -> dict[str, Any] | None:
+        found = people.get(key) if isinstance(key, str) else None
+        return _person_out(found) if found is not None else None
+
+    def when(value: object) -> datetime | None:
+        return datetime.fromisoformat(value) if isinstance(value, str) and value else None
+
+    out: dict[str, list[dict[str, Any]]] = {}
+    for e in events:
+        out.setdefault(str(e.data.get("stage", "")), []).append(
+            {
+                "id": e.pk,
+                "kind": _EVENTS[e.action],
+                "at": e.occurred_at,
+                "by": _person_out(e.actor) if e.actor is not None else None,
+                "agent": agent_out(e.agent, e.oauth_client),
+                "assignee": person(e.data.get("assignee")),
+                "due_at": when(e.data.get("due_at")),
+                "previous_assignee": person(e.data.get("previous_assignee")),
+                "previous_due_at": when(e.data.get("previous_due_at")),
+                "reason": e.data.get("reason") or None,
+                "revision": e.data.get("revision"),
+            }
+        )
+    return out
+
+
+def _rule(stage: Any) -> str | None:  # noqa: ANN401 - an iki_spec State
+    """Its maker and independence rules, as their refusals say them."""
+    words = [
+        guard.message
+        for name, guard in stage.guards.items()
+        if name in {"maker", "independent"} and "{{" not in guard.message
+    ]
+    return " ".join(words) or None
+
+
+def review_assignments(me: User, entity: Entity) -> dict[str, Any]:
+    """A record's review stages, their assignments and their history: as `GET
+    /entities/{ref}/review-assignments` answers."""
+    plan = assignments.plan_of(entity)
+    stages = []
+    if plan is not None:
+        assigned = assignments.for_entity(entity)
+        shown = dict(zip(assigned, _assignments_out(list(assigned.values())), strict=True))
+        histories = _histories(entity)
+        for name, state in plan.stages.items():
+            row = assigned.get(name)
+            stages.append(
+                {
+                    "id": name,
+                    "label": state.label,
+                    "ready": plan.current in plan.sources[name],
+                    "can_assign": assignments.changeable(plan, name, row)
+                    and assignments.can_assign(me, entity, plan, row),
+                    "roles": list(state.set_by),
+                    "role_labels": [lab_roles.label(r) for r in state.set_by],
+                    "rule": _rule(state),
+                    "assignment": shown.get(name),
+                    "history": histories.get(name, []),
+                }
+            )
     return {
-        "id": row.pk,
-        "entity": row.entity_id,
-        "hrid": row.entity.hrid,
-        "entity_type": row.entity.type,
-        "project": row.entity.owner_project_id,
-        "stage": row.stage,
-        "assignee": _person_out(row.assignee),
-        "assigned_by": _person_out(row.assigned_by),
-        "due_at": row.due_at,
-        "version": row.version,
-        "status": status,
-        "invalid_reason": row.invalid_reason or None,
-        "completed_revision": row.completed_revision,
+        "entity": entity.pk,
+        "revision": entity.revision,
+        "field": plan.field if plan else None,
+        "stages": stages,
     }
 
 
@@ -373,29 +535,7 @@ def get_review_assignments(
     request: HttpRequest, ref: str, project: UUID | None = None
 ) -> dict[str, Any]:
     me = common.caller(request)
-    entity = _find(me, ref, project)
-    plan = assignments.plan_of(entity)
-    stages = []
-    if plan is not None:
-        assigned = assignments.for_entity(entity)
-        for name, state in plan.stages.items():
-            row = assigned.get(name)
-            stages.append(
-                {
-                    "id": name,
-                    "label": state.label,
-                    "ready": plan.current in plan.sources[name],
-                    "can_assign": assignments.changeable(plan, name, row)
-                    and assignments.can_assign(me, entity, plan, row),
-                    "assignment": _assignment_out(row) if row else None,
-                }
-            )
-    return {
-        "entity": entity.pk,
-        "revision": entity.revision,
-        "field": plan.field if plan else None,
-        "stages": stages,
-    }
+    return review_assignments(me, _find(me, ref, project))
 
 
 @router.get(
@@ -497,4 +637,51 @@ def list_my_review_assignments(
     if project is not None:
         rows = rows.filter(entity__owner_project=project)
     found = page_by(rows, params, by=("due_at", "pk"))
-    return {**found, "items": [_assignment_out(row) for row in found["items"]]}
+    return {**found, "items": _assignments_out(list(found["items"]))}
+
+
+class ManagedAssignmentFilters(PageParams):
+    project: UUID | None = Field(None, description="Only this project's.")
+    status: list[AssignmentStatus] = Field(
+        default_factory=list, description="Only assignments with these statuses."
+    )
+
+
+@router.get(
+    "/review-assignments",
+    response=Page[ReviewAssignmentOut],
+    summary="Review assignments in projects you administer, by due date",
+)
+def list_managed_review_assignments(
+    request: HttpRequest, filters: Query[ManagedAssignmentFilters]
+) -> dict[str, Any]:
+    """The review assignments on records you can read, in the projects whose Admin you
+    are: with `status=needs_reassignment`, those waiting for you to name a substitute."""
+    me = common.caller(request)
+    common.require_scope(me, "read")
+    projects = permissions.visible_projects(me).filter(archived_at__isnull=True)
+    if filters.project is not None:
+        projects = projects.filter(pk=filters.project)
+    managed = [p.pk for p in projects if permissions.can(me, Action.PROJECT_MANAGE, p)]
+    rows = Assignment.objects.select_related(
+        "entity__owner_project", "assignee", "assigned_by"
+    ).filter(
+        entity__owner_project__in=managed,
+        entity__in=access.visible(me),
+        entity__archived_at__isnull=True,
+    )
+    wanted = set(filters.status)
+    if wanted:
+        by_status = Q(pk__in=[])
+        if "completed" in wanted:
+            by_status |= Q(completed_revision__isnull=False)
+        open_ = Q(completed_revision__isnull=True)
+        if "needs_reassignment" in wanted:
+            by_status |= open_ & ~Q(invalid_reason="")
+        if "pending" in wanted:
+            by_status |= open_ & Q(invalid_reason="", active=True)
+        if "planned" in wanted:
+            by_status |= open_ & Q(invalid_reason="", active=False)
+        rows = rows.filter(by_status)
+    found = page_by(rows, filters, by=("due_at", "pk"))
+    return {**found, "items": _assignments_out(list(found["items"]))}

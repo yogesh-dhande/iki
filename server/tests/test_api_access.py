@@ -1855,6 +1855,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(403, admin=200),
     ),
     ("GET", "/me/review-assignments", fixed("/me/review-assignments"), row(200)),
+    ("GET", "/review-assignments", fixed("/review-assignments"), row(200)),
     (
         "GET",
         "/entities/{ref}/review-assignments",

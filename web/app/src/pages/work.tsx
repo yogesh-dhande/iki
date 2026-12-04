@@ -22,6 +22,7 @@ import {
   type WorkItem,
 } from "../people";
 import { Badge, Button, Loading, PageHeader, ProblemAlert, SelectField, useMessages } from "../ui";
+import { WorkTabs } from "./work-tabs";
 
 /** Each type with assignment fields. */
 function assignedTypes(types: EntityType[] | undefined): EntityType[] {
@@ -58,24 +59,7 @@ export function Work() {
   return (
     <>
       <PageHeader title="My work" />
-      <nav className="tabs" aria-label="Show">
-        <Link
-          to="/work/"
-          search={{ ...search, open: undefined }}
-          activeOptions={{ includeSearch: false }}
-          activeProps={search.open ? {} : { "aria-current": "page" }}
-        >
-          Assigned to me
-        </Link>
-        <Link
-          to="/work/"
-          search={{ ...search, open: true }}
-          activeOptions={{ includeSearch: false }}
-          activeProps={search.open ? { "aria-current": "page" } : {}}
-        >
-          Open to my lab roles
-        </Link>
-      </nav>
+      <WorkTabs search={search} />
       <div className="toolbar" role="group" aria-label="Filters">
         <SelectField
           label="Project"
