@@ -192,6 +192,7 @@ def generate(
     server_image_digest: str | None,
     *,
     dry_run: bool = False,
+    candidate_version: str | None = None,
 ) -> bytes:
     commit = git(root, "rev-parse", "HEAD^{commit}").decode().strip()
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -201,17 +202,24 @@ def generate(
     if match is None:
         raise ValueError(f"Invalid server release version: {version!r}")
     if dry_run:
-        if tag is not None or server_image_digest is not None:
+        if tag is not None or server_image_digest is not None or candidate_version is not None:
             raise ValueError("Dry runs use the checkout version and a placeholder digest.")
         tag, server_image_digest = f"v{version}", DRY_RUN_DIGEST
     else:
-        if tag != f"v{version}":
-            raise ValueError(f"Expected the release tag v{version}, found {tag!r}.")
-        if (
-            git(root, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").decode().strip()
-            != commit
-        ):
-            raise ValueError(f"Tag {tag} does not point to HEAD.")
+        if candidate_version is not None:
+            if tag is not None or not re.fullmatch(
+                r"0\.0\.0-dryrun\.[1-9][0-9]*", candidate_version
+            ):
+                raise ValueError("Expected an installer dry-run version.")
+            tag = f"v{candidate_version}"
+        else:
+            if tag != f"v{version}":
+                raise ValueError(f"Expected the release tag v{version}, found {tag!r}.")
+            if (
+                git(root, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").decode().strip()
+                != commit
+            ):
+                raise ValueError(f"Tag {tag} does not point to HEAD.")
         if (
             server_image_digest is None
             or server_image_digest == DRY_RUN_DIGEST
@@ -236,7 +244,7 @@ def generate(
 
     manifest = {
         "schema_version": 1,
-        "version": version,
+        "version": candidate_version if candidate_version is not None else version,
         "tag": tag,
         "commit": commit,
         "modules": inventory(root),
@@ -250,6 +258,9 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--tag", help="release tag pointing to HEAD")
     mode.add_argument("--dry-run", action="store_true", help="use an unsigned placeholder digest")
+    mode.add_argument(
+        "--candidate-version", help="use an installer dry-run version with a built server digest"
+    )
     parser.add_argument("--server-image-digest", help="verified server OCI index digest")
     parser.add_argument(
         "--built-anchor", type=Path, required=True, help="JSON from the server image"
@@ -263,6 +274,7 @@ def main() -> None:
             args.tag,
             args.server_image_digest,
             dry_run=args.dry_run,
+            candidate_version=args.candidate_version,
         )
         args.output.write_bytes(manifest)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
