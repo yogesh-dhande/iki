@@ -29,6 +29,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       server_image: ${{ steps.diff.outputs.server_image }}
+      migrations: ${{ steps.diff.outputs.migrations }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -600,16 +601,19 @@ jobs:
   # One concurrency slot for the whole suite, including both matrices.
   post-merge:
     name: Post-merge suites
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
     concurrency:
       group: ci-post-merge-${{ github.ref }}
       cancel-in-progress: true
     permissions:
       contents: read
     uses: ./.github/workflows/post-merge.yml # zizmor: ignore[self-repository]
+    with:
+      migrations: ${{ needs.changes.outputs.migrations }}
 
-  # A single required status check for branch protection. Jobs skipped by their
-  # event or path filters are expected. Failures and cancellations fail the check.
+  # A single required status check for the light jobs. The post-merge suite
+  # reports its own conclusion, including when a newer push supersedes it.
   ci-ok:
     name: CI passed
     if: always()
@@ -632,7 +636,6 @@ jobs:
         dependencies,
         infrastructure,
         dependency-review,
-        post-merge,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

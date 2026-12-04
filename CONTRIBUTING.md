@@ -85,10 +85,11 @@ retry the commit.
   Server build inputs also trigger the native arm64 server image check. For
   documentation-only changes, CI runs Prettier and `docs/tests`, plus the
   server build checks when the change touches their inputs.
-- **Main after merge.** CI runs the applicable light checks and adds the
-  Python shards, shard timings and summary, and both `make dev-ci` and
-  `make dev-product-ci`. The suites test the pushed commit. A newer push
-  supersedes unfinished post-merge suites.
+- **Main after merge.** CI runs the applicable light checks. Code changes
+  also run the Python shards, shard timings and summary, and both
+  `make dev-ci` and `make dev-product-ci` on the pushed commit. A newer
+  code push supersedes unfinished post-merge suites. The post-merge suite
+  reports its own conclusion.
 - **Nightly.** The schedule runs the Slurm end-to-end test, the migration and
   Firefox/WebKit dark-theme shards, the PostgreSQL 17 server suite, and lab
   journeys. The report tracks failures from each suite.

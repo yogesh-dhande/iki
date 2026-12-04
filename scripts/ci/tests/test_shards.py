@@ -615,10 +615,7 @@ def test_timing_caches_only_restore_the_same_migration_selection() -> None:
         for step in jobs["python-summary"]["steps"]
         if step.get("uses", "").startswith("actions/cache/save@")
     )
-    duration_output = jobs["shard-durations"]["outputs"]["migrations"]
-    assert duration_output == "${{ steps.diff.outputs.migrations }}"
     prefix = restore["restore-keys"]
-    assert prefix == "test-durations-v2-${{ steps.diff.outputs.migrations }}-"
+    assert prefix == "test-durations-v2-${{ inputs.migrations }}-"
     assert restore["key"] == prefix + "none"
-    save_prefix = "test-durations-v2-${{ needs.shard-durations.outputs.migrations }}-"
-    assert save["key"].startswith(save_prefix)
+    assert save["key"].startswith(prefix)
