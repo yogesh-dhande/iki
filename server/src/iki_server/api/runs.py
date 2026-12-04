@@ -1103,13 +1103,14 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
         set(projects_by_run.values()),
     )
     visible_ids = {str(pk) for pk in visible_pins}
+    pinned_entities = {row.entity for row in direct} | {row.entity for row in nested}
     amendment_chains = notebook_amendments.chains(
         me,
-        {
-            row.entity_id: row.entity
-            for row in (*direct, *nested)
-            if row.entity_id in visible_pins and row.entity.purged_at is None
-        }.values(),
+        (
+            entity
+            for entity in pinned_entities
+            if entity.pk in visible_pins and not entity.purged_at
+        ),
     )
     missing_direct = {r.pk for r in originals_and_runs if r.imported and r.imported.get("inputs")}
     unavailable = missing_direct | {
