@@ -34,7 +34,7 @@ mock_provider "aws" {
 
 variables {
   name               = "iki-test"
-  kubernetes_version = "1.35"
+  kubernetes_version = "1.37"
   vpc_id             = "vpc-0123"
   subnet_ids         = ["subnet-a", "subnet-b", "subnet-c"]
 }

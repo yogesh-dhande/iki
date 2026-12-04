@@ -69,7 +69,8 @@ from iki_live import REPO, Iki, until
 pytestmark = pytest.mark.aws_live
 
 #: Bumped when what the suite checks changes: recorded with each passing run.
-SUITE_VERSION = "3"
+SUITE_VERSION = "4"
+EKS_VERSION = "1.37"
 #: The cluster's controllers, as the runbook installs them: (repository, chart, version).
 LOAD_BALANCER_CONTROLLER = (
     "https://aws.github.io/eks-charts",
@@ -548,12 +549,19 @@ def variables(s: Settings, aws: Aws, state_key: str, certificate: str, me: str) 
 
 
 def kubernetes_version(aws: Aws) -> str:
-    """EKS's default version: the one standard support has longest."""
-    versions = aws.aws_json("eks", "describe-cluster-versions", "--default-only")["clusterVersions"]
-    version: str = versions[0]["clusterVersion"]
-    major, minor = (int(p) for p in version.split(".")[:2])
-    assert (major, minor) >= (1, 33), f"EKS's default is {version}"
-    return version
+    """Use the example's version, which matches the autoscaler's Kubernetes minor."""
+    versions = aws.aws_json(
+        "eks",
+        "describe-cluster-versions",
+        "--cluster-versions",
+        EKS_VERSION,
+        "--version-status",
+        "STANDARD_SUPPORT",
+    )["clusterVersions"]
+    assert any(row["clusterVersion"] == EKS_VERSION for row in versions), (
+        f"EKS {EKS_VERSION} must be available in standard support."
+    )
+    return EKS_VERSION
 
 
 def public_address() -> str:

@@ -4,7 +4,7 @@ region    = "eu-west-1"
 dr_region = "eu-central-1"
 zones     = ["eu-west-1a", "eu-west-1b", "eu-west-1c"]
 
-kubernetes_version   = "1.35"
+kubernetes_version   = "1.37"
 admin_principal_arns = ["arn:aws:iam::123456789012:role/platform-admins"]
 
 # From deploy/aws/bootstrap: tofu output state_kms_key_arn.

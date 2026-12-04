@@ -37,7 +37,7 @@ variable "single_nat_gateway" {
 }
 
 variable "kubernetes_version" {
-  description = "The EKS version, such as \"1.35\": one in standard support."
+  description = "The EKS version, such as \"1.37\": one in standard support."
   type        = string
 }
 
