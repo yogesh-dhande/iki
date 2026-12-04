@@ -31,12 +31,12 @@ Without this setting, macOS uses Keychain and setup generates and stores
 fixture passwords there. Linux requires the executable. Both sources use
 service `iki-live-okta` or `iki-live-entra` and the following account names.
 
-| Credential | Account |
-| --- | --- |
-| Okta management token | `api-token` |
-| Fixture user password | The full fixture sign-in name, including `iki-live-` and the provider's user domain |
-| Entra OIDC client secret | `iki-live-client-secret-` followed by the app's Application (client) ID |
-| Entra Software OATH setup key | The full fixture sign-in name followed by `-totp` |
+| Credential                    | Account                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| Okta management token         | `api-token`                                                                         |
+| Fixture user password         | The full fixture sign-in name, including `iki-live-` and the provider's user domain |
+| Entra OIDC client secret      | `iki-live-client-secret-` followed by the app's Application (client) ID             |
+| Entra Software OATH setup key | The full fixture sign-in name followed by `-totp`                                   |
 
 `IKI_LIVE_OKTA_API_TOKEN` still takes precedence for the Okta management
 token. With a helper, provision passwords for the `oidc`, `saml`, `overage`
