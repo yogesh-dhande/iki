@@ -190,7 +190,6 @@ def test_moving_an_input_out_of_the_build_context_triggers_the_arm_gate(repo: Pa
         "code": "false",
         "server_image": "true",
         "migrations": "false",
-        "installer": "false",
     }
 
 
@@ -200,25 +199,7 @@ def test_an_unknown_base_runs_both_job_groups(repo: Path) -> None:
         "code": "true",
         "server_image": "true",
         "migrations": "true",
-        "installer": "true",
     }
-
-
-@pytest.mark.parametrize(
-    ("path", "expected"),
-    [
-        ("deploy/installer/preflight.py", "true"),
-        ("scripts/ci/package_installer.py", "true"),
-        ("scripts/ci/installer-vm-guest.sh", "true"),
-        ("deploy/helm/iki/values.yaml", "true"),
-        ("docs/installer.md", "false"),
-    ],
-)
-def test_installer_inputs_trigger_the_fresh_guest_check(
-    repo: Path, path: str, expected: str
-) -> None:
-    base = _git(repo, "rev-parse", "HEAD")
-    assert _classify(repo, base, _commit(repo, path))["installer"] == expected
 
 
 @pytest.mark.parametrize(
