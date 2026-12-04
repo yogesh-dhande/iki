@@ -93,7 +93,7 @@ echo "Booting Ubuntu 24.04 $arch with $accel"
 rc=0
 timeout 22m "$qemu" "${machine[@]}" -accel "$accel" -cpu "$cpu" -smp 4 -m 11G \
   "${disks[@]}" -object rng-random,filename=/dev/urandom,id=rng -device virtio-rng-pci,rng=rng \
-  -nic user,model=virtio-net-pci,restrict=on \
+  -netdev user,id=guestnet,restrict=on -device virtio-net-pci,netdev=guestnet,romfile= \
   -display none -serial file:console.log -monitor none -no-reboot || rc=$?
 if [[ -f console.log ]]; then tail -200 console.log; fi
 [[ "$rc" -eq 0 ]] && grep -q '^IKI_INSTALLER_DRILL_RC=0' console.log
