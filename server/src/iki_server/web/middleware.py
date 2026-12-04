@@ -27,6 +27,7 @@ PERMISSIONS_POLICY = ", ".join(
         "microphone",
         "midi",
         "payment",
+        "publickey-credentials-create",
         "publickey-credentials-get",
         "screen-wake-lock",
         "serial",

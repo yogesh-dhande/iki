@@ -286,6 +286,14 @@ deploy/dev/upgrade-preflight-test.sh "$SOURCE_IMAGE" "$CANDIDATE_IMAGE"
 
 The restore drill also runs the [database cutover](../../docs/database-cutover.md) in both directions between a database on the dev PostgreSQL instance and a disposable dedicated instance. PostgreSQL 18's `pg_dump` and `pg_restore` copy the seeded data and versioned objects. The drill verifies the unmodified copy before preview and confirmation, refuses a changed partial-index predicate and a changed row, and exercises write drain, retry, readiness and rollback. It also checks that a neighboring database stays unchanged.
 
+## Personal setup
+
+Use the [personal bootstrap instructions](../../docs/operator-bootstrap.md#personal-passkey-setup)
+on an empty development deployment with a localhost public URL.
+`IKI_DEV_ACTIVATION=1 make dev-ci` also exercises first passkey enrollment
+through the activation proxy, starting with zero web pods and going idle
+again between challenge issuance and verification.
+
 ## Idle activation
 
 See [Wake idle web and managed workers](../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.

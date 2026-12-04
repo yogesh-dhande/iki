@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import pytest
 import structlog
 from browser import Browser, path_of, saml_sign_in, setup_link_token, sign_in
+from django.conf import settings
 from django.core.management import CommandError, call_command
 from django.utils import timezone
 from fake_idp import FakeIdP
@@ -62,6 +63,7 @@ def test_oidc_invites_only_the_declared_subject_and_completes_setup(
 ) -> None:
     with structlog.testing.capture_logs() as logs, django_capture_on_commit_callbacks(execute=True):
         output = stage(oidc_config)
+        assert output.startswith("First administrator invited until ")
         invitation = BootstrapInvitation.objects.get()
         assert invitation.subject_hash != ADMIN["sub"]
         assert invitation.expires_at <= timezone.now() + timedelta(minutes=30)
@@ -171,3 +173,86 @@ def test_manual_setup_can_take_over_and_holds_exclusive_initial_authority(
     assert not BootstrapInvitation.objects.exists()
     with pytest.raises(CommandError, match="manual setup"):
         stage(oidc_config)
+
+
+@pytest.fixture
+def personal_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(settings, "IKI_PUBLIC_URL", "https://personal.example.test:443/")
+    path = tmp_path / "personal.json"
+    path.write_text(
+        json.dumps(
+            {
+                "profile": "personal",
+                "organization_name": "Notebook",
+                "admin_name": "First Admin",
+                "admin_email": "admin@example.test",
+            }
+        )
+    )
+    return path
+
+
+def test_personal_invitation_is_private_and_reserves_the_profile(
+    personal_config: Path, oidc_config: Path, tmp_path: Path
+) -> None:
+    from iki_server.setup.models import PasskeyInvitation
+
+    code_file = tmp_path / "invite"
+    out = StringIO()
+    with structlog.testing.capture_logs() as logs:
+        call_command(
+            "operator_bootstrap",
+            "--config",
+            str(personal_config),
+            "--invitation-out",
+            str(code_file),
+            stdout=out,
+        )
+    code = code_file.read_text().strip()
+    assert len(code) >= 32
+    assert code_file.stat().st_mode & 0o777 == 0o600
+    assert code not in out.getvalue() + repr(logs)
+    assert code not in repr(list(AuditEvent.objects.values_list("data", flat=True)))
+    installation = Installation.get()
+    assert installation.is_personal
+    assert installation.passkey_origin == "https://personal.example.test"
+    assert not installation.is_set_up
+    record = PasskeyInvitation.objects.get(installation=installation)
+    assert record.token_digest != code
+    assert record.admin_email == "admin@example.test"
+    assert record.expires_at <= timezone.now() + timedelta(minutes=30)
+    assert not User.objects.exists()
+    assert not IdentityProvider.objects.exists()
+    with pytest.raises(CommandError, match="Personal setup has already been selected"):
+        stage(oidc_config)
+    with pytest.raises(CommandError, match="uses personal setup"):
+        call_command("setup_link", stdout=StringIO())
+
+
+def test_personal_invitation_can_be_replaced_after_expiry(
+    personal_config: Path, tmp_path: Path
+) -> None:
+    from iki_server.setup.models import PasskeyInvitation
+
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    call_command("operator_bootstrap", config=str(personal_config), invitation_out=str(first))
+    old = PasskeyInvitation.objects.get()
+    PasskeyInvitation.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+    with pytest.raises(CommandError, match="create the private invitation file"):
+        call_command("operator_bootstrap", config=str(personal_config), invitation_out=str(first))
+    assert PasskeyInvitation.objects.get().pk == old.pk
+    call_command("operator_bootstrap", config=str(personal_config), invitation_out=str(second))
+    assert PasskeyInvitation.objects.get().pk != old.pk
+    assert first.read_text() != second.read_text()
+
+
+def test_personal_invitation_cannot_replace_organization_setup(
+    personal_config: Path, tmp_path: Path
+) -> None:
+    call_command("setup_link", stdout=StringIO())
+    output = tmp_path / "invite"
+    with pytest.raises(CommandError, match="requires an empty deployment"):
+        call_command("operator_bootstrap", config=str(personal_config), invitation_out=str(output))
+    assert not output.exists()
+    assert not Installation.get().is_personal

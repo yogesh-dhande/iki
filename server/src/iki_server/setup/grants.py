@@ -14,7 +14,7 @@ from django.utils import timezone
 from iki_server.accounts.models import IdentityProvider, SigningAssurance
 from iki_server.accounts.session_policy import SETUP_SESSION_KEY
 from iki_server.accounts.signing import SigningPolicy
-from iki_server.setup.models import SetupToken, hash_token
+from iki_server.setup.models import Installation, SetupToken, hash_token
 
 SESSION_KEY = SETUP_SESSION_KEY
 _CACHE_ATTR = "_iki_setup_grant"
@@ -41,6 +41,8 @@ def exchange(request: HttpRequest, token: str) -> SetupGrant | None:
     """Trades a setup token for a grant in this session; ``None`` if the token is invalid."""
     now = timezone.now()
     with transaction.atomic():
+        if Installation.locked().is_personal:
+            return None
         record = (
             SetupToken.objects.select_for_update()
             .filter(token_hash=hash_token(token.strip()))
@@ -78,6 +80,8 @@ def _load(request: HttpRequest) -> SetupGrant | None:
         return None
     data = session.get(SESSION_KEY)
     if not isinstance(data, dict) or not isinstance(data.get("token"), str):
+        return None
+    if Installation.get().is_personal:
         return None
     record = SetupToken.objects.filter(pk=data["token"]).first()
     expires_at = record.grant_expires_at if record else None

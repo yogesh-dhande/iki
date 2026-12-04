@@ -15,7 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from iki_server.accounts import live_capture, saml
+from iki_server.accounts import live_capture, passkey_views, saml
 from iki_server.accounts.models import SAML_SLUG, IdentityProvider
 from iki_server.setup import bootstrap
 from iki_server.setup.models import Installation
@@ -26,8 +26,8 @@ from iki_server.web.ratelimit import RateLimiter, client_key
 sign_in_limiter = RateLimiter("sign_in", limit_per_minute=20)
 
 
-def safe_next(request: HttpRequest, default: str = "/") -> str:
-    candidate = request.POST.get("next") or request.GET.get("next") or ""
+def safe_next(request: HttpRequest, default: str = "/", *, candidate: str = "") -> str:
+    candidate = candidate or request.POST.get("next") or request.GET.get("next") or ""
     if candidate and url_has_allowed_host_and_scheme(
         candidate, allowed_hosts={request.get_host()}, require_https=request.is_secure()
     ):
@@ -42,6 +42,8 @@ def login(request: HttpRequest) -> HttpResponse:
     next_url = safe_next(request)
     if request.user.is_authenticated:
         return redirect(next_url)
+    if installation.is_personal:
+        return passkey_views.page(request, installation, next_url=next_url)
     provider = IdentityProvider.objects.filter(is_enabled=True).first()
     if not installation.is_set_up:
         invitation = bootstrap.pending(request)
@@ -130,6 +132,18 @@ def not_available(request: HttpRequest, **_: Any) -> HttpResponse:  # noqa: ANN4
 #: has password, email and account-linking pages, which SSO-only Iki doesn't
 #: offer; the names it reverses internally are mapped to Iki's pages.
 allauth_urlpatterns = [
+    path(
+        "passkey/register/", passkey_views.ceremony, {"step": "register"}, name="passkey_register"
+    ),
+    path("passkey/confirm/", passkey_views.ceremony, {"step": "confirm"}, name="passkey_confirm"),
+    path("passkey/enroll/", passkey_views.ceremony, {"step": "enroll"}, name="passkey_enroll"),
+    path("passkey/login/", passkey_views.ceremony, {"step": "login"}, name="passkey_login"),
+    path(
+        "passkey/authenticate/",
+        passkey_views.ceremony,
+        {"step": "authenticate"},
+        name="passkey_authenticate",
+    ),
     path("oidc/<str:provider_id>/login/", start_sign_in, name="openid_connect_login"),
     # Signing in again to sign comes back here too (ADR 0124), so nothing more is
     # registered at the identity provider.
@@ -144,6 +158,18 @@ allauth_urlpatterns = [
         "saml/<slug:organization_slug>/acs/finish/",
         require_GET(reauth.saml_finish),
         name="saml_finish_acs",
+    ),
+    path(
+        "signing/<str:signing_id>/passkey/begin/",
+        reauth.passkey,
+        {"finish": False},
+        name="passkey_sign_begin",
+    ),
+    path(
+        "signing/<str:signing_id>/passkey/finish/",
+        reauth.passkey,
+        {"finish": True},
+        name="passkey_sign_finish",
     ),
     path("signing/<str:signing_id>/", reauth.start, name="signing_start"),
     path(

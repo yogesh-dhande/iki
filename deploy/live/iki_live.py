@@ -816,6 +816,16 @@ def check_setup_link(tools: Tools, iki: Iki, host: str) -> None:
     organization = iki.page("/setup/organization/")
     assert organization.status_code == 200 and "organization_name" in organization.text
 
+    login = iki.page("/login/")
+    assert login.status_code == 503 and 'id="passkey-form"' not in login.text
+    refused = iki.request(
+        "POST",
+        "/accounts/passkey/register/",
+        headers={"X-CSRFToken": iki.csrf(organization)},
+        json={"code": "0" * 43},
+    )
+    assert refused.status_code == 403 and "error" in refused.json()
+
 
 def check_project_and_entity(admin: Iki, project: dict[str, Any]) -> None:
     me = admin.api("GET", "/me")
