@@ -1,0 +1,120 @@
+"""Check that release packaging binds the chart, manifest and installer together."""
+
+import json
+import tarfile
+from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+from package_installer import package_installer, validate_lock
+
+INSTALLER = Path(__file__).resolve().parents[3] / "deploy" / "installer"
+RELEASE_TIME = datetime(2026, 12, 4, tzinfo=UTC)
+TAG = "v0.1.0"
+OWNER_PLACEHOLDER = "example"
+COMMIT = "a" * 40
+IMAGE_DIGEST = "sha256:" + "b" * 64
+
+
+def inputs(tmp_path: Path) -> tuple[Path, Path]:
+    manifest = tmp_path / "iki-release-manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "tag": TAG,
+                "version": TAG[1:],
+                "commit": COMMIT,
+                "migration_anchor": {"server_image_digest": IMAGE_DIGEST},
+            }
+        )
+    )
+    chart = tmp_path / "iki-0.1.0.tgz"
+    chart.write_bytes(b"chart artifact from release CI")
+    return chart, manifest
+
+
+def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> None:
+    chart, manifest = inputs(tmp_path)
+    archive = package_installer(
+        INSTALLER,
+        chart,
+        manifest,
+        tmp_path,
+        tag=TAG,
+        commit=COMMIT,
+        repo="example/iki",
+        now=RELEASE_TIME,
+    )
+    original = archive.read_bytes()
+    assert archive.name == "iki-installer-0.1.0.tar.gz"
+    assert archive.with_suffix(".gz.sha256").read_text() == (
+        f"{sha256(original).hexdigest()}  {archive.name}\n"
+    )
+    with tarfile.open(archive) as tar:
+        files = {}
+        for entry in tar:
+            assert entry.isfile() and entry.uid == entry.gid == 0
+            assert entry.mode == 0o644
+            directory, filename = entry.name.split("/")
+            assert directory == "iki-installer-0.1.0"
+            stream = tar.extractfile(entry)
+            assert stream is not None
+            files[filename] = stream.read()
+    info = json.loads(files.pop("release.json"))
+    assert info == {
+        "tag": TAG,
+        "chart": chart.name,
+        "chart_sha256": sha256(chart.read_bytes()).hexdigest(),
+        "server_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server@{IMAGE_DIGEST}",
+    }
+    assert files == {
+        chart.name: chart.read_bytes(),
+        manifest.name: manifest.read_bytes(),
+        "dependencies.json": (INSTALLER / "dependencies.json").read_bytes(),
+        "preflight.py": (INSTALLER / "preflight.py").read_bytes(),
+    }
+    package_installer(
+        INSTALLER,
+        chart,
+        manifest,
+        tmp_path,
+        tag=TAG,
+        commit=COMMIT,
+        repo="example/iki",
+        now=RELEASE_TIME,
+    )
+    assert archive.read_bytes() == original
+
+
+def test_package_refuses_a_manifest_for_another_commit(tmp_path: Path) -> None:
+    chart, manifest = inputs(tmp_path)
+    with pytest.raises(ValueError, match="manifest must match"):
+        package_installer(
+            INSTALLER,
+            chart,
+            manifest,
+            tmp_path,
+            tag=TAG,
+            commit="b" * 40,
+            repo="example/iki",
+            now=RELEASE_TIME,
+        )
+    assert not list(tmp_path.glob("*.tar.gz"))
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ({"published_at": "2026-12-01T00:00:01Z"}, "at least 72 hours old"),
+        ({"support_ends_on": "2026-12-04"}, "outside its support window"),
+        ({"binaries": {"amd64": {}}}, "for each supported architecture"),
+        ({"version": "stable"}, "must pin a k3s patch"),
+    ],
+)
+def test_lock_requires_qualified_k3s_pins(value: dict[str, object], message: str) -> None:
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["k3s"].update(value)
+    with pytest.raises(ValueError, match=message):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)

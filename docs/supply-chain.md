@@ -6,14 +6,15 @@ The policy is set in [ADR 0017](adr/0017-supply-chain-security.md).
 
 ## What is published
 
-| Artifact                                        | Where                                               | Built by      |
-| ----------------------------------------------- | --------------------------------------------------- | ------------- |
-| Server image (amd64, arm64)                     | `ghcr.io/yogesh-dhande/iki-server`                  | `publish.yml` |
-| Worker image (amd64, arm64)                     | `ghcr.io/yogesh-dhande/iki-worker`                  | `publish.yml` |
-| Protein plugin's structure tools (amd64, arm64) | `ghcr.io/yogesh-dhande/iki-protein-structure-tools` | `publish.yml` |
-| Helm chart                                      | `oci://ghcr.io/yogesh-dhande/charts/iki`            | `release.yml` |
-| `iki-worker` binaries                           | GitHub release assets (Linux musl static, macOS)    | `release.yml` |
-| Release manifest                                | GitHub release asset `iki-release-manifest.json`    | `release.yml` |
+| Artifact                                        | Where                                                 | Built by      |
+| ----------------------------------------------- | ----------------------------------------------------- | ------------- |
+| Server image (amd64, arm64)                     | `ghcr.io/yogesh-dhande/iki-server`                    | `publish.yml` |
+| Worker image (amd64, arm64)                     | `ghcr.io/yogesh-dhande/iki-worker`                    | `publish.yml` |
+| Protein plugin's structure tools (amd64, arm64) | `ghcr.io/yogesh-dhande/iki-protein-structure-tools`   | `publish.yml` |
+| Helm chart                                      | `oci://ghcr.io/yogesh-dhande/charts/iki`              | `release.yml` |
+| `iki-worker` binaries                           | GitHub release assets (Linux musl static, macOS)      | `release.yml` |
+| Linux installer                                 | GitHub release asset `iki-installer-<version>.tar.gz` | `release.yml` |
+| Release manifest                                | GitHub release asset `iki-release-manifest.json`      | `release.yml` |
 
 They live under `yogesh-dhande`, the GitHub account that hosts the repository,
 until it moves to the `ikisci` organization. `docs/tests/test_release_owner.py`
@@ -133,6 +134,13 @@ cosign verify ghcr.io/$OWNER/charts/iki:1.0.0 \
 gh attestation verify iki-1.0.0.tgz --repo "$OWNER/iki" --predicate-type https://cyclonedx.org/bom
 gh attestation verify "oci://ghcr.io/$OWNER/charts/iki:1.0.0" --repo "$OWNER/iki" --predicate-type https://cyclonedx.org/bom
 ```
+
+### Linux installer
+
+Verify the versioned installer archive with its signed GitHub build
+attestation before extraction. Check the source repository, exact release
+workflow, and selected tag. See [Verify the installer](installer.md#verify-the-archive)
+for the commands and the read-only server preflight.
 
 ### OpenTofu modules and the server migration anchor
 

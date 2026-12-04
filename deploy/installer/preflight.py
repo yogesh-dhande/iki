@@ -1,0 +1,357 @@
+# ruff: noqa: T201 - the CLI reports its plan and diagnostics on stdout.
+"""Read-only preflight for a Linux server installation from a verified Iki package."""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import subprocess
+import sys
+from dataclasses import asdict, dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import TypedDict, cast
+
+GIB = 1024**3
+MIN_CPUS = 4
+MIN_MEMORY_GIB = 8
+MIN_DISK_GIB = 40
+TCP_PORTS = (80, 443, 6443, 10250)
+UDP_PORTS = (8472,)
+ARCHITECTURES = {"x86_64": "amd64", "aarch64": "arm64"}
+IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+
+class Binary(TypedDict):
+    url: str
+    sha256: str
+
+
+class K3s(TypedDict):
+    version: str
+    published_at: str
+    support_ends_on: str
+    binaries: dict[str, Binary]
+
+
+class Release(TypedDict):
+    tag: str
+    chart: str
+    chart_sha256: str
+    server_image: str
+
+
+@dataclass(frozen=True)
+class Check:
+    id: str
+    passed: bool
+    detail: str
+
+
+class PreflightParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        # argparse error text can include mistakenly pasted credentials.
+        super().error("Invalid preflight options. See --help for the accepted inputs.")
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = PreflightParser(description=__doc__)
+    parser.add_argument("command", choices=["preflight"])
+    parser.add_argument("--hostname", required=True, help="Iki's HTTPS DNS name")
+    parser.add_argument(
+        "--address",
+        action="append",
+        type=ipaddress.ip_address,
+        required=True,
+        help="expected DNS address, repeat for each address",
+    )
+    parser.add_argument("--data-dir", required=True, type=Path, help="absolute path for Iki data")
+    parser.add_argument("--database", required=True, choices=["bundled", "external"])
+    parser.add_argument("--object-store", required=True, choices=["bundled", "external"])
+    parser.add_argument("--object-hostname", help="HTTPS DNS name for bundled S3 storage")
+    parser.add_argument("--tls", required=True, choices=["acme", "provided"])
+    parser.add_argument("--certificate", type=Path, help="PEM leaf certificate and intermediates")
+    parser.add_argument("--private-key", type=Path, help="path to the unencrypted PEM private key")
+    parser.add_argument("--ca-file", type=Path, help="trusted institutional CA bundle")
+    parser.add_argument("--json", action="store_true", help="report the plan and checks as JSON")
+    args = parser.parse_args(argv)
+
+    names = [args.hostname]
+    if args.object_store == "bundled":
+        if not args.object_hostname or args.object_hostname.lower() == args.hostname.lower():
+            parser.error("Bundled storage needs a separate hostname.")
+        names.append(args.object_hostname)
+    elif args.object_hostname:
+        parser.error("Object hostname is for bundled storage.")
+    for name in names:
+        labels = name.split(".")
+        if (
+            len(name) > 253
+            or len(labels) < 2
+            or labels[-1].isdigit()
+            or not all(
+                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label, re.I)
+                for label in labels
+            )
+        ):
+            parser.error("Provide DNS names.")
+    if not args.data_dir.is_absolute() or ".." in args.data_dir.parts or args.data_dir == Path("/"):
+        parser.error("Provide an absolute data directory.")
+    if args.tls == "provided" and not (args.certificate and args.private_key):
+        parser.error("A provided certificate needs a certificate and private key.")
+    if args.tls == "acme" and (args.certificate or args.private_key or args.ca_file):
+        parser.error("Certificate files are for provided TLS.")
+    return args
+
+
+def memory_available() -> int:
+    # Read MemAvailable, which accounts for memory the kernel can reclaim.
+    with Path("/proc/meminfo").open() as meminfo:
+        for line in meminfo:
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    raise ValueError("MemAvailable is missing")
+
+
+def disk_available(path: Path) -> int:
+    # Inspect the nearest existing parent without creating the target directory.
+    target = path.resolve()
+    while not target.exists():
+        target = target.parent
+    if not target.is_dir():
+        raise ValueError("The data directory or one of its parents is a file")
+    return shutil.disk_usage(target).free
+
+
+def run_readonly(*command: str) -> bytes:
+    return subprocess.run(  # noqa: S603 - fixed programs, arguments passed without a shell
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=10,
+    ).stdout
+
+
+def conflicting_ports() -> list[str]:
+    conflicts = []
+    for flag, protocol, ports in (("-lt", "TCP", TCP_PORTS), ("-lu", "UDP", UDP_PORTS)):
+        for row in run_readonly("ss", "-H", "-n", flag).decode().splitlines():
+            local = row.split()[3]
+            port = int(local.rsplit(":", 1)[1])
+            if port in ports:
+                conflicts.append(f"{protocol} {port}")
+    return sorted(set(conflicts))
+
+
+def resolves_to(hostname: str, expected: set[IPAddress]) -> bool:
+    addresses = {
+        ipaddress.ip_address(result[4][0])
+        for result in socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    }
+    return addresses == expected
+
+
+def check_certificate(args: argparse.Namespace, names: list[str]) -> bool:
+    certificate, key = str(args.certificate.absolute()), str(args.private_key.absolute())
+    trust = ["-CAfile", str(args.ca_file.absolute())] if args.ca_file else []
+    try:
+        if any(
+            not path.is_file()
+            for path in (args.certificate, args.private_key, args.ca_file)
+            if path is not None
+        ):
+            return False
+        for name in names:
+            run_readonly(
+                "openssl",
+                "verify",
+                *trust,
+                "-verify_hostname",
+                name,
+                "-purpose",
+                "sslserver",
+                "-untrusted",
+                certificate,
+                certificate,
+            )
+        return run_readonly("openssl", "x509", "-in", certificate, "-pubkey", "-noout") == (
+            run_readonly("openssl", "pkey", "-in", key, "-passin", "pass:", "-pubout")
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: date) -> list[Check]:
+    support_end = date.fromisoformat(k3s["support_ends_on"])
+    checks = [
+        Check(
+            "k3s_support",
+            today < support_end,
+            f"k3s {k3s['version']} support ends on {support_end}. Use a current installer release.",
+        )
+    ]
+    try:
+        release = platform.freedesktop_os_release()
+        systemd = Path("/proc/1/comm").read_text().strip() == "systemd"
+    except OSError:
+        release, systemd = {}, False
+    supported = (
+        release.get("ID") == "ubuntu"
+        and release.get("VERSION_ID") == "24.04"
+        and systemd
+        and arch in k3s["binaries"]
+    )
+    checks.append(
+        Check("platform", supported, "Use Ubuntu Server 24.04 with systemd on amd64 or arm64.")
+    )
+    if not supported:
+        return checks
+
+    try:
+        cpu_count = len(os.sched_getaffinity(0))
+        checks.append(
+            Check("cpu", cpu_count >= MIN_CPUS, f"{cpu_count} usable CPUs. Need {MIN_CPUS}.")
+        )
+    except OSError:
+        checks.append(Check("cpu", False, "Could not check usable CPUs."))
+    try:
+        memory = memory_available()
+        checks.append(
+            Check(
+                "memory",
+                memory >= MIN_MEMORY_GIB * GIB,
+                f"{memory / GIB:.1f} GiB available RAM. Need {MIN_MEMORY_GIB} GiB.",
+            )
+        )
+    except (OSError, ValueError):
+        checks.append(Check("memory", False, "Could not read available memory."))
+    try:
+        disk = disk_available(args.data_dir)
+        checks.append(
+            Check(
+                "disk",
+                disk >= MIN_DISK_GIB * GIB,
+                f"{disk / GIB:.1f} GiB available data space. Need {MIN_DISK_GIB} GiB.",
+            )
+        )
+    except (OSError, RuntimeError, ValueError):
+        checks.append(
+            Check("disk", False, "Could not check data space. Use an accessible data directory.")
+        )
+    try:
+        ports = conflicting_ports()
+        detail = (
+            f"Free these ports: {', '.join(ports)}." if ports else "The required ports are free."
+        )
+        checks.append(Check("ports", not ports, detail))
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+        checks.append(Check("ports", False, "Could not inspect listeners. Check that ss can run."))
+
+    names = [args.hostname, args.object_hostname] if args.object_hostname else [args.hostname]
+    expected = set(args.address)
+    for name in names:
+        try:
+            matches = resolves_to(name, expected)
+        except (OSError, ValueError):
+            matches = False
+        checks.append(Check("dns", matches, f"{name} must resolve to the supplied addresses."))
+    if args.tls == "acme":
+        checks.append(
+            Check(
+                "tls",
+                all(address.is_global and not address.is_multicast for address in expected),
+                "HTTP-01 needs public DNS and inbound TCP 80 and 443. Verify external access.",
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "tls",
+                check_certificate(args, names),
+                "Use a trusted HTTPS certificate for the selected names and its matching key.",
+            )
+        )
+    return checks
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    package = Path(__file__).resolve().parent
+    try:
+        release = cast("Release", json.loads((package / "release.json").read_text()))
+        k3s = cast("K3s", json.loads((package / "dependencies.json").read_text())["k3s"])
+        arch = ARCHITECTURES.get(platform.machine())
+        checks = inspect_host(args, arch, k3s, datetime.now(UTC).date())
+        plan = {
+            "release": release,
+            "k3s": {
+                "version": k3s["version"],
+                "architecture": arch,
+                "binary": k3s["binaries"].get(arch) if arch else None,
+            },
+            "database": "CloudNativePG PostgreSQL"
+            if args.database == "bundled"
+            else "External PostgreSQL",
+            "object_store": "SeaweedFS S3 gateway"
+            if args.object_store == "bundled"
+            else "External S3 bucket",
+            "origin": f"https://{args.hostname}",
+            "object_origin": f"https://{args.object_hostname}" if args.object_hostname else None,
+            "tls": "Traefik with cert-manager and Let's Encrypt"
+            if args.tls == "acme"
+            else ("Traefik with an institution-supplied certificate"),
+            "data_directory": str(args.data_dir),
+            "ports": {"tcp": TCP_PORTS, "udp": UDP_PORTS},
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        print(
+            "Could not read the package metadata. Extract a newly verified installer archive.",
+            file=sys.stderr,
+        )
+        return 2
+    passed = all(check.passed for check in checks)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "operation": "preflight",
+                    "passed": passed,
+                    "plan": plan,
+                    "checks": [asdict(check) for check in checks],
+                },
+                indent=2,
+            )
+        )
+    else:
+        print("Proposed Iki installation (read-only preflight)")
+        print(f"  Iki {release['tag']} from {release['chart']}")
+        print(f"  Server image {release['server_image']}")
+        print(f"  k3s {k3s['version']} ({arch or 'unsupported architecture'})")
+        print(f"  Database: {plan['database']}")
+        print(f"  Object storage: {plan['object_store']}")
+        print(f"  TLS: {plan['tls']}")
+        print(f"  Origin: {plan['origin']}")
+        if plan["object_origin"]:
+            print(f"  S3 origin: {plan['object_origin']}")
+        print(f"  Data directory: {plan['data_directory']}")
+        print(
+            f"  Ports: TCP {', '.join(map(str, TCP_PORTS))}; UDP {', '.join(map(str, UDP_PORTS))}"
+        )
+        for check in checks:
+            result = "PASS" if check.passed else "FAIL"
+            print(f"{result} {check.id}: {check.detail}")
+        print("Preflight passed." if passed else "Preflight failed. Resolve the failed checks.")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
