@@ -319,7 +319,10 @@ def reply_from_comment_notification(
     """Reply to the pinned thread in one of the caller's visible mention notifications."""
     user = caller(request)
     note = notifications.inbox(user).get(pk=notification_id, kind=kinds.COMMENT_MENTION.key)
-    return _reply(user, note.comment_thread_id, payload, response)
+    thread_id = note.comment_thread_id
+    if thread_id is None:
+        raise Problem(404, "No such comment notification.")
+    return _reply(user, thread_id, payload, response)
 
 
 def _reply(
