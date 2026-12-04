@@ -4351,6 +4351,26 @@ export interface paths {
         patch: operations["iki_server_api_notifications_mark"];
         trace?: never;
     };
+    "/api/v1/notifications/{notification_id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply From Comment Notification
+         * @description Reply to the pinned thread in one of the caller's visible mention notifications.
+         */
+        post: operations["iki_server_api_comments_reply_from_comment_notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/outside-apis": {
         parameters: {
             query?: never;
@@ -10680,6 +10700,11 @@ export interface components {
         CommentIn: {
             /** Body */
             body: string;
+            /**
+             * Mentions
+             * @description Explicit IDs of the people mentioned in this message.
+             */
+            mentions?: string[];
         };
         /** CommentMessageOut */
         CommentMessageOut: {
@@ -10704,6 +10729,11 @@ export interface components {
              * Format: uuid
              */
             thread: string;
+            /**
+             * Unavailable Mentions
+             * @description On a write, the selected people who could not open the target or be reached.
+             */
+            unavailable_mentions?: string[];
             /** Version */
             version: number;
         };
@@ -10742,6 +10772,11 @@ export interface components {
             block_id?: string | null;
             /** Body */
             body: string;
+            /**
+             * Mentions
+             * @description Explicit IDs of the people mentioned in this message.
+             */
+            mentions?: string[];
             /** Revision */
             revision: number;
             /** Row Id */
@@ -10778,6 +10813,11 @@ export interface components {
             revision: number;
             /** Row Id */
             row_id: string | null;
+            /**
+             * Unavailable Mentions
+             * @description On a write, the selected people who could not open the target or be reached.
+             */
+            unavailable_mentions?: string[];
             /** Version */
             version: number;
         };
@@ -18596,6 +18636,11 @@ export interface components {
             agent: components["schemas"]["NotificationAgent"] | null;
             /** Body */
             body: string;
+            /**
+             * Comment Thread
+             * @description The pinned thread this mention names.
+             */
+            comment_thread: string | null;
             /**
              * Count
              * @description How many records it's about, once several are told of together.
@@ -50622,6 +50667,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_comments_reply_from_comment_notification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentMessageOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

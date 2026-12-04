@@ -38,6 +38,7 @@ class Kind:
     name: str = ""
     #: A declared notification nobody can turn off in Iki.
     required: bool = False
+    optional: bool = False
 
     @property
     def declared(self) -> bool:
@@ -47,7 +48,7 @@ class Kind:
     def can_turn_off(self) -> bool:
         """Whether someone can choose not to be told at all: only of a type's notification
         that isn't required. Core's are about the person themselves, and few."""
-        return self.declared and not self.required
+        return self.optional or (self.declared and not self.required)
 
 
 KINDS: dict[str, Kind] = {}
@@ -114,6 +115,16 @@ def declared() -> dict[str, Kind]:
             )
     return out
 
+
+COMMENT_MENTION = register(
+    Kind(
+        "comment.mentioned",
+        "Mentioned in a comment",
+        "Someone mentioned you in a record discussion.",
+        "Discussion",
+        optional=True,
+    )
+)
 
 PROJECT_ADDED = register(
     Kind(

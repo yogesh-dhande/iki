@@ -531,3 +531,44 @@ def test_open_streams_dont_hold_database_connections(django_db_blocker: Any, tmp
             finally:
                 for stream in streams:
                     stream.close()
+
+
+async def test_comment_stream_checks_target_access_before_each_invalidation(world: World) -> None:
+    from test_api_access import _entity
+
+    from iki_server.entities import comments
+    from iki_server.entities.models import CommentAnchor
+
+    record = await sync_to_async(_entity)(world)
+    path = f"/api/v1/entities/{record.pk}/comment-events"
+    outsider = await signed_in(world.users["outsider"])
+    assert (await outsider.get(path, secure=True)).status_code == 404
+    viewer = await signed_in(world.users["viewer"])
+    events = Events(await viewer.get(path, secure=True))
+    try:
+        assert await events.next() == ("ready", {})
+        pin = await record.revisions.aget(number=record.revision)
+        await sync_to_async(comments.open_thread)(
+            pin,
+            world.users["editor"],
+            anchor=CommentAnchor.RECORD,
+            block_id=None,
+            row_id=None,
+            body="Private body",
+        )
+        assert await events.next() == ("comments", {})
+        await ProjectMembership.objects.filter(
+            project=world.project, user=world.users["viewer"]
+        ).adelete()
+        await sync_to_async(comments.open_thread)(
+            pin,
+            world.users["editor"],
+            anchor=CommentAnchor.RECORD,
+            block_id=None,
+            row_id=None,
+            body="Another private body",
+        )
+        with pytest.raises(TimeoutError):
+            await events.next(timeout=0.2)
+    finally:
+        await events.close()

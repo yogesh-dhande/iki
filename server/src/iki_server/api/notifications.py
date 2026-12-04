@@ -63,6 +63,7 @@ class NotificationOut(Schema):
     body: str
     path: str = Field(description="Where it leads in Iki (a path on this site), or empty.")
     project: NotificationProject | None
+    comment_thread: UUID | None = Field(description="The pinned thread this mention names.")
     actor: NotificationActor | None = Field(description="Who caused it, if anyone did.")
     agent: NotificationAgent | None = Field(
         description="The agent that caused it for the actor, if one did."
@@ -202,6 +203,7 @@ def _out(user: Any, notifications: list[Notification]) -> list[dict[str, Any]]: 
                 "body": n.body,
                 "path": n.path,
                 "project": n.project,
+                "comment_thread": n.comment_thread_id,
                 "actor": n.actor,
                 "agent": n.agent,
                 "count": n.count,

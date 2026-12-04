@@ -1,6 +1,7 @@
 """Discussion on the exact record revision a person read (roadmap 62aa)."""
 
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Self
 from uuid import UUID
@@ -22,6 +23,8 @@ from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
 from iki_server.entities import comments
 from iki_server.entities.models import CommentAnchor, CommentMessage, CommentThread, Revision
 from iki_server.entities.values import Invalid
+from iki_server.notifications import kinds
+from iki_server.notifications import services as notifications
 from iki_server.web.ratelimit import RateLimiter
 
 router = Router(tags=["comments"])
@@ -29,6 +32,11 @@ router = Router(tags=["comments"])
 
 class CommentIn(Schema):
     body: str = Field(min_length=1, max_length=comments.BODY_LIMIT)
+    mentions: list[UUID] = Field(
+        default_factory=list,
+        max_length=comments.MENTION_LIMIT,
+        description="Explicit IDs of the people mentioned in this message.",
+    )
 
     @field_validator("body")
     @classmethod
@@ -91,6 +99,10 @@ class CommentThreadOut(Schema):
     created_at: datetime
     resolved_at: datetime | None
     version: int
+    unavailable_mentions: list[UUID] = Field(
+        default_factory=list,
+        description="On a write, the selected people who could not open the target or be reached.",
+    )
 
 
 class CommentMessageOut(Schema):
@@ -102,6 +114,10 @@ class CommentMessageOut(Schema):
     created_at: datetime
     deleted_at: datetime | None
     version: int
+    unavailable_mentions: list[UUID] = Field(
+        default_factory=list,
+        description="On a write, the selected people who could not open the target or be reached.",
+    )
 
 
 class CommentMessageVersionOut(Schema):
@@ -216,14 +232,20 @@ def open_comment_thread(
     pin = Revision.objects.get(entity=entity, number=payload.revision)
     pin.entity = entity
     try:
-        thread = comments.open_thread(
-            pin,
-            user,
-            anchor=payload.anchor,
-            block_id=payload.block_id,
-            row_id=payload.row_id,
-            body=payload.body,
-        )
+        with transaction.atomic():
+            thread = comments.open_thread(
+                pin,
+                user,
+                anchor=payload.anchor,
+                block_id=payload.block_id,
+                row_id=payload.row_id,
+                body=payload.body,
+            )
+            unavailable = (
+                comments.mention(thread.messages.get(), user, payload.mentions)
+                if payload.mentions
+                else []
+            )
     except Invalid as invalid:
         raise Problem(
             422,
@@ -234,7 +256,7 @@ def open_comment_thread(
             ],
         ) from invalid
     preconditions.tagged(response, thread.version)
-    return Status(201, _threads_out([thread])[0])
+    return Status(201, {**_threads_out([thread])[0], "unavailable_mentions": unavailable})
 
 
 @router.get(
@@ -290,13 +312,33 @@ def reply_to_comment_thread(
     request: HttpRequest, thread_id: UUID, payload: CommentIn, response: HttpResponse
 ) -> Status[dict[str, Any]]:
     """Reply on the revision this thread discusses."""
+    return _reply(caller(request), thread_id, payload, response)
+
+
+@router.post(
+    "/notifications/{notification_id}/reply",
+    response={201: CommentMessageOut},
+    openapi_extra=preconditions.reads(201),
+)
+def reply_from_comment_notification(
+    request: HttpRequest, notification_id: UUID, payload: CommentIn, response: HttpResponse
+) -> Status[dict[str, Any]]:
+    """Reply to the pinned thread in one of the caller's visible mention notifications."""
     user = caller(request)
+    note = notifications.inbox(user).get(pk=notification_id, kind=kinds.COMMENT_MENTION.key)
+    return _reply(user, note.comment_thread_id, payload, response)
+
+
+def _reply(
+    user: User, thread_id: UUID, payload: CommentIn, response: HttpResponse
+) -> Status[dict[str, Any]]:
     _thread(user, thread_id)
     _write(user)
     with transaction.atomic():
         message = comments.reply(_thread(user, thread_id, lock=True), user, payload.body)
+        unavailable = comments.mention(message, user, payload.mentions)
     preconditions.tagged(response, message.version)
-    return Status(201, _message_out(message))
+    return Status(201, {**_message_out(message), "unavailable_mentions": unavailable})
 
 
 def _change_message(
@@ -306,6 +348,7 @@ def _change_message(
     response: HttpResponse,
     if_match: str | None,
     body: str | None,
+    mentions: Sequence[UUID] = (),
 ) -> dict[str, Any]:
     user = caller(request)
     _thread(user, thread_id)
@@ -315,8 +358,9 @@ def _change_message(
         message = _messages(thread).get(pk=message_id)
         _match(if_match, message.version)
         comments.change_message(message, user, body)
+        unavailable = comments.mention(message, user, mentions)
     preconditions.tagged(response, message.version)
-    return _message_out(message)
+    return {**_message_out(message), "unavailable_mentions": unavailable}
 
 
 @router.patch(
@@ -333,7 +377,9 @@ def edit_comment_message(
     if_match: IfMatch = None,
 ) -> dict[str, Any]:
     """Replace a message's text and preserve the previous version."""
-    return _change_message(request, thread_id, message_id, response, if_match, payload.body)
+    return _change_message(
+        request, thread_id, message_id, response, if_match, payload.body, payload.mentions
+    )
 
 
 @router.delete(
