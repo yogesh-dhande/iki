@@ -80,7 +80,7 @@ variables {
   region               = "eu-west-1"
   dr_region            = "eu-central-1"
   zones                = ["eu-west-1a", "eu-west-1b", "eu-west-1c"]
-  kubernetes_version   = "1.35"
+  kubernetes_version   = "1.37"
   admin_principal_arns = ["arn:aws:iam::123456789012:role/platform"]
   state_kms_key_arn    = "arn:aws:kms:eu-west-1:123456789012:key/state"
   public_host          = "iki.example.com"

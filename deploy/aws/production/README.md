@@ -114,6 +114,16 @@ From here on, run commands from the repository's root, with:
 out() { tofu -chdir=deploy/aws/production output -raw "$1"; }
 ```
 
+The example uses EKS 1.37 and Cluster Autoscaler chart 9.60.0, which runs
+Autoscaler 1.37.0. If you choose a different EKS minor, use a chart that
+installs the matching Autoscaler minor.
+See the [Cluster Autoscaler release guidance](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/README.md#releases).
+
+For a new installation, EKS chooses compatible versions of the managed
+add-ons. Before upgrading an existing cluster, review the node images
+and [managed add-on versions](https://docs.aws.amazon.com/eks/latest/userguide/addon-compat.html)
+for the target minor, and [upgrade one minor at a time](https://docs.aws.amazon.com/eks/latest/userguide/update-cluster.html).
+
 ```console
 aws eks update-kubeconfig --name "$(out cluster_name)"
 helm repo add eks https://aws.github.io/eks-charts
@@ -127,7 +137,7 @@ helm install aws-load-balancer-controller eks/aws-load-balancer-controller \
   --set serviceAccount.name=aws-load-balancer-controller
 helm install external-secrets external-secrets/external-secrets \
   --namespace external-secrets --create-namespace
-helm install cluster-autoscaler autoscaler/cluster-autoscaler \
+helm install cluster-autoscaler autoscaler/cluster-autoscaler --version 9.60.0 \
   --namespace kube-system --set autoDiscovery.clusterName="$(out cluster_name)" \
   --set awsRegion="$(out region)" --set rbac.serviceAccount.name=cluster-autoscaler
 ```
