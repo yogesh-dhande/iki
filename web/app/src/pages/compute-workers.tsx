@@ -61,7 +61,9 @@ import {
   Time,
   useMessages,
 } from "../ui";
+import { rulesToApproveQuery } from "../instrument-collection";
 import { ComputeHeader } from "./compute-header";
+import { RulesToApprove } from "./compute-collection-rules";
 import { NotFound } from "./errors";
 import { WORKER_STATUS } from "../status-words";
 
@@ -121,6 +123,7 @@ export async function loadWorkers(
   void queryClient.infiniteQuery(workersQuery({ ...filter, revoked: false })).catch(noop);
   void queryClient.query(pendingWorkersQuery).catch(noop);
   void queryClient.query(fleetQuery).catch(noop);
+  void queryClient.query(rulesToApproveQuery).catch(noop);
   await queryClient.infiniteQuery(registrationsQuery).catch(noop);
 }
 
@@ -134,6 +137,7 @@ export function ComputeWorkersPage() {
       <div className="stack">
         <Registrations />
         <Workers />
+        <RulesToApprove />
       </div>
     </>
   );

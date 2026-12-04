@@ -43,7 +43,7 @@
     "vite": "^8.3.8"
   },
   "ikiSizeBudgets": {
-    "src/main.tsx": 245760,
+    "src/main.tsx": 246784,
     "src/search-entry.tsx": 184320
   }
 }

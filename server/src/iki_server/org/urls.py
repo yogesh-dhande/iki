@@ -34,6 +34,19 @@ urlpatterns: list[URLPattern] = [
     path("projects/<slug:slug>/runs/", app, name="project_runs"),
     path("projects/<slug:slug>/runs/new/", app, name="project_run_new"),
     path("projects/<slug:slug>/files/", app, name="project_files"),
+    # Its instrument collection rules (row 62ak): the list, a new one, one, and its editor.
+    path("projects/<slug:slug>/files/collection/", app, name="project_collection_rules"),
+    path("projects/<slug:slug>/files/collection/new/", app, name="project_collection_rule_new"),
+    path(
+        "projects/<slug:slug>/files/collection/<uuid:rule_id>/",
+        app,
+        name="project_collection_rule",
+    ),
+    path(
+        "projects/<slug:slug>/files/collection/<uuid:rule_id>/edit/",
+        app,
+        name="project_collection_rule_edit",
+    ),
     path("projects/<slug:slug>/stock/", app, name="project_stock"),
     # Automation's three (ADR 0176).
     path("projects/<slug:slug>/automation/", app, name="project_automation"),
