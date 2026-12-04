@@ -32,6 +32,7 @@ router = Router(tags=["teams"])
 
 
 class TeamFilters(PageParams):
+    slug: str | None = Field(None, description="The team's address, as in its page's URL.")
     archived: bool | None = None
     can_create_projects: bool | None = Field(
         None, description="true: only the teams you may create projects in."
@@ -44,6 +45,8 @@ def list_teams(request: HttpRequest, filters: Query[TeamFilters]) -> dict[str, A
     teams = permissions.visible_teams(caller(request)).prefetch_related(
         Prefetch("scim_groups", to_attr="linked_group_list")
     )
+    if filters.slug is not None:
+        teams = teams.filter(slug=filters.slug)
     if filters.archived is not None:
         teams = teams.filter(archived_at__isnull=not filters.archived)
     if filters.can_create_projects is not None:
@@ -91,7 +94,7 @@ def patch_team(request: HttpRequest, team_id: UUID, payload: TeamPatch) -> Team:
 @router.get("/teams/{team_id}/members", response=Page[TeamMemberOut], summary="A team's members")
 def list_members(request: HttpRequest, team_id: UUID, params: Query[PageParams]) -> dict[str, Any]:
     found = team(caller(request), team_id)
-    return page(found.memberships.select_related("user"), params)
+    return page(found.memberships.select_related("user", "added_by"), params)
 
 
 @router.put(

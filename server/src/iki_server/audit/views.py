@@ -22,7 +22,7 @@ from iki_server.audit.log import ACTIONS
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.entities.models import Entity
 from iki_server.org import permissions
-from iki_server.org.models import Project
+from iki_server.org.models import Project, Team
 from iki_server.org.permissions import Action
 from iki_server.web import timezones
 
@@ -58,6 +58,12 @@ class FilterForm(forms.Form):
     )
     project = forms.ModelChoiceField(
         label="Project", required=False, queryset=Project.objects.order_by("name")
+    )
+    team = forms.ModelChoiceField(
+        label="Team",
+        required=False,
+        queryset=Team.objects.order_by("name"),
+        help_text="Everything about one team, such as who joined or left it.",
     )
     via = forms.ChoiceField(label="Through", required=False, choices=[("", "Any"), *Via.choices])
     agent = forms.CharField(
@@ -126,6 +132,8 @@ def _filtered(form: FilterForm) -> QuerySet[AuditEvent]:
                 data__projects__contains=[str(place.pk)],
             )
         )
+    if data["team"]:
+        events = events.filter(team=data["team"])
     if data["via"]:
         events = events.filter(via=data["via"])
     if data["agent"]:

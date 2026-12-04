@@ -244,8 +244,10 @@ class TeamOut(TeamRef):
 
 
 class TeamCan(Schema):
+    manage: bool = Field(description="Rename, describe, archive or restore the team.")
     manage_roster: bool = Field(description="Preview, add and remove ordinary team members.")
     manage_admins: bool = Field(description="Appoint and remove Team Admins.")
+    create_projects: bool = Field(description="Create projects in the team.")
 
 
 class TeamDetailOut(TeamOut):
@@ -258,10 +260,13 @@ class TeamDetailOut(TeamOut):
 
         managed_by_hand = not TeamOut.resolve_linked_groups(team)
         user = context["request"].auth
+        manage = permissions.can(user, Action.TEAM_MANAGE, team)
         return {
+            "manage": manage,
             "manage_roster": managed_by_hand
             and permissions.can(user, Action.TEAM_ROSTER_MANAGE, team),
-            "manage_admins": managed_by_hand and permissions.can(user, Action.TEAM_MANAGE, team),
+            "manage_admins": managed_by_hand and manage,
+            "create_projects": permissions.can(user, Action.PROJECT_CREATE, team),
         }
 
 
@@ -279,6 +284,9 @@ class TeamPatch(Schema):
 class TeamMemberOut(Schema):
     user: UserOut
     added_at: datetime
+    added_by: PersonRef | None = Field(
+        description="Who added them by hand. Null when an identity provider group did."
+    )
     role: TeamRoleName
 
 
