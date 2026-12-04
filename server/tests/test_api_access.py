@@ -3415,6 +3415,75 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
 ]
 
 
+def comment_thread(suffix: str = "", body: Any = None) -> Build:
+    def build(w: World) -> tuple[str, Any, dict[str, str]]:
+        from iki_server.entities.comments import open_thread
+        from iki_server.entities.models import CommentAnchor
+
+        record = _entity(w)
+        thread = open_thread(
+            record.revisions.get(number=record.revision),
+            w.users["editor"],
+            anchor=CommentAnchor.RECORD,
+            block_id=None,
+            row_id=None,
+            body="Review question",
+        )
+        message = thread.messages.get()
+        path = f"/comment-threads/{thread.pk}" + suffix.replace("{message_id}", str(message.pk))
+        return path, body, {"If-Match": '"1"'}
+
+    return build
+
+
+CASES += [
+    (
+        "GET",
+        "/entities/{ref}/comment-threads",
+        entity("/comment-threads"),
+        readers(200),
+    ),
+    (
+        "POST",
+        "/entities/{ref}/comment-threads",
+        entity("/comment-threads", {"revision": 1, "body": "Please review"}),
+        readers(201),
+    ),
+    ("GET", "/comment-threads/{thread_id}", comment_thread(), readers(200)),
+    (
+        "PATCH",
+        "/comment-threads/{thread_id}",
+        comment_thread(body={"resolved": True}),
+        readers(403, editor=200, admin=200),
+    ),
+    ("GET", "/comment-threads/{thread_id}/messages", comment_thread("/messages"), readers(200)),
+    (
+        "POST",
+        "/comment-threads/{thread_id}/messages",
+        comment_thread("/messages", {"body": "Reply"}),
+        readers(201),
+    ),
+    (
+        "PATCH",
+        "/comment-threads/{thread_id}/messages/{message_id}",
+        comment_thread("/messages/{message_id}", {"body": "Edited"}),
+        readers(403, editor=200),
+    ),
+    (
+        "DELETE",
+        "/comment-threads/{thread_id}/messages/{message_id}",
+        comment_thread("/messages/{message_id}"),
+        readers(403, editor=200),
+    ),
+    (
+        "GET",
+        "/comment-threads/{thread_id}/messages/{message_id}/history",
+        comment_thread("/messages/{message_id}/history"),
+        readers(200),
+    ),
+]
+
+
 def test_every_operation_is_in_the_matrix() -> None:
     schema = api.get_openapi_schema()
     operations = {
