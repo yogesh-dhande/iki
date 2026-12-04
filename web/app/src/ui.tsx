@@ -640,14 +640,16 @@ function Notices({
       observer.disconnect();
     };
   }, [visit]);
-  // Never over what has focus (WCAG 2.4.11): what's scrolled into view, by Tab or by the
-  // page, stops above them, and what has focus when they come is moved up from under them.
+  // Never over what has focus (WCAG 2.4.11): what takes focus under them, by Tab or by the
+  // page, and what has focus when they come, is moved up from under them. Only then: the
+  // page scrolls as it would without them otherwise.
   useEffect(() => {
     const node = list.current;
     if (!node || typeof ResizeObserver === "undefined") return;
-    const root = document.documentElement;
     const clear = (target: EventTarget | null) => {
       if (!(target instanceof Element) || node.contains(target) || !node.offsetHeight) return;
+      // A dialog is over them, and doesn't scroll with the page.
+      if (target.closest('[role="dialog"], [role="alertdialog"]')) return;
       const over = node.getBoundingClientRect();
       const under = target.getBoundingClientRect();
       if (
@@ -656,14 +658,12 @@ function Notices({
         under.right > over.left &&
         under.left < over.right
       ) {
-        target.scrollIntoView({ block: "nearest" });
+        // The page up, just enough, and only the page: the scrolling a table or a panel
+        // has sideways stays as it was.
+        window.scrollBy(0, Math.min(under.bottom - over.top + 8, under.top));
       }
     };
     const observer = new ResizeObserver(() => {
-      const height = node.offsetHeight;
-      if (height)
-        root.style.setProperty("scroll-padding-bottom", `calc(${String(height)}px + 1rem)`);
-      else root.style.removeProperty("scroll-padding-bottom");
       clear(document.activeElement);
     });
     const focused = (event: FocusEvent) => {
@@ -674,7 +674,6 @@ function Notices({
     return () => {
       observer.disconnect();
       document.removeEventListener("focusin", focused);
-      root.style.removeProperty("scroll-padding-bottom");
     };
   }, []);
   const height = room.visit === visit ? room.height : 0;
