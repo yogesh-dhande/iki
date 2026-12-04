@@ -14,7 +14,7 @@ from pydantic import field_validator, model_validator
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, require_scope
-from iki_server.api.entities import _find, _invalid
+from iki_server.api.entities import _find
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -225,7 +225,14 @@ def open_comment_thread(
             body=payload.body,
         )
     except Invalid as invalid:
-        raise _invalid(invalid) from invalid
+        raise Problem(
+            422,
+            "Some fields are invalid.",
+            errors=[
+                {"pointer": f"#/{field}", "detail": " ".join(messages)}
+                for field, messages in invalid.errors.items()
+            ],
+        ) from invalid
     preconditions.tagged(response, thread.version)
     return Status(201, _threads_out([thread])[0])
 
