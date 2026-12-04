@@ -31,12 +31,13 @@ and what a change must include before it merges.
    coding agents are expected to commit with the hook enabled. Linked
    worktrees share the installation, and each runs its own version of the
    checks. Git LFS keeps its checkout, commit, merge and push hooks.
-3. Run `make check` before pushing. CI runs the same checks, and the single
-   required status check is **CI passed**. A change to documentation alone
-   (Markdown, or anything under `docs/`, but not a plugin's files) runs only
-   Prettier and `docs/tests`; `scripts/ci/changes.sh` decides.
-4. Open a pull request using the template. Describe what changed, why, and how
+3. Open a pull request using the template. Describe what changed, why, and how
    you verified it.
+4. Before merging, require a green **CI passed** check and a passing local
+   gate on the exact PR head commit. The local gate runs lint and type checks,
+   the full Python suite with browsers, web tests, and `make dev-ci`. Rerun
+   it if the head changes. Fix or revert a post-merge failure before merging
+   more changes.
 
 Commit messages are free-form. Explain what changed, why, and how it was
 verified. No sign-off or CLA is required. Contributions are made under the
@@ -74,20 +75,46 @@ Staged web files run Prettier. Project-wide TypeScript and typed ESLint run
 in `make check-web`. Fix the reported files, stage the corrections, and
 retry the commit.
 
-CI runs the Python tests in shards side by side
+## When checks run
+
+- **Pull requests.** The change detector selects the checks for each push.
+  Code changes run workflow lint, Python lint and types, the Python 3.12 lab
+  packages, web and Rust checks, macOS worker key storage, the Windows
+  collector, infrastructure checks, and the dependency and supply-chain
+  checks. CI builds the server Wasm and the server, worker, and plugin images.
+  Server build inputs also trigger the native arm64 server image check. For
+  documentation-only changes, CI runs Prettier and `docs/tests`, plus the
+  server build checks when the change touches their inputs.
+- **Main after merge.** CI runs the applicable light checks. Code changes
+  also run the Python shards, shard timings and summary, and both
+  `make dev-ci` and `make dev-product-ci` on the pushed commit. A newer
+  code push supersedes unfinished post-merge suites. The post-merge suite
+  reports its own conclusion.
+- **Nightly.** The schedule runs the Slurm end-to-end test, the migration and
+  Firefox/WebKit dark-theme shards, the PostgreSQL 17 server suite, and lab
+  journeys. The report tracks failures from each suite.
+
+GitHub applies the same light CI workflow to fork PRs that are approved to
+run. The external PR policy still closes PRs from outside contributors. If
+a maintainer picks up the change, they run the local gate on the exact head
+of the maintainer PR before merging.
+
+## Running Python tests
+
+Post-merge CI runs the Python tests in shards side by side
 (`scripts/ci/pytest_shards.py`). Each kind of test has shards of its own with
 the setup it needs. Tests that use Playwright or browser fixtures, directly
 or through another fixture, run in browser shards. Tests can also request
 the browser shard with the `built_web_app` or `browser` marker. Worker shards run tests marked
 `worker_e2e` with iki-worker. Plain shards run the remaining tests.
 Every shard builds the shared WASM for rules and the standalone modules included in its checkout.
-The server shards run on 3.14. In PRs Chromium runs in both themes, while
+The server shards run on 3.14. Chromium runs in both themes, while
 Firefox and WebKit run in light mode. Changes to migration inputs run the
-migration suites. `make test-pr` applies the same server selection locally
+migration suites. `make test-pr` applies the same server shard selection locally
 against `origin/main`. Nightly runs the migration suites and the Firefox and
 WebKit dark cases. The **Python tests (summary)** job checks that each selected
 test ran in exactly one shard and combines their coverage. To run a plain shard
-with the PR selection locally, use
+using the selection for changes independent of migrations, use
 `uv run pytest -p pytest_ci_scope --ci-suite=pr -p pytest_shards --shard plain:2/5`.
 `make test-lab-py312` tests the lab packages in a locked 3.12 environment after
 `make test-wasm`.

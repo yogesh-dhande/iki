@@ -244,14 +244,14 @@ COSIGN_REPOSITORY=ghcr.io/acme/iki-production-approvals cosign verify $IMAGE \
 
 ## Dependency policy (CI)
 
-| Check                   | Tool                                                                                     | Fails on                                                                     |
-| ----------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Known vulnerabilities   | OSV-Scanner over `uv.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `plugins/*/requirements.txt` | any advisory without a documented, time-limited exception                    |
-| Licenses                | OSV-Scanner + cargo-deny                                                                 | a license outside `scripts/supply-chain/allowed-licenses.txt`                |
-| Release age             | uv, pnpm, `scripts/supply-chain/release-age.py`                                          | a release less than 3 days old, or a plugin pin that `uv.lock` doesn't match |
-| Rust crate sources      | cargo-deny                                                                               | git dependencies or registries other than crates.io                          |
-| New dependencies in PRs | GitHub dependency review                                                                 | moderate+ advisories or disallowed licenses                                  |
-| Container image         | Grype (`.grype.yaml`)                                                                    | high/critical vulnerabilities with a fix available                           |
+| Check                                   | Tool                                                                                     | Fails on                                                                     |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Known vulnerabilities                   | OSV-Scanner over `uv.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `plugins/*/requirements.txt` | any advisory without a documented, time-limited exception                    |
+| Licenses                                | OSV-Scanner + cargo-deny                                                                 | a license outside `scripts/supply-chain/allowed-licenses.txt`                |
+| Release age                             | uv, pnpm, `scripts/supply-chain/release-age.py`                                          | a release less than 3 days old, or a plugin pin that `uv.lock` doesn't match |
+| Rust crate sources                      | cargo-deny                                                                               | git dependencies or registries other than crates.io                          |
+| New dependencies in PRs and main pushes | GitHub dependency review                                                                 | moderate+ advisories or disallowed licenses                                  |
+| Container image                         | Grype (`.grype.yaml`)                                                                    | high/critical vulnerabilities with a fix available                           |
 
 First-party plugins' environments install only what their pinned, hashed
 `requirements.txt` lists. Each pin must be the release the repository's own

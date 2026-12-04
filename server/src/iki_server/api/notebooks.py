@@ -33,6 +33,7 @@ from iki_server.api.spreadsheets import FieldTargetOut, field_targets
 from iki_server.entities import (
     access,
     folders,
+    notebook_amendments,
     notebook_capture,
     notebook_files,
     notebook_references,
@@ -625,6 +626,69 @@ def _entry(request: HttpRequest, ref: str, *, draft: bool = False) -> Entity:
     if draft and (owner is None or not access.readable_projects(user).filter(pk=owner).exists()):
         raise Problem(404, "No such notebook draft.")
     return entity
+
+
+class NotebookAmendmentIn(_Closed):
+    title: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=1, max_length=2000)
+    body: list[NotebookBlock] = Field(default_factory=list, max_length=200)
+    values: dict[str, Any] = Field(default_factory=dict, description="Additional subtype fields.")
+
+
+class NotebookAmendmentVersion(Schema):
+    id: UUID
+    revision: int
+
+
+class NotebookAmendmentChain(Schema):
+    amends: NotebookAmendmentVersion | None
+    amended_by: NotebookAmendmentVersion | None
+    pending: NotebookAmendmentVersion | None
+    current: NotebookAmendmentVersion | None
+    reason: str | None
+
+
+@router.get(
+    "/notebook-entries/{ref}/amendments",
+    response=NotebookAmendmentChain,
+    summary="Read a notebook entry's amendment links and current released conclusion",
+)
+def get_notebook_amendments(
+    request: HttpRequest, ref: str, response: HttpResponse
+) -> notebook_amendments.Chain:
+    response["Cache-Control"] = "private, no-store"
+    return notebook_amendments.chain(caller(request), _entry(request, ref))
+
+
+@router.post(
+    "/notebook-entries/{ref}/amendments",
+    response={201: CreatedOut},
+    summary="Start a reasoned addendum to a signed notebook entry",
+    openapi_extra=preconditions.changes(status=201),
+)
+def start_notebook_amendment(
+    request: HttpRequest,
+    ref: str,
+    payload: NotebookAmendmentIn,
+    response: HttpResponse,
+    if_match: IfMatch = None,
+) -> Any:  # noqa: ANN401 - _created's status response
+    user = caller(request)
+    source = _entry(request, ref)
+    body = [block.model_dump(mode="json", exclude_none=True) for block in payload.body]
+    try:
+        saved = notebook_amendments.start(
+            user,
+            source,
+            preconditions.expected(if_match),
+            payload.reason,
+            {**payload.values, "title": payload.title, notebooks.BODY: body},
+        )
+    except services.Stale as error:
+        raise preconditions.stale_revision(error.current) from None
+    except Invalid as error:
+        raise _invalid(error) from None
+    return _created(user, saved, response)
 
 
 def _blocks(body: list[dict[str, Any]]) -> list[dict[str, Any]]:

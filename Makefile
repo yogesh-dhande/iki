@@ -34,12 +34,16 @@ hooks: ## Install the pre-commit hook for this clone and its worktrees
 check: check-workflows check-chart check-infra check-deps check-web check-python check-rust ## Run every CI check locally (except dev-ci)
 
 .PHONY: check-workflows
-check-workflows: ## Lint GitHub workflows (actionlint, zizmor)
+check-workflows: ## Lint GitHub workflows and verify which jobs run
 	uvx --from actionlint-py==1.7.12.25 actionlint
 	shopt -s nullglob; workflows=({plugin-template,deploy/config-template,examples/plugins/*}/.github/workflows/*.{yml,yaml}); \
 	  uvx --from actionlint-py==1.7.12.25 actionlint "$${workflows[@]}"
 	shopt -s nullglob; workflows=(.github/ plugin-template/.github/ deploy/config-template/.github/ examples/plugins/*/.github/); \
 	  uvx zizmor==1.32.0 --persona=auditor $(if $(GITHUB_ACTIONS),--format=github) "$${workflows[@]}"
+	pytest_version=$$(sed -n '/^name = "pytest"$$/{n;p;}' uv.lock | cut -d'"' -f2); \
+	  pyyaml_version=$$(sed -n '/^name = "pyyaml"$$/{n;p;}' uv.lock | cut -d'"' -f2); \
+	  uv run --no-project --with "pytest==$$pytest_version" --with "pyyaml==$$pyyaml_version" \
+	    pytest -q -c /dev/null -p no:cacheprovider scripts/ci/tests/test_ci_jobs.py
 
 .PHONY: check-deps
 check-deps: ## Vulnerabilities and licenses in every lockfile (osv-scanner, cargo-deny)

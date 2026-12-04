@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 ENTRY = "iki/core.NotebookEntry"
 BODY = "body"
 ORIGIN = "started_from"
+AMENDMENT = "amendment"
 TEMPLATE_ORIGIN = "started_from_template"
 ENTRY_KIND = "entry_kind"
 EntryKind = Literal["note", "experiment"]
