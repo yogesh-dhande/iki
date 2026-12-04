@@ -31,5 +31,5 @@ $$;
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_core", "0008_locked_backup_health")]
+    dependencies = [("iki_plugins", "0007_preflight_baseline")]
     operations = [migrations.RunSQL(SQL, "DROP FUNCTION public.iki_uuidv7()")]

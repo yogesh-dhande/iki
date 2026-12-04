@@ -11,7 +11,8 @@ current major explicitly in the deployment configuration before applying.
 Set `database.engine_version` for AWS or `database_engine_version` for Google
 Cloud. Review the plan and schedule any major change as a database upgrade.
 
-The server checks the version at startup and readiness. If readiness fails
+The server checks the version on the first connection and during readiness.
+Liveness stays available while the database is unreachable. If readiness fails
 its database check, the server log identifies an unsupported major and
 names the supported ones. [Upgrade preflight](upgrade-preflight.md) reports
 the source database major in `postgres_major` and gives a refusal with code
@@ -27,7 +28,7 @@ the source database major in `postgres_major` and gives a refusal with code
    of the change, use [verified cutover](database-cutover.md) as a separate
    step with both endpoints on the same major. Upgrade before sealing on
    the source or after confirming the destination.
-3. Verify startup and readiness against the upgraded database, and record
+3. Verify readiness against the upgraded database, and record
    a fresh preflight for the next application deployment.
 
 The [PostgreSQL version policy](adr/0358-support-two-postgresql-majors.md)

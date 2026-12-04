@@ -21,7 +21,8 @@ window, and an upgrade rehearsal. Announce the planned shift in advance in
 the release notes. The release that adds the newly qualified major drops the
 oldest one at the same time and records both changes in its release notes.
 
-The server verifies the database version at startup and readiness. Upgrade
+The server verifies the database version when it opens a connection and
+during readiness. Process startup and liveness remain independent of the database. Upgrade
 preflight reports the live database major and refuses a major outside the
 same window. New deployments created by the AWS and Google Cloud modules
 default to 18, the newest major generally available from both providers.

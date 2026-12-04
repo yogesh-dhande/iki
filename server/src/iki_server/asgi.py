@@ -10,12 +10,9 @@ import os
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "iki_server.settings")
 
-from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.asgi import get_asgi_application
-from django.db import DatabaseError
 
-from iki_server.core.postgresql import version
 from iki_server.observability.telemetry import configure_telemetry
 
 configure_telemetry(service_version=settings.IKI_VERSION, environment=settings.IKI_ENVIRONMENT)
@@ -39,19 +36,7 @@ async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI cal
                 try:
                     # A portable install can spend seconds compiling the shared module.
                     wasm.preload()
-                    await sync_to_async(version.require_supported, thread_sensitive=True)()
                     await stack.enter_async_context(runtime.running())
-                except version.UnsupportedPostgreSQLVersionError as exc:
-                    await send({"type": "lifespan.startup.failed", "message": str(exc)})
-                    return
-                except DatabaseError:
-                    await send(
-                        {
-                            "type": "lifespan.startup.failed",
-                            "message": "Could not read the PostgreSQL version at startup.",
-                        }
-                    )
-                    return
                 except Exception as exc:
                     await send({"type": "lifespan.startup.failed", "message": str(exc)})
                     return
