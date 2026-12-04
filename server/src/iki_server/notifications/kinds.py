@@ -46,8 +46,7 @@ class Kind:
 
     @property
     def can_turn_off(self) -> bool:
-        """Whether someone can choose not to be told at all: only of a type's notification
-        that isn't required. Core's are about the person themselves, and few."""
+        """Whether someone can choose to turn this kind off."""
         return self.optional or (self.declared and not self.required)
 
 

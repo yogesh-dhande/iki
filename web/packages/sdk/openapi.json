@@ -17675,7 +17675,7 @@
       "KindOut": {
         "properties": {
           "can_turn_off": {
-            "description": "Whether it can be off: only a type's notification that isn't required.",
+            "description": "Whether the recipient can turn this kind off.",
             "title": "Can Turn Off",
             "type": "boolean"
           },
@@ -23889,7 +23889,7 @@
                 "type": "null"
               }
             ],
-            "description": "The pinned thread this mention names.",
+            "description": "The pinned thread this mention names, when present.",
             "title": "Comment Thread"
           },
           "count": {
@@ -23965,7 +23965,6 @@
           "body",
           "path",
           "project",
-          "comment_thread",
           "actor",
           "agent",
           "count",
