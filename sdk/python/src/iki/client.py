@@ -1843,6 +1843,25 @@ class ReviewAssignments(_Part):
             limit=limit,
         )
 
+    def managed(
+        self,
+        *,
+        status: Sequence[str] = (),
+        project: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[ReviewAssignmentOut]:
+        """Assignments in the projects whose Admin you are, earliest due first. With
+        status=["needs_reassignment"], those waiting for a substitute."""
+        return _pages(
+            self._client,
+            "/review-assignments",
+            {
+                **({"status": list(status)} if status else {}),
+                **({"project": project} if project is not None else {}),
+            },
+            limit=limit,
+        )
+
 
 class Signatures(_Part):
     """Electronic signatures under 21 CFR Part 11 (ADR 0126): read and checked here, given

@@ -71,6 +71,9 @@ import { RUN_STATUS } from "./status-words";
 // Pages fetched when they're first opened (or a link to one is pointed at), so the first page
 // loads quickly. Only the frame and Home load with the app: `make web` checks what that weighs.
 const Work = lazyRouteComponent(() => import("./pages/work"), "Work");
+const reviewPages = () => import("./pages/review-inbox");
+const ReviewInbox = lazyRouteComponent(reviewPages, "ReviewInbox");
+const ReviewSubstitutes = lazyRouteComponent(reviewPages, "ReviewSubstitutes");
 const ProjectList = lazyRouteComponent(() => import("./pages/project-list"), "ProjectList");
 const ProjectNew = lazyRouteComponent(() => import("./pages/project-new"), "ProjectNew");
 const ProjectOverview = lazyRouteComponent(
@@ -223,6 +226,28 @@ const workRoute = createRoute({
   // ?open=true: work open to your lab roles; ?project=, ?type=, ?state=, ?sort=updated.
   validateSearch: validateWorkSearch,
   component: Work,
+});
+
+// The reviews you're named for (ADR 0340), and for a project's Admins, those that need
+// someone else: ?project=.
+const workReviewsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "work/reviews",
+  validateSearch: (search: Record<string, unknown>): { project?: string | undefined } => {
+    const { project } = validateWorkSearch(search);
+    return project ? { project } : {};
+  },
+  component: ReviewInbox,
+});
+
+const workSubstitutesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "work/substitutes",
+  validateSearch: (search: Record<string, unknown>): { project?: string | undefined } => {
+    const { project } = validateWorkSearch(search);
+    return project ? { project } : {};
+  },
+  component: ReviewSubstitutes,
 });
 
 // A saved search, by its own address: the sidebar's saved views (ADR 0176) link here.
@@ -968,6 +993,8 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   notificationsRoute,
   workRoute,
+  workReviewsRoute,
+  workSubstitutesRoute,
   projectsRoute.addChildren([
     projectListRoute,
     projectNewRoute,

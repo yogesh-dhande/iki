@@ -62,6 +62,7 @@ import { MentionedInCard, UsedByCard } from "./mentioned-in";
 import { SavedViewPanel } from "./view";
 import { EntityHold } from "./entity-hold";
 import { EntityHolds } from "./entity-holds";
+import { EntityReviewers } from "./entity-reviewers";
 import { EntitySignatures } from "./entity-signatures";
 import { EntityRequest, ResultNote } from "./entity-request";
 import { EntityAmount } from "./entity-amount";
@@ -1189,9 +1190,13 @@ export function EntityOverview() {
           <EntityLocation entity={entity} type={type} />
           <EntityAmount entity={entity} type={type} types={types} />
           {!entity.archived && type ? <EntityWork entity={entity} type={type} /> : null}
+          {page.review_assignments ? (
+            <EntityReviewers entity={entity} reviews={page.review_assignments} />
+          ) : null}
           <EntitySignatures
             entity={entity}
             summary={page.signatures}
+            reviews={page.review_assignments}
             {...(signing ? { signing } : {})}
           />
           {notebook ? (

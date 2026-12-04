@@ -129,7 +129,7 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
   const ref = record.entry ? record.id : record.hrid;
   const related = `/api/v1/entities/${ref}`;
   const defaultLimit = new URLSearchParams({ limit: "100" });
-  const [types, components, apps, watch, lineage, signatures, placements, projects] =
+  const [types, components, apps, watch, lineage, signatures, placements, projects, reviews] =
     await Promise.all([
       get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types", defaultLimit),
       get<{ items: Schemas["ComponentOut"][] }>("/api/v1/components", defaultLimit),
@@ -147,6 +147,7 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
       record.projects?.length
         ? get<{ items: Schemas["ProjectOut"][] }>("/api/v1/projects", defaultLimit)
         : undefined,
+      get<Schemas["ReviewAssignmentsOut"]>(`/api/v1/entities/${record.id}/review-assignments`),
     ]);
   // A reviewed record's flow, as `GET …/flow` draws it for its pin.
   const procedure = record.values["review_procedure"];
@@ -201,6 +202,8 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
         ? signatures
         : { signatures: [], missing: [] },
     review_flow: reviewFlow && !(reviewFlow instanceof Response) ? reviewFlow : null,
+    review_assignments:
+      reviews && !(reviews instanceof Response) && reviews.stages.length ? reviews : null,
     filing: {
       placements: placements?.items ?? [],
       projects: (record.projects ?? []).filter((ref) =>
