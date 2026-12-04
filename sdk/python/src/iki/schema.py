@@ -3746,7 +3746,7 @@ JobState = Literal['awaiting_approval', 'queued', 'leased', 'staging', 'pending'
 
 
 class KindOut(TypedDict):
-    #: Whether it can be off: only a type's notification that isn't required.
+    #: Whether the recipient can turn this kind off.
     can_turn_off: bool
     #: How it's told to those who haven't chosen.
     default: Literal['email', 'in_app', 'off']
@@ -5006,8 +5006,8 @@ class NotificationOut(TypedDict):
     #: The agent that caused it for the actor, if one did.
     agent: NotificationAgent | None
     body: str
-    #: The pinned thread this mention names.
-    comment_thread: str | None
+    #: The pinned thread this mention names, when present.
+    comment_thread: NotRequired[str | None]
     #: How many records it's about, once several are told of together.
     count: int
     created_at: str
