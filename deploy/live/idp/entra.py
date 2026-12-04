@@ -21,7 +21,7 @@ from uuid import UUID
 
 from playwright.sync_api import Page, TimeoutError
 
-from .config import DEV_URL, PREFIX, Keychain, LiveIdpError, LiveIdpUnavailableError, required
+from .config import DEV_URL, PREFIX, Credentials, LiveIdpError, LiveIdpUnavailableError, required
 from .okta import ACCOUNTS, OIDC, OVERAGE_PREFIX, PUSH_GROUP, SAML, TEST_USERS
 
 GRAPH = "https://graph.microsoft.com"
@@ -68,6 +68,7 @@ def code_for_seed(seed: str, at: float) -> str:
 
 class Entra:
     def __init__(self) -> None:
+        self.credentials = Credentials("entra")
         try:
             self.tenant = str(UUID(required("IKI_LIVE_ENTRA_TENANT_ID")))
         except ValueError:
@@ -75,7 +76,6 @@ class Entra:
         self.domain = required("IKI_LIVE_ENTRA_PRIMARY_DOMAIN")
         if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]+", self.domain, re.I):
             raise LiveIdpError("IKI_LIVE_ENTRA_PRIMARY_DOMAIN must be a DNS name.")
-        self.keychain = Keychain("entra")
         self.scim_login = "scim"
         self.premium = os.environ.get("IKI_LIVE_ENTRA_P1", "") == "1"
         self.conditional_access = False
@@ -176,17 +176,18 @@ class Entra:
     def address(self, account: str) -> str:
         return f"{PREFIX}{self.scim_login if account == 'scim' else account}@{self.domain}"
 
-    def _user(self, account: str, users: dict[str, dict[str, Any]]) -> str:
+    def _user(
+        self, account: str, users: dict[str, dict[str, Any]], *, temporary: bool = False
+    ) -> str:
         name = PREFIX + account
         address = self.address(account)
         old = users.get(name)
-        had_password = self.keychain.read(address)
-        password = self.keychain.password(address, create=True)
+        password, generated = self.credentials.setup_password(address, temporary=temporary)
         credentials = {"password": password, "forceChangePasswordNextSignIn": False}
         if old:
             if old["userPrincipalName"].lower() != address.lower():
                 raise LiveIdpError("An Entra fixture name belongs to an unexpected user.")
-            if not had_password:
+            if generated:
                 self.api("patch", f"/users/{old['id']}", {"passwordProfile": credentials})
             return str(old["id"])
         made = self.api(
@@ -385,16 +386,18 @@ class Entra:
                     f"?appid={app['appId']}"
                 )
             }
-        keychain_account = PREFIX + "client-secret-" + app["appId"]
-        secret = self.keychain.read(keychain_account)
+        secret_account = PREFIX + "client-secret-" + app["appId"]
+        secret = self.credentials.read(secret_account)
         if not secret:
+            if self.credentials.command:
+                raise self.credentials.missing(secret_account)
             created = self.api(
                 "post",
                 f"/applications/{app['id']}/addPassword",
                 {"passwordCredential": {"displayName": PREFIX + "client-secret"}},
             )
             secret = created["secretText"]
-            self.keychain.store(keychain_account, secret)
+            self.credentials.store_keychain(secret_account, secret)
         fields = {
             "issuer": f"{LOGIN}/{self.tenant}/v2.0",
             "client_id": app["appId"],
@@ -430,7 +433,7 @@ class Entra:
         password.wait_for()
         if not at_login():
             raise LiveIdpError("Entra's password form moved off the configured origin.")
-        password.fill(self.keychain.password(self.address(account)))
+        password.fill(self.credentials.password(self.address(account)))
         submit.click()
         code = page.locator("#idTxtBx_SAOTCC_OTC:visible")
         enrollment = page.locator("#idSubmit_ProofUp_Redirect:visible")
@@ -458,11 +461,10 @@ class Entra:
         if code.is_visible():
             if not at_login():
                 raise LiveIdpError("Entra's verification form moved off the configured origin.")
-            seed = self.keychain.read(self.address(account) + "-totp")
+            seed_account = self.address(account) + "-totp"
+            seed = self.credentials.read(seed_account)
             if not seed:
-                raise LiveIdpError(
-                    "The Entra fixture's Software OATH seed is missing from Keychain."
-                )
+                raise self.credentials.missing(seed_account)
             code.fill(code_for_seed(seed, time.time()))
             page.locator("#idSubmit_SAOTCC_Continue").click()
         elif requires_context:
@@ -486,7 +488,7 @@ class Entra:
     ) -> Iterator["EntraScim"]:
         _, login = self._app("saml")
         self.scim_login = f"scim-{secrets.token_hex(4)}"
-        user = self._user(self.scim_login, self.fixtures("/users"))
+        user = self._user(self.scim_login, self.fixtures("/users"), temporary=True)
         group = self.fixtures("/groups")[PUSH_GROUP]["id"] if self.premium else ""
         app = None
         try:
@@ -522,7 +524,7 @@ class Entra:
                     self.api("delete", f"/applications/{app['application']['id']}")
             finally:
                 self.api("delete", f"/users/{user}")
-                self.keychain.remove(self.address("scim"))
+                self.credentials.remove(self.address("scim"))
                 self.scim_login = "scim"
 
     def remove(self) -> None:
@@ -533,14 +535,14 @@ class Entra:
             self.api("delete", f"/servicePrincipals/{row['id']}")
         for row in self.fixtures("/applications").values():
             self.api("delete", f"/applications/{row['id']}")
-            self.keychain.remove(PREFIX + "client-secret-" + row["appId"])
+            self.credentials.remove(PREFIX + "client-secret-" + row["appId"])
         for row in self.fixtures("/groups").values():
             self.api("delete", f"/groups/{row['id']}")
         for row in self.fixtures("/users").values():
             if row["userPrincipalName"].startswith(PREFIX):
                 self.api("delete", f"/users/{row['id']}")
-                self.keychain.remove(row["userPrincipalName"])
-                self.keychain.remove(row["userPrincipalName"] + "-totp")
+                self.credentials.remove(row["userPrincipalName"])
+                self.credentials.remove(row["userPrincipalName"] + "-totp")
 
     def _remove_contexts(self) -> None:
         for row in self.fixtures(POLICIES).values():
