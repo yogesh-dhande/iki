@@ -24,6 +24,7 @@ from iki_server.api.problems import Problem, downloads
 from iki_server.api.schemas import (
     AgentOut,
     FileScanOut,
+    NotebookAmendmentChain,
     Page,
     PersonRef,
     ProjectRef,
@@ -32,7 +33,7 @@ from iki_server.api.schemas import (
     agent_out,
 )
 from iki_server.audit.models import Via
-from iki_server.entities import access, registry, schema
+from iki_server.entities import access, notebook_amendments, registry, schema
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import Invalid
 from iki_server.files import scan_state, storage
@@ -409,6 +410,9 @@ class RunInputOut(Schema):
     entity: UUID | None = Field(description="The record ID when you can read it.")
     hrid: str | None
     revision: int | None = Field(description="The revision read, shown with its record.")
+    amendment_chain: NotebookAmendmentChain | None = Field(
+        None, description="Today's readable notebook amendment links alongside the run's pin."
+    )
 
 
 class RunInclusionOut(Schema):
@@ -419,6 +423,9 @@ class RunInclusionOut(Schema):
     entity: UUID | None = Field(description="The record ID when you can read it.")
     hrid: str | None
     revision: int | None = Field(description="The revision read, shown with its record.")
+    amendment_chain: NotebookAmendmentChain | None = Field(
+        None, description="Today's readable notebook amendment links alongside the run's pin."
+    )
 
 
 class RunFileOut(Schema):
@@ -1096,6 +1103,14 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
         set(projects_by_run.values()),
     )
     visible_ids = {str(pk) for pk in visible_pins}
+    amendment_chains = notebook_amendments.chains(
+        me,
+        {
+            row.entity_id: row.entity
+            for row in (*direct, *nested)
+            if row.entity_id in visible_pins and row.entity.purged_at is None
+        }.values(),
+    )
     missing_direct = {r.pk for r in originals_and_runs if r.imported and r.imported.get("inputs")}
     unavailable = missing_direct | {
         r.pk for r in originals_and_runs if r.imported and r.imported.get("included")
@@ -1104,7 +1119,11 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
     included: dict[UUID, list[dict[str, Any]]] = {}
     for row in direct:
         inputs.setdefault(row.run_id, []).append(
-            {"name": row.name, **pin_out(row.entity, row.revision, visible_pins)}
+            {
+                "name": row.name,
+                **pin_out(row.entity, row.revision, visible_pins),
+                "amendment_chain": amendment_chains.get(row.entity_id),
+            }
         )
         if (row.entity_id, projects_by_run[row.run_id]) not in available:
             missing_direct.add(row.run_id)
@@ -1117,6 +1136,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
                 "field": inclusion.field,
                 "index": inclusion.index,
                 **pin_out(inclusion.entity, inclusion.revision, visible_pins),
+                "amendment_chain": amendment_chains.get(inclusion.entity_id),
             }
         )
         if (inclusion.entity_id, projects_by_run[inclusion.run_id]) not in available:
