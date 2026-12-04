@@ -816,6 +816,16 @@ def check_setup_link(tools: Tools, iki: Iki, host: str) -> None:
     organization = iki.page("/setup/organization/")
     assert organization.status_code == 200 and "organization_name" in organization.text
 
+    login = iki.page("/login/")
+    assert login.status_code == 503 and 'id="passkey-form"' not in login.text
+    refused = iki.request(
+        "POST",
+        "/accounts/passkey/register/",
+        headers={"X-CSRFToken": iki.csrf(organization)},
+        json={"code": "0" * 43},
+    )
+    assert refused.status_code == 403 and "error" in refused.json()
+
 
 def check_project_and_entity(admin: Iki, project: dict[str, Any]) -> None:
     me = admin.api("GET", "/me")
@@ -1368,8 +1378,12 @@ def check_recovery_mode(tools: Tools) -> None:
 def check_database_cutover_gate(tools: Tools) -> None:
     """The live database refuses to provide a cutover boundary while it is serving."""
     tools.shell(
+        "from django.db import connection\n"
         "from iki_server.core import cutover_data\n"
-        "with cutover_data.read_snapshot(15):\n"
+        "with cutover_data.read_snapshot(15), connection.cursor() as cursor:\n"
+        "    cursor.execute('SELECT %s::regclass::oid', ['public.iki_action_run'])\n"
+        "    oid, = cursor.fetchone()\n"
+        "    assert len(cutover_data._definition(oid, binary_text_cast=True)) == 64\n"
         "    try:\n"
         "        cutover_data.require_fence()\n"
         "    except cutover_data.CutoverError as error:\n"

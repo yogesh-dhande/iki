@@ -256,7 +256,7 @@ class Signing(models.Model):
     index = models.PositiveSmallIntegerField()
     #: Signing terms the person reviewed before the identity-provider round trip.
     terms_digest = models.CharField(max_length=64)
-    #: The provider’s signing policy when this attempt began.
+    #: The signing policy or personal credential when this attempt began.
     policy_digest = models.CharField(max_length=64)
     reason = models.TextField(blank=True, default="")
     #: Where the web app wants the person back: a path on this site.
@@ -264,7 +264,7 @@ class Signing(models.Model):
     #: The acknowledgment they agreed to before their first signature, if this is it.
     acknowledged = models.TextField(blank=True, default="")
     provider = models.ForeignKey(
-        "iki_accounts.IdentityProvider", on_delete=models.CASCADE, related_name="+"
+        "iki_accounts.IdentityProvider", null=True, on_delete=models.CASCADE, related_name="+"
     )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.STARTED)
     #: Why it failed, for the person.

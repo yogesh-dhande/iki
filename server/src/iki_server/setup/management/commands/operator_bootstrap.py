@@ -1,6 +1,7 @@
 """Stage initial setup from a private JSON file or standard input."""
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -8,14 +9,15 @@ from typing import Any
 from django import forms
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.db import transaction
 from requests import RequestException
 
 from iki_server.accounts import saml
-from iki_server.accounts.models import IdentityProvider, Protocol
+from iki_server.accounts.models import SERVICE_ACCOUNT_DOMAIN, IdentityProvider, Protocol
 from iki_server.accounts.oidc import DiscoveryError, check_url, discover
 from iki_server.accounts.signing_forms import SigningAssuranceForm
 from iki_server.audit import log as audit
-from iki_server.setup import bootstrap
+from iki_server.setup import bootstrap, personal
 from iki_server.setup.forms import IdentityProviderForm, OrganizationForm, SamlProviderForm
 from iki_server.setup.models import Installation
 
@@ -103,6 +105,39 @@ def _provider(config: dict[str, str]) -> IdentityProvider:
     return provider
 
 
+def _personal(config: dict[str, str], output: str | None) -> str:
+    if config.keys() - {"organization_name", "admin_name", "admin_email"}:
+        raise CommandError("The personal bootstrap configuration contains an unknown setting.")
+    form = OrganizationForm(config)
+    try:
+        name = forms.CharField(max_length=200).clean(config.get("admin_name", ""))
+        email = forms.EmailField(max_length=254).clean(config.get("admin_email", ""))
+    except forms.ValidationError:
+        raise CommandError("Set admin_name and a valid admin_email.") from None
+    if email.lower().endswith("@" + SERVICE_ACCOUNT_DOMAIN) or not form.is_valid():
+        raise CommandError("Set a valid organization_name and personal admin_email.")
+    if not output:
+        raise CommandError("Set --invitation-out to a new private file for the invitation code.")
+    path = Path(output)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError:
+        raise CommandError("Could not create the private invitation file.") from None
+    try:
+        with audit.cli(), transaction.atomic(), os.fdopen(fd, "w") as stream:
+            invitation, token = personal.stage(form.cleaned_data["organization_name"], name, email)
+            stream.write(token + "\n")
+    except (bootstrap.BootstrapRefusedError, OSError) as error:
+        path.unlink()
+        if isinstance(error, bootstrap.BootstrapRefusedError):
+            raise CommandError(str(error)) from None
+        raise CommandError("Could not write the private invitation file.") from None
+    except BaseException:
+        path.unlink()
+        raise
+    return invitation.expires_at.isoformat()
+
+
 class Command(BaseCommand):
     help = "Stage initial sign-in and invite the first Org Admin. Run with deployment access."
 
@@ -111,10 +146,37 @@ class Command(BaseCommand):
             "--config", required=True, help="Read a private JSON file, or use - for standard input."
         )
 
+        parser.add_argument(
+            "--invitation-out", help="Create this private file for the personal invitation code."
+        )
+
+        parser.add_argument(
+            "--convert-to-sso",
+            action="store_true",
+            help="Invite the existing personal administrator to switch to OIDC or SAML.",
+        )
+
     def handle(self, *args: object, **options: Any) -> None:  # noqa: ANN401 - Django's signature
-        if Installation.get().is_set_up:
+        convert = options["convert_to_sso"]
+        installation = Installation.get()
+        if convert and (not installation.is_set_up or not installation.is_personal):
+            raise CommandError("Only a completed personal setup can switch to SSO.")
+        if not convert and installation.is_set_up:
             raise CommandError("Iki is already set up.")
         config = _read_config(options["config"])
+        profile = config.pop("profile", "organization")
+        if profile == "personal":
+            if convert:
+                raise CommandError("Use the organization profile to switch to SSO.")
+            expires = _personal(config, options["invitation_out"])
+            self.stdout.write(f"First administrator invited until {expires}. Open Iki to enroll.")
+            return
+        if profile != "organization" or options["invitation_out"]:
+            raise CommandError(
+                "Set profile to organization or personal. Only personal uses --invitation-out."
+            )
+        if installation.is_personal and not convert:
+            raise CommandError("Personal setup has already been selected.")
         form = OrganizationForm(config)
         subject = config.get("admin_subject", "")
         if not form.is_valid():
@@ -125,11 +187,16 @@ class Command(BaseCommand):
         try:
             with audit.cli():
                 invitation = bootstrap.stage(
-                    form.cleaned_data["organization_name"], provider, subject
+                    form.cleaned_data["organization_name"],
+                    provider,
+                    subject,
+                    convert_personal=convert,
                 )
         except bootstrap.BootstrapRefusedError as error:
             raise CommandError(str(error)) from None
+        admin = "Administrator" if convert else "First administrator"
+        action = "switch to SSO" if convert else "complete setup"
         self.stdout.write(
-            f"First administrator invited until {invitation.expires_at.isoformat()}. "
-            "They can open Iki's sign-in page to complete setup."
+            f"{admin} invited until {invitation.expires_at.isoformat()}. "
+            f"They can open Iki's sign-in page to {action}."
         )

@@ -4,7 +4,8 @@
 A plugin's type may say that setting one of its states needs ``signatures``: the state is
 set only once each is given, on the same revision of the record. Each signer starts a
 :class:`Signing` in the web app (:func:`begin`), signs in again at the identity provider,
-and the answer finishes it (:func:`finish`), which signs what they read. The last one sets
+or verifies their personal passkey. The answer finishes it (:func:`finish`), which
+signs what they read. The last one sets
 the state. A signature counts while the record stays at the revision it signed; once the
 record changes, it has lapsed, and the change needs it again. What a change needs comes
 from ``changes``; whether one person may give two of its signatures, or in what order,
@@ -32,6 +33,7 @@ from django.db import transaction
 from django.db.models import F, Max, Q
 from django.utils import timezone
 
+from iki_server.accounts import passkeys
 from iki_server.accounts import signing as assurance
 from iki_server.accounts.models import IdentityProvider, SigningAssurance, User
 from iki_server.audit import log
@@ -49,6 +51,7 @@ from iki_server.org.services import Refused
 from iki_server.plugins.models import HistoryChange
 from iki_server.reviews import assignments, pins, readiness
 from iki_server.reviews.models import Assignment
+from iki_server.setup.models import PersonalPasskey
 from iki_server.signatures import changes, proof, signing_keys
 from iki_server.signatures.changes import Change, roles_for
 from iki_server.signatures.entries import Reversal
@@ -161,6 +164,8 @@ def why_cant_sign(user: User) -> str | None:
             "to the FDA that its electronic signatures bind as handwritten ones do "
             "(21 CFR 11.100(c))."
         )
+    if passkeys.for_owner(user) is not None:
+        return None
     signed_in = identity(user)
     if signed_in is None:
         return "You haven’t signed in through this organization’s identity provider."
@@ -636,17 +641,23 @@ def begin(
             problems["return_to"] = ["Give a path on this site to come back to."]
         if problems:
             raise Invalid(problems)
-        found_identity = identity(user)
-        if found_identity is None:
-            raise Refused(
-                "You haven’t signed in through the identity provider in use. Sign in again."
-            )
-        try:
-            policy = assurance.SigningPolicy.read(found_identity[0])
-        except ValueError:
-            raise Refused(
-                "Ask an Org Admin to check the identity provider’s signing settings."
-            ) from None
+        passkey = passkeys.for_owner(user)
+        provider = None
+        if passkey is not None:
+            policy_digest = _passkey_digest(passkey)
+        else:
+            found_identity = identity(user)
+            if found_identity is None:
+                raise Refused(
+                    "You haven’t signed in through the identity provider in use. Sign in again."
+                )
+            provider = found_identity[0]
+            try:
+                policy_digest = _policy_digest(assurance.SigningPolicy.read(provider))
+            except ValueError:
+                raise Refused(
+                    "Ask an Org Admin to check the identity provider’s signing settings."
+                ) from None
         signing = Signing.objects.create(
             user=user,
             session=_session_hash(session_key),
@@ -666,8 +677,8 @@ def begin(
             reason=reason,
             return_to=return_to[:2000],
             acknowledged=ACKNOWLEDGMENT if first else "",
-            provider=found_identity[0],
-            policy_digest=_policy_digest(policy),
+            provider=provider,
+            policy_digest=policy_digest,
             expires_at=timezone.now() + SIGNING_TIME,
         )
         log.record(
@@ -706,7 +717,7 @@ def started(signing_id: Any, user: User, session_key: str) -> Signing | None:  #
 
 @dataclass(frozen=True)
 class Evidence:
-    """What the identity provider said when the person signed in again."""
+    """Verified evidence that the person signed in again."""
 
     protocol: str
     issuer: str
@@ -733,6 +744,14 @@ class Failure(Exception):  # noqa: N818 - reads as "a failure"
 
 def _policy_digest(policy: assurance.SigningPolicy) -> str:
     return proof.sha256(proof.canonical([policy.mode, list(policy.contexts)]))
+
+
+def _passkey_digest(passkey: PersonalPasskey) -> str:
+    return proof.sha256(
+        proof.canonical(
+            ["webauthn", passkey.installation.passkey_origin, bytes(passkey.credential).hex()]
+        )
+    )
 
 
 def signing_policy(signing: Signing, provider: IdentityProvider) -> assurance.SigningPolicy:
@@ -764,9 +783,10 @@ def weak_signing() -> Failure:
 
 
 def finish(signing: Signing, evidence: Evidence) -> Signing:
-    """Signs what the person started signing, now the identity provider says they signed
-    in again: checked again, against the record as it is now. Returns the signing, signed
-    or failed, and never raises for the person's own failure."""
+    """Use verified reauthentication to sign the revision the person read.
+
+    Returns the signing, signed or failed, after checking the current revision.
+    """
     try:
         with transaction.atomic():
             s = (
@@ -778,6 +798,10 @@ def finish(signing: Signing, evidence: Evidence) -> Signing:
                 raise Failure("finished", "This signing is already finished.", counts=True)
             if s.expires_at <= timezone.now():
                 raise Failure("expired", "It took too long: start signing again.")
+            if s.provider_id is None:
+                _check_passkey_evidence(s, evidence)
+                _sign(s, evidence, SigningAssurance.RE_SIGN_IN)
+                return s
             provider = IdentityProvider.objects.select_for_update(no_key=True).get(pk=s.provider_id)
             policy = signing_policy(s, provider)
             _check_evidence(s, provider, evidence)
@@ -840,6 +864,21 @@ def fail(signing: Signing, failure: Failure) -> Signing:
             if failures >= MAX_FAILURES and not locked_out(s.user):
                 alerts.lock(s.user, failures)
     return s
+
+
+def _check_passkey_evidence(s: Signing, evidence: Evidence) -> None:
+    passkey = passkeys.for_owner(s.user)
+    if passkey is None or s.policy_digest != _passkey_digest(passkey):
+        raise Failure("provider", "Your passkey setup changed. Start signing again.")
+    if (
+        evidence.protocol != "webauthn"
+        or evidence.issuer != passkey.installation.passkey_origin
+        or evidence.subject != str(s.user_id)
+        or evidence.methods != ("user_verification",)
+        or evidence.context != "user_verified"
+        or not s.created_at <= evidence.authenticated_at <= timezone.now()
+    ):
+        raise Failure("invalid", "Iki couldn’t verify your passkey for this signature.")
 
 
 def _check_evidence(s: Signing, provider: IdentityProvider, evidence: Evidence) -> None:

@@ -100,6 +100,7 @@ function onWorkers(
   });
   answer("GET /api/v1/compute/registration-tokens", () => page(tokens));
   answer("GET /api/v1/compute/worker-fleet", () => fleet);
+  answer("GET /api/v1/compute/collection-rules", page([]));
 }
 
 /** The list's reads, not those of the machines waiting for approval. */

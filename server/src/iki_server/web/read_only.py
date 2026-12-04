@@ -28,7 +28,7 @@ _READ_POST = re.compile(
 # transport dispatches each tool back through this middleware as an API request.
 _TRANSPORT_POST = re.compile(
     r"/(?:mcp|csp-report/|logout/|worker/v1/token|oauth/(?:token|revoke)/|"
-    r"accounts/(?:oidc/[^/]+/login/|saml/sso/(?:login|acs)/))"
+    r"accounts/(?:passkey/(?:login|authenticate)/|oidc/[^/]+/login/|saml/sso/(?:login|acs)/))"
 )
 # A lease is checked each time a long poll actually tries to claim work.
 _WORKER_LEASE = "/worker/v1/lease"

@@ -2641,6 +2641,14 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     (
         "GET",
+        "/projects/{project_id}/collection-workers",
+        project("/collection-workers"),
+        visible(403, admin=200),
+    ),
+    # What a Compute admin approves: any project's waiting rules, whoever's project it is.
+    ("GET", "/compute/collection-rules", fixed("/compute/collection-rules"), COMPUTE_ONLY),
+    (
+        "GET",
         "/projects/{project_id}/collection-rules/{rule_id}",
         collection_rule(),
         visible(403, admin=200),

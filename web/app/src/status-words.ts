@@ -152,6 +152,16 @@ export const WORKER_STATUS: Record<Schemas["WorkerOut"]["status"], string> = {
   quarantined: "Quarantined",
 };
 
+/** An instrument collection rule's (row 62ak): whether its collector reports in, with a
+ * two-minute grace for its heartbeat. */
+export const COLLECTION_RULE_STATUS: Record<Schemas["CollectionRuleOut"]["status"], string> = {
+  starting: "Starting",
+  online: WORKER_STATUS.online,
+  unresponsive: "Unresponsive",
+  folder_not_found: "Folder not found",
+  stopped: "Stopped",
+};
+
 /** A person's approval of a run an agent asked for. */
 export const APPROVAL_STATE: Record<Schemas["RunApprovalOut"]["state"], string> = {
   pending: STEP_STATE.waiting,
@@ -226,6 +236,7 @@ export const STATUS_WORDS = {
   firing: FIRING_STATE,
   signature: SIGNATURE_STATUS,
   worker: WORKER_STATUS,
+  collectionRule: COLLECTION_RULE_STATUS,
   approval: APPROVAL_STATE,
   artifact: ARTIFACT_STATE,
   fileScan: FILE_SCAN_STATE,
