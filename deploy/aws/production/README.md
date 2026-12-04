@@ -38,6 +38,12 @@ The state is encrypted by OpenTofu with the bootstrap's key before it's
 written, and locked while anyone applies. A first apply takes about 40
 minutes, most of it the cluster and the database.
 
+The cluster plan reads the published Bottlerocket release and disk sizes.
+The provisioning identity needs `ssm:GetParameter` for the public
+`/aws/service/bottlerocket/` parameters and `ec2:DescribeImages`. Review any node
+group rollout when the selected release changes.
+[Bottlerocket AMI parameters](https://docs.aws.amazon.com/eks/latest/userguide/retrieve-ami-id-bottlerocket.html)
+
 For an existing deployment, extending the retention of the RDS automated
 backup copy replaces the backup replication configuration. Schedule that
 change with time to check the copy's `RestoreWindow` afterwards. RDS
