@@ -401,6 +401,7 @@ def conditions_of(
     from iki_server.entities import (
         checking,
         holds,
+        notebook_amendments,
         notebook_capture,
         notebook_references,
         notebook_templates,
@@ -471,6 +472,8 @@ def conditions_of(
                 if registry.is_a(entity.type, notebook_templates.TYPE)
                 else protocols.state_problem(user, entity, field, candidate, ask.values)
             )
+            if why is None and notebooks.is_entry(entity.type):
+                why = notebook_amendments.state_problem(candidate, ask.values)
             if why and candidate.name not in found:
                 found[candidate.name] = (why, None)
         completion = requests.spec_of(entity.type)
@@ -568,7 +571,7 @@ def refusal(
     record's own condition (False); None if they may. A signature's signer is checked
     with it too, holding the signature's ``roles`` (ADR 0126). A request's service field
     is set by the service's people, with the roles they hold there (ADR 0132)."""
-    from iki_server.entities import requests
+    from iki_server.entities import notebook_amendments, requests
 
     if entity.owner_project is None:
         return "It's a registry entry: its projects' records have states, not it.", False
@@ -580,6 +583,8 @@ def refusal(
         )
     if entity.released_review_revision is not None:
         return _final_release(entity), False
+    if notebook_amendments.seals(entity):
+        return "This signed version is part of an amendment chain.", False
     if entity.purged_at is not None:
         return "Its plugin's data was purged.", False
     if entity.archived_at is not None:
@@ -746,7 +751,7 @@ def write(change: pipeline.Plan, checked: pipeline.Checked | None) -> Revision:
     or for a signed state by its last signature, whose revision carries them all. Whoever
     the new state makes it the work of is told (ADR 0122), and it's held by the rules
     ``checked`` found that hold it."""
-    from iki_server.entities import requests
+    from iki_server.entities import notebook_amendments, requests
 
     locked = change.entity
     assert change.state is not None  # noqa: S101 - a state change's plan
@@ -772,6 +777,7 @@ def write(change: pipeline.Plan, checked: pipeline.Checked | None) -> Revision:
         Entity.objects.filter(pk=locked.pk).update(locked_by=after)
     # A result released goes back to the project that asked for it (ADR 0132).
     requests.released(user, locked, f.name, state, revision)
+    notebook_amendments.released(user, locked, revision)
     # Beside its history: the audit log is where QA reviews who released what.
     log.record(
         "entity.state_changed",

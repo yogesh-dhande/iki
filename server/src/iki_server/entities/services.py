@@ -103,7 +103,7 @@ from iki_spec.model import (
 )
 
 if TYPE_CHECKING:
-    from iki_server.entities import notebooks, protocols
+    from iki_server.entities import notebook_amendments, notebooks, protocols
 
 __all__ = [
     "Invalid",
@@ -269,6 +269,7 @@ def create(
     fills: frozenset[str] = frozenset(),
     keeping: frozenset[Any] = frozenset(),
     _notebook_origin: notebooks.Origin | None = None,
+    _notebook_amendment: notebook_amendments.Start | None = None,
     _protocol_run: protocols.RunStart | None = None,
 ) -> Saved:
     """A new entity of ``type_name`` in ``project``. For a type with an identity, the
@@ -306,6 +307,7 @@ def create(
             hold_reason=hold_reason,
             defer_result_check=True,
             _protocol_run=_protocol_run,
+            _notebook_amendment=_notebook_amendment,
         )
     if _notebook_origin is not None:
         given[_notebook_origin.field] = [
@@ -954,6 +956,7 @@ def prepare(
     check_rules: bool = True,
     defer_result_check: bool = False,
     _protocol_run: protocols.RunStart | None = None,
+    _notebook_amendment: notebook_amendments.Start | None = None,
 ) -> tuple[Shape, dict[str, Any], pipeline.Checked]:
     """A new entity's values as the database stores them, defaults filled in, checked
     against its type's fields and rules (:func:`pipeline.evaluate`), with the plugins'
@@ -993,6 +996,8 @@ def prepare(
     kept = _kept(form)
     errors: dict[str, list[str]] = {}
     given: dict[str, Any] = {}
+    if _notebook_amendment is not None:
+        given[notebooks.AMENDMENT] = [_notebook_amendment.values()]
     if _protocol_run is not None:
         # A subtype's computed values and rules read the run as it will be recorded.
         given[protocols.SOURCE] = [
@@ -1020,6 +1025,8 @@ def prepare(
             errors[name] = [PINNED_BY_SERVER]
         elif f.made_by == "holds":
             errors[name] = [holding.SET_AS_A_HOLD]
+        elif name == notebooks.AMENDMENT and notebooks.is_entry(type_name):
+            errors[name] = ["is set when starting an amendment of a signed release."]
         elif name in (notebooks.ORIGIN, notebooks.TEMPLATE_ORIGIN) and notebooks.is_entry(
             type_name
         ):
@@ -1087,7 +1094,8 @@ def prepare(
         if not errors and not defer_result_check:
             errors = requests.check_result(project, type_name, values)
         if not errors:
-            values.update(pins.stamp(project, type_name, values))
+            inherited = _notebook_amendment.pin if _notebook_amendment is not None else None
+            values.update(pins.stamp(project, type_name, values, inherited=inherited))
         return errors
 
     if not check_rules:
@@ -1292,6 +1300,9 @@ def update(
                 continue
             if f.made_by == "holds":
                 errors[name] = [holding.SET_AS_A_HOLD]
+                continue
+            if name == notebooks.AMENDMENT and notebooks.is_entry(locked.type):
+                errors[name] = ["is set when starting an amendment of a signed release."]
                 continue
             if name in (notebooks.ORIGIN, notebooks.TEMPLATE_ORIGIN) and notebooks.is_entry(
                 locked.type
