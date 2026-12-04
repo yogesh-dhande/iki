@@ -1,0 +1,122 @@
+"""Keep the PR jobs, post-merge suites, and required result in sync."""
+
+import os
+import subprocess
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
+
+CODE_CHECK = "needs.changes.outputs.code == 'true'"
+SERVER_INPUTS = "needs.changes.outputs.server_image == 'true'"
+MAIN_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+
+# Match the actual job conditions as well as their IDs. Changing the approved
+# jobs or their filters requires changing this contract.
+LIGHT_JOB_CONDITIONS = {
+    "changes": None,
+    "docs": "needs.changes.outputs.code == 'false'",
+    "workflows": CODE_CHECK,
+    "python-checks": CODE_CHECK,
+    "lab-python": CODE_CHECK,
+    "web": CODE_CHECK,
+    "rust": CODE_CHECK,
+    "worker-macos-keys": CODE_CHECK,
+    "collector-windows": CODE_CHECK,
+    "server-wasm": f"{CODE_CHECK} || {SERVER_INPUTS}",
+    "server-image": f"{CODE_CHECK} || {SERVER_INPUTS}",
+    "server-image-arm64": (
+        f"{SERVER_INPUTS} && "
+        "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+    ),
+    "worker-image": CODE_CHECK,
+    "plugin-images": CODE_CHECK,
+    "dependencies": CODE_CHECK,
+    "infrastructure": CODE_CHECK,
+    "dependency-review": (
+        f"{CODE_CHECK} && (github.event_name == 'pull_request' || "
+        "(github.event_name == 'push' && "
+        "github.event.before != '0000000000000000000000000000000000000000'))"
+    ),
+    "ci-ok": "always()",
+}
+
+
+def workflow(name: str) -> dict[str, Any]:
+    # BaseLoader preserves the key "on", which YAML 1.1 treats as a boolean.
+    data = yaml.load((WORKFLOWS / name).read_text(), Loader=yaml.BaseLoader)  # noqa: S506
+    assert isinstance(data, dict)
+    return data
+
+
+def test_ci_job_selection() -> None:
+    ci = workflow("ci.yml")
+    assert ci["on"]["pull_request"] == ""
+    assert ci["on"]["push"] == {"branches": ["main"]}
+    jobs = ci["jobs"]
+    assert set(jobs) == LIGHT_JOB_CONDITIONS.keys() | {"post-merge"}
+    for job, expected_condition in LIGHT_JOB_CONDITIONS.items():
+        condition = jobs[job].get("if")
+        if condition is not None:
+            condition = " ".join(condition.split())
+        assert condition == expected_condition, job
+
+    # The post-merge call is skipped on PRs. A main push can immediately
+    # supersede the whole suite while leaving the other workflow jobs running.
+    post_merge = jobs["post-merge"]
+    assert post_merge["if"] == MAIN_PUSH
+    assert "needs" not in post_merge
+    assert post_merge["uses"] == "./.github/workflows/post-merge.yml"
+    assert post_merge["concurrency"] == {
+        "group": "ci-post-merge-${{ github.ref }}",
+        "cancel-in-progress": "true",
+    }
+    assert ci["concurrency"]["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
+    assert jobs["ci-ok"]["name"] == "CI passed"
+    assert set(jobs["ci-ok"]["needs"]) == jobs.keys() - {"ci-ok"}
+
+
+def test_dependency_review_compares_the_right_commits() -> None:
+    action = workflow("ci.yml")["jobs"]["dependency-review"]["steps"][-1]
+    assert action["uses"].startswith("actions/dependency-review-action@")
+    inputs = action["with"]
+    assert inputs["base-ref"] == "${{ github.event.pull_request.base.sha || github.event.before }}"
+    assert inputs["head-ref"] == "${{ github.event.pull_request.head.sha || github.sha }}"
+
+
+def test_post_merge_runs_all_suites() -> None:
+    post_merge = workflow("post-merge.yml")
+    assert post_merge["on"] == {"workflow_call": ""}
+    jobs = post_merge["jobs"]
+    assert set(jobs) == {"shard-durations", "python-tests", "python-summary", "dev-cluster"}
+    assert all("if" not in job for job in jobs.values())
+    assert jobs["python-tests"]["needs"] == "shard-durations"
+    assert set(jobs["python-summary"]["needs"]) == {"shard-durations", "python-tests"}
+    matrix = jobs["python-tests"]["strategy"]["matrix"]["include"]
+    assert Counter(shard["kind"] for shard in matrix) == {"plain": 5, "browser": 3, "worker": 1}
+    assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
+
+
+@pytest.mark.parametrize(
+    ("results", "expected"),
+    [
+        ("success skipped success", 0),
+        ("success skipped failure", 1),
+        ("success skipped cancelled", 1),
+    ],
+)
+def test_ci_passed_handles_skips_and_failures(results: str, expected: int) -> None:
+    (step,) = workflow("ci.yml")["jobs"]["ci-ok"]["steps"]
+    assert step["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
+    result = subprocess.run(  # noqa: S603 - execute the repository's aggregate check
+        ["bash", "-c", step["run"]],  # noqa: S607 - bash on PATH
+        env={**os.environ, "RESULTS": results},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == expected, result.stdout + result.stderr

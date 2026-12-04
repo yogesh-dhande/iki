@@ -522,8 +522,8 @@ def _workflow(
 
 
 def test_the_shards_expected_are_the_workflows_matrix() -> None:
-    """Read from ci.yml itself: each version and kind it declares, and only its own job's."""
-    found = shard_summary.matrix(CI.parents[1] / ".github" / "workflows" / "ci.yml")
+    """Read each declared version and kind from the post-merge workflow's test job."""
+    found = shard_summary.matrix(CI.parents[1] / ".github/workflows/post-merge.yml")
     assert {(p, k) for p, k, _, _ in found} == {
         ("3.14", "plain"),
         ("3.14", "worker"),
@@ -603,7 +603,7 @@ def test_a_shard_without_its_reports_fails_the_check(tmp_path: Path) -> None:
 
 
 def test_timing_caches_only_restore_the_same_migration_selection() -> None:
-    workflow = yaml.safe_load((CI.parents[1] / ".github/workflows/ci.yml").read_text())
+    workflow = yaml.safe_load((CI.parents[1] / ".github/workflows/post-merge.yml").read_text())
     jobs = workflow["jobs"]
     restore = next(
         step["with"]
@@ -615,7 +615,10 @@ def test_timing_caches_only_restore_the_same_migration_selection() -> None:
         for step in jobs["python-summary"]["steps"]
         if step.get("uses", "").startswith("actions/cache/save@")
     )
+    duration_output = jobs["shard-durations"]["outputs"]["migrations"]
+    assert duration_output == "${{ steps.diff.outputs.migrations }}"
     prefix = restore["restore-keys"]
-    assert "${{ needs.changes.outputs.migrations }}" in prefix
+    assert prefix == "test-durations-v2-${{ steps.diff.outputs.migrations }}-"
     assert restore["key"] == prefix + "none"
-    assert save["key"].startswith(prefix)
+    save_prefix = "test-durations-v2-${{ needs.shard-durations.outputs.migrations }}-"
+    assert save["key"].startswith(save_prefix)
