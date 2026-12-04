@@ -87,6 +87,7 @@ def test_openapi_is_published_without_a_bundled_ui() -> None:
 
 #: What has a revision, by the path that addresses it, and the read that answers its ETag.
 _REVISIONED = {
+    "/api/v1/comment-threads/{thread_id}": "/api/v1/comment-threads/{thread_id}",
     "/api/v1/entities/{ref}": "/api/v1/entities/{ref}",
     "/api/v1/entities/{ref}/amount": "/api/v1/entities/{ref}/amount",
     "/api/v1/entries/{ref}": "/api/v1/entries/{ref}",
@@ -100,6 +101,8 @@ _REVISIONED = {
 #: addition (two at once are two, and neither loses the other), or a change to something
 #: else (a person's watch, a project's share), or one whose revisions are in its body.
 _NO_PRECONDITION = {
+    ("post", "/api/v1/entities/{ref}/comment-threads"),
+    ("post", "/api/v1/comment-threads/{thread_id}/messages"),
     ("post", "/api/v1/entities/{ref}/aliquots"),
     ("post", "/api/v1/entities/{ref}/amount/draw"),
     ("post", "/api/v1/entities/{ref}/amount/transfer"),

@@ -143,11 +143,12 @@ def test_no_role_can_change_or_delete_events(event: AuditEvent, statement: str) 
 
 def test_no_role_can_truncate_events(event: AuditEvent) -> None:
     # The test database turns this trigger off so tests can be flushed; check it in place.
-    with pytest.raises(DatabaseError, match="append-only"), transaction.atomic():
+    with pytest.raises(DatabaseError, match="audit events are append-only"), transaction.atomic():
         cursor = connection.cursor()
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")  # no pending FK checks block ALTER
         cursor.execute("ALTER TABLE iki_audit_event ENABLE TRIGGER iki_audit_event_no_truncate")
-        cursor.execute("TRUNCATE iki_audit_event")
+        # Include referencing tables so the audit trigger is what refuses the truncate.
+        cursor.execute("TRUNCATE iki_audit_event CASCADE")
 
 
 def test_django_cant_delete_events_either(event: AuditEvent) -> None:
