@@ -63,6 +63,21 @@ def features_of(record: Entity) -> list[dict[str, Any]]:
     return features
 
 
+#: Scrolls the page so the button labelled so ends just inside the window's foot.
+AT_THE_FOOT = """(label) => {
+  const box = document.querySelector(`button[aria-label="${label}"]`).getBoundingClientRect();
+  window.scrollBy(0, box.bottom - window.innerHeight + 4);
+}"""
+
+#: What has focus is wholly above the notices at the window's foot.
+CLEAR_OF_THE_NOTICE = """() => {
+  const notice = document.querySelector(".notices-list .notice");
+  return notice !== null
+    && document.activeElement.getBoundingClientRect().bottom
+      <= notice.getBoundingClientRect().top;
+}"""
+
+
 def said(page: Page, text: str) -> None:
     page.locator(".notices").get_by_text(text).wait_for()
 
@@ -202,7 +217,13 @@ def test_a_feature_saved_after_someone_elses_change_never_overwrites_it(
     PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 412" not in e]
     assert_clean(page)
 
+    # AatII's row at the window's foot, where the notice that it's saved comes.
+    page.evaluate(AT_THE_FOOT, "Edit AatII site")
     dialog.get_by_role("button", name="Save").click()
     said(page, f"Saved AatII. Saved revision 3 of {hrid}.")
     assert features_of(record) == [hindiii, {**AATII, "name": "AatII"}]
+    # On AatII's Edit, though the row it was opened from is HindIII's now, and moved up from
+    # under the notice: never hidden by it (WCAG 2.4.11).
+    expect(page.get_by_role("button", name="Edit AatII", exact=True)).to_be_focused()
+    page.wait_for_function(CLEAR_OF_THE_NOTICE, timeout=5000)
     assert_clean(page)

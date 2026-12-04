@@ -1715,9 +1715,10 @@ export class SequenceViewerElement extends ReactElement {
     this.invalidate();
   }
 
-  /** Puts focus where a removed feature's row was: on the row in its place, or the one
-   * before it, or else on adding one. It waits for the rows as they're drawn now: its host
-   * may have given it the features without that one just before. */
+  /** Puts focus on the Edit of the feature at `index`: one just saved, or, where a removed
+   * feature's row was, the row in its place, or the one before it, or else on adding one.
+   * It waits for the rows as they're drawn now: its host may have given it the features
+   * as they are now just before. */
   focusFeature(index: number) {
     this.focusAt = index;
     this.invalidate();

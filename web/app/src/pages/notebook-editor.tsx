@@ -1729,6 +1729,11 @@ function ProseBlock(
       if (chosen) insert(chosen);
       return true;
     }
+    // Nothing listed because the search ran out of time: Enter searches again.
+    if (event.key === "Enter" && search.ranOut) {
+      search.retry();
+      return true;
+    }
     if (event.key === "Escape") {
       dismissed.current = mention.start;
       setMention(null);

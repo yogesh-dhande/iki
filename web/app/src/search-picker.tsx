@@ -43,6 +43,8 @@ import {
 } from "react-stately";
 
 import { narrowText, SHOWN_MATCHES } from "./lab-lists";
+import { TOOK_TOO_LONG, TOOK_TOO_LONG_PARTLY } from "./search";
+import { SearchAgain } from "./search-slow";
 
 /** Anything a picker offers: it's told apart from the others by its ID. */
 export interface Pickable {
@@ -53,6 +55,9 @@ export interface Pickable {
 export interface Matches<T> {
   items: T[];
   more: boolean;
+  /** The search ran out of time (ADR 0176): these may not be all, and none isn't "none
+   * match". The list says so, and can search again. */
+  ranOut?: boolean;
 }
 
 /** A server search: its answer for what's typed, every match or the first of them. */
@@ -139,6 +144,8 @@ interface Found<T> {
   message: string;
   /** The message says there are more than it shows. */
   more?: boolean;
+  /** The search ran out of time: searching again, by its button or Enter. */
+  retry?: (() => void) | undefined;
 }
 
 /**
@@ -189,18 +196,35 @@ function Searched<T extends Pickable, Q, K extends QueryKey>(
   const data = answer.data;
   const matched = data === undefined ? undefined : Array.isArray(data) ? data : data.items;
   const more = data !== undefined && !Array.isArray(data) && data.more;
+  // Of this text's answer, not the last text's kept on show meanwhile.
+  const ranOut =
+    data !== undefined && !Array.isArray(data) && data.ranOut === true && !answer.isPlaceholderData;
   const items = useMemo(() => withChosen(matched ?? [], value), [matched, value]);
   const message =
     data === undefined
       ? answer.isError
         ? "Couldn’t search. Try again in a moment."
         : "Searching…"
-      : more
-        ? narrowText(matched?.length ?? 0)
-        : items.length === 0
-          ? emptyText(typed)
-          : "";
-  return <PickerBox {...props} found={{ items, message, more }} />;
+      : ranOut
+        ? (matched?.length ?? 0) > 0
+          ? TOOK_TOO_LONG_PARTLY
+          : TOOK_TOO_LONG
+        : more
+          ? narrowText(matched?.length ?? 0)
+          : items.length === 0
+            ? emptyText(typed)
+            : "";
+  const { refetch } = answer;
+  const retry = useMemo(
+    () =>
+      ranOut
+        ? () => {
+            void refetch();
+          }
+        : undefined,
+    [ranOut, refetch],
+  );
+  return <PickerBox {...props} found={{ items, message, more, retry }} />;
 }
 
 /** Narrowed in the browser: the first matches, and the chosen one. */
@@ -305,7 +329,15 @@ function PickerBox<T extends Pickable, Q, K extends QueryKey>({
             through aria-labelledby (as axe does) and then changing the form crashed the page. */}
         <input
           {...inputProps}
-          onKeyDown={withEscape(state, value ? textOf(value) : "", inputProps.onKeyDown)}
+          onKeyDown={(event) => {
+            // Nothing listed because the search ran out of time: Enter searches again.
+            if (event.key === "Enter" && found.retry && found.items.length === 0) {
+              event.preventDefault();
+              found.retry();
+              return;
+            }
+            withEscape(state, value ? textOf(value) : "", inputProps.onKeyDown)(event);
+          }}
           aria-labelledby={undefined}
           ref={inputRef}
           spellCheck={false}
@@ -328,6 +360,11 @@ function PickerBox<T extends Pickable, Q, K extends QueryKey>({
             >
               {found.message}
             </p>
+            {found.retry ? (
+              <p className="listbox-retry">
+                <SearchAgain onRetry={found.retry} keepFocus />
+              </p>
+            ) : null}
           </Popover>
         ) : null}
       </div>

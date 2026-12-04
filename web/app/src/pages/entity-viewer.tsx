@@ -55,8 +55,11 @@ export function EntityViewer() {
     entity,
     type,
     viewer?.viewer === "sequence" ? viewer.features : null,
-    (index, action) => {
-      if (action === "remove") element.current?.focusFeature(index);
+    // On the saved feature's row, found by where it is now: the dialog gives focus back to
+    // the button that opened it, whose row someone else's change may have given to another
+    // feature. Or, after a removal, on the row in its place.
+    (index) => {
+      element.current?.focusFeature(index);
     },
   );
   const request = editor.editable ? editor.request : null;

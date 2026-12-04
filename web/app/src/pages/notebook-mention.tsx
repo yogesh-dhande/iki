@@ -12,11 +12,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 
 import { formatSize, typeLabel, type EntityType } from "../entities";
 import {
   hasReferences,
+  mentionRanOut,
   mentionSearchQuery,
   mentionText,
   rankChoices,
@@ -33,7 +34,9 @@ import {
   type Target,
 } from "../notebook-references";
 import { inputUnits, unitSymbol } from "../notebook-tables";
+import { TOOK_TOO_LONG, TOOK_TOO_LONG_PARTLY } from "../search";
 import { SearchPicker } from "../search-picker";
+import { TookTooLong } from "../search-slow";
 import { RUN_STATUS } from "../status-words";
 import { ConfirmDialog } from "../ui";
 import { useEntryContext } from "./notebook-context";
@@ -176,6 +179,10 @@ export interface MentionSearch {
   announced: string;
   /** What's said under the list, when there's nothing to choose. */
   empty: string | null;
+  /** The search ran out of time (ADR 0176): what's listed may not be all, and nothing
+   * listed isn't "nothing matches". The list says so; `retry` searches again. */
+  ranOut: boolean;
+  retry: () => void;
 }
 
 /** What `typed` finds to mention, the person's recent and their project's first. */
@@ -184,7 +191,11 @@ export function useMentionSearch(typed: string | null, projectId: string): Menti
   const enough = searchable(q);
   const recent = useQuery({ ...mentionSearchQuery(""), enabled: typed !== null });
   const found = useQuery({ ...mentionSearchQuery(q), enabled: typed !== null && enough });
-  if (typed === null) return { choices: [], announced: "", empty: null };
+  const { refetch } = found;
+  const retry = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+  if (typed === null) return { choices: [], announced: "", empty: null, ranOut: false, retry };
   const answer = enough ? found.data : recent.data;
   const pending = enough ? found.isPending : recent.isPending;
   // While too little is typed to search, what was used lately narrowed by it.
@@ -196,21 +207,27 @@ export function useMentionSearch(typed: string | null, projectId: string): Menti
         );
   const choices = narrowed(rankChoices(answer, recent.data, projectId));
   const failed = enough ? found.isError : recent.isError;
+  // Of this text's answer, not the last text's kept on show meanwhile.
+  const ranOut = enough && !found.isPlaceholderData && mentionRanOut(found.data);
   const empty = failed
     ? "Couldn’t search. Try again in a moment."
     : pending
       ? "Searching…"
       : choices.length
         ? null
-        : enough
-          ? `No record, run or file you can open matches “${q.trim()}”.`
-          : q.trim()
-            ? "Type 3 letters, or the start of an ID such as SMP-, to search."
-            : "Type a name or an ID to search records, runs and files.";
+        : ranOut
+          ? TOOK_TOO_LONG
+          : enough
+            ? `No record, run or file you can open matches “${q.trim()}”.`
+            : q.trim()
+              ? "Type 3 letters, or the start of an ID such as SMP-, to search."
+              : "Type a name or an ID to search records, runs and files.";
   const announced = choices.length
-    ? `${String(choices.length)} ${choices.length === 1 ? "match" : "matches"}. Up and down to choose, Enter to insert, Escape to close.`
-    : (empty ?? "");
-  return { choices, announced, empty };
+    ? `${String(choices.length)} ${choices.length === 1 ? "match" : "matches"}. Up and down to choose, Enter to insert, Escape to close.${ranOut ? ` ${TOOK_TOO_LONG_PARTLY}` : ""}`
+    : ranOut
+      ? `${TOOK_TOO_LONG} Enter to search again, Escape to close.`
+      : (empty ?? "");
+  return { choices, announced, empty, ranOut, retry };
 }
 
 /** One choice in a list: its name, its ID and what it is. */
@@ -268,7 +285,13 @@ export function MentionList({
           ))}
         </div>
       ) : null}
-      {search.empty ? <p className="nb-mention-empty muted">{search.empty}</p> : null}
+      {search.ranOut ? (
+        <p className="nb-mention-empty muted">
+          <TookTooLong partly={search.choices.length > 0} onRetry={search.retry} keepFocus />
+        </p>
+      ) : search.empty ? (
+        <p className="nb-mention-empty muted">{search.empty}</p>
+      ) : null}
       <p className="visually-hidden" role="status">
         {search.announced}
       </p>

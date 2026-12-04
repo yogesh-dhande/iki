@@ -243,6 +243,38 @@ describe("on the sequence viewer", () => {
     expect(sentFeatures(last)).toEqual([{ ...TET, name: "tetA" }, JOINED, theirs]);
   });
 
+  it("gives focus back to the feature saved, when someone else's change moved its row", async () => {
+    const theirs = { type: "rep_origin", name: "ori", start: 1, end: 4, strand: "none" };
+    onSequence();
+    answer(`PATCH /api/v1/entities/${PROTEIN_ID}`, (call: Sent) => {
+      if (call.headers.get("If-Match") === '"2"') {
+        // Theirs comes first: tet's row is now the second, and ori has the first.
+        answer("GET /api/v1/entities/DNA-000001", dna({ revision: 3 }, [theirs, TET, JOINED]));
+        return stale(3);
+      }
+      const saved = dna({ revision: 4 }, sentFeatures(call) as unknown[]);
+      answer("GET /api/v1/entities/DNA-000001", saved);
+      return saved;
+    });
+    const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
+    await user.click(await screen.findByRole("button", { name: "Edit tet" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit tet" });
+    const name = within(dialog).getByRole("textbox", { name: /^Name/ });
+    await user.clear(name);
+    await user.type(name, "tetA");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByText(/^Someone else saved it while this was open/);
+    await screen.findByRole("button", { name: "Edit ori", hidden: true });
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved tetA. Saved revision 4 of DNA-000001.");
+    expect(sentFeatures(calls("PATCH").at(-1))).toEqual([theirs, { ...TET, name: "tetA" }, JOINED]);
+    // On tetA's Edit, not on the row that was tet's when the dialog opened: Enter there
+    // would edit ori.
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Edit tetA" })).toHaveFocus();
+    });
+  });
+
   it("won't save over a feature someone else removed meanwhile", async () => {
     onSequence();
     answer(`PATCH /api/v1/entities/${PROTEIN_ID}`, () => {

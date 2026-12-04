@@ -640,6 +640,42 @@ function Notices({
       observer.disconnect();
     };
   }, [visit]);
+  // Never over what has focus (WCAG 2.4.11): what takes focus under them, by Tab or by the
+  // page, and what has focus when they come, is moved up from under them. Only then: the
+  // page scrolls as it would without them otherwise.
+  useEffect(() => {
+    const node = list.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const clear = (target: EventTarget | null) => {
+      if (!(target instanceof Element) || node.contains(target) || !node.offsetHeight) return;
+      // A dialog is over them, and doesn't scroll with the page.
+      if (target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      const over = node.getBoundingClientRect();
+      const under = target.getBoundingClientRect();
+      if (
+        under.bottom > over.top &&
+        under.top < over.bottom &&
+        under.right > over.left &&
+        under.left < over.right
+      ) {
+        // The page up, just enough, and only the page: the scrolling a table or a panel
+        // has sideways stays as it was.
+        window.scrollBy(0, Math.min(under.bottom - over.top + 8, under.top));
+      }
+    };
+    const observer = new ResizeObserver(() => {
+      clear(document.activeElement);
+    });
+    const focused = (event: FocusEvent) => {
+      clear(event.target);
+    };
+    observer.observe(node);
+    document.addEventListener("focusin", focused);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("focusin", focused);
+    };
+  }, []);
   const height = room.visit === visit ? room.height : 0;
   return (
     <div className="notices" style={height ? { minHeight: `${String(height)}px` } : undefined}>
