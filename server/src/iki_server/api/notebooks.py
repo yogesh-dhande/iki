@@ -670,6 +670,8 @@ def start_notebook_amendment(
             payload.reason,
             {**payload.values, "title": payload.title, notebooks.BODY: body},
         )
+    except services.Stale as error:
+        raise preconditions.stale_revision(error.current) from None
     except Invalid as error:
         raise _invalid(error) from None
     return _created(user, saved, response)

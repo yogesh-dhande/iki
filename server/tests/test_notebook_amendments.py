@@ -4,10 +4,12 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier
+from typing import Any
 
 import pytest
 from api_client import Api, problem, seen
 from django.db import connection, connections
+from org_world import World
 from test_notebook_entries import (
     QA,
     REVIEWER,
@@ -28,12 +30,14 @@ from iki_server.entities.models import Entity
 from iki_server.org.services import Refused
 from iki_server.reviews import pins
 from iki_server.signatures import services as signing
-from iki_spec.model import Field, Signature
+from iki_server.signatures.models import Signature
+from iki_spec.model import Field
+from iki_spec.model import Signature as SignatureSpec
 
 pytestmark = pytest.mark.django_db
 
 
-def release(world):
+def release(world: World) -> tuple[dict[str, Any], Signature]:
     entry = make(world, title="Released observations", body=[prose("Original conclusion")])
     editor = Api(world.browser("editor"))
     draft = editor.get(draft_path(entry) + "/draft").json()
@@ -43,7 +47,7 @@ def release(world):
     return entry, original
 
 
-def test_amendment_needs_a_reason_and_a_fresh_signature_on_the_addendum(world):
+def test_amendment_needs_a_reason_and_a_fresh_signature_on_the_addendum(world: World) -> None:
     entry, original = release(world)
     original_checks = signing.verify(original)
     assert all(check.ok for check in original_checks)
@@ -65,7 +69,7 @@ def test_amendment_needs_a_reason_and_a_fresh_signature_on_the_addendum(world):
     )
     problem(editor.post(source + "/amendments", payload), 428, "precondition_required")
     problem(editor.post(source + "/amendments", payload, headers=seen(1)), 412, "stale")
-    choose(world, "regulated_qc")
+    choose(world, "research")
     addendum = response(editor.post(source + "/amendments", payload, headers=headers), 201)
     target = draft_path(addendum)
     chain = response(editor.get(source + "/amendments"))
@@ -106,7 +110,7 @@ def test_amendment_needs_a_reason_and_a_fresh_signature_on_the_addendum(world):
         assert event.data["amendment"] == addendum["id"]
 
 
-def test_only_an_editor_of_the_released_entry_can_start_an_amendment(world):
+def test_only_an_editor_of_the_released_entry_can_start_an_amendment(world: World) -> None:
     editor = Api(world.browser("editor"))
     viewer = Api(world.browser("viewer"))
     draft = make(world, title="Still a draft")
@@ -134,7 +138,9 @@ def test_only_an_editor_of_the_released_entry_can_start_an_amendment(world):
     )
 
 
-def test_a_disabled_pending_signer_does_not_release_the_addendum(world, monkeypatch):
+def test_a_disabled_pending_signer_does_not_release_the_addendum(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     choose(world, "research")
     existing = pins.field_of
 
@@ -144,7 +150,9 @@ def test_a_disabled_pending_signer_does_not_release_the_addendum(world, monkeypa
             return field
         state = field.states["witnessed"]
         witness = replace(state.signatures[0], role=REVIEWER)
-        approval = Signature.from_manifest({"meaning": "approval", "role": QA}, plugin="iki/core")
+        approval = SignatureSpec.from_manifest(
+            {"meaning": "approval", "role": QA}, plugin="iki/core"
+        )
         return replace(
             field,
             states={
@@ -169,6 +177,7 @@ def test_a_disabled_pending_signer_does_not_release_the_addendum(world, monkeypa
     target = response(editor.post(path, data, headers=seen(released.revision + 1)), 201)
     witness = signed(world, "admin", target["id"], "witnessed", field="review").signature
     assert witness is not None and signing.standing([witness])[witness.pk].status == "pending"
+    roles(world, runner=(REVIEWER,))
     admin = world.users["admin"]
     admin.is_active = False
     admin.save(update_fields=["is_active"])
@@ -176,18 +185,17 @@ def test_a_disabled_pending_signer_does_not_release_the_addendum(world, monkeypa
     assert signing.standing([witness])[witness.pk].status == "lapsed"
     assert response(editor.get(path))["current"]["id"] == source["id"]
 
-    roles(world, runner=(REVIEWER,))
     signed(world, "runner", target["id"], "witnessed", field="review")
     assert response(editor.get(path))["current"]["id"] == target["id"]
 
 
 @pytest.mark.django_db(transaction=True)
-def test_concurrent_starts_have_one_winner(world):
+def test_concurrent_starts_have_one_winner(world: World) -> None:
     entry, original = release(world)
     source = Entity.objects.get(pk=entry["id"])
     barrier = Barrier(2)
 
-    def start():
+    def start() -> str:
         try:
             barrier.wait(timeout=10)
             notebook_amendments.start(
@@ -197,7 +205,7 @@ def test_concurrent_starts_have_one_winner(world):
                 "Fix the conclusion",
                 {"title": "Addendum", "body": []},
             )
-        except Refused as error:
+        except notebook_amendments.AmendmentExists as error:
             return error.code
         finally:
             connections.close_all()
