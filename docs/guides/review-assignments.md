@@ -7,7 +7,10 @@ refer to several projects' records. [ADR 0340](../adr/0340-a-review-stage-can-be
 1. Read `GET /entities/{ref}/review-assignments`. It returns the record revision,
    its review field and the signed review stages in route order. If a stage has
    `can_assign: true`, the caller can name or substitute a reviewer. Its
-   `assignment` is null until someone is named.
+   `assignment` is null until someone is named. Each stage also lists the lab
+   roles that can sign it, its rule in words (`rule`) and its `history`: who
+   named whom, moved it, flagged it or decided it, when and why. The record's
+   `GET /entities/{ref}/page` includes the same answer as `review_assignments`.
 2. Open the picker using `GET /entities/{ref}/review-assignments/{stage}/eligible`.
    The paginated list supports the `q` search parameter and contains IDs, names
    and email addresses. The server filters out people who fail the stage's
@@ -21,6 +24,9 @@ refer to several projects' records. [ADR 0340](../adr/0340-a-review-stage-can-be
 4. Read `GET /me/review-assignments` for the review inbox. That list is paginated
    in due-date order and supports a project filter. Open an item by its `entity`
    ID and use the record's existing signing controls for the decision.
+5. A project Admin reads `GET /review-assignments?status=needs_reassignment` for
+   the reviews in their projects that need someone else. It's paginated in
+   due-date order and supports a project filter.
 
 An assignment may be `planned`, `pending`, `needs_reassignment` or
 `completed`. A flagged assignment includes `invalid_reason`. Highlight it on
@@ -30,6 +36,11 @@ record is returned for correction, show the signed reason in history and
 prefill the author’s next submission with the kept assignments and due dates.
 
 Python clients use `client.review_assignments.get()`, `.eligible()`,
-`.assign()` and `.inbox()`. The MCP equivalents are `get_review_assignments`,
-`list_eligible_reviewers`, `assign_reviewer` and `list_my_review_assignments`.
+`.assign()`, `.inbox()` and `.managed()`. The MCP equivalents are
+`get_review_assignments`, `list_eligible_reviewers`, `assign_reviewer`,
+`list_my_review_assignments` and `list_managed_review_assignments`.
+
+In the app, a reviewed record's page has a Reviewers card, signing its
+submission names each stage's reviewer first, and My work has Reviews and, for
+a project's Admins, Need someone else.
 The decision itself uses the signed review flow in Iki.

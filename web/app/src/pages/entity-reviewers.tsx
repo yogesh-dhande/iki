@@ -110,6 +110,7 @@ export function EntityReviewers({
                   <button
                     type="button"
                     className={buttonClass("quiet")}
+                    aria-label={`History: ${s.label}`}
                     aria-expanded={shown}
                     aria-controls={`${id}-${s.id}-history`}
                     onClick={() => {
@@ -121,7 +122,6 @@ export function EntityReviewers({
                     }}
                   >
                     History
-                    <span className="visually-hidden">: {s.label}</span>
                   </button>
                 ) : null}
                 {s.can_assign ? (

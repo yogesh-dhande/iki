@@ -610,14 +610,10 @@ function SignDialog({
       }
       onCancel={onClose}
       onConfirm={() => {
-        if (reasonRequired && !reason.trim()) {
-          setMissing("reason");
-          return;
-        }
-        if (acknowledging && !agreed) {
-          setMissing("agreement");
-          return;
-        }
+        // Everything still to do is said at once, not one thing per try.
+        const reasonMissing = reasonRequired && !reason.trim();
+        const agreementMissing = acknowledging && !agreed;
+        setMissing(reasonMissing ? "reason" : agreementMissing ? "agreement" : "");
         const plans = assignable.map((s) => ({
           stage: s,
           plan: planStage(s, drafts[s.id] ?? startingDraft(s)),
@@ -628,7 +624,7 @@ function SignDialog({
             .map((p) => [p.stage.id, p.plan.errors]),
         );
         setStageErrors(wrong);
-        if (Object.keys(wrong).length) return;
+        if (reasonMissing || agreementMissing || Object.keys(wrong).length) return;
         const sends = plans.flatMap((p) =>
           p.plan.send ? [{ stage: p.stage.id, body: p.plan.send }] : [],
         );

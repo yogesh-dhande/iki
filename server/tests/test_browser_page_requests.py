@@ -1,8 +1,10 @@
 # ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
 """Count API requests from fresh, signed-in browser page loads."""
 
+import re
 import sys
 from collections import Counter
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -279,3 +281,58 @@ def test_requests_on_a_fresh_collection_rules_load(
         assert sections == sorted(["files", "flags", "preview", "versions", str(made.pk)]), asked
         assert not any("/collection-workers" in r for r in asked), asked
         assert asked.total() <= 12, asked
+
+
+def test_requests_on_fresh_review_list_loads(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """My work's reviews read the reviewer's reviews once, and the Admin's reviews that need
+    someone else once, with the projects and types their rows name; nothing per row."""
+    from test_browser_review_assignments import lab, name
+    from test_signatures import signed
+
+    from iki_server.org import permissions
+    from iki_server.org import services as org
+
+    record = lab(world)
+    name(world, record, "reviewed", "runner")
+    signed(world, "editor", str(record.pk), "submitted", field="review")
+    other = lab_record(world)
+    name(world, other, "reviewed", "viewer")
+    org.set_lab_roles(
+        world.project.memberships.get(user=world.users["viewer"]), set(), by=world.users["admin"]
+    )
+    permissions.forget(world.users["viewer"])
+    for who, path, row, budget in (
+        ("runner", "/work/reviews/", record.hrid, 9),
+        ("admin", "/work/substitutes/", other.hrid, 9),
+    ):
+        with browser.new_context(base_url=server.url) as context:
+            cookie = session_cookie(world.users[who])
+            context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+            page = context.new_page()
+            contents = page.get_by_role("main").get_by_role("link", name=re.compile(row))
+            tab = page.get_by_role("navigation", name="Show").get_by_role("link", name="Reviews")
+            asked = measured(page, path, contents, tab)
+            sys.stdout.write(f"\n{path}: {asked.total()} API requests\n")
+            for request, count in sorted(asked.items()):
+                sys.stdout.write(f"  {count} × {request}\n")
+            # The stream's `ready` reads My work again (events.ts): its reviews too, as they
+            # may have changed while the stream opened. Everything else is read once.
+            listed = next(r for r in asked if "review-assignments" in r)
+            assert asked[listed] <= 2, asked
+            assert all(count == 1 for r, count in asked.items() if r != listed), asked
+            assert sum("review-assignments" in r for r in asked) == 1, asked
+            # Nothing read per row: the sidebar's counts are the only records read.
+            assert not any("/entities/" in r and "/entities/counts" not in r for r in asked), asked
+            assert asked.total() <= budget, asked
+
+
+def lab_record(world: World) -> Any:
+    """Another of Editor's purity checks, in the lab `lab` set up."""
+    from iki_server.entities import services as entities
+
+    made = entities.create(
+        world.users["editor"], "acme/protein.PurityCheck", world.project, {"purity": 97.1}
+    )
+    return Entity.objects.get(pk=made.entity.pk)
