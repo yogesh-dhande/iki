@@ -94,7 +94,7 @@ def package_installer(
     archive = output / f"{name}.tar.gz"
     with (
         archive.open("wb") as raw,
-        gzip.GzipFile(filename="", fileobj=raw, mtime=0) as gz,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz,
         tarfile.open(fileobj=gz, mode="w|") as tar,
     ):
         for filename, payload in sorted(files.items()):

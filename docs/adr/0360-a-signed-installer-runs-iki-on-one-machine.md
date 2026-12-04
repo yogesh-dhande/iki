@@ -3,8 +3,9 @@
 - Status: Proposed
 - Date: 2026-12-04
 - Builds on ADR 0002, [0014](0014-kubernetes-only-deployment.md),
-  [0350](0350-deployment-preflight-checks-one-upgrade-hop.md) and
-  [0358](0358-personal-setup-uses-a-passkey-for-one-owner.md).
+  [0350](0350-deployment-preflight-checks-one-upgrade-hop.md),
+  [0358](0358-personal-setup-uses-a-passkey-for-one-owner.md) and
+  [0359](0359-support-two-postgresql-majors.md).
 
 ## Context
 
@@ -28,7 +29,8 @@ image the installer applies to verified bytes or a digest. An installer
 release and the Iki release it installs are identified together.
 See [Verify an Iki release](../supply-chain.md).
 
-The installer supports the newest qualified k3s minor and its immediate
+As with the PostgreSQL window in ADR 0359, the installer supports the
+newest qualified k3s minor and its immediate
 predecessor while both receive upstream fixes. Initially 1.36 is the only
 qualified minor. New installations use the newest qualified minor.
 Existing installations can stay on the previous minor while it remains

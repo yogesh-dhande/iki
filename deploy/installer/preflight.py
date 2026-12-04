@@ -13,10 +13,11 @@ import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Never, TypedDict, cast
 
 GIB = 1024**3
 MIN_CPUS = 4
@@ -55,7 +56,7 @@ class Check:
 
 
 class PreflightParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> Never:
         # argparse error text can include mistakenly pasted credentials.
         super().error("Invalid preflight options. See --help for the accepted inputs.")
 
@@ -216,7 +217,10 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
         return checks
 
     try:
-        cpu_count = len(os.sched_getaffinity(0))
+        get_affinity: Callable[[int], set[int]] | None = getattr(os, "sched_getaffinity", None)
+        if get_affinity is None:
+            raise OSError("CPU affinity is unavailable")
+        cpu_count = len(get_affinity(0))
         checks.append(
             Check("cpu", cpu_count >= MIN_CPUS, f"{cpu_count} usable CPUs. Need {MIN_CPUS}.")
         )

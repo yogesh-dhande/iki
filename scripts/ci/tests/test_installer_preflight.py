@@ -1,6 +1,8 @@
 """Exercise the installer preflight without root, DNS or a running cluster."""
 
 import json
+import os
+import platform
 from datetime import date
 from pathlib import Path
 
@@ -53,16 +55,16 @@ def ubuntu(monkeypatch: pytest.MonkeyPatch) -> None:
         assert path == Path("/proc/1/comm")
         return "systemd\n"
 
-    monkeypatch.setattr(preflight.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(platform, "machine", lambda: "aarch64")
     monkeypatch.setattr(
-        preflight.platform,
+        platform,
         "freedesktop_os_release",
         lambda: {
             "ID": "ubuntu",
             "VERSION_ID": "24.04",
         },
     )
-    monkeypatch.setattr(preflight.os, "sched_getaffinity", lambda _: set(range(4)), raising=False)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(4)), raising=False)
     monkeypatch.setattr(preflight, "memory_available", lambda: 8 * preflight.GIB)
     monkeypatch.setattr(preflight, "disk_available", lambda _: 40 * preflight.GIB)
     monkeypatch.setattr(preflight, "conflicting_ports", list)
@@ -105,7 +107,7 @@ def test_plan_identifies_artifacts_and_choices_and_creates_no_data_directory(
 def test_reports_tight_resources_occupied_ports_dns_and_expired_minor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(preflight.os, "sched_getaffinity", lambda _: {0})
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0})
     monkeypatch.setattr(preflight, "memory_available", lambda: 2 * preflight.GIB)
     monkeypatch.setattr(preflight, "disk_available", lambda _: 15 * preflight.GIB)
     monkeypatch.setattr(preflight, "conflicting_ports", lambda: ["TCP 443"])
