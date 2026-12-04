@@ -247,7 +247,14 @@ def open_comment_thread(
                 else []
             )
     except Invalid as invalid:
-        raise Problem(422, str(invalid)) from invalid
+        raise Problem(
+            422,
+            "Some fields are invalid.",
+            errors=[
+                {"pointer": f"#/{field}", "detail": " ".join(messages)}
+                for field, messages in invalid.errors.items()
+            ],
+        ) from invalid
     preconditions.tagged(response, thread.version)
     return Status(201, {**_threads_out([thread])[0], "unavailable_mentions": unavailable})
 
