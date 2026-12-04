@@ -25,6 +25,7 @@ from iki_server import __version__
 from iki_server.audit.models import AuditEvent
 from iki_server.core import recovery
 from iki_server.core.models import DeploymentMode
+from iki_server.core.postgresql import version as postgres_version
 from iki_server.entities import registry, services
 from iki_server.entities.models import Entity
 from iki_server.org.models import ProjectMembership, ProjectRole
@@ -428,3 +429,27 @@ def test_rest_is_operator_scoped_and_read_only(
         upgrade.DeploymentPreflightReport.model_validate_json(result.content).verdict == "approved"
     )
     assert list(AuditEvent.objects.values()) == before
+
+
+@pytest.mark.parametrize("major", [16, 19])
+def test_refuses_database_outside_the_supported_major_window(
+    proposal: upgrade.DeploymentPreflightRequest, monkeypatch: pytest.MonkeyPatch, major: int
+) -> None:
+    monkeypatch.setattr(postgres_version, "read_major", lambda cursor: major)
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == "refused"
+    assert report.postgres_major == major
+    assert report.approval is None
+    assert [reason.code for reason in report.reasons] == ["unsupported_postgres_major"]
+
+
+def test_framework_version_refusal_still_reports_the_major(
+    proposal: upgrade.DeploymentPreflightRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def rejected() -> None:
+        raise postgres_version.UnsupportedPostgreSQLVersionError(14)
+
+    monkeypatch.setattr(upgrade, "snapshot", rejected)
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == "refused"
+    assert report.postgres_major == 14

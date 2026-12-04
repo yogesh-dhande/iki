@@ -124,6 +124,12 @@ variable "kms_protection_level" {
   default     = "SOFTWARE"
 }
 
+variable "database_engine_version" {
+  description = "The PostgreSQL major (17 or 18). Omit to use the module's default of 18."
+  type        = string
+  default     = null
+}
+
 variable "database_tier" {
   description = "Cloud SQL's machine, Enterprise Plus: db-perf-optimized-N-<vCPUs>."
   type        = string

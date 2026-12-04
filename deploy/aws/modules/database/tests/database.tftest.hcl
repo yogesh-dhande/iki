@@ -94,7 +94,7 @@ run "connections_need_tls_and_are_logged" {
     error_message = "Every connection should use TLS."
   }
   assert {
-    condition     = contains([for p in aws_db_parameter_group.this.parameter : "${p.name}=${p.value}"], "log_connections=1")
+    condition     = contains([for p in aws_db_parameter_group.this.parameter : "${p.name}=${p.value}"], "log_connections=receipt,authentication,authorization")
     error_message = "Connections should be logged."
   }
   assert {
@@ -325,4 +325,51 @@ run "externally_administered_keys_are_read_only" {
     condition     = length(aws_kms_key.database) == 0 && length(aws_kms_alias.database) == 0 && length(aws_kms_key.logs) == 0 && length(aws_kms_alias.logs) == 0 && length(aws_kms_key.dr) == 0 && length(aws_kms_alias.dr) == 0
     error_message = "No database keys or aliases will enter state or be destroyed."
   }
+}
+
+run "defaults_to_postgres_18" {
+  command = plan
+
+  assert {
+    condition     = aws_db_instance.this.engine_version == "18" && aws_db_parameter_group.this.family == "postgres18"
+    error_message = "A new database defaults to PostgreSQL 18."
+  }
+}
+
+run "supports_a_pinned_postgres_17_minor" {
+  command = plan
+
+  variables {
+    engine_version = "17.12"
+  }
+
+  assert {
+    condition     = aws_db_instance.this.engine_version == "17.12" && aws_db_parameter_group.this.family == "postgres17"
+    error_message = "PostgreSQL 17 stays available with an optional minor version."
+  }
+
+  assert {
+    condition     = anytrue([for p in aws_db_parameter_group.this.parameter : p.name == "log_connections" && p.value == "1"])
+    error_message = "PostgreSQL 17 uses the boolean connection-logging parameter."
+  }
+}
+
+run "rejects_postgres_16" {
+  command = plan
+
+  variables {
+    engine_version = "16.12"
+  }
+
+  expect_failures = [var.engine_version]
+}
+
+run "rejects_postgres_19" {
+  command = plan
+
+  variables {
+    engine_version = "19"
+  }
+
+  expect_failures = [var.engine_version]
 }

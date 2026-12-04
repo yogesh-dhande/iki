@@ -6,7 +6,7 @@
       "migration": "0001_iki_0_1",
       "after": {
         "iki__core": "0017_notebook_prose_mentions",
-        "iki_accounts": "0008_saml_scopes",
+        "iki_accounts": "0009_service_account_email_constraint",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",
@@ -17,7 +17,7 @@
         "iki_notifications": "0002_notifications_about_records",
         "iki_oauth": "0005_delegations",
         "iki_org": "0009_team_membership_role",
-        "iki_plugins": "0007_preflight_baseline",
+        "iki_plugins": "0008_sql_uuidv7",
         "iki_reviews": "0002_review_assignments",
         "iki_runs": "0067_worker_federation",
         "iki_scim": "0002_token_overlap",

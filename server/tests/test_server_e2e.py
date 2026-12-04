@@ -168,3 +168,16 @@ def test_server_serves_probes_logs_json_and_exports_traces(
         "StreamableHTTP session manager started",
         "StreamableHTTP session manager shutting down",
     ], output
+
+
+def test_server_starts_and_answers_liveness_without_a_database(tmp_path: Path) -> None:
+    env = server_env(
+        ("unused", "unused"),
+        tmp_path / "static",
+        IKI_DATABASE_URL=f"postgres://unused:unused@127.0.0.1:{free_port()}/unavailable",
+        IKI_DB_POOL="false",
+    )
+    url = f"http://127.0.0.1:{env['IKI_PORT']}"
+    with serve(env):
+        assert get(f"{url}/healthz/live") == (200, {"status": "ok", "checks": {}})
+        assert get(f"{url}/healthz/ready")[0] == 503

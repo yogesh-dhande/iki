@@ -286,6 +286,13 @@ deploy/dev/upgrade-preflight-test.sh "$SOURCE_IMAGE" "$CANDIDATE_IMAGE"
 
 The restore drill also runs the [database cutover](../../docs/database-cutover.md) in both directions between a database on the dev PostgreSQL instance and a disposable dedicated instance. PostgreSQL 18's `pg_dump` and `pg_restore` copy the seeded data and versioned objects. The drill verifies the unmodified copy before preview and confirmation, refuses a changed partial-index predicate and a changed row, and exercises write drain, retry, readiness and rollback. It also checks that a neighboring database stays unchanged.
 
+The dev cluster defaults to PostgreSQL 18. To run the restore and cutover
+drills on PostgreSQL 17, use a fresh dev cluster and run
+`IKI_DEV_POSTGRES_MAJOR=17 make dev-ci`. The drills check the connected
+major before copying data. When running them directly, pass the target
+major to `restore-test.sh`, or after the dump argument to
+`database-cutover-test.sh`. See [PostgreSQL versions](../../docs/postgresql-versions.md).
+
 ## Personal setup
 
 Use the [personal bootstrap instructions](../../docs/operator-bootstrap.md#personal-passkey-setup)

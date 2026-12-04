@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from iki_server import __version__
 from iki_server.audit.models import AuditEvent
 from iki_server.core import recovery
+from iki_server.core.postgresql import version as postgres_version
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import registry
 from iki_server.plugins import deploy, preflight
@@ -118,6 +119,7 @@ class DeploymentPreflightReport(Contract):
     source_deployment_revision: str | None = None
     source_migration_revision: Hash | None = None
     source_anchor: str | None = None
+    postgres_major: int | None = None
     candidate: UpgradeBuild | None = None
     candidate_anchor: str | None = None
     version_path: UpgradeVersionPath = Field(default_factory=UpgradeVersionPath)
@@ -461,12 +463,12 @@ def assess(
     try:
         with snapshot(), connection.cursor() as cursor:
             cursor.execute("SET LOCAL statement_timeout = '15s'")
-            cursor.execute(
-                "SELECT set_config('transaction_timeout', '60s', true) "
-                "WHERE current_setting('server_version_num')::integer >= 170000"
-            )
             if check_access is not None:
                 check_access()
+            report.postgres_major = postgres_version.read_major(cursor)
+            if report.postgres_major not in postgres_version.SUPPORTED_POSTGRES_MAJORS:
+                raise postgres_version.UnsupportedPostgreSQLVersionError(report.postgres_major)
+            cursor.execute("SET LOCAL transaction_timeout = '60s'")
             cursor.execute("SELECT pg_is_in_recovery()")
             if cursor.fetchone()[0]:
                 return report.stopped(
@@ -505,6 +507,9 @@ def assess(
                 report.approval = _signature(
                     report, settings.IKI_ENCRYPTION_KEYS[0], _database_identity()
                 )
+    except postgres_version.UnsupportedPostgreSQLVersionError as error:
+        report.postgres_major = error.major
+        return report.stopped("refused", "unsupported_postgres_major", str(error))
     except DatabaseError as error:
         report.verdict = "incomplete"
         report.approval = None
@@ -562,6 +567,7 @@ def guard_apply(filename: str, image: str, *, required: bool) -> None:
         raise deploy.DeployError("Invalid deployment preflight approval. Run preflight again.")
     current = assess(previous.request, image)
     for key in (
+        "postgres_major",
         "source",
         "source_deployment_revision",
         "source_migration_revision",

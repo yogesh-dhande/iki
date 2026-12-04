@@ -20,6 +20,7 @@ from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
+from iki_server.core.postgresql.patterns import contains_text, starts_with_text
 from iki_server.entities import assignments, people, registry, services
 from iki_server.entities.values import Invalid, shape
 from iki_server.org import lab_roles
@@ -80,9 +81,11 @@ def nameable(
     # The web app's picker works out this answer from an earlier, wider one while it waits
     # (narrowNameable in web/app/src/people.ts): a change to the match or order goes there too.
     if text:
-        candidates = candidates.filter(Q(name__icontains=text) | Q(email__icontains=text))
+        candidates = candidates.filter(Q(name__icontains=text) | Q(contains_text("email", text)))
         starts = (
-            Q(name__istartswith=text) | Q(email__istartswith=text) | Q(name__icontains=f" {text}")
+            Q(name__istartswith=text)
+            | Q(starts_with_text("email", text))
+            | Q(name__icontains=f" {text}")
         )
         rank: Case | Value = Case(When(starts, then=Value(0)), default=Value(1))
     else:

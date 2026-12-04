@@ -277,3 +277,10 @@ Deployments that use only built-in plugins can record an empty deployment lock
 with the verified published server image. Follow
 [Preflight an Iki upgrade](../../../docs/upgrade-preflight.md#deploy-with-only-the-built-in-plugins)
 for a fresh install or to reconcile the exact image already serving your database.
+
+## PostgreSQL versions
+
+This configuration uses the database module's PostgreSQL 18 default. For an
+existing PostgreSQL 17 deployment, pin `database.engine_version` to `"17"` before applying
+module updates. Use the [PostgreSQL upgrade procedure](../../../docs/postgresql-versions.md)
+when scheduling the move to 18.

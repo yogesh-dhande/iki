@@ -1,11 +1,15 @@
+from typing import cast
 from unittest import mock
 
 import pytest
 from django.db import connections
+from django.db.backends.postgresql.base import DatabaseWrapper as DjangoPostgreSQL
 from django.db.migrations.executor import MigrationExecutor
 from django.test import AsyncClient
 
 from iki_server import health
+from iki_server.core.postgresql import version
+from iki_server.core.postgresql.base import DatabaseWrapper
 
 pytestmark = pytest.mark.django_db
 
@@ -78,3 +82,31 @@ async def test_other_paths_still_get_the_https_redirect(async_client: AsyncClien
 async def test_post_to_probe_path_is_not_a_probe(async_client: AsyncClient) -> None:
     response = await async_client.post(health.LIVE_PATH, secure=True)
     assert response.status_code == 404  # falls through to normal routing
+
+
+def test_database_check_refuses_an_unsupported_major() -> None:
+    with mock.patch.object(type(connections["default"]), "cursor") as cursor:
+        cursor.return_value.__enter__.return_value.fetchone.return_value = (160012,)
+        assert health.check_database() == "fail"
+
+
+@pytest.mark.parametrize("number", [160012, 190001])
+@pytest.mark.parametrize("pooled", [False, True])
+def test_first_database_connection_refuses_an_unsupported_major(number: int, pooled: bool) -> None:
+    raw = mock.Mock()
+    raw.info.server_version = number
+    pool = mock.Mock() if pooled else None
+    db = cast(DatabaseWrapper, connections["default"])
+
+    with (
+        mock.patch.object(DjangoPostgreSQL, "get_new_connection", return_value=raw),
+        mock.patch.object(
+            DatabaseWrapper, "pool", new_callable=mock.PropertyMock, return_value=pool
+        ),
+        pytest.raises(version.UnsupportedPostgreSQLVersionError, match="17 and 18"),
+    ):
+        db.get_new_connection({})
+
+    raw.close.assert_called_once_with()
+    if pool is not None:
+        pool.putconn.assert_called_once_with(raw)

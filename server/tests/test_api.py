@@ -7,6 +7,7 @@ from api_client import Api, problem
 from org_world import World, build_world
 
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql.patterns import starts_with_text
 from iki_server.org.models import Project, ProjectRole, Team, TeamMembership
 
 pytestmark = pytest.mark.django_db
@@ -396,7 +397,7 @@ def test_a_keyset_pages_newest_first_when_a_field_descends(world: World) -> None
 
     for n in range(5):
         Team.objects.create(name=f"Assay {n}")
-    teams = Team.objects.filter(name__startswith="Assay ")
+    teams = Team.objects.filter(starts_with_text("name", "assay "))
     seen: list[str] = []
     cursor = None
     while True:

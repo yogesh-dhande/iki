@@ -1643,6 +1643,7 @@ class DeploymentPreflightReport(TypedDict):
     loaded_source_plugin_lockfile_sha256: NotRequired[str | None]
     migration_plan: NotRequired[list[UpgradeStep]]
     plugins: NotRequired[list[UpgradePluginOutcome]]
+    postgres_major: NotRequired[int | None]
     reasons: NotRequired[list[UpgradeReason]]
     recorded_source_image_digest: NotRequired[str | None]
     request: DeploymentPreflightRequest

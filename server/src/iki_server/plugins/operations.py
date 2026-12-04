@@ -364,7 +364,8 @@ class _StateOperation(migrations.operations.base.Operation):
             schema_editor.execute(
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, via,"
                 " client, reason, state_field, state_from, state_to, created_at)"
-                " SELECT uuidv7(), e.id, e.revision + 1, 'state_changed', ARRAY[%s], 'system',"
+                " SELECT public.iki_uuidv7(), e.id, e.revision + 1,"
+                " 'state_changed', ARRAY[%s], 'system',"
                 " '', m.reason, %s, m.old, m.new, now()"
                 " FROM iki_entity e JOIN iki_moving m ON m.entity_id = e.id",
                 [field, field],
@@ -372,7 +373,8 @@ class _StateOperation(migrations.operations.base.Operation):
             schema_editor.execute(
                 "INSERT INTO iki_audit_event (id, occurred_at, action, actor_label, via,"
                 " target_type, target_id, target_label, project_id, data, request_id)"
-                " SELECT uuidv7(), now(), 'entity.state_changed', '', 'system', 'entity',"
+                " SELECT public.iki_uuidv7(), now(), 'entity.state_changed',"
+                " '', 'system', 'entity',"
                 " e.id::text, e.hrid, e.owner_project_id, jsonb_build_object("
                 " 'field', %s::text, 'from', m.old, 'to', m.new, 'revision', e.revision + 1,"
                 " 'reason', m.reason), '' FROM iki_entity e"

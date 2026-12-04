@@ -113,6 +113,7 @@ SHARED = (
     "server/src/iki_server/core/migrations/0006_recovery_session.py",
     "server/src/iki_server/core/migrations/0007_recovery_reconciliation.py",
     "server/src/iki_server/core/migrations/0008_locked_backup_health.py",
+    "server/src/iki_server/plugins/migrations/0008_sql_uuidv7.py",
     "server/src/iki_server/runs/migrations/0064_recovery_reconciliation.py",
     "server/src/iki_server/runs/api_gateway.py",
     "server/src/iki_server/runs/egress_proxy.py",

@@ -12,7 +12,8 @@ from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.sessions.base_session import AbstractBaseSession
 from django.db import models
 from django.db.models import Q
-from django.db.models.functions import Lower
+from django.db.models.functions import Collate, Lower
+from django.db.models.lookups import EndsWith
 from django.urls import reverse
 from django.utils import timezone
 
@@ -114,9 +115,11 @@ class User(AbstractBaseUser):
             models.CheckConstraint(
                 condition=Q(kind=Kind.PERSON)
                 | Q(
+                    # Match the ASCII domain on a deterministic collation, so PostgreSQL 17
+                    # can evaluate the constraint without changing email identity comparisons.
+                    EndsWith(Lower(Collate("email", "C")), "@" + SERVICE_ACCOUNT_DOMAIN),
                     provisioned_at__isnull=True,
                     scim_user_name="",
-                    email__endswith="@" + SERVICE_ACCOUNT_DOMAIN,
                 ),
                 name="iki_service_account_shape",
             ),

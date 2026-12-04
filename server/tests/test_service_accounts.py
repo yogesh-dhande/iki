@@ -93,6 +93,15 @@ def test_the_database_refuses_a_person_shaped_service_account(world: World) -> N
         User.objects.create(kind=Kind.SERVICE, email="robot@example.com", name="Robot")
 
 
+def test_the_database_accepts_a_mixed_case_service_domain() -> None:
+    person = User.objects.create(email="Person@Example.Com")
+    service = User.objects.create(kind=Kind.SERVICE, email="Robot@SERVICE-ACCOUNTS.IKI.INVALID")
+
+    assert User.objects.get(email="person@example.com") == person
+    assert User.objects.get(email=f"robot@{SERVICE_ACCOUNT_DOMAIN}") == service
+    assert service.email == "Robot@SERVICE-ACCOUNTS.IKI.INVALID"
+
+
 # --- Pages ---------------------------------------------------------------------
 
 
