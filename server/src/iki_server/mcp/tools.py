@@ -527,6 +527,31 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="List review assignments in projects I administer")
+    async def list_managed_review_assignments(
+        status: Annotated[
+            list[Literal["planned", "pending", "needs_reassignment", "completed"]] | None,
+            Field(description="Only these. needs_reassignment: waiting for a substitute."),
+        ] = None,
+        project: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Review assignments in the projects the person is an Admin of, earliest due first.
+        Name a substitute with assign_reviewer and a reason."""
+        return answer(
+            await call(
+                "GET",
+                "/review-assignments",
+                query={
+                    "status": status or None,
+                    "project": str(project) if project else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
     @server.tool(annotations=READ, title="List projects")
     async def list_projects(
         member: Annotated[

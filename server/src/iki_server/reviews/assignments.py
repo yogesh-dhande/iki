@@ -23,6 +23,7 @@ from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
+from iki_server.realtime import events
 from iki_server.reviews import pins
 from iki_server.reviews.models import Assignment
 from iki_server.signatures.models import Signature
@@ -344,6 +345,7 @@ def changed(entity: Entity, revision: Revision) -> None:
             row.active = False
             row.completed_revision = revision.number
             row.save(update_fields=["active", "completed_revision"])
+            events.publish(row.assignee_id, "work", {})
             _audit(
                 "review.assignment_completed", row, actor=revision.user, revision=revision.number
             )
@@ -383,11 +385,14 @@ def changed(entity: Entity, revision: Revision) -> None:
             row.active = active
             row.save(update_fields=["active"])
         if not row.invalid_reason and not _available(entity, plan, stage, row.assignee):
+            edited = revision.kind == RevisionKind.EDITED and revision.user_id == row.assignee_id
             _invalidate(
                 row,
                 plan,
                 revision.user,
-                "The assigned reviewer no longer meets the stage's signer rules.",
+                "The assigned reviewer edited the record, so they can't review it."
+                if edited
+                else "The assigned reviewer no longer meets the stage's signer rules.",
             )
         elif became_active and not row.invalid_reason:
             _ready(row, stage, actor=revision.user)
@@ -530,8 +535,9 @@ def _tell(
 ) -> None:
     recipients = list(recipients)
     visible = access.readers(row.entity, recipients)
+    told = [person for person in recipients if person.pk in visible]
     notify(
-        (person for person in recipients if person.pk in visible),
+        told,
         kind,
         title=title,
         body=body,
@@ -540,6 +546,9 @@ def _tell(
         path=f"/entities/{row.entity_id}",
         about=[row.entity],
     )
+    # Their review inbox changed: an open My work reads it again (ADR 0122).
+    for person in told:
+        events.publish(person.pk, "work", {})
 
 
 def _audit(action: str, row: Assignment, *, actor: User | None, **data: object) -> None:

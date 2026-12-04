@@ -151,6 +151,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "list_eligible_reviewers",
         "assign_reviewer",
         "list_my_review_assignments",
+        "list_managed_review_assignments",
         "list_projects",
         "list_teams",
         "get_team",
@@ -1623,6 +1624,11 @@ async def test_agents_route_a_review_and_the_named_person_can_find_it(world: Wor
     assert data(await tool(token, "list_my_review_assignments"))["items"] == []
     their_token = await token_for(world, "viewer")
     assert data(await tool(their_token, "list_my_review_assignments"))["items"] == [row]
+    admin = await token_for(world, "admin")
+    assert data(await tool(admin, "list_managed_review_assignments"))["items"] == [row]
+    flagged = await tool(admin, "list_managed_review_assignments", status=["needs_reassignment"])
+    assert data(flagged)["items"] == []
+    assert data(await tool(their_token, "list_managed_review_assignments"))["items"] == []
 
 
 async def test_agents_read_their_persons_work_and_name_people(world: World) -> None:

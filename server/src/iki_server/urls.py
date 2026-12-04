@@ -49,6 +49,9 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("", include("iki_server.notifications.urls")),
     path("notifications/", web.app, name="notifications"),
     path("work/", web.app, name="work"),  # My work (ADR 0122)
+    # My work's reviews (ADR 0340): yours, and those that need someone else.
+    path("work/reviews/", web.app, name="work_reviews"),
+    path("work/substitutes/", web.app, name="work_substitutes"),
     path("admin/costs/", web.app, name="costs"),
     # The web app's: the organization's webhooks (project ones are in org.urls).
     path("admin/webhooks/", web.app, name="webhook_settings"),

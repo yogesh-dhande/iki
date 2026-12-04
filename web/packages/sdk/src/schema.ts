@@ -6151,6 +6151,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/review-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review assignments in projects you administer, by due date
+         * @description The review assignments on records you can read, in the projects whose Admin you
+         *     are: with `status=needs_reassignment`, those waiting for you to name a substitute.
+         */
+        get: operations["iki_server_api_reviews_list_managed_review_assignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/review-choices/{name}": {
         parameters: {
             query?: never;
@@ -16214,6 +16235,30 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** ManagedAssignmentFilters */
+        ManagedAssignmentFilters: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Project
+             * @description Only this project's.
+             */
+            project?: string | null;
+            /**
+             * Status
+             * @description Only assignments with these statuses.
+             */
+            status?: ("planned" | "pending" | "needs_reassignment" | "completed")[];
+        };
         /** MappingFilters */
         MappingFilters: {
             /**
@@ -23246,6 +23291,8 @@ export interface components {
              */
             linked_count: number | null;
             record: components["schemas"]["EntityOut"];
+            /** @description Who reviews each of its signed review stages: as `GET /entities/{ref}/review-assignments` answers. Null for a record with none. */
+            review_assignments: components["schemas"]["ReviewAssignmentsOut"] | null;
             /** @description A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one. */
             review_flow: components["schemas"]["TypeFlowOut"] | null;
             signatures: components["schemas"]["SignaturesOut"];
@@ -24024,6 +24071,50 @@ export interface components {
              */
             released_states: string[];
         };
+        /**
+         * ReviewAssignmentEventOut
+         * @description A change to a stage's assignment, from the audit log: who was asked, by whom, when
+         *     and why.
+         */
+        ReviewAssignmentEventOut: {
+            /** @description The agent that acted for them, if one did. */
+            agent: components["schemas"]["AgentOut"] | null;
+            assignee: components["schemas"]["ReviewPersonOut"] | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** @description Who did it. Null for Iki itself. */
+            by: components["schemas"]["ReviewPersonOut"] | null;
+            /** Due At */
+            due_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @description `assigned`: first named; `changed`: moved to someone else or given another due date; `ready`: its stage was reached; `flagged`: the assignee lost eligibility; `returned`: returned for correction; `completed`: decided.
+             * @enum {string}
+             */
+            kind: "assigned" | "changed" | "ready" | "flagged" | "returned" | "completed";
+            /** @description For `changed`: who was named before. */
+            previous_assignee: components["schemas"]["ReviewPersonOut"] | null;
+            /**
+             * Previous Due At
+             * @description For `changed`: the due date before.
+             */
+            previous_due_at: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Revision
+             * @description The record's revision at the time.
+             */
+            revision: number | null;
+        };
         /** ReviewAssignmentIn */
         ReviewAssignmentIn: {
             /**
@@ -24082,11 +24173,18 @@ export interface components {
             project: string;
             /** Stage */
             stage: string;
+            /** Stage Label */
+            stage_label: string;
             /**
              * Status
              * @enum {string}
              */
             status: "planned" | "pending" | "needs_reassignment" | "completed";
+            /**
+             * Title
+             * @description The record's display title, or its HRID.
+             */
+            title: string;
             /** Version */
             version: number;
         };
@@ -24271,12 +24369,29 @@ export interface components {
             assignment: components["schemas"]["ReviewAssignmentOut"] | null;
             /** Can Assign */
             can_assign: boolean;
+            /**
+             * History
+             * @description Every change to its assignment, oldest first.
+             */
+            history: components["schemas"]["ReviewAssignmentEventOut"][];
             /** Id */
             id: string;
             /** Label */
             label: string;
             /** Ready */
             ready: boolean;
+            /** Role Labels */
+            role_labels: string[];
+            /**
+             * Roles
+             * @description The lab roles whose holders can sign it.
+             */
+            roles: string[];
+            /**
+             * Rule
+             * @description Whom else it must be signed by, in words, from its maker and independence rules. Null when holding a role is enough.
+             */
+            rule: string | null;
         };
         /** ReviewedCountLine */
         ReviewedCountLine: {
@@ -58582,6 +58697,76 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_reviews_list_managed_review_assignments: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Only this project's. */
+                project?: string | null;
+                /** @description Only assignments with these statuses. */
+                status?: ("planned" | "pending" | "needs_reassignment" | "completed")[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ReviewAssignmentOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

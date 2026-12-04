@@ -11,7 +11,7 @@
 import { unwrap, type Schemas, isStale } from "@ikisci/sdk";
 import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation } from "../api";
 import { useLiveDraft } from "../notebook-live";
@@ -28,7 +28,19 @@ import {
   useMessages,
 } from "../ui";
 import { refreshFor } from "../refreshed-when";
+import {
+  assignReviewer,
+  planStage,
+  stageSummary,
+  startingDraft,
+  type AssignmentIn,
+  type ReviewAssignments,
+  type ReviewStage,
+  type StageDraft,
+  type StageErrors,
+} from "../review-assignments";
 import { SIGNATURE_STATUS } from "../status-words";
+import { StageEditor } from "./entity-reviewers";
 
 type SignCan = Schemas["SignCan"];
 type Slot = Schemas["SignatureCan"];
@@ -82,12 +94,31 @@ export function EntitySignatures({
   entity,
   signing,
   summary,
+  reviews = null,
 }: {
   entity: Entity;
   signing?: string;
   summary: Schemas["SignaturesOut"];
+  /** Who reviews each stage of its pinned review procedure, if it has one. */
+  reviews?: ReviewAssignments | null;
 }) {
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const hash = useRouterState({ select: (s) => s.location.hash });
+  // Opened from a reviewer's inbox (#signatures): straight to the review, once the page
+  // has put focus on its title.
+  useEffect(() => {
+    if (hash !== "signatures") return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        heading.current?.focus();
+        heading.current?.scrollIntoView({ block: "start" });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [hash]);
   const ref = apiRef(entity);
   const [verify, setVerify] = useState(false);
   const listed = useQuery({ ...signaturesQuery(ref, true), enabled: verify });
@@ -102,8 +133,8 @@ export function EntitySignatures({
   if (chosen && (!chosenChange || !chosenSlot)) setChosen(null);
   if (!signing && !wanted.length && !signatures.length && !missing.length) return null;
   return (
-    <section className="card" aria-labelledby={`${id}-title`}>
-      <h2 className="section-title" id={`${id}-title`}>
+    <section className="card" id="signatures" aria-labelledby={`${id}-title`}>
+      <h2 className="section-title" id={`${id}-title`} ref={heading} tabIndex={-1}>
         Signatures
       </h2>
       {signing ? <SigningResult entity={entity} signing={signing} /> : null}
@@ -112,6 +143,11 @@ export function EntitySignatures({
         <Wanted
           key={`${change.field}:${change.to}`}
           change={change}
+          stage={
+            reviews?.field === change.field
+              ? reviews.stages.find((s) => s.id === change.to)
+              : undefined
+          }
           onSign={(slot) => {
             setChosen({ field: change.field, to: change.to, index: slot.index });
           }}
@@ -161,6 +197,11 @@ export function EntitySignatures({
           entity={entity}
           change={chosenChange}
           slot={chosenSlot}
+          reviews={
+            chosenSlot.meaning === "authorship" && reviews?.field === chosenChange.field
+              ? reviews
+              : null
+          }
           onClose={() => {
             setChosen(null);
           }}
@@ -257,14 +298,42 @@ function SignedOn({ change }: { change: SignCan }) {
   );
 }
 
-function Wanted({ change, onSign }: { change: SignCan; onSign: (slot: Slot) => void }) {
+function Wanted({
+  change,
+  stage,
+  onSign,
+}: {
+  change: SignCan;
+  /** The review stage it decides, and who's named for it, if it's one. */
+  stage: ReviewStage | undefined;
+  onSign: (slot: Slot) => void;
+}) {
   const id = useId();
+  const me = useQuery(meQuery).data;
   const count = change.signatures.length;
+  const named = stage?.assignment;
+  const summary = stage ? stageSummary(stage) : undefined;
   return (
     <>
       <h3 className="section-title">
         {change.field_label}: {change.to_label}
       </h3>
+      {summary?.flag ? (
+        <p className="muted">{summary.flag}</p>
+      ) : named && named.status !== "completed" ? (
+        <p className="muted">
+          {named.assignee.id === me?.id
+            ? "You’re named to review it"
+            : `${named.assignee.name} is named to review it`}
+          {summary?.due ? `, due ${summary.due.text}` : ""}.
+          {summary?.due?.overdue ? (
+            <>
+              {" "}
+              <Badge>Overdue</Badge>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       <p className="muted">
         It’s set to {change.to_label} once{" "}
         {count === 1 ? "this signature is" : `these ${String(count)} signatures are`} given, each by
@@ -414,13 +483,17 @@ function SignDialog({
   entity,
   change,
   slot,
+  reviews,
   onClose,
 }: {
   entity: Entity;
   change: SignCan;
   slot: Slot;
+  /** Submitting it for review: who reviews each stage, named as it's signed. */
+  reviews: ReviewAssignments | null;
   onClose: () => void;
 }) {
+  const dialogId = useId();
   // Whether it's their first signature, and so needs their agreement, comes after the
   // dialog opens: it can't be signed until it's known, so the agreement is shown first.
   const signing = useQuery(mySigningQuery);
@@ -432,6 +505,28 @@ function SignDialog({
   const [reason, setReason] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [missing, setMissing] = useState<"" | "reason" | "agreement">("");
+  // The stages its author names someone for as they submit it, each as it's kept so far.
+  const assignable = reviews?.stages.filter((s) => s.can_assign) ?? [];
+  const [drafts, setDrafts] = useState<Record<string, StageDraft>>(() =>
+    Object.fromEntries(assignable.map((s) => [s.id, startingDraft(s)])),
+  );
+  const [stageErrors, setStageErrors] = useState<Record<string, StageErrors>>({});
+  // The stage being named, for its error if naming someone for it fails.
+  const [naming, setNaming] = useState<string | null>(null);
+  const route = useApiMutation(
+    async ({
+      header,
+      sends,
+    }: {
+      header: IfMatch;
+      sends: { stage: string; body: AssignmentIn }[];
+    }) => {
+      for (const { stage, body } of sends) {
+        setNaming(stage);
+        await assignReviewer(entity.id, stage, header, body);
+      }
+    },
+  );
   const begin = useApiMutation(
     async ({ header, entry }: { header: IfMatch; entry: number | undefined }) =>
       unwrap(
@@ -463,7 +558,27 @@ function SignDialog({
   });
   const read = rev.read;
   const changed = rev.changed;
-  const problem = begin.error && !isStale(begin.error) ? problemOf(begin.error) : undefined;
+  const routeProblem = route.error ? problemOf(route.error) : undefined;
+  const routeStage = assignable.find((s) => s.id === naming);
+  // A refusal of the person or the reason named is the stage's own; anything else is said
+  // over the dialog, naming the stage.
+  const routeErrors: Record<string, StageErrors> =
+    routeProblem && routeStage
+      ? routeProblem.code === "reviewer_ineligible"
+        ? { [routeStage.id]: { assignee: routeProblem.detail } }
+        : fieldErrors(routeProblem)["reason"]
+          ? { [routeStage.id]: { reason: fieldErrors(routeProblem)["reason"] ?? "" } }
+          : {}
+      : {};
+  const problem =
+    begin.error && !isStale(begin.error)
+      ? problemOf(begin.error)
+      : routeProblem && !Object.keys(routeErrors).length
+        ? {
+            ...routeProblem,
+            detail: `${routeStage ? `${routeStage.label}: ` : ""}${routeProblem.detail}`,
+          }
+        : undefined;
   const errors = fieldErrors(problem);
   const acknowledging = mine ? !mine.acknowledged : false;
   const reasonRequired = change.reason === "required" || (changed && change.reason === "optional");
@@ -477,7 +592,7 @@ function SignDialog({
       confirmLabel="Sign in again to sign"
       confirmVariant="primary"
       confirmDisabled={mine === undefined || !slot.allowed}
-      busy={begin.isPending || begin.isSuccess || rev.rereading}
+      busy={route.isPending || begin.isPending || begin.isSuccess || rev.rereading}
       problem={
         problem && !errors["reason"]
           ? problem
@@ -503,15 +618,34 @@ function SignDialog({
           setMissing("agreement");
           return;
         }
-        rev.submit((header) => {
-          begin.mutate(
-            { header, entry: read.entry?.revision },
-            {
-              onSuccess: (started) => {
-                leave.to(started.sign_in_url);
+        const plans = assignable.map((s) => ({
+          stage: s,
+          plan: planStage(s, drafts[s.id] ?? startingDraft(s)),
+        }));
+        const wrong = Object.fromEntries(
+          plans
+            .filter((p) => Object.keys(p.plan.errors).length)
+            .map((p) => [p.stage.id, p.plan.errors]),
+        );
+        setStageErrors(wrong);
+        if (Object.keys(wrong).length) return;
+        const sends = plans.flatMap((p) =>
+          p.plan.send ? [{ stage: p.stage.id, body: p.plan.send }] : [],
+        );
+        rev.submit((header, now) => {
+          const sign = () => {
+            begin.mutate(
+              { header, entry: now.entry?.revision },
+              {
+                onSuccess: (started) => {
+                  leave.to(started.sign_in_url);
+                },
               },
-            },
-          );
+            );
+          };
+          // Whoever's named is saved first: if that's refused, nothing is signed.
+          if (sends.length) route.mutate({ header, sends }, { onSuccess: sign });
+          else sign();
         });
       }}
     >
@@ -530,6 +664,34 @@ function SignDialog({
       </p>
       <SignedOn change={change} />
       {read.entry ? <p>Shared registry facts at revision {read.entry.revision}.</p> : null}
+      {reviews && assignable.length ? (
+        <section className="review-route" aria-labelledby={`${dialogId}-reviewers`}>
+          <h3 className="section-title" id={`${dialogId}-reviewers`}>
+            Who reviews it
+          </h3>
+          <p className="muted">
+            Name someone for each stage. It reaches their inbox when it gets to their stage. Left
+            empty, anyone who can review it may sign, but it’s in nobody’s inbox.
+          </p>
+          {assignable.map((s) => (
+            <StageEditor
+              key={s.id}
+              entity={entity}
+              stage={s}
+              legend={s.label}
+              draft={drafts[s.id] ?? startingDraft(s)}
+              errors={{ ...stageErrors[s.id], ...routeErrors[s.id] }}
+              onChange={(next) => {
+                setDrafts((was) => ({ ...was, [s.id]: next }));
+                setStageErrors((was) =>
+                  Object.fromEntries(Object.entries(was).filter(([stage]) => stage !== s.id)),
+                );
+                route.reset();
+              }}
+            />
+          ))}
+        </section>
+      ) : null}
       <blockquote className="statement">
         <p>
           <strong>{slot.meaning_label}.</strong> {slot.statement}
