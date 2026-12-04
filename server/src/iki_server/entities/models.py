@@ -1188,3 +1188,78 @@ class NotebookCaptureRow(models.Model):
                 name="iki_capture_row_numbers",
             ),
         ]
+
+
+class CommentAnchor(models.TextChoices):
+    RECORD = "record", "Record"
+    SECTION = "section", "Notebook block"
+    OBSERVATION = "observation", "Notebook table observation"
+
+
+class CommentThread(models.Model):
+    """A discussion pinned to an immutable record revision and optional notebook anchor."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    pin = models.ForeignKey(Revision, on_delete=models.PROTECT, related_name="comment_threads")
+    anchor = models.CharField(max_length=16, choices=CommentAnchor.choices)
+    block_id = models.UUIDField(null=True)
+    row_id = models.UUIDField(null=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(db_default=Now())
+    resolved_at = models.DateTimeField(null=True)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        db_table = "iki_comment_thread"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=(
+                    Q(anchor="record", block_id__isnull=True, row_id__isnull=True)
+                    | Q(anchor="section", block_id__isnull=False, row_id__isnull=True)
+                    | Q(anchor="observation", block_id__isnull=False, row_id__isnull=False)
+                ),
+                name="iki_comment_anchor_shape",
+            ),
+        ]
+
+
+class CommentMessage(models.Model):
+    """The current text of a message, or an attributed tombstone."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    thread = models.ForeignKey(CommentThread, on_delete=models.PROTECT, related_name="messages")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    agent = models.ForeignKey(
+        "iki_audit.Agent", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    body = models.TextField()
+    created_at = models.DateTimeField(db_default=Now())
+    deleted_at = models.DateTimeField(null=True)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        db_table = "iki_comment_message"
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["thread", "id"], name="iki_comment_thread_messages"),
+        ]
+
+
+class CommentVersion(models.Model):
+    """An immutable message snapshot written with its corresponding record audit event."""
+
+    APPEND_ONLY = True
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    message = models.ForeignKey(CommentMessage, on_delete=models.PROTECT, related_name="versions")
+    number = models.PositiveIntegerField()
+    body = models.TextField()
+    event = models.OneToOneField("iki_audit.AuditEvent", on_delete=models.PROTECT, related_name="+")
+    deleted = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "iki_comment_version"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["message", "number"], name="iki_comment_version_number"
+            ),
+        ]
