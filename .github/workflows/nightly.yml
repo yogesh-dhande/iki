@@ -236,9 +236,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  installer-vm:
+    name: Installer on fresh Ubuntu
+    permissions:
+      contents: read
+    uses: ./.github/workflows/installer-vm.yml # zizmor: ignore[self-repository]
+
   report:
     name: Report nightly result
-    needs: [tests, postgres-17, journeys]
+    needs: [tests, postgres-17, journeys, installer-vm]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -260,6 +266,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           # Success only when every job above succeeded.
-          RESULT: ${{ (needs.tests.result == 'success' && needs.postgres-17.result == 'success' && needs.journeys.result == 'success') && 'success' || 'failure' }}
+          RESULT: >-
+            ${{ (needs.tests.result == 'success' && needs.postgres-17.result == 'success' &&
+              needs.journeys.result == 'success' && needs.installer-vm.result == 'success')
+              && 'success' || 'failure' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: scripts/ci/report-nightly.sh "$RUNNER_TEMP/nightly-reports"

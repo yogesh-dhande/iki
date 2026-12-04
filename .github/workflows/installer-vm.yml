@@ -1,0 +1,44 @@
+name: Installer on fresh Ubuntu
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Fresh Ubuntu 24.04 (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            qemu: qemu-system-x86
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            qemu: qemu-system-arm qemu-efi-aarch64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.1
+      - name: Install Ubuntu guest tools
+        timeout-minutes: 8
+        env:
+          QEMU_PACKAGES: ${{ matrix.qemu }}
+        run: |
+          read -ra qemu <<< "$QEMU_PACKAGES"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "${qemu[@]}" qemu-utils cloud-image-utils ubuntu-keyring acl
+          if [[ -e /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+      - name: Build and exercise the installer archive
+        run: bash scripts/ci/test-installer-vm.sh

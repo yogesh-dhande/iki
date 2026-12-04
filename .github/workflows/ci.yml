@@ -30,6 +30,7 @@ jobs:
       code: ${{ steps.diff.outputs.code }}
       server_image: ${{ steps.diff.outputs.server_image }}
       migrations: ${{ steps.diff.outputs.migrations }}
+      installer: ${{ steps.diff.outputs.installer }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -992,6 +993,14 @@ jobs:
           done
           kubectl --context kind-iki -n iki logs job/iki-migrate --tail=100 || true
 
+  installer-vm:
+    name: Installer on fresh Ubuntu
+    needs: changes
+    if: github.event_name != 'push' && needs.changes.outputs.installer == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/installer-vm.yml # zizmor: ignore[self-repository]
+
   # A single required status check for branch protection: it passes only when
   # every job above passed (dependency review is skipped outside pull requests).
   ci-ok:
@@ -1019,6 +1028,7 @@ jobs:
         dependency-review,
         slurm,
         dev-cluster,
+        installer-vm,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

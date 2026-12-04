@@ -41,6 +41,15 @@ needs_migrations() {
   esac
 }
 
+needs_installer() {
+  case "$1" in
+    deploy/installer/* | deploy/helm/iki/* | scripts/ci/package_installer.py | \
+      scripts/ci/test-installer-vm.sh | scripts/ci/installer-vm-guest.sh | \
+      .github/workflows/installer-vm.yml | .github/workflows/release.yml) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 changed_inputs() {
   case "${EVENT:-}" in
     push | pull_request | merge_group) ;;
@@ -62,16 +71,19 @@ changed_inputs() {
   code=false
   server_image=false
   migrations=false
+  installer=false
   while IFS= read -r -d '' file; do
     if ! is_docs "$file"; then code=true; fi
     if needs_server_image "$file"; then server_image=true; fi
     if needs_migrations "$file"; then migrations=true; fi
+    if needs_installer "$file"; then installer=true; fi
   done < "$changed_paths"
 }
 
 code=true
 server_image=true
 migrations=true
+installer=true
 changed_inputs
-printf 'code=%s\nserver_image=%s\nmigrations=%s\n' "$code" "$server_image" "$migrations" |
+printf 'code=%s\nserver_image=%s\nmigrations=%s\ninstaller=%s\n' "$code" "$server_image" "$migrations" "$installer" |
   tee -a "${GITHUB_OUTPUT:-/dev/null}"
