@@ -15,7 +15,7 @@ import yaml
 from playwright.sync_api import Browser, Error, Page, Request, sync_playwright
 
 from .capture import BrowserCapture, dev_capture
-from .config import DEV_URL, PREFIX, Keychain, LiveIdpError, LiveIdpUnavailableError
+from .config import DEV_URL, PREFIX, LiveIdpError, LiveIdpUnavailableError
 from .entra import CA_LICENCE, Entra
 from .okta import Okta
 
@@ -24,8 +24,6 @@ DevCommand = Callable[..., str]
 
 
 class Provider(Protocol):
-    keychain: Keychain
-
     def address(self, account: str) -> str: ...
     def set_redirect(self, callback: str) -> None: ...
     def browser_fields(self, protocol: str, base: str, callback: str) -> dict[str, str]: ...
