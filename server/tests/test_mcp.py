@@ -2184,7 +2184,11 @@ async def test_comment_tool_visibility_search_and_read_only_scope(world: World) 
     editor = await token_for(world)
     viewer = await token_for(world, "viewer", scope="read")
     outsider = await token_for(world, "outsider")
-    scoped_elsewhere = await token_for(world, "editor", projects=[world.archived], scope="read")
+    other = await Project.objects.acreate(team=world.team, name="Other discussion project")
+    await ProjectMembership.objects.acreate(
+        project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    scoped_elsewhere = await token_for(world, "editor", projects=[other], scope="read")
     comment = {"revision": record.revision, "body": "A private observation."}
     thread = data(await tool(editor, "open_comment_thread", ref=ref, comment=comment))
     for token in (outsider, scoped_elsewhere):
