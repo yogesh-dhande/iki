@@ -16,9 +16,49 @@ readable only by your account. Assignments can also come from the environment.
 | `entra.env` | `IKI_LIVE_ENTRA_TENANT_ID` and `IKI_LIVE_ENTRA_PRIMARY_DOMAIN`       |
 
 The loader also accepts `OKTA_` and `ENTRA_` prefixes in their respective
-files. For Okta, put the management API token in macOS Keychain with service
-`iki-live-okta` and account `api-token`. The setup commands generate fixture
-passwords and keep them in the corresponding Keychain service.
+files. The environment takes precedence over the provider file.
+
+### Credential source
+
+Set `IKI_LIVE_SECRET_COMMAND` in the environment or the matching provider
+file to an executable path or a name on `PATH`. The harness calls the
+executable directly with two arguments, the service and account. Write the
+UTF-8 value to stdout and exit zero. The reader strips trailing newlines and
+allows up to 30 seconds for each read. A failed lookup reports the service
+and account and discards the helper's output.
+
+Without this setting, macOS uses Keychain and setup generates and stores
+fixture passwords there. Linux requires the executable. Both sources use
+service `iki-live-okta` or `iki-live-entra` and the following account names.
+
+| Credential | Account |
+| --- | --- |
+| Okta management token | `api-token` |
+| Fixture user password | The full fixture sign-in name, including `iki-live-` and the provider's user domain |
+| Entra OIDC client secret | `iki-live-client-secret-` followed by the app's Application (client) ID |
+| Entra Software OATH setup key | The full fixture sign-in name followed by `-totp` |
+
+`IKI_LIVE_OKTA_API_TOKEN` still takes precedence for the Okta management
+token. With a helper, provision passwords for the `oidc`, `saml`, `overage`
+and `scim` fixtures before setup. Setup applies these passwords when it
+creates users. For existing users, supply their current passwords. After
+Entra setup, create a client secret for the OIDC app and make it available
+through the helper before the browser check. The helper only needs read
+access. The runner generates each transient SCIM user's password at runtime.
+
+For example, this executable maps each `service/account` pair to a Google
+Secret Manager secret named `iki-live-` plus the SHA-256 digest of that pair.
+Create the entries with the same naming scheme and authenticate `gcloud`
+before running the harness.
+
+```sh
+#!/bin/sh
+set -eu
+key=$(printf '%s/%s' "$1" "$2" | sha256sum)
+exec gcloud secrets versions access latest --secret="iki-live-${key%% *}" --quiet
+```
+
+Save the script as an executable and point `IKI_LIVE_SECRET_COMMAND` at it.
 
 ```sh
 make setup
@@ -71,8 +111,8 @@ them and existing policies untouched. [Microsoft Conditional Access guidance](ht
 
 When Entra prompts a fixture for MFA, the browser check uses a Software
 OATH verification code. If Microsoft offers Software OATH enrollment, store
-the setup key in Keychain service `iki-live-entra` under the fixture user’s
-principal name followed by `-totp`. The check computes a fresh verification
+the setup key in the configured credential source with service `iki-live-entra`
+and the fixture user’s principal name followed by `-totp`. The check computes a fresh verification
 code at sign-in. Apply any Software OATH policy setup only to the test
 group. [Microsoft Software OATH tokens](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-oath-tokens)
 
@@ -110,7 +150,11 @@ provisioning and the separate custom SAML app for browser sign-in.
 When the runner reports that the console window is ready, open
 **Applications and Resources → Applications → `iki-live-scim`** in the
 Okta Admin Console. Copy each value separately and paste it before copying
-the next. The token includes its `Bearer ` prefix.
+the next. The token includes its `Bearer ` prefix. With a credential command,
+the runner shows the private temporary directory containing
+`iki-live-scim-base-url` and `iki-live-scim-bearer`. Copy each file's contents
+to the clipboard on the machine where the console is open. With Keychain,
+use these commands.
 
 ```sh
 security find-generic-password -s iki-live-okta -a iki-live-scim-base-url -w | pbcopy
@@ -123,8 +167,8 @@ Under **Provisioning → Integration → Configure API Integration**, check
 **Provisioning → To App → Edit**, enable **Create Users**,
 **Update User Attributes** and **Deactivate Users**, then save. The runner
 sees Okta's authenticated connection check and waits for provisioning.
-The tunnel closes within 30 minutes and cleanup removes both Keychain items
-and the temporary Okta app. [Okta private SCIM integration](https://developer.okta.com/docs/guides/scim-provisioning-integration-connect/)
+The tunnel closes within 30 minutes and cleanup removes both temporary
+credential entries and the temporary Okta app. [Okta private SCIM integration](https://developer.okta.com/docs/guides/scim-provisioning-integration-connect/)
 
 The quick tunnel's URL and bearer token change each run, so each Okta
 SCIM run uses this console step. A named Cloudflare Tunnel on a subdomain
