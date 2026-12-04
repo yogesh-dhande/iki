@@ -1,9 +1,13 @@
 # Check an Iki server before installing
 
-The Iki installer archive contains a read-only server preflight. Run it as an
-ordinary user on Ubuntu Server 24.04 with systemd on amd64 or arm64. The
-proposed installation needs four usable CPUs, eight GiB of available RAM and
-forty GiB of available data space. Allow additional RAM for Ubuntu itself.
+The current Iki installer archive provides only the read-only server
+preflight. It stops after reporting what it would install and the results of
+the host checks. The command that installs Iki is planned for a later release.
+
+Run preflight as an ordinary user on Ubuntu Server 24.04 with systemd on
+amd64 or arm64. The proposed installation needs four usable CPUs, eight GiB
+of available RAM and forty GiB of available data space. Allow additional RAM
+for Ubuntu itself.
 
 ## Verify the archive
 
@@ -78,3 +82,29 @@ to get the plan and check results as `schema_version` 1 JSON.
 
 Installation, managed laptop guests, backups and upgrades follow the design
 in [ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md).
+
+## Verify a maintainer's dry run
+
+The Release workflow's `installer_dry_run` option builds an archive as a
+workflow artifact. Run it on a branch. After the run succeeds, set `RUN` to the
+GitHub Actions run ID shown in the run URL.
+
+```bash
+set -euo pipefail
+REPO=yogesh-dhande/iki
+RUN=123456789 # Replace with the workflow run ID.
+REF="refs/heads/$(gh run view "$RUN" --repo "$REPO" --json headBranch --jq .headBranch)"
+COMMIT="$(gh run view "$RUN" --repo "$REPO" --json headSha --jq .headSha)"
+WORK=$(mktemp -d)
+cd "$WORK"
+gh run download "$RUN" --repo "$REPO" --name installer-dry-run
+archives=(iki-installer-*.tar.gz)
+test "${#archives[@]}" -eq 1
+ARCHIVE="${archives[0]}"
+gh attestation verify "$ARCHIVE" --repo "$REPO" \
+  --cert-identity "https://github.com/$REPO/.github/workflows/release.yml@$REF" \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com --source-ref "$REF" \
+  --source-digest "$COMMIT" --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
+sha256sum --strict --check "$ARCHIVE.sha256"
+```

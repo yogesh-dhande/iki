@@ -11386,6 +11386,7 @@ export interface components {
         };
         /** CreatedOut */
         CreatedOut: {
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /** @description For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded. */
             amount?: components["schemas"]["AmountOut"] | null;
             /** Archived */
@@ -12100,6 +12101,7 @@ export interface components {
         };
         /** EntityOut */
         EntityOut: {
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /** @description For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded. */
             amount?: components["schemas"]["AmountOut"] | null;
             /** Archived */
@@ -12266,6 +12268,7 @@ export interface components {
         };
         /** EntitySearchOut */
         EntitySearchOut: {
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /** @description For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded. */
             amount?: components["schemas"]["AmountOut"] | null;
             /** Archived */
@@ -16921,6 +16924,7 @@ export interface components {
         };
         /** MovedOut */
         MovedOut: {
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /** @description For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded. */
             amount?: components["schemas"]["AmountOut"] | null;
             /** Archived */
@@ -17713,6 +17717,7 @@ export interface components {
         };
         /** NotebookEntrySummaryOut */
         NotebookEntrySummaryOut: {
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /** Archived */
             archived: boolean;
             /**
@@ -18264,6 +18269,7 @@ export interface components {
         };
         /** NotebookStartOut */
         NotebookStartOut: {
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /** @description For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded. */
             amount?: components["schemas"]["AmountOut"] | null;
             /** Archived */

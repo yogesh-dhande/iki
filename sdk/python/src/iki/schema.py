@@ -1570,6 +1570,7 @@ class CountsOut(TypedDict):
 
 
 class CreatedOut(TypedDict):
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded.
     amount: NotRequired[AmountOut | None]
     archived: bool
@@ -1909,6 +1910,7 @@ class EntityIn(TypedDict):
 
 
 class EntityOut(TypedDict):
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded.
     amount: NotRequired[AmountOut | None]
     archived: bool
@@ -1981,6 +1983,7 @@ class EntityProjectOut(TypedDict):
 
 
 class EntitySearchOut(TypedDict):
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded.
     amount: NotRequired[AmountOut | None]
     archived: bool
@@ -4210,6 +4213,7 @@ class MoveUnregisteredIn(TypedDict):
 
 
 class MovedOut(TypedDict):
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded.
     amount: NotRequired[AmountOut | None]
     archived: bool
@@ -4580,6 +4584,7 @@ class NotebookEntryFilters(TypedDict):
 
 
 class NotebookEntrySummaryOut(TypedDict):
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     archived: bool
     #: When its current revision was saved.
     checkpointed_at: str
@@ -4843,6 +4848,7 @@ class NotebookStartFromIn(TypedDict):
 
 
 class NotebookStartOut(TypedDict):
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded.
     amount: NotRequired[AmountOut | None]
     archived: bool

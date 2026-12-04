@@ -53,6 +53,7 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
     AgentOut,
     EventSelectorOut,
+    NotebookAmendmentChain,
     NotebookSearchMatchOut,
     Page,
     PersonRef,
@@ -73,7 +74,9 @@ from iki_server.entities import (
     folders,
     holds,
     lists,
+    notebook_amendments,
     notebook_search,
+    notebooks,
     people,
     plugin_writers,
     registry,
@@ -1481,6 +1484,7 @@ class RecalculationOut(Schema):
 
 
 class EntityOut(Schema):
+    amendment_chain: NotebookAmendmentChain | None = None
     needs_recalculation: list[RecalculationOut] = Field(
         default_factory=list,
         description="Its calculations (ADR 0310) that need working out again: something they "
@@ -2509,6 +2513,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     holding = _holding(user, entities, entries)
     held, breaches = _holds_of(user, entities, entries)
     lapses = standing.lapses_of(user, [e.pk for e in entities])
+    amendments = notebook_amendments.chains(user, entities)
     from iki_server.runs import calculations
 
     recalculations: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
@@ -2608,6 +2613,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "title": _title(entity, shown),
                 "type": entity.type,
                 "revision": entity.revision,
+                "amendment_chain": amendments.get(entity.pk),
                 "owner_project": owner,
                 "projects": belongs.get(entity.pk, []),
                 "created_by": entity.created_by,
@@ -3598,6 +3604,8 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
                 _type_out(of_type) if of_type is not None else None,
                 params.columns,
                 projects=place is None,
+                amendments=not params.columns
+                and found.filter(type__in=subtypes(notebooks.ENTRY)).exists(),
             )
         except search_exports.NoColumn as error:
             raise search.SearchError([(f"#/columns/{error.index}", str(error))]) from error
@@ -3681,6 +3689,7 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     named = _named(user, entities, values)
     asked = requests.summaries(user, entities)
     belongs = _projects_of(user, entities)
+    amendments = notebook_amendments.chains(user, entities)
     types = registry.types()
     out = []
     for entity in entities:
@@ -3703,6 +3712,7 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "files": {str(i): files[i] for i in mine["file"] if i in files},
                 "people": {str(i): named[i] for i in mine["person"] if i in named},
                 "request": asked.get(entity.pk),
+                "amendment_chain": amendments.get(entity.pk),
             }
         )
     return out
