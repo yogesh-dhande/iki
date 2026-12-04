@@ -232,7 +232,12 @@ if not UsageJournal.objects.get(pk=1).tail:
 recovery.finish(None, '$image')
 "
   query "$from" "$from_db" -c \
-    "SET ROLE iki; CREATE TABLE IF NOT EXISTS cutover_probe(id serial PRIMARY KEY, value text);
+    "SET ROLE iki;
+     CREATE TABLE IF NOT EXISTS cutover_probe(
+       id serial PRIMARY KEY, value text, status varchar(40) NOT NULL DEFAULT 'ready',
+       CONSTRAINT cutover_status CHECK (status IN ('ready'::varchar, 'done'::varchar)));
+     CREATE INDEX IF NOT EXISTS cutover_ready ON cutover_probe(status)
+       WHERE status IN ('ready'::varchar, 'done'::varchar);
      INSERT INTO cutover_probe(value) VALUES ('same')"
   marker=$(run "$from" "$from_db" prepare_recovery_point --image "$image" \
     --operator deploy/dev | tail -1 | cut -d ' ' -f 1)
@@ -279,6 +284,34 @@ recovery.finish(None, '$image')
   create "$to" "$to_db"
   restore_dump "$to" "$to_db" "$work/final.dump"
   fence "$to" "$to_db"
+
+  verify "$position" >"$work/unmodified.json" ||
+    { cat "$work/unmodified.json" >&2; return 1; }
+  jq -e '.verdict == "passed" and .approval != null and .differences == []' \
+    "$work/unmodified.json" >/dev/null
+
+  definition_drift() {
+    local name=$1 change=$2 repair=$3
+    query "$to" "$to_db" -c "BEGIN READ WRITE; $change; COMMIT"
+    assert_failed state_mismatch "$work/$name.json" verify "$position"
+    jq -e '[.differences[] | select(.name == "cutover_probe") | .fields] == [["definition"]]' \
+      "$work/$name.json" >/dev/null
+    query "$to" "$to_db" -c "BEGIN READ WRITE; $repair; COMMIT"
+  }
+
+  local original_check="ADD CONSTRAINT cutover_status CHECK (status IN ('ready'::varchar, 'done'::varchar))"
+  local drop_check="ALTER TABLE cutover_probe DROP CONSTRAINT cutover_status"
+  definition_drift changed-check \
+    "$drop_check; ALTER TABLE cutover_probe ADD CONSTRAINT cutover_status CHECK (status IN ('ready'::varchar, 'other'::varchar))" \
+    "$drop_check; ALTER TABLE cutover_probe $original_check"
+  definition_drift missing-check "$drop_check" "ALTER TABLE cutover_probe $original_check"
+  definition_drift changed-predicate \
+    "DROP INDEX cutover_ready; CREATE INDEX cutover_ready ON cutover_probe(status) WHERE status IN ('ready'::varchar, 'other'::varchar)" \
+    "DROP INDEX cutover_ready; CREATE INDEX cutover_ready ON cutover_probe(status) WHERE status IN ('ready'::varchar, 'done'::varchar)"
+  definition_drift changed-type "ALTER TABLE cutover_probe ALTER COLUMN value TYPE varchar(120)" \
+    "ALTER TABLE cutover_probe ALTER COLUMN value TYPE text"
+  definition_drift changed-default "ALTER TABLE cutover_probe ALTER COLUMN status SET DEFAULT 'done'" \
+    "ALTER TABLE cutover_probe ALTER COLUMN status SET DEFAULT 'ready'"
 
   query "$to" "$to_db" -c "BEGIN READ WRITE; UPDATE cutover_probe SET value='edited'; COMMIT"
   assert_failed state_mismatch "$work/same-count.json" verify "$position"

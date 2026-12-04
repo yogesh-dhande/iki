@@ -12,7 +12,7 @@ from django.db import connection
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
 
-from iki_server.core import read_only, recovery_mode
+from iki_server.core import cutover_schema, read_only, recovery_mode
 from iki_server.core.models import UsageJournal, UsagePage
 from iki_server.core.snapshots import snapshot
 from iki_server.usage import journal
@@ -85,6 +85,7 @@ def read_snapshot(timeout: int) -> Iterator[None]:
         cursor.execute("SET LOCAL IntervalStyle = 'iso_8601'")
         cursor.execute("SET LOCAL bytea_output = 'hex'")
         cursor.execute("SET LOCAL extra_float_digits = 3")
+        cursor.execute("SET LOCAL standard_conforming_strings = on")
         cursor.execute("SET LOCAL search_path = pg_catalog, public")
         cursor.execute("SET LOCAL row_security = off")
         yield
@@ -136,46 +137,76 @@ def require_fence(*, isolated: bool = True) -> None:
         )
 
 
-def _definition(oid: int) -> str:
+def _definition(oid: int, *, binary_text_cast: bool) -> str:
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, "
             "a.attidentity, a.attgenerated, pg_get_expr(d.adbin, a.attrelid), "
-            "c.collname FROM pg_attribute a "
+            "cn.nspname, c.collname FROM pg_attribute a "
             "LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
             "LEFT JOIN pg_collation c ON c.oid = a.attcollation "
+            "LEFT JOIN pg_namespace cn ON cn.oid = c.collnamespace "
             "WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum",
             [oid],
         )
         columns = cursor.fetchall()
         cursor.execute(
-            "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
+            "SELECT conname, contype, convalidated, pg_get_constraintdef(oid) FROM pg_constraint "
             'WHERE conrelid = %s ORDER BY conname COLLATE "C"',
             [oid],
         )
-        constraints = cursor.fetchall()
+        constraints = [
+            (
+                name,
+                kind,
+                validated,
+                cutover_schema.predicate(definition)
+                if kind == "c" and binary_text_cast
+                else definition,
+            )
+            for name, kind, validated, definition in cursor.fetchall()
+        ]
         cursor.execute(
-            'SELECT pg_get_indexdef(indexrelid) COLLATE "C" AS definition, indisvalid '
-            "FROM pg_index WHERE indrelid = %s ORDER BY definition",
+            'SELECT pg_get_indexdef(indexrelid) COLLATE "C" AS definition, indisvalid, '
+            "pg_get_expr(indpred, indrelid) FROM pg_index WHERE indrelid = %s "
+            "ORDER BY definition",
             [oid],
         )
-        indexes = cursor.fetchall()
+        indexes = []
+        for definition, valid, predicate in cursor.fetchall():
+            if (
+                binary_text_cast
+                and predicate is not None
+                and definition.endswith(f" WHERE {predicate}")
+            ):
+                definition = definition.removesuffix(predicate) + cutover_schema.predicate(
+                    predicate
+                )
+            indexes.append((definition, valid))
         cursor.execute(
-            "SELECT pg_get_triggerdef(oid), tgenabled FROM pg_trigger "
+            "SELECT pg_get_triggerdef(oid), tgenabled, tgqual IS NOT NULL FROM pg_trigger "
             'WHERE tgrelid = %s AND NOT tgisinternal ORDER BY tgname COLLATE "C"',
             [oid],
         )
-        triggers = cursor.fetchall()
+        triggers = [
+            (
+                cutover_schema.predicate(definition)
+                if has_predicate and binary_text_cast
+                else definition,
+                enabled,
+            )
+            for definition, enabled, has_predicate in cursor.fetchall()
+        ]
         cursor.execute(
             "SELECT relkind, relrowsecurity, relforcerowsecurity, pg_get_expr(relpartbound, oid), "
             "pg_get_partkeydef(oid) FROM pg_class WHERE oid = %s",
             [oid],
         )
         relation = cursor.fetchone()
-    return digest([columns, constraints, indexes, triggers, relation])
+    return digest([binary_text_cast, columns, constraints, indexes, triggers, relation])
 
 
-def _table(name: str, oid: int) -> TableEvidence:
+def _table(name: str, oid: int, *, binary_text_cast: bool) -> TableEvidence:
     # Sorting composite output pairs each SQL NULL with its field and keeps row order,
     # collation and tuple identifiers out of the comparison.
     hasher = hashlib.sha256()
@@ -193,7 +224,11 @@ def _table(name: str, oid: int) -> TableEvidence:
                 hasher.update(len(encoded).to_bytes(8, "big"))
                 hasher.update(encoded)
             rows += len(batch)
-    return TableEvidence(rows=rows, sha256=hasher.hexdigest(), definition=_definition(oid))
+    return TableEvidence(
+        rows=rows,
+        sha256=hasher.hexdigest(),
+        definition=_definition(oid, binary_text_cast=binary_text_cast),
+    )
 
 
 def _sequence(name: str, oid: int) -> SequenceEvidence:
@@ -271,6 +306,12 @@ def capture() -> DatabaseState:
         )
         relations = cursor.fetchall()
         cursor.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_cast "
+            "WHERE castsource = 'pg_catalog.varchar'::regtype "
+            "AND casttarget = 'pg_catalog.text'::regtype AND castmethod = 'b' AND castfunc = 0)"
+        )
+        (binary_text_cast,) = cursor.fetchone()
+        cursor.execute(
             'SELECT pg_get_functiondef(p.oid) COLLATE "C" AS definition FROM pg_proc p '
             "JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = 'public' "
             "AND p.prokind IN ('f', 'p', 'w') ORDER BY definition"
@@ -298,7 +339,7 @@ def capture() -> DatabaseState:
         if kind == "S":
             sequences[name] = _sequence(name, oid)
         else:
-            tables[name] = _table(name, oid)
+            tables[name] = _table(name, oid, binary_text_cast=binary_text_cast)
     return DatabaseState(
         tables=tables, sequences=sequences, functions=functions, views=views, usage=usage()
     )
