@@ -40,6 +40,9 @@ class Notification(models.Model):
     entity = models.ForeignKey(
         "iki_entities.Entity", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
     )
+    comment_thread = models.ForeignKey(
+        "iki_entities.CommentThread", null=True, on_delete=models.CASCADE, related_name="+"
+    )
     #: How many records it's about: more than one once several are told of together.
     count = models.PositiveIntegerField(default=1)
     actor = models.ForeignKey(
