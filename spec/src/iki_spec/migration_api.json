@@ -11,7 +11,7 @@
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",
         "iki_core": "0008_locked_backup_health",
-        "iki_entities": "0040_notebook_run_snapshot",
+        "iki_entities": "0041_notebook_search",
         "iki_files": "0015_registration_recovery",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0002_notifications_about_records",
