@@ -19,7 +19,13 @@ from django.db import transaction
 from django.urls import reverse
 
 from iki_server.audit import log as audit
-from iki_server.setup.models import LINK_LIFETIME, BootstrapInvitation, Installation, SetupToken
+from iki_server.setup.models import (
+    LINK_LIFETIME,
+    BootstrapInvitation,
+    Installation,
+    SetupProfile,
+    SetupToken,
+)
 
 
 def _base_url(explicit: str | None) -> str:
@@ -47,12 +53,16 @@ class Command(BaseCommand):
         recover: bool = options["recover"]
         with audit.cli(), transaction.atomic():
             installation = Installation.locked()
+            if installation.is_personal:
+                raise CommandError("This deployment uses personal setup. Use operator_bootstrap.")
             if installation.is_set_up and not recover:
                 raise CommandError(
                     "Iki is already set up. To reconfigure sign-in (break-glass), "
                     "run `iki-server setup_link --recover`."
                 )
             base = _base_url(options.get("url"))
+            installation.setup_profile = SetupProfile.ORGANIZATION
+            installation.save(update_fields=["setup_profile", "updated_at"])
             BootstrapInvitation.objects.filter(installation=installation).delete()
             record, token = SetupToken.issue(recovery=recover and installation.is_set_up)
             audit.record(

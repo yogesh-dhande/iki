@@ -1,4 +1,4 @@
-# 0358. Support two PostgreSQL majors
+# 0359. Support two PostgreSQL majors
 
 - Status: Proposed
 - Date: 2026-12-03

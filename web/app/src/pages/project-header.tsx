@@ -30,13 +30,16 @@ function TabCount({ count }: { count: number | undefined }) {
 }
 
 /** The project's heading and tabs, shared by its pages: where it is, what it's called, who's
- * in it, and its tabs. Automation's three are a row of their own under it. */
+ * in it, and its tabs. Automation's three are a row of their own under it, as Files' two
+ * are for its Admins. */
 export function ProjectTabs() {
   const page = useProjectPage();
   const { project, role, counts, member_count: members, request_count: requests } = page;
   const path = useRouterState({ select: (state) => state.location.pathname });
   const section = path.slice(`/projects/${project.slug}/`.length).split("/")[0] ?? "";
   const inAutomation = section === "automation";
+  // Its collection rules are its Admins' (row 62ak): only they see Files' own tabs.
+  const inFiles = section === "files" && project.can.manage;
   const widths = `${String(counts?.total)} ${String(requests)} ${String(members)}`;
   const summary = [
     project.description.split("\n")[0]?.trim(),
@@ -169,6 +172,25 @@ export function ProjectTabs() {
           </Link>
         ) : null}
       </TabStrip>
+      {inFiles ? (
+        <nav className="subtabs" aria-label="Files">
+          <Link
+            to="/projects/$slug/files/"
+            params={{ slug: project.slug }}
+            activeOptions={{ exact: true }}
+            activeProps={tab}
+          >
+            Files
+          </Link>
+          <Link
+            to="/projects/$slug/files/collection/"
+            params={{ slug: project.slug }}
+            activeProps={tab}
+          >
+            Collection rules
+          </Link>
+        </nav>
+      ) : null}
       {inAutomation ? (
         <nav className="subtabs" aria-label="Automation">
           {project.can.read ? (

@@ -42,21 +42,25 @@ from allauth.socialaccount.providers.saml.utils import build_saml_config, prepar
 from allauth.socialaccount.sessions import LoginSession
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.http import HttpRequest, HttpResponse
+from django.db import transaction
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 from onelogin.saml2.auth import OneLogin_Saml2_Auth
 from onelogin.saml2.errors import OneLogin_Saml2_Error
 from onelogin.saml2.response import OneLogin_Saml2_Response
 from onelogin.saml2.utils import OneLogin_Saml2_Utils
 
-from iki_server.accounts import live_capture, oidc, saml
+from iki_server.accounts import live_capture, oidc, passkey_views, passkeys, saml
 from iki_server.accounts.models import IdentityProvider, SigningAssurance
 from iki_server.accounts.signing import SigningPolicy
 from iki_server.core import read_only
+from iki_server.setup.models import Installation
 from iki_server.signatures import services
 from iki_server.signatures.models import Signing
+from iki_server.web.ratelimit import client_key
 from iki_server.web.read_only import refused as read_only_refused
 
 logger = structlog.get_logger("iki.signatures")
@@ -119,6 +123,8 @@ def start(request: HttpRequest, signing_id: str) -> HttpResponse:
     if signing is None:
         return _gone(request)
     provider = signing.provider
+    if provider is None:
+        return passkey_views.page(request, Installation.get(), signing_id=signing_id)
     try:
         policy = services.signing_policy(signing, provider)
         if provider.is_saml:
@@ -136,6 +142,58 @@ def start(request: HttpRequest, signing_id: str) -> HttpResponse:
                 ),
             )
         )
+
+
+@never_cache
+@require_POST
+def passkey(request: HttpRequest, signing_id: str, *, finish: bool) -> JsonResponse:
+    """Require a fresh, user-verified assertion for this attempt in this session."""
+    if not passkey_views.limiter.allow(client_key(request)):
+        return JsonResponse({"error": "Too many attempts. Try again in a minute."}, status=429)
+    with transaction.atomic():
+        installation = Installation.locked()
+        try:
+            passkey_views.verify_origin(request, installation)
+            if not request.user.is_authenticated or not request.session.session_key:
+                raise passkeys.PasskeyError
+            signing = services.started(signing_id, request.user, request.session.session_key)
+            if signing is None or signing.provider_id is not None:
+                raise passkeys.PasskeyError
+            if not finish:
+                credential = passkeys.for_owner(request.user)
+                if credential is None:
+                    raise passkeys.PasskeyError
+                return JsonResponse(
+                    passkeys.assertion_options(
+                        request, installation, signing_id=signing.pk, passkey=credential
+                    )
+                )
+            key, asserted = passkey_views.proof(passkey_views.data(request))
+        except (*passkeys.INVALID_RESPONSE, ValidationError):
+            return JsonResponse({"error": "Iki couldn’t verify your passkey."}, status=403)
+        try:
+            user = passkeys.authenticate(
+                request, installation, key, asserted, signing_id=signing.pk
+            )
+        except passkeys.AssertionRejectedError:
+            failure = services.Failure(
+                "invalid", "Iki couldn’t verify your passkey for this signature.", counts=True
+            )
+            return JsonResponse({"redirect": back(services.fail(signing, failure))["Location"]})
+        except passkeys.INVALID_RESPONSE:
+            return JsonResponse({"error": "Iki couldn’t verify your passkey."}, status=403)
+        signed = services.finish(
+            signing,
+            services.Evidence(
+                protocol="webauthn",
+                issuer=installation.passkey_origin,
+                subject=str(user.pk),
+                authenticated_at=timezone.now(),
+                methods=("user_verification",),
+                context="user_verified",
+            ),
+        )
+    return JsonResponse({"redirect": back(signed)["Location"]})
 
 
 # --- OpenID Connect -----------------------------------------------------------------------------
@@ -212,7 +270,7 @@ def oidc_callback(request: HttpRequest, provider_id: str) -> HttpResponse:
 
 def _oidc_finish(request: HttpRequest, provider_id: str, entry: dict[str, Any]) -> HttpResponse:
     signing = _signing(request, entry)
-    if signing is None:
+    if signing is None or signing.provider is None:
         return _gone(request)
     try:
         policy = services.signing_policy(signing, signing.provider)
@@ -230,7 +288,7 @@ def _oidc_evidence(
     policy: SigningPolicy,
 ) -> services.Evidence:
     provider = signing.provider
-    if provider.provider_id != provider_id or provider.is_saml:
+    if provider is None or provider.provider_id != provider_id or provider.is_saml:
         raise services.Failure(
             "invalid", "The answer came from another identity provider.", counts=True
         )
@@ -422,7 +480,7 @@ def saml_finish(request: HttpRequest, organization_slug: str) -> HttpResponse:
 
 def _saml_finish(request: HttpRequest, posted: HttpRequest, entry: dict[str, Any]) -> HttpResponse:
     signing = _signing(request, entry)
-    if signing is None:
+    if signing is None or signing.provider is None:
         return _gone(request)
     try:
         policy = services.signing_policy(signing, signing.provider)
@@ -436,7 +494,7 @@ def _saml_evidence(
     posted: HttpRequest, signing: Signing, entry: dict[str, Any], policy: SigningPolicy
 ) -> services.Evidence:
     provider = signing.provider
-    if not provider.is_saml:
+    if provider is None or not provider.is_saml:
         raise services.Failure(
             "invalid", "The answer came from another identity provider.", counts=True
         )

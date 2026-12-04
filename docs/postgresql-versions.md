@@ -31,6 +31,6 @@ the source database major in `postgres_major` and gives a refusal with code
 3. Verify readiness against the upgraded database, and record
    a fresh preflight for the next application deployment.
 
-The [PostgreSQL version policy](adr/0358-support-two-postgresql-majors.md)
+The [PostgreSQL version policy](adr/0359-support-two-postgresql-majors.md)
 defines when Iki moves its two-major window. Release notes identify the
 major added and the major retired.

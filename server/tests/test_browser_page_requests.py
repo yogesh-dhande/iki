@@ -215,8 +215,8 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
 def test_requests_on_a_fresh_compute_workers_load(
     browser: Browser, server: Server, world: World
 ) -> None:
-    """Compute → Workers reads its tokens, the list, the machines waiting and the cap once
-    each, and is shown with all of them."""
+    """Compute → Workers reads its tokens, the list, the machines waiting, the cap and the
+    collection rules waiting for approval once each, and is shown with all of them."""
     from test_browser_compute_workers import FINGERPRINT, machine
 
     from iki_server.runs.models import WorkerAdmission
@@ -232,6 +232,50 @@ def test_requests_on_a_fresh_compute_workers_load(
         sys.stdout.write(f"\ncompute workers: {asked.total()} API requests\n")
         for request, count in sorted(asked.items()):
             sys.stdout.write(f"  {count} × {request}\n")
-        assert asked.total() <= 7, asked
+        assert asked.total() <= 8, asked
         assert all(count == 1 for count in asked.values()), asked
         assert sum(r.startswith("GET /api/v1/compute/workers") for r in asked) == 2, asked
+        assert sum(r.startswith("GET /api/v1/compute/collection-rules") for r in asked) == 1
+
+
+def test_requests_on_a_fresh_collection_rules_load(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """A project's collection rules read the project's page and its rules, once each; a
+    rule's page reads the rule and each of its sections' first page, once each, before it's
+    shown. Neither reads the collectors, which only the editor needs."""
+    from test_browser_collection_rules import collector, rule
+
+    made = rule(world, collector(world))
+    cookie = session_cookie(world.users["admin"])
+    base = f"/projects/{world.project.slug}/files/collection/"
+    with browser.new_context(base_url=server.url) as context:
+        context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+        page = context.new_page()
+        tab = page.get_by_role("navigation", name="Files").get_by_role(
+            "link", name="Collection rules"
+        )
+        row = page.get_by_role("region", name="Collection rules").get_by_role(
+            "row", name="Plate reader 12"
+        )
+        asked = measured(page, base, row, tab)
+        sys.stdout.write(f"\ncollection rules: {asked.total()} API requests\n")
+        for request, count in sorted(asked.items()):
+            sys.stdout.write(f"  {count} × {request}\n")
+        assert all(count == 1 for count in asked.values()), asked
+        rules = [r for r in asked if "/collection-rules" in r]
+        assert rules == [f"GET /api/v1/projects/{world.project.pk}/collection-rules?limit=100"]
+        assert not any("/collection-workers" in r for r in asked), asked
+        assert asked.total() <= 7, asked
+
+        page = context.new_page()
+        editions = page.get_by_role("region", name="Editions").get_by_text("Current")
+        asked = measured(page, f"{base}{made.pk}/", editions, tab)
+        sys.stdout.write(f"\ncollection rule: {asked.total()} API requests\n")
+        for request, count in sorted(asked.items()):
+            sys.stdout.write(f"  {count} × {request}\n")
+        assert all(count == 1 for count in asked.values()), asked
+        sections = sorted(r.split("?")[0].rsplit("/", 1)[-1] for r in asked if str(made.pk) in r)
+        assert sections == sorted(["files", "flags", "preview", "versions", str(made.pk)]), asked
+        assert not any("/collection-workers" in r for r in asked), asked
+        assert asked.total() <= 12, asked

@@ -593,6 +593,24 @@ input:focus-visible {
   margin: 0;
 }
 
+/* One part of a long form, as a collection rule's: a heading over its fields. */
+.form-section {
+  display: grid;
+  gap: 0.25rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+.form-section > legend {
+  margin-bottom: 0.5rem;
+  font-size: 1rem;
+}
+
+/* A SHA-256 in full, as a source flag compares two: it wraps anywhere in a narrow cell. */
+.checksum {
+  overflow-wrap: anywhere;
+}
+
 .saved-view-list {
   margin: 0;
   padding-left: 1.25rem;

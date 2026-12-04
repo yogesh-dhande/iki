@@ -293,6 +293,14 @@ major before copying data. When running them directly, pass the target
 major to `restore-test.sh`, or after the dump argument to
 `database-cutover-test.sh`. See [PostgreSQL versions](../../docs/postgresql-versions.md).
 
+## Personal setup
+
+Use the [personal bootstrap instructions](../../docs/operator-bootstrap.md#personal-passkey-setup)
+on an empty development deployment with a localhost public URL.
+`IKI_DEV_ACTIVATION=1 make dev-ci` also exercises first passkey enrollment
+through the activation proxy, starting with zero web pods and going idle
+again between challenge issuance and verification.
+
 ## Idle activation
 
 See [Wake idle web and managed workers](../../docs/idle-activation.md) for the Helm, routing and autoscaler settings.

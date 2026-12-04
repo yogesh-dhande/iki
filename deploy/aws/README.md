@@ -27,6 +27,10 @@ to. After losing a region, `production` stands Iki up again in the DR
 region from those copies, with `recovery` set
 ([the disaster-recovery runbook](../../docs/disaster-recovery.md)).
 
+For a single owner, use the [personal bootstrap instructions](../../docs/operator-bootstrap.md#personal-passkey-setup)
+after the deployment has migrated. The usual organization setup uses OIDC
+or SAML.
+
 ## Secrets
 
 OpenTofu makes the Secrets Manager entries, never their values.

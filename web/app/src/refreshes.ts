@@ -19,6 +19,7 @@ import { COMPUTE } from "./compute";
 import { ENTITIES, NOTEBOOK, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
 import { FOLDERS } from "./folders";
+import { INSTRUMENT_COLLECTION } from "./instrument-collection";
 import { LAB_LISTS } from "./lab-lists";
 import { OUTSIDE_APIS } from "./outside-apis";
 import { IMPORTS } from "./pages/project-imports";
@@ -294,6 +295,15 @@ export const REFRESHES = {
   "POST /api/v1/compute/workers/{worker_id}/reject": () => [COMPUTE],
   "POST /api/v1/compute/registration-tokens/{token_id}/approve-workers": () => [COMPUTE],
   "PUT /api/v1/compute/worker-fleet": () => [COMPUTE],
+  // A rule's editions, approval, dry run and state, and its collected files' links (62ak).
+  "POST /api/v1/projects/{project_id}/collection-rules": () => [INSTRUMENT_COLLECTION],
+  "PUT /api/v1/projects/{project_id}/collection-rules/{rule_id}": () => [INSTRUMENT_COLLECTION],
+  "POST /api/v1/projects/{project_id}/collection-rules/{rule_id}/control": () => [
+    INSTRUMENT_COLLECTION,
+  ],
+  "POST /api/v1/projects/{project_id}/collected-files/{item_id}/link": () => [
+    INSTRUMENT_COLLECTION,
+  ],
   "POST /api/v1/compute/registration-tokens": () => [COMPUTE],
   "POST /api/v1/compute/registration-tokens/{token_id}/revoke": () => [COMPUTE],
   "POST /api/v1/compute/setups": () => [VOLUMES],
