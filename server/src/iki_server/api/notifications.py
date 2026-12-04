@@ -63,7 +63,9 @@ class NotificationOut(Schema):
     body: str
     path: str = Field(description="Where it leads in Iki (a path on this site), or empty.")
     project: NotificationProject | None
-    comment_thread: UUID | None = Field(description="The pinned thread this mention names.")
+    comment_thread: UUID | None = Field(
+        None, description="The pinned thread this mention names, when present."
+    )
     actor: NotificationActor | None = Field(description="Who caused it, if anyone did.")
     agent: NotificationAgent | None = Field(
         description="The agent that caused it for the actor, if one did."
@@ -116,7 +118,7 @@ class KindOut(Schema):
     )
     required: bool = Field(description="Its plugin requires it: it can't be turned off in Iki.")
     can_turn_off: bool = Field(
-        description="Whether it can be off: only a type's notification that isn't required."
+        description="Whether the recipient can turn this kind off."
     )
     per_project: bool = Field(description="Whether it can be chosen for one project.")
     default: DeliveryName = Field(description="How it's told to those who haven't chosen.")

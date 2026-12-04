@@ -15941,7 +15941,7 @@ export interface components {
         KindOut: {
             /**
              * Can Turn Off
-             * @description Whether it can be off: only a type's notification that isn't required.
+             * @description Whether the recipient can turn this kind off.
              */
             can_turn_off: boolean;
             /**
@@ -18585,9 +18585,9 @@ export interface components {
             body: string;
             /**
              * Comment Thread
-             * @description The pinned thread this mention names.
+             * @description The pinned thread this mention names, when present.
              */
-            comment_thread: string | null;
+            comment_thread?: string | null;
             /**
              * Count
              * @description How many records it's about, once several are told of together.
