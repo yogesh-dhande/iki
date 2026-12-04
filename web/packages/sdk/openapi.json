@@ -80290,7 +80290,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -80346,6 +80354,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem412"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -80355,6 +80381,16 @@
               }
             },
             "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem428"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
           },
           "429": {
             "content": {

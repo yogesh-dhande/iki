@@ -45662,6 +45662,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -45707,6 +45709,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem409"];
                 };
             };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */
             422: {
                 headers: {
@@ -45714,6 +45727,15 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */

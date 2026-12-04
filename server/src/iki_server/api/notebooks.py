@@ -651,6 +651,7 @@ def get_notebook_amendments(
     "/notebook-entries/{ref}/amendments",
     response={201: CreatedOut},
     summary="Start a reasoned addendum to a signed notebook entry",
+    openapi_extra=preconditions.changes(status=201),
 )
 def start_notebook_amendment(
     request: HttpRequest,
