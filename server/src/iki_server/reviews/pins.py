@@ -208,7 +208,9 @@ def _entity_id(value: Any) -> Any:  # noqa: ANN401 - a reference as the form giv
     return getattr(value, "pk", value)
 
 
-def stamp(project: Project, type_name: str, given: Mapping[str, Any]) -> dict[str, Any]:
+def stamp(
+    project: Project, type_name: str, given: Mapping[str, Any], *, inherited: Pin | None = None
+) -> dict[str, Any]:
     """What a new record of ``type_name`` in ``project`` is pinned to, as its values:
     ``review_procedure``, ``review_flow`` and its review field, in its flow's first state.
     Empty for a type that isn't reviewed. Raises :class:`ProcedureNotChosen`."""
@@ -218,15 +220,18 @@ def stamp(project: Project, type_name: str, given: Mapping[str, Any]) -> dict[st
     if found is None or at_send(type_name):
         return {}
     _, review = found
-    if review.by is not None:
+    if inherited is not None:
+        pin = inherited
+    elif review.by is not None:
         opener_id = _entity_id(given.get(review.by))
         opener = Entity.objects.filter(pk=opener_id).first() if opener_id else None
-        pin = pin_of(opener) if opener is not None else None
+        followed = pin_of(opener) if opener is not None else None
         label = registry.types()[type_name].label
-        if pin is None:
+        if followed is None:
             raise ProcedureNotChosen(
                 f"{label} follows the review procedure of its {review.by}, which has none."
             )
+        pin = followed
         # A record follows only a procedure that fits what its own type needs.
         unfit = procedures.misfits(
             review,
