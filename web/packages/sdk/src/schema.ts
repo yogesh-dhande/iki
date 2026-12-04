@@ -1189,9 +1189,9 @@ export interface paths {
         /**
          * Search entities
          * @description Entities you can read that match every filter given: a type (with its subtypes), a
-         *     project, archived or not, text in their HRID or title (``q``), membership of a
-         *     ``collection``, and ``where``, conditions on the type's fields. Sorted by ``sort``,
-         *     then by each of ``then`` (ADR 0232), then by ID; oldest first without one. Requests
+         *     project, archived or not, text in their HRID, title or numbered notebook document
+         *     (``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.
+         *     Sorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests
          *     also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.
          *
          *     Each kind of field takes its own operators, and every field takes ``is_set``:
@@ -6604,8 +6604,8 @@ export interface paths {
          * @description Records, requests, runs, projects, people and saved views matching `q`, across every
          *     project you can read, grouped by kind: each kind by its own reading rules, so nothing
          *     you couldn't open is found, or counted. Records, requests and runs are found by their
-         *     HRID (or its start), or text in their title or action; the others by name. With no
-         *     `q`, `recent` lists what you changed or ran lately.
+         *     HRID (or its start), or text in their title, notebook document or action. The other
+         *     groups match names. With no `q`, `recent` lists what you changed or ran lately.
          */
         get: operations["iki_server_api_everything_search_everything"];
         put?: never;
@@ -11781,7 +11781,7 @@ export interface components {
             project?: string | null;
             /**
              * Q
-             * @description Entities whose HRID, or a text field in their title, contains this.
+             * @description Text in the entity’s HRID, title or numbered notebook document.
              */
             q?: string | null;
             /**
@@ -11996,6 +11996,139 @@ export interface components {
             /** Owner */
             owner: boolean;
             project: components["schemas"]["ProjectRef"];
+        };
+        /** EntitySearchOut */
+        EntitySearchOut: {
+            /** @description For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded. */
+            amount?: components["schemas"]["AmountOut"] | null;
+            /** Archived */
+            archived: boolean;
+            /** Archived At */
+            archived_at: string | null;
+            /**
+             * Breaches
+             * @description Rules it breaks that it was saved before (ADR 0127).
+             */
+            breaches?: components["schemas"]["BreachOut"][];
+            can: components["schemas"]["EntityCan"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            created_by: components["schemas"]["UserOut"] | null;
+            /**
+             * Draw Refusals
+             * @description The first draw guard refusing each purpose, including on a record without a balance, then those of what its material came from (its lot, ADR 0180). A state holding its amount, or its source's, also refuses all withdrawals.
+             */
+            draw_refusals?: {
+                [key: string]: string;
+            };
+            /** @description For a record of a type with an identity, its registry entry (ADR 0115): the values marked `registry` are the entry's. */
+            entry?: components["schemas"]["EntryRefOut"] | null;
+            /**
+             * Files
+             * @description The files its values refer to that you can read, by ID.
+             */
+            files: {
+                [key: string]: components["schemas"]["FileRef"];
+            };
+            /** @description Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`. */
+            hold?: components["schemas"]["OnHoldOut"] | null;
+            /**
+             * Holds
+             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             */
+            holds?: components["schemas"]["HoldOut"][];
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Lapses
+             * @description States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.
+             */
+            lapses?: components["schemas"]["LapseOut"][];
+            /**
+             * Locked
+             * @description A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).
+             */
+            locked: boolean;
+            /**
+             * Locked By
+             * @description The state fields whose states lock it, in its type's order.
+             */
+            locked_by: string[];
+            /**
+             * Needs Reassigning
+             * @description Who its assignment fields counting in its state name that can't be named there any more (ADR 0122): for those who can read its project, who reassign it.
+             */
+            needs_reassigning?: components["schemas"]["ReassignOut"][];
+            /**
+             * Needs Recalculation
+             * @description Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.
+             */
+            needs_recalculation?: components["schemas"]["RecalculationOut"][];
+            /**
+             * Notebook Matches
+             * @description Matching blocks in the readable numbered document.
+             */
+            notebook_matches?: components["schemas"]["NotebookSearchMatchOut"][];
+            /** @description The project that owns it, and decides its changes. Null if you can't see it. */
+            owner_project: components["schemas"]["ProjectRef"] | null;
+            /**
+             * People
+             * @description The people its values name, by ID (ADR 0122).
+             */
+            people?: {
+                [key: string]: components["schemas"]["PersonOut"];
+            };
+            /**
+             * Pinned
+             * @description The records its lists of rows pin at a revision (ADR 0189) that you can read, each as it was at that revision. A pin is a row with `record_id` and `record_revision` (and `entry_revision`, for a registered record), such as an experiment's captured result. On a record's own read; a page of records leaves it out.
+             */
+            pinned?: components["schemas"]["PinnedOut"][];
+            /**
+             * Projects
+             * @description The projects it belongs to that you can read (ADR 0176): its owner project first, then those it's linked into, by name. Projects you can't read aren't named.
+             */
+            projects?: components["schemas"]["ProjectRef"][];
+            /**
+             * Refs
+             * @description The entities its values refer to that you can read, by ID.
+             */
+            refs: {
+                [key: string]: components["schemas"]["RefOut"];
+            };
+            /** @description For a request between projects (ADR 0132): the project that asks and the service it's sent to, and whose each field is. Null for a record of another type. */
+            request?: components["schemas"]["RequestSidesOut"] | null;
+            /**
+             * Revision
+             * @description Its latest revision. Send it back as If-Match to change it.
+             */
+            revision: number;
+            /**
+             * Title
+             * @description What it's called: its type's display title, or its HRID.
+             */
+            title: string;
+            /** Type */
+            type: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Values
+             * @description Its fields' values, as its type's schema says. A reference to an entity you can't read is the string `unreadable` instead of an ID.
+             */
+            values: {
+                [key: string]: unknown;
+            };
         };
         /** EntityTypeOut */
         EntityTypeOut: {
@@ -17271,7 +17404,7 @@ export interface components {
             limit: number;
             /**
              * Q
-             * @description Entries whose HRID or title contains it.
+             * @description Text in the entry’s HRID, title or numbered document.
              * @default
              */
             q: string;
@@ -17315,6 +17448,11 @@ export interface components {
             id: string;
             /** Locked */
             locked: boolean;
+            /**
+             * Notebook Matches
+             * @description Matching blocks in the readable numbered document.
+             */
+            notebook_matches?: components["schemas"]["NotebookSearchMatchOut"][];
             /** Part Of */
             part_of: string | null;
             /**
@@ -17746,6 +17884,33 @@ export interface components {
             user_id: string | null;
             /** Via */
             via: string;
+        };
+        /**
+         * NotebookSearchExcerptOut
+         * @description Plain text around a matched phrase. Render every part as text.
+         */
+        NotebookSearchExcerptOut: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Match */
+            match: string;
+        };
+        /** NotebookSearchMatchOut */
+        NotebookSearchMatchOut: {
+            /**
+             * Block Id
+             * Format: uuid
+             * @description Focus this block in the numbered revision.
+             */
+            block_id: string;
+            excerpt?: components["schemas"]["NotebookSearchExcerptOut"] | null;
+            /**
+             * Revision
+             * @description Open this numbered revision of the result's notebook entry.
+             */
+            revision: number;
         };
         /** NotebookSharing */
         NotebookSharing: {
@@ -19281,6 +19446,16 @@ export interface components {
         Page_EntityProjectOut_: {
             /** Items */
             items: components["schemas"]["EntityProjectOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[EntitySearchOut] */
+        Page_EntitySearchOut_: {
+            /** Items */
+            items: components["schemas"]["EntitySearchOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -25969,7 +26144,7 @@ export interface components {
             project?: string | null;
             /**
              * Q
-             * @description Text in their HRID, or a text field in their title.
+             * @description Text in their HRID, title or numbered notebook document.
              */
             q?: string | null;
             /**
@@ -26105,7 +26280,7 @@ export interface components {
             project?: string | null;
             /**
              * Q
-             * @description Text in their HRID, or a text field in their title.
+             * @description Text in their HRID, title or numbered notebook document.
              */
             q?: string | null;
             /**
@@ -26135,7 +26310,7 @@ export interface components {
             detail: string;
             /**
              * Href
-             * @description Where it opens.
+             * @description Where the result opens without a section match.
              */
             href: string;
             /**
@@ -26153,6 +26328,11 @@ export interface components {
              * @enum {string}
              */
             kind: "entity" | "request" | "run" | "file" | "project" | "saved_view" | "person";
+            /**
+             * Notebook Matches
+             * @description Matching blocks in the readable numbered document.
+             */
+            notebook_matches?: components["schemas"]["NotebookSearchMatchOut"][];
             /**
              * Projects
              * @description The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them.
@@ -35919,7 +36099,7 @@ export interface operations {
                 /** @description Entities that belong to this project. */
                 project?: string | null;
                 archived?: boolean | null;
-                /** @description Entities whose HRID, or a text field in their title, contains this. */
+                /** @description Text in the entity’s HRID, title or numbered notebook document. */
                 q?: string | null;
                 /** @description Members of this collection (its ID or HRID): those it lists, or those its search finds, as you can see them. */
                 collection?: string | null;
@@ -35938,7 +36118,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_EntityOut_"];
+                    "application/json": components["schemas"]["Page_EntitySearchOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -36320,7 +36500,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_EntityOut_"];
+                    "application/json": components["schemas"]["Page_EntitySearchOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -36387,7 +36567,7 @@ export interface operations {
                 /** @description Entities that belong to this project. */
                 project?: string | null;
                 archived?: boolean | null;
-                /** @description Text in their HRID, or a text field in their title. */
+                /** @description Text in their HRID, title or numbered notebook document. */
                 q?: string | null;
                 /** @description Members of this collection: its ID or HRID. */
                 collection?: string | null;
@@ -53764,7 +53944,7 @@ export interface operations {
                 limit?: number;
                 /** @description Filter by entry kind. */
                 entry_kind?: ("note" | "experiment") | null;
-                /** @description Entries whose HRID or title contains it. */
+                /** @description Text in the entry’s HRID, title or numbered document. */
                 q?: string;
                 /** @description Archived entries instead of active ones. */
                 archived?: boolean;

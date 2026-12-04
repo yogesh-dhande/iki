@@ -53,6 +53,7 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
     AgentOut,
     EventSelectorOut,
+    NotebookSearchMatchOut,
     Page,
     PersonRef,
     ProjectRef,
@@ -72,6 +73,7 @@ from iki_server.entities import (
     folders,
     holds,
     lists,
+    notebook_search,
     people,
     plugin_writers,
     registry,
@@ -1582,6 +1584,12 @@ class EntityOut(Schema):
     can: EntityCan
 
 
+class EntitySearchOut(EntityOut):
+    notebook_matches: list[NotebookSearchMatchOut] = Field(
+        default_factory=list, description="Matching blocks in the readable numbered document."
+    )
+
+
 class HoldReviewIn(Schema):
     reason: str = Field(
         min_length=1, max_length=2000, description="Why the record may stand as it is."
@@ -1834,7 +1842,7 @@ class EntityFilters(PageParams):
     q: str | None = Field(
         None,
         max_length=200,
-        description="Entities whose HRID, or a text field in their title, contains this.",
+        description="Text in the entity’s HRID, title or numbered notebook document.",
     )
     collection: str | None = Field(
         None,
@@ -1896,7 +1904,7 @@ class SearchIn(Schema):
     project: UUID | None = Field(None, description="Entities that belong to this project.")
     archived: bool | None = None
     q: str | None = Field(
-        None, max_length=200, description="Text in their HRID, or a text field in their title."
+        None, max_length=200, description="Text in their HRID, title or numbered notebook document."
     )
     collection: str | None = Field(
         None,
@@ -3397,7 +3405,16 @@ def _relabelled(
     }
 
 
-@router.get("/entities", response=Page[EntityOut], summary="Entities you can read")
+def _search_out(user: User, entities: list[Entity], wanted: search.Search) -> list[dict[str, Any]]:
+    items = _out(user, entities)
+    if wanted.q:
+        matches = notebook_search.previews(user, wanted.q, entities, project=wanted.project)
+        for item in items:
+            item["notebook_matches"] = matches.get(item["id"], [])
+    return items
+
+
+@router.get("/entities", response=Page[EntitySearchOut], summary="Entities you can read")
 def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[str, Any]:
     """Oldest first. Filter by type to get one type and its subtypes. For conditions on
     fields, and sorting, use ``POST /entities/search``."""
@@ -3415,16 +3432,16 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
     )
     with _searching(parameters=True):
         result = page(search.queryset(me, wanted), filters)
-        result["items"] = _out(me, result["items"])
+        result["items"] = _search_out(me, result["items"], wanted)
     return result
 
 
-@router.post("/entities/search", response=Page[EntityOut], summary="Search entities")
+@router.post("/entities/search", response=Page[EntitySearchOut], summary="Search entities")
 def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
     """Entities you can read that match every filter given: a type (with its subtypes), a
-    project, archived or not, text in their HRID or title (``q``), membership of a
-    ``collection``, and ``where``, conditions on the type's fields. Sorted by ``sort``,
-    then by each of ``then`` (ADR 0232), then by ID; oldest first without one. Requests
+    project, archived or not, text in their HRID, title or numbered notebook document
+    (``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.
+    Sorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests
     also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.
 
     Each kind of field takes its own operators, and every field takes ``is_set``:
@@ -3484,7 +3501,7 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
         rows, cursor = search.page(
             search.queryset(me, wanted), wanted, payload.cursor, payload.limit
         )
-        return {"items": _out(me, rows), "next_cursor": cursor}
+        return {"items": _search_out(me, rows, wanted), "next_cursor": cursor}
 
 
 #: How many records a search's download reads at a time: one keyset page (ADR 0175).
@@ -3503,7 +3520,7 @@ class SearchCsvParams(Schema):
     project: UUID | None = Field(None, description="Entities that belong to this project.")
     archived: bool | None = None
     q: str | None = Field(
-        None, max_length=200, description="Text in their HRID, or a text field in their title."
+        None, max_length=200, description="Text in their HRID, title or numbered notebook document."
     )
     collection: str | None = Field(
         None, max_length=100, description="Members of this collection: its ID or HRID."

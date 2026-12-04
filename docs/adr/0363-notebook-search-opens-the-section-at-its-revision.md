@@ -1,0 +1,155 @@
+# 0363. Notebook search opens the section at its revision
+
+- Status: Proposed
+- Date: 2026-12-04
+- Refines: [0037](0037-entity-search.md),
+  [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md)
+- Builds on: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
+  [0103](0103-the-grid-answers-a-page-in-the-same-time-at-any-size.md),
+  [0176](0176-the-app-is-laid-out-around-a-sidebar-and-what-you-can-read.md)
+
+## Context
+
+[Roadmap 62y](../roadmap.md) lets a reader find a phrase in an entry or a
+value in a result it captured, then open the evidence that matched. Entity
+search already checks project access and looks for `q` in IDs and title
+fields. Notebook search also walks document JSON for prose, captions and
+readable file names. It returns entry IDs without the block or revision
+that matched. The project notebook list currently searches pending autosaves
+as well. A result table has separate pins for its submitted rows, so the
+editable cells and the records they produced can have different values.
+
+## Decision
+
+### Searchable content and destinations
+
+`q` keeps its existing ID and title behavior. It also finds a contiguous,
+case-insensitive phrase within a notebook section's searchable text. Text
+spans in one passage are joined in order so formatting does not interrupt a
+phrase. Section headings, literal prose, checklist text, instructions,
+prompt text, captions and readable attachment names are searchable. A match
+stays within one text passage or value. Reference labels loaded for display
+and file contents stay outside this search.
+
+Search the latest numbered document snapshot for each entry. Metadata-only
+revisions can reuse the last unchanged document snapshot and its numbered
+revision. Pending autosaves become searchable on checkpoint. With the
+editor open and saving successfully, it sends an autosave 800 ms after
+writing pauses and requests a checkpoint five minutes after the final
+successful autosave, provided there are no further edits or conflicts.
+Use the manual checkpoint to publish search text immediately. Submission
+and signing require a checkpoint for pending edits. Indexing commits with
+the checkpoint, so there is no extra indexing delay. Continuous editing, a
+closed editor or a refused save can defer the idle checkpoint until the
+next successful checkpoint. The project notebook list uses the numbered
+snapshot for document queries too and continues to list drafts. Older
+revisions remain openable by their links.
+
+For result tables, find text and scalar values in successfully captured rows.
+Read them from the recorded result revision and its registry revision pin,
+using the same typed history reader as revision reads. Use the searchable
+scalar types from the record preview and include text. Store the value and,
+where present, its displayed unit. Search numeric, date and Boolean values
+by their canonical rendered value. A row becomes eligible when its capture
+has committed and a numbered document snapshot includes the row from the
+source edit or later. Raw cells awaiting submission, failed rows and future
+edits contribute no captured values. Changing the result later leaves the
+captured value and its pin intact.
+
+A document match returns the entry ID, numbered revision and stable block
+ID. A captured value also returns the row ID, field and readable result
+pin. An optional short excerpt comes from the matched passage or scalar,
+with the match marked by separate plain-text parts. Keep one item per entry
+in entity search, with a bounded list of matches in document order. An
+ID- or title-only match still opens the usual entry page. Opening an anchor
+reads the exact numbered revision and checks access again. A newer revision
+or a removed block leaves the old link pointing at the original evidence.
+
+### Read access governs matches and previews
+
+Run every document match through one caller-scoped predicate. Check the
+entry with the record read policy and the route's project and token scope.
+For an attachment name, require current access to that file. For a captured
+value, require current access to the source row and the pinned result,
+including any registry fields it supplies. Use the same field and reference
+projection as opening that evidence. Index only the supported literal
+fields and scalars. Keep file and record references as separate source IDs so
+their access can be checked at query time. If a source or field cannot be
+opened, its text contributes neither a match nor an excerpt. The authorized
+predicate supplies membership before ranking, counting or pagination, and
+supplies the match details returned for the page. Scope changes take effect
+without rebuilding the index.
+
+Entity search, search everything, notebook lists and any search-based
+exports or collection membership consume this predicate. MCP calls the same
+REST search as the UI. Saved views keep their query and rerun it as the
+reader, including when another user shared the view. A preview serializer
+uses the authorized matches from that execution and never derives text from
+a whole unfiltered block or record. Cover cross-project access, token
+limits, revocation, and unreadable referenced evidence with positive and
+negative tests at the service and public entry points.
+
+### Keep the index in PostgreSQL and rebuild it from history
+
+Persist a derived search document for each entry with rows for its
+searchable passages and values. Key them by the numbered document snapshot,
+block and source, keeping row and field identity on captured cells. Use the
+existing PostgreSQL trigram search for phrases and indexed equality for
+scalar values. Match attachment names through the existing file search and
+join the readable file IDs to the snapshot's attachment references. Keep
+project and revision joins indexed. Short terms with few usable trigrams
+use an indexed exact match or a bounded, scoped text lookup. Broad searches
+retain the existing timeout and narrow-search response.
+
+Refresh the projection when a numbered document is written, in the same
+transaction as the ordinary write. A capture into an already numbered
+snapshot adds its eligible values in the capture transaction. Changes to
+the result's current value leave earlier pins alone. Match only the
+projection for the current numbered document. Archiving follows the
+existing entity filters. Purging removes derived text, and queries discard
+unavailable sources through the usual read policy.
+
+Keep the migration to schema and indexes. A resumable operator command
+backfills or rebuilds in bounded batches from numbered snapshots and capture
+pins. It is safe to retry after interruption and to run alongside edits.
+Under the entry's write lock, recheck the source revision before publishing
+a rebuilt projection. Read only the active, complete projection for an
+entry. During rollout, an eligible entry awaiting backfill uses the same
+numbered source and visibility rules through a bounded fallback. Report
+backfill progress and failures by IDs and counts without logging document
+text. Rebuild after imports or schema changes that bypass the ordinary
+writer. Search data is derived and can be discarded and rebuilt from the
+restored history.
+
+### Verify at representative sizes
+
+Use a generated corpus with 100,000 entries across at least 100 projects,
+about a million text sections and a million captured scalar values. Include
+several revisions per entry, restricted users, common terms, sparse hits,
+short scalar lookups and terms present only in inaccessible results. Test
+first and deep pages, count caps and sustained checkpoints during a rebuild.
+Record plans, read latency, write overhead and backfill throughput. Use the
+one-second page budget from ADR 0103 for selective indexed queries on the
+test VM and record broad cases that require narrowing. Check a small
+version in CI and run the larger corpus on the test VMs.
+
+## Consequences
+
+- A hit names stable evidence even when an author continues editing the entry.
+- Index storage and checkpoint writes grow with searchable sections and
+  captured values. A rebuild can repair derived data without changing lab
+  history or signed evidence.
+- A pending autosave can appear in a project notebook's list before its text
+  can produce a revision link in search.
+
+## UI follow-up
+
+- Render plain-text match excerpts and their highlighting in search everything,
+  notebook lists and saved views. Keep the ordinary destination for title-only
+  matches.
+- Open the pinned revision, scroll and focus the matched block, and select the
+  row and field for a captured value. Let the reader open its pinned result
+  separately when available.
+- Handle an older revision and access lost between searching and opening with
+  the existing revision and unavailable states. Show when a pending edit must
+  be checkpointed before it can appear as a section hit.

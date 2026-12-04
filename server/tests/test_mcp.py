@@ -2088,3 +2088,34 @@ async def test_usage_tool_requires_the_deployment_scope(world: World) -> None:
     assert page["records"] == []
     viewer = await token_for(world, "viewer", scope="usage:read")
     assert (await tool(viewer, "get_usage")).get("isError") is True
+
+
+async def test_agents_find_readable_numbered_notebook_sections(world: World) -> None:
+    from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, make, prose
+    from test_signatures import ready
+    from test_states import roles
+
+    def made() -> tuple[str, str]:
+        other = build_world("Restricted ")
+        for folder in (world, other):
+            roles(folder, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
+            ready(folder)
+            choose(folder, "author_signed")
+        ours = make(world, title="Our notebook", body=[prose("Enzyme activity observed")])
+        make(other, title="Private notebook", body=[prose("Enzyme activity secret phrase")])
+        return ours["id"], ours["values"]["body"][0]["block_id"]
+
+    entry_id, block_id = await sync_to_async(made)()
+    token = await token_for(world)
+    result = data(await tool(token, "search_entities", q="Enzyme activity"))
+    [entry] = result["items"]
+    assert entry["id"] == entry_id
+    [match] = entry["notebook_matches"]
+    assert match["block_id"] == block_id and match["revision"] == 1
+    assert match["excerpt"]["match"] == "Enzyme activity"
+    revision = data(
+        await tool(token, "get_entity_revision", ref=entry_id, number=match["revision"])
+    )
+    assert revision["values"]["body"][0]["block_id"] == block_id
+    hidden = data(await tool(token, "search_entities", q="secret phrase"))
+    assert hidden["items"] == []

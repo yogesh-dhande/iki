@@ -354,6 +354,8 @@ def checkpoint(
 
 def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> None:
     """Record ordinary body writes too, alongside their entity revision."""
+    from iki_server.entities import notebook_search
+
     field = body_field()
     if BODY in plan.values:
         before = to_json(field, was.get(BODY) or [])
@@ -361,7 +363,7 @@ def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> 
     else:
         before = after = _current(plan.entity)
     previous = latest(plan.entity)
-    _record(
+    edit = _record(
         plan.entity,
         plan.user,
         previous,
@@ -372,6 +374,7 @@ def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> 
         revision=revision,
         reason=revision.reason,
     )
+    notebook_search.index(edit)
 
 
 def _record(

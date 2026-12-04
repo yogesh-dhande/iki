@@ -31,6 +31,20 @@ def parse_role(name: ProjectRoleName) -> ProjectRole:
     return ProjectRole[name.upper()]
 
 
+class NotebookSearchExcerptOut(Schema):
+    """Plain text around a matched phrase. Render every part as text."""
+
+    before: str
+    match: str
+    after: str
+
+
+class NotebookSearchMatchOut(Schema):
+    revision: int = Field(description="Open this numbered revision of the result's notebook entry.")
+    block_id: UUID = Field(description="Focus this block in the numbered revision.")
+    excerpt: NotebookSearchExcerptOut | None = None
+
+
 class Page[T](Schema):
     items: list[T]
     next_cursor: str | None = Field(
