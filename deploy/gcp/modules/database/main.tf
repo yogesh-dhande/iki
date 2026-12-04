@@ -39,7 +39,7 @@ resource "google_sql_database_instance" "this" {
   #checkov:skip=CKV2_GCP_13:log_duration logs every statement's duration, a line per query; pgaudit and log_statement = ddl log what changes, and Query Insights times queries.
   #checkov:skip=CKV_GCP_108:log_hostname makes a reverse DNS lookup for every connection; connections are logged with their address.
   #checkov:skip=CKV_GCP_6:ENCRYPTED_ONLY refuses any connection without TLS. Iki verifies the server's certificate (verify-full) and signs in with a password or IAM; client certificates aren't used.
-  #checkov:skip=CKV_GCP_79:PostgreSQL 17 by default, as deploy/aws and Iki's tests use; engine_version takes 18.
+  #checkov:skip=CKV_GCP_79:PostgreSQL 18 by default. Iki supports and tests PostgreSQL 17 and 18.
   project             = var.project_id
   name                = local.instance
   region              = var.region
@@ -222,7 +222,7 @@ resource "google_sql_database_instance" "dr" {
   #checkov:skip=CKV2_GCP_13:log_duration logs every statement's duration, a line per query; pgaudit and log_statement = ddl log what changes, and Query Insights times queries.
   #checkov:skip=CKV_GCP_108:log_hostname makes a reverse DNS lookup for every connection; connections are logged with their address.
   #checkov:skip=CKV_GCP_6:ENCRYPTED_ONLY refuses any connection without TLS. Iki verifies the server's certificate (verify-full) and signs in with a password or IAM; client certificates aren't used.
-  #checkov:skip=CKV_GCP_79:PostgreSQL 17 by default, as deploy/aws and Iki's tests use; engine_version takes 18.
+  #checkov:skip=CKV_GCP_79:PostgreSQL 18 by default. Iki supports and tests PostgreSQL 17 and 18.
   count                = var.dr_region == null ? 0 : 1
   project              = var.project_id
   name                 = "${var.name}-dr"

@@ -9,6 +9,7 @@ set -euo pipefail
 CONTEXT=kind-iki
 NS=iki
 DB_POD=iki-db-1
+postgres_major=${1:-${IKI_DEV_POSTGRES_MAJOR:-18}}
 RESTORED=iki_restore_test
 kc() { kubectl --context "$CONTEXT" -n "$NS" "$@"; }
 pass() { printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
@@ -59,7 +60,10 @@ recovery_fixture() {
     "$1" "$2" "${3:-}" <"$(dirname "$0")/recovery_fixture.py"
 }
 
-echo "Iki restore test"
+echo "Iki restore test on PostgreSQL $postgres_major"
+actual_major=$(psql_ -d postgres -c "SELECT current_setting('server_version_num')::integer / 10000")
+[[ "$actual_major" == "$postgres_major" ]] ||
+  fail "the dev cluster uses PostgreSQL $actual_major, but the restore drill expects $postgres_major"
 kc rollout status deploy/iki-web --timeout=180s >/dev/null
 postgres_at_start=$(postgres_run)
 [[ "$postgres_at_start" =~ ^[^/]+/[0-9]+$ ]] || fail "could not identify the running Postgres container"
@@ -268,4 +272,4 @@ jq -S 'del(.capacity.database_bytes, .capacity.required_bytes, .approval)' \
 diff -u "$work/preflight-1.stable" "$work/preflight-2.stable"
 pass "deployment preflight agrees in successive read-only checks"
 
-"$(dirname "$0")/database-cutover-test.sh" "$work/iki.dump"
+"$(dirname "$0")/database-cutover-test.sh" "$work/iki.dump" "$postgres_major"

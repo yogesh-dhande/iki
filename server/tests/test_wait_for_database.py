@@ -36,3 +36,12 @@ def test_gives_up_after_the_timeout() -> None:
     ):
         call_command("wait_for_database", "--timeout", "0", "--interval", "0.01")
     assert "password" not in str(excinfo.value)
+
+
+def test_unsupported_major_is_refused_without_retry() -> None:
+    with (
+        mock.patch.object(type(connections["default"]), "cursor") as cursor,
+        pytest.raises(CommandError, match=r"PostgreSQL 16.*17 and 18"),
+    ):
+        cursor.return_value.__enter__.return_value.fetchone.return_value = (160012,)
+        call_command("wait_for_database", "--timeout", "0")

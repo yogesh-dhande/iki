@@ -59,8 +59,9 @@ variable "node_pools" {
 }
 
 variable "database" {
-  description = "The database's size, if not the database module's defaults (db.r7g.large, 100 GiB growing to 1000, 35 days of backups). Each is optional."
+  description = "The database version and capacity. Omit fields to use the module defaults (PostgreSQL 18, db.r7g.large, 100 GiB growing to 1000, 35 days of backups)."
   type = object({
+    engine_version            = optional(string)
     instance_class            = optional(string)
     allocated_storage_gib     = optional(number)
     max_allocated_storage_gib = optional(number)

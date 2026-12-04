@@ -11,6 +11,8 @@ import structlog
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import DEFAULT_DB_ALIAS, connections
 
+from iki_server.core.postgresql import version
+
 logger = structlog.get_logger("iki.wait_for_database")
 
 
@@ -32,8 +34,9 @@ class Command(BaseCommand):
         while True:
             attempt += 1
             try:
-                with connection.cursor() as cursor:
-                    cursor.execute("SELECT 1")
+                version.require_supported()
+            except version.UnsupportedPostgreSQLVersionError as exc:
+                raise CommandError(str(exc)) from None
             except Exception as exc:
                 connection.close()
                 if time.monotonic() + interval > deadline:

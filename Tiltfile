@@ -33,9 +33,17 @@ if fixtures == '1':
 
 # --- Dependencies -------------------------------------------------------------
 
+postgres_major = os.getenv('IKI_DEV_POSTGRES_MAJOR', '18')
+postgres_images = decode_json(read_file('deploy/dev/postgres-images.json'))
+if postgres_major not in postgres_images:
+    fail('IKI_DEV_POSTGRES_MAJOR must be 17 or 18.')
+postgres = decode_yaml(read_file('deploy/dev/manifests/postgres.yaml'))
+postgres['spec']['imageName'] = postgres_images[postgres_major]['cluster']
+k8s_yaml(encode_yaml(postgres))
+
+
 k8s_yaml([
     'deploy/dev/manifests/namespace.yaml',
-    'deploy/dev/manifests/postgres.yaml',
     'deploy/dev/manifests/seaweedfs.yaml',
     'deploy/dev/manifests/keycloak.yaml',
     'deploy/dev/manifests/shibboleth.yaml',

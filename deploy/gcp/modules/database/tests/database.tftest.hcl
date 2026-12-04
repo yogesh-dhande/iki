@@ -164,3 +164,45 @@ run "no_zone_for_every_name_when_cloud_sql_gives_none" {
   }
   expect_failures = [google_dns_managed_zone.this]
 }
+
+run "defaults_to_postgres_18" {
+  command = plan
+
+  assert {
+    condition     = google_sql_database_instance.this.database_version == "POSTGRES_18"
+    error_message = "A new database defaults to PostgreSQL 18."
+  }
+}
+
+run "supports_postgres_17" {
+  command = plan
+
+  variables {
+    engine_version = "17"
+  }
+
+  assert {
+    condition     = google_sql_database_instance.this.database_version == "POSTGRES_17"
+    error_message = "PostgreSQL 17 stays available."
+  }
+}
+
+run "rejects_postgres_16" {
+  command = plan
+
+  variables {
+    engine_version = "16"
+  }
+
+  expect_failures = [var.engine_version]
+}
+
+run "rejects_postgres_19" {
+  command = plan
+
+  variables {
+    engine_version = "19"
+  }
+
+  expect_failures = [var.engine_version]
+}

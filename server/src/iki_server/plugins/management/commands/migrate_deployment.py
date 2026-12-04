@@ -12,6 +12,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from iki_server.core import recovery
 from iki_server.core.management.commands.grant_app_privileges import app_role, wait_for
+from iki_server.core.postgresql import version
 from iki_server.entities import constraints, narrowings
 from iki_server.plugins import sync, upgrade_preflight
 from iki_server.plugins.deploy import KEPT_NOTHING, DeployError, Report, migrate_deployment
@@ -73,6 +74,7 @@ class Command(BaseCommand):
         if analyst and (problem := sync.check_analyst(analyst)):
             raise CommandError(problem)
         try:
+            version.require_supported()
             require_preflight = settings.IKI_ENVIRONMENT not in {"dev", "test", "build"}
             if (
                 require_preflight
@@ -106,7 +108,7 @@ class Command(BaseCommand):
                     recovery.finish(attempt, options["deployment_image"])
             else:
                 report = self._migrate(role, analyst, options)
-        except recovery.RecoveryError as error:
+        except (recovery.RecoveryError, version.UnsupportedPostgreSQLVersionError) as error:
             raise CommandError(str(error)) from error
         except DeployError as error:
             raise CommandError(str(error)) from None

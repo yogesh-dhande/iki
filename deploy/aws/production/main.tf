@@ -64,6 +64,7 @@ module "database" {
   vpc_id                    = module.network.vpc_id
   subnet_ids                = module.network.database_subnet_ids
   client_security_groups    = { cluster = module.cluster.security_group_id }
+  engine_version            = var.database.engine_version
   instance_class            = var.database.instance_class
   allocated_storage_gib     = var.database.allocated_storage_gib
   max_allocated_storage_gib = var.database.max_allocated_storage_gib

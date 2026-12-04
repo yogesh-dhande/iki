@@ -36,11 +36,12 @@ variable "kms_key" {
 variable "engine_version" {
   description = "PostgreSQL's major version. Cloud SQL keeps the minor version current."
   type        = string
-  default     = "17"
+  default     = "18"
+  nullable    = false
 
   validation {
-    condition     = can(regex("^1[5-9]$", var.engine_version))
-    error_message = "Give a major version Cloud SQL offers, 15 or later, such as \"17\"."
+    condition     = contains(["17", "18"], var.engine_version)
+    error_message = "Iki supports PostgreSQL 17 and 18. Give a major version."
   }
 }
 

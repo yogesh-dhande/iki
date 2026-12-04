@@ -1430,7 +1430,7 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
         cursor.execute(
             "CREATE TEMP TABLE iki_import_entries ON COMMIT DROP AS "  # noqa: S608 - ours; values are parameters
             "SELECT f.identity_hash, f.line AS first_line, f.type AS first_type,"
-            " f.entity_id AS first_entity_id, COALESCE(x.id, uuidv7()) AS entry_id,"
+            " f.entity_id AS first_entity_id, COALESCE(x.id, public.iki_uuidv7()) AS entry_id,"
             " x.id IS NULL AS new_entry, x.type AS entry_type, x.hrid AS entry_hrid,"
             " x.superseded_by_id, h.id AS held_id"
             " FROM (SELECT DISTINCT ON (identity_hash) identity_hash, line, entity_id, type"
@@ -1526,7 +1526,7 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             cursor.execute(
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
                 " via, client, reason, submitted, created_at, history_seen)"
-                " SELECT uuidv7(), s.entity_id, 1, 'created',"
+                " SELECT public.iki_uuidv7(), s.entity_id, 1, 'created',"
                 "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(own)s) ORDER BY c),"
                 "  %(user)s, 'run', '', %(reason)s, p.submitted, now(), (SELECT iki_history_seen())"
                 f" FROM {table} s JOIN iki_import_resolved r USING (line)"
@@ -1536,7 +1536,7 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             )
         cursor.execute(
             "INSERT INTO iki_entity_project (id, entity_id, project_id, linked_by_id, linked_at)"
-            f" SELECT uuidv7(), s.entity_id, %(project)s, %(user)s, now() {new}",
+            f" SELECT public.iki_uuidv7(), s.entity_id, %(project)s, %(user)s, now() {new}",
             params,
         )
         created = cursor.rowcount
@@ -1796,7 +1796,7 @@ def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, A
     cursor.execute(
         "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
         " via, client, reason, project_id, created_at, history_seen)"
-        " SELECT uuidv7(), r.entry_id, 1, 'created',"
+        " SELECT public.iki_uuidv7(), r.entry_id, 1, 'created',"
         "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(names)s) ORDER BY c),"
         "  %(user)s, 'run', '', %(reason)s, %(project)s, now(), (SELECT iki_history_seen())"
         f" {making} AND s.type = %(type)s"

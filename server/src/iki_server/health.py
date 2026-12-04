@@ -24,6 +24,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpRequest, HttpResponseBase, JsonResponse
 
 from iki_server.core import db_roles
+from iki_server.core.postgresql import version
 
 logger = structlog.get_logger("iki.health")
 
@@ -36,9 +37,10 @@ GetResponse = Callable[[HttpRequest], Awaitable[HttpResponseBase]]
 
 def check_database() -> CheckResult:
     try:
-        with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
-            cursor.execute("SELECT 1")
-            cursor.fetchone()
+        version.require_supported()
+    except version.UnsupportedPostgreSQLVersionError as error:
+        logger.error(str(error), check="database")
+        return "fail"
     except Exception:
         logger.exception("readiness check failed", check="database")
         return "fail"

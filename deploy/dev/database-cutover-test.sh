@@ -2,7 +2,11 @@
 # Exercise both directions using the seeded restore-drill dump and its versioned files.
 set -euo pipefail
 dump=${1:?Supply the seeded restore-drill dump}
-work=$(mktemp -d)
+postgres_major=${2:-${IKI_DEV_POSTGRES_MAJOR:-18}}
+pg_image=$(jq -er --arg major "$postgres_major" '.[$major].standalone'   "$(dirname "$0")/postgres-images.json") || {
+  echo "Select PostgreSQL 17 or 18 for the cutover drill." >&2
+  exit 1
+}
 suffix=$(openssl rand -hex 4)
 ops="iki-cutover-ops-$suffix"
 pg="iki-cutover-pg-$suffix"
@@ -11,7 +15,6 @@ db="iki_cutover_$suffix"
 reader="$db"_reader
 returned="$db"_return
 neighbor="$db"_neighbor
-pg_image=postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
 kc() { kubectl --context kind-iki -n iki "$@"; }
 pg_command() {
   local side=$1
@@ -27,6 +30,11 @@ query() {
   shift 2
   pg_command "$side" psql -XqtA -v ON_ERROR_STOP=1 -U postgres -d "$database" "$@"
 }
+actual_major=$(query shared postgres -c "SELECT current_setting('server_version_num')::integer / 10000")
+if [[ "$actual_major" != "$postgres_major" ]]; then
+  echo "The source runs PostgreSQL $actual_major, but the cutover drill expects $postgres_major." >&2
+  exit 1
+fi
 drop() { query "$1" postgres -c "DROP DATABASE IF EXISTS $2 WITH (FORCE)"; }
 cleanup() {
   local rc=$?
@@ -41,6 +49,7 @@ cleanup() {
   query shared postgres -c "DROP ROLE IF EXISTS $reader" || true
   rm -rf -- "$work"
 }
+work=$(mktemp -d)
 trap cleanup EXIT
 create() { query "$1" postgres -c "CREATE DATABASE $2 WITH OWNER iki TEMPLATE template0 LOCALE 'C'"; }
 restore_dump() { pg_command "$1" pg_restore --exit-on-error -U postgres -d "$2" <"$3"; }

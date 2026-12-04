@@ -168,3 +168,33 @@ def test_server_serves_probes_logs_json_and_exports_traces(
         "StreamableHTTP session manager started",
         "StreamableHTTP session manager shutting down",
     ], output
+
+
+def test_server_refuses_an_unsupported_postgres_at_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from iki_server.asgi import application
+    from iki_server.core.postgresql import version
+
+    monkeypatch.setattr(wasm, "preload", lambda: None)
+
+    def unsupported() -> int:
+        raise version.UnsupportedPostgreSQLVersionError(19)
+
+    monkeypatch.setattr(version, "require_supported", unsupported)
+    events = iter(("lifespan.startup", "lifespan.shutdown"))
+    sent: list[dict[str, str]] = []
+
+    async def receive() -> dict[str, str]:
+        return {"type": next(events)}
+
+    async def send(event: dict[str, str]) -> None:
+        sent.append(event)
+
+    async_to_sync(application)({"type": "lifespan"}, receive, send)
+    assert sent == [
+        {
+            "type": "lifespan.startup.failed",
+            "message": "PostgreSQL 19 is unsupported. Iki supports PostgreSQL 17 and 18.",
+        }
+    ]

@@ -21,12 +21,26 @@ import threading
 from typing import Any
 
 import structlog
+from django.db import NotSupportedError
 from django.db.backends.postgresql import base
+
+from iki_server.core.postgresql import version
 
 logger = structlog.get_logger("iki.db")
 
 
 class DatabaseWrapper(base.DatabaseWrapper):
+    def check_database_version_supported(self) -> None:
+        try:
+            super().check_database_version_supported()
+        except NotSupportedError as error:
+            # A server older than Django's floor is rejected before a SQL cursor
+            # opens. Translate the driver's observed major for the same refusal.
+            major, _ = self.get_database_version()
+            if major not in version.SUPPORTED_POSTGRES_MAJORS:
+                raise version.UnsupportedPostgreSQLVersionError(major) from error
+            raise
+
     def get_new_connection(self, conn_params: dict[str, Any]) -> Any:  # noqa: ANN401 - psycopg's
         connection = super().get_new_connection(conn_params)
         context = structlog.contextvars.get_contextvars()

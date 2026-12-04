@@ -78,3 +78,9 @@ async def test_other_paths_still_get_the_https_redirect(async_client: AsyncClien
 async def test_post_to_probe_path_is_not_a_probe(async_client: AsyncClient) -> None:
     response = await async_client.post(health.LIVE_PATH, secure=True)
     assert response.status_code == 404  # falls through to normal routing
+
+
+def test_database_check_refuses_an_unsupported_major() -> None:
+    with mock.patch.object(type(connections["default"]), "cursor") as cursor:
+        cursor.return_value.__enter__.return_value.fetchone.return_value = (160012,)
+        assert health.check_database() == "fail"
