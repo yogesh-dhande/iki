@@ -753,11 +753,16 @@ def provisioning(admin: requests.Session) -> Scim:
     response = post(
         admin, f"{IKI}/admin/sign-in/groups/{group['id']}/", {"action": "link", "team": "new"}
     )
-    if (
-        "Members come from the identity provider group" not in response.text
-        or "alice@iki.test" not in response.text
-    ):
+    if f"Linked {html.escape(name)} to {html.escape(name)}." not in response.text:
         fail(f"linking {name} to a new team landed on {response.url} (HTTP {response.status_code})")
+    team = next((t for t in every(admin, "/teams") if t["name"] == name), None)
+    if team is None or team["linked_groups"] != [name]:
+        fail(f"the new team for {name} isn't linked to it: {team}")
+    members = every(admin, f"/teams/{team['id']}/members")
+    if [m["user"]["email"] for m in members] != ["alice@iki.test"]:
+        fail(f"the group's team has {[m['user']['email'] for m in members]}, not alice")
+    if admin.get(f"{IKI}/teams/{team['slug']}/").status_code != 200:
+        fail("the linked team's page doesn't load")
     ok("a pushed group, linked to a team, decides who is on it")
 
     alice = sign_in_as("alice")
