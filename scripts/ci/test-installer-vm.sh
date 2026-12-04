@@ -68,7 +68,6 @@ Path("meta-data").write_text("instance-id: iki-installer-drill\nlocal-hostname: 
 PY
 cloud-localds seed.iso user-data meta-data
 
-accel=tcg,thread=multi
 if [[ "$arch" == amd64 ]]; then
   qemu=qemu-system-x86_64
   machine=(-machine q35)
@@ -83,15 +82,11 @@ else
     -drive if=none,file=seed.iso,format=raw,readonly=on,id=seed -device virtio-blk-pci,drive=seed
   )
 fi
-if [[ -r /dev/kvm && -w /dev/kvm ]] && timeout 10s "$qemu" -accel kvm -cpu host \
-  "${machine[@]}" -display none -nodefaults -S -monitor stdio <<< quit >/dev/null 2>&1; then
-  accel=kvm
-  cpu=host
-fi
 
-echo "Booting Ubuntu 24.04 $arch with $accel"
+# Hosted runners may expose KVM without granting access to it.
+echo "Booting Ubuntu 24.04 $arch with QEMU software virtualization"
 rc=0
-timeout 22m "$qemu" "${machine[@]}" -accel "$accel" -cpu "$cpu" -smp 4 -m 11G \
+timeout 22m "$qemu" "${machine[@]}" -accel tcg,thread=multi -cpu "$cpu" -smp 4 -m 11G \
   "${disks[@]}" -object rng-random,filename=/dev/urandom,id=rng -device virtio-rng-pci,rng=rng \
   -netdev user,id=guestnet,restrict=on -device virtio-net-pci,netdev=guestnet,romfile= \
   -display none -serial file:console.log -monitor none -no-reboot || rc=$?
