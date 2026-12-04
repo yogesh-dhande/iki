@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "k3s": {
+    "version": "v1.36.6+k3s1",
+    "published_at": "2026-11-03T17:31:32Z",
+    "support_ends_on": "2027-06-28",
+    "binaries": {
+      "amd64": {
+        "url": "https://github.com/k3s-io/k3s/releases/download/v1.36.6%2Bk3s1/k3s",
+        "sha256": "66ceb8e67edfa547195135d74783bfadc2ecc04a91059e90ae5f70a3dbc98c15"
+      },
+      "arm64": {
+        "url": "https://github.com/k3s-io/k3s/releases/download/v1.36.6%2Bk3s1/k3s-arm64",
+        "sha256": "49dcecdb4f64f5e92bdc52d204d407fb39729e492f09074488125ee58b6f2895"
+      }
+    }
+  }
+}

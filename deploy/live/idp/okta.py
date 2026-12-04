@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import requests
 from playwright.sync_api import Page
 
-from .config import DEV_URL, PREFIX, Keychain, LiveIdpError, https_origin, required
+from .config import DEV_URL, PREFIX, Credentials, LiveIdpError, https_origin, required
 
 OIDC = PREFIX + "oidc"
 SAML = PREFIX + "saml"
@@ -48,12 +48,12 @@ class OktaApiError(LiveIdpError):
 
 class Okta:
     def __init__(self) -> None:
+        self.credentials = Credentials("okta")
         self.origin = https_origin(required("IKI_LIVE_OKTA_ORG_URL"), "IKI_LIVE_OKTA_ORG_URL")
-        self.keychain = Keychain("okta")
         self.scim_login = "scim"
-        token = os.environ.get("IKI_LIVE_OKTA_API_TOKEN") or self.keychain.read("api-token")
+        token = os.environ.get("IKI_LIVE_OKTA_API_TOKEN") or self.credentials.read("api-token")
         if not token:
-            raise LiveIdpError("Add the Okta management token to the live IdP Keychain entry.")
+            raise self.credentials.missing("api-token")
         self.http = requests.Session()
         self.http.trust_env = False
         self.http.headers.update(Authorization=f"SSWS {token}", Accept="application/json")
@@ -114,7 +114,7 @@ class Okta:
         user: dict[str, Any] = self.api("GET", f"/api/v1/users/{self.address(account)}")
         return user
 
-    def _user(self, account: str) -> str:
+    def _user(self, account: str, *, temporary: bool = False) -> str:
         address = self.address(account)
         try:
             user = self.user(account)
@@ -122,8 +122,7 @@ class Okta:
             if error.status != 404:
                 raise
             user = None
-        old_password = self.keychain.read(address)
-        password = self.keychain.password(address, create=True)
+        password, generated = self.credentials.setup_password(address, temporary=temporary)
         if user is None:
             user = self.api(
                 "POST",
@@ -139,7 +138,7 @@ class Okta:
                 },
                 activate="true",
             )
-        elif not old_password:
+        elif generated:
             self.api(
                 "POST",
                 f"/api/v1/users/{user['id']}",
@@ -274,7 +273,7 @@ class Okta:
         password.wait_for()
         if not page.url.startswith(self.origin + "/"):
             raise LiveIdpError("Okta's password form moved off the configured origin.")
-        password.fill(self.keychain.password(self.address(account)))
+        password.fill(self.credentials.password(self.address(account)))
         page.locator('input[type="submit"]:visible, button[type="submit"]:visible').first.click()
 
     def check_overage_fixture(self) -> None:
@@ -405,9 +404,8 @@ class Okta:
         login_app = self.saml()
         groups = self.groups()
         group = groups[PUSH_GROUP]["id"]
-        user = self._user(self.scim_login)
+        user = self._user(self.scim_login, temporary=True)
         app = None
-        saved_keys: list[str] = []
         try:
             self.api("PUT", f"/api/v1/groups/{groups[TEST_USERS]['id']}/users/{user}")
             self.api("POST", f"/api/v1/apps/{login_app['id']}/users", {"id": user})
@@ -416,42 +414,35 @@ class Okta:
                     "An Okta SCIM test app already exists. Remove the stale fixture."
                 )
             app = self._app(SCIM, {"name": "scim2headerauth", "signOnMode": "AUTO_LOGIN"})
-            for account, value in (
-                (PREFIX + "scim-base-url", base + "/scim/v2"),
-                (PREFIX + "scim-bearer", "Bearer " + token),
-            ):
-                self.keychain.store(account, value)
-                saved_keys.append(account)
-            sys.stdout.write(
-                "Okta console window is ready. See the temporary SCIM Keychain entries.\n"
-            )
-            sys.stdout.flush()
-            waited("pass the Okta console connector test", connection_seen, within=1800)
+            with self.credentials.scim_console_entries(base, token) as location:
+                sys.stdout.write(f"Okta console window is ready. {location}\n")
+                sys.stdout.flush()
+                waited("pass the Okta console connector test", connection_seen, within=1800)
 
-            path = f"/api/v1/apps/{app['id']}"
-            fixture = OktaScim(self, app["id"], user, group)
-            fixture.push_member(False)
+                path = f"/api/v1/apps/{app['id']}"
+                fixture = OktaScim(self, app["id"], user, group)
+                fixture.push_member(False)
 
-            def map_group() -> bool:
-                try:
-                    self.api(
-                        "POST",
-                        path + "/group-push/mappings",
-                        {
-                            "sourceGroupId": group,
-                            "targetGroupName": PUSH_GROUP,
-                            "status": "ACTIVE",
-                        },
-                    )
-                except OktaApiError as error:
-                    if error.status == 400:
-                        return False
-                    raise
-                return True
+                def map_group() -> bool:
+                    try:
+                        self.api(
+                            "POST",
+                            path + "/group-push/mappings",
+                            {
+                                "sourceGroupId": group,
+                                "targetGroupName": PUSH_GROUP,
+                                "status": "ACTIVE",
+                            },
+                        )
+                    except OktaApiError as error:
+                        if error.status == 400:
+                            return False
+                        raise
+                    return True
 
-            waited("enable Group Push in the temporary Okta app", map_group, within=1800)
-            waited("push an empty group", Observation(DEV_URL, token, self).group)
-            yield fixture
+                waited("enable Group Push in the temporary Okta app", map_group, within=1800)
+                waited("push an empty group", Observation(DEV_URL, token, self).group)
+                yield fixture
         finally:
             try:
                 if app:
@@ -459,12 +450,10 @@ class Okta:
                     self.api("POST", path + "/lifecycle/deactivate")
                     self.api("DELETE", path)
             finally:
-                for account in saved_keys:
-                    self.keychain.remove(account)
                 path = f"/api/v1/users/{user}"
                 self.api("POST", path + "/lifecycle/deactivate", sendEmail="false")
                 self.api("DELETE", path, sendEmail="false")
-                self.keychain.remove(self.address("scim"))
+                self.credentials.remove(self.address("scim"))
                 self.scim_login = "scim"
 
     def remove(self) -> None:
@@ -484,9 +473,9 @@ class Okta:
             if user["status"] != "DEPROVISIONED":
                 self.api("POST", f"{path}/lifecycle/deactivate", sendEmail="false")
             self.api("DELETE", path, sendEmail="false")
-            self.keychain.remove(user["profile"]["login"])
+            self.credentials.remove(user["profile"]["login"])
         for account in ACCOUNTS:
-            self.keychain.remove(self.address(account))
+            self.credentials.remove(self.address(account))
 
 
 class OktaScim:
