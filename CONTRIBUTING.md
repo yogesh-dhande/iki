@@ -204,6 +204,10 @@ feature's tests.
 
 ## Before tagging a release
 
+Refresh the [EKS support calendar](deploy/aws/modules/cluster/eks-standard-support.json)
+from the [AWS release calendar](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html#kubernetes-release-calendar).
+Check that the AWS examples and tests still use versions in standard support.
+
 Run Nightly on `main` at the release commit. From that commit, run
 `scripts/ci/require-nightly.sh yogesh-dhande/iki` to verify its result before
 creating the tag. The release and image publishing workflows verify the

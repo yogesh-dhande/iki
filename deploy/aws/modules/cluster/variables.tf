@@ -9,12 +9,12 @@ variable "name" {
 }
 
 variable "kubernetes_version" {
-  description = "The Kubernetes version, one EKS supports in standard support, such as \"1.35\". Required, so a default never goes stale under you."
+  description = "The Kubernetes version, one EKS supports in standard support, such as \"1.37\". Required, so a default never goes stale under you."
   type        = string
 
   validation {
     condition     = can(regex("^1\\.[0-9]{2}$", var.kubernetes_version))
-    error_message = "Give a minor version, such as \"1.35\"."
+    error_message = "Give a minor version, such as \"1.37\"."
   }
 }
 

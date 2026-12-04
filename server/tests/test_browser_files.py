@@ -19,6 +19,7 @@ from test_browser import (  # noqa: F401 - fixtures
     assert_clean,
     browser,
     browser_name,
+    found,
     open_as,
     playwright,
     server,
@@ -406,9 +407,9 @@ def test_used_by_links_to_the_records_and_revisions_that_held_a_file(
     page.keyboard.press("ControlOrMeta+k")
     palette = page.get_by_role("dialog", name="Search everything")
     palette.get_by_role("combobox").fill("clone-18")
-    found = palette.get_by_role("group", name="Files").get_by_role("option")
-    expect(found).to_have_count(1)
-    found.click()
+    file = found(palette.get_by_role("group", name="Files").get_by_role("option"))
+    expect(file).to_have_count(1)
+    file.click()
     page.get_by_role("heading", level=1, name="B02_clone-18-R.ab1").wait_for()
 
 

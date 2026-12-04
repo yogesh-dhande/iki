@@ -501,6 +501,41 @@ def assert_clean(page: Page) -> None:
     assert violations == [], (page.url, violations)
 
 
+def found(wanted: Locator, *, tries: int = 3) -> Locator:
+    """Waits for a search's answer to show ``wanted``: its own answer, not its first. A
+    search that ran out of time (ADR 0176), as one can while other checks load the machine,
+    says so with a Try again button rather than finding nothing, and is searched again by
+    it, as a person would."""
+    again = wanted.page.get_by_role("button", name="Try again")
+    for _ in range(tries):
+        wanted.or_(again).first.wait_for()
+        if wanted.first.is_visible():
+            return wanted
+        again.first.click()
+    wanted.first.wait_for()
+    return wanted
+
+
+def runs_out_of_time_once(page: Page, asked: re.Pattern[str]) -> list[str]:
+    """Answers the first search ``asked`` matches as one that ran out of time does (ADR
+    0176): every group without a count, and nothing found. Later ones are answered by the
+    server. Returns the searches answered as ones that ran out of time, as they're asked."""
+    ran_out: list[str] = []
+
+    def answer(route: Route) -> None:
+        response = route.fetch()
+        if ran_out or not asked.search(route.request.url):
+            route.fulfill(response=response)
+            return
+        body = response.json()
+        body["groups"] = [{**g, "total": None, "results": []} for g in body["groups"]]
+        ran_out.append(route.request.url)
+        route.fulfill(response=response, json=body)
+
+    page.route(re.compile(r"/api/v1/search\?"), answer)
+    return ran_out
+
+
 def add_filter(page: Page, field: str) -> Locator:
     """Adds a grid filter by a field, from its "+ Filter" menu, and returns the filter's
     editor, which opens."""

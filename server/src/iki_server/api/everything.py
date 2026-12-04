@@ -41,6 +41,7 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import Kind, User
 from iki_server.api.common import caller
 from iki_server.api.schemas import ProjectRef
+from iki_server.core.postgresql.patterns import contains_text
 from iki_server.entities import access, registry, requests, search, services
 from iki_server.entities.models import Entity, ProjectLink, Revision
 from iki_server.entities.values import shape, to_json
@@ -376,7 +377,7 @@ def _files(me: User, q: str, limit: int) -> _Group:
 def _projects(me: User, q: str, limit: int) -> _Group:
     group = _Group("projects", href="/projects/")
     found = permissions.visible_projects(me).filter(
-        Q(name__icontains=q) | Q(team__name__icontains=q)
+        Q(contains_text("name", q)) | Q(contains_text("team__name", q))
     )
     group.total, group.more = _counted(found)
     shown = found.order_by("archived_at", "name", "pk")[:limit]
@@ -449,7 +450,7 @@ def _directory(me: User) -> tuple[QuerySet[User], bool]:
 def _people(me: User, q: str, limit: int) -> _Group:
     directory, manages = _directory(me)
     group = _Group("people", href="/admin/people/" if manages else None)
-    found = directory.filter(Q(name__icontains=q) | Q(email__icontains=q))
+    found = directory.filter(Q(name__icontains=q) | Q(contains_text("email", q)))
     group.total, group.more = _counted(found)
     shown = list(found.order_by("name", "email", "pk")[:limit])
     shared = _shared_projects(me, shown)

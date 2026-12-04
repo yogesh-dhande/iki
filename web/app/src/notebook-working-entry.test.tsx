@@ -439,6 +439,58 @@ describe("a working table", () => {
     expect(formula).toHaveValue("per_rxn / 2");
   });
 
+  it("says a cell's record search took too long, and Enter searches again", async () => {
+    onEntry();
+    const lysate = {
+      kind: "entity" as const,
+      id: LYSATE_ID,
+      hrid: "SMP-000001",
+      title: "HEK293 lysate",
+      detail: "Sample",
+      type: "acme/lims.Sample",
+      projects: [{ id: KINASE.id, name: KINASE.name, slug: KINASE.slug }],
+      href: "/entities/SMP-000001/",
+      query: null,
+    };
+    let asked = 0;
+    answer("GET /api/v1/search", (call: Sent) => {
+      const q = call.query.get("q") ?? "";
+      if (q) asked += 1;
+      // The first search ran out of time (ADR 0176): no count, nothing found.
+      const ranOut = q !== "" && asked === 1;
+      return {
+        q,
+        groups: q
+          ? [
+              {
+                kind: "entities",
+                label: "Entities",
+                total: ranOut ? null : 1,
+                more_than_total: false,
+                href: null,
+                results: ranOut ? [] : [lysate],
+              },
+            ]
+          : [],
+        searched_records: Boolean(q),
+        recent: [],
+        projects_readable: 1,
+      };
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await grid();
+    await user.click(cell(table, 1, "Reagent"));
+    await user.keyboard("@HEK");
+    expect(await screen.findByText("The search took too long.")).toBeInTheDocument();
+    expect(screen.queryByText("No record you can open matches.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    // Enter searches again, rather than putting "@HEK" in the cell.
+    await user.keyboard("{Enter}");
+    const choices = await screen.findByRole("listbox", { name: "Choose a record" });
+    await within(choices).findByRole("option", { name: /HEK293 lysate/ });
+    expect(savedTable()?.rows[0]?.cells["reagent"]).toBeUndefined();
+  });
+
   it("puts a record in a cell with @, once Iki says the project can use it", async () => {
     onEntry();
     answer("GET /api/v1/search", {

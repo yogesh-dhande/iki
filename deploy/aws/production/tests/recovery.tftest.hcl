@@ -2,6 +2,17 @@
 # a file share their state, and a deployment made new can't later become a recovery.
 
 mock_provider "aws" {
+  mock_data "aws_ssm_parameter" {
+    defaults = { insecure_value = "1.70.0-01234567" }
+  }
+  mock_data "aws_ami" {
+    defaults = {
+      block_device_mappings = [
+        { device_name = "/dev/xvda", ebs = { volume_size = "4" }, no_device = "", virtual_name = "" },
+        { device_name = "/dev/xvdb", ebs = { volume_size = "16" }, no_device = "", virtual_name = "" },
+      ]
+    }
+  }
   mock_data "aws_region" {
     defaults = { region = "eu-west-1" }
   }
@@ -80,7 +91,7 @@ variables {
   region               = "eu-west-1"
   dr_region            = "eu-central-1"
   zones                = ["eu-west-1a", "eu-west-1b", "eu-west-1c"]
-  kubernetes_version   = "1.35"
+  kubernetes_version   = "1.37"
   admin_principal_arns = ["arn:aws:iam::123456789012:role/platform"]
   state_kms_key_arn    = "arn:aws:kms:eu-west-1:123456789012:key/state"
   public_host          = "iki.example.com"

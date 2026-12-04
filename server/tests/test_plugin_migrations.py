@@ -1554,7 +1554,8 @@ def test_a_renamed_state_field_keeps_its_locks(lab: Path, database: str) -> None
     query(
         database,
         "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, via, client,"
-        " reason, state_field, state_from, state_to, created_at) VALUES (uuidv7(), %s, 2,"
+        " reason, state_field, state_from, state_to, created_at)"
+        " VALUES (public.iki_uuidv7(), %s, 2,"
         " 'state_changed', '{stage}', 'web', '', '', 'stage', 'open', 'closed', now())",
         held_id,
     )

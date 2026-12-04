@@ -7644,6 +7644,17 @@
             "title": "Plugins",
             "type": "array"
           },
+          "postgres_major": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postgres Major"
+          },
           "reasons": {
             "items": {
               "$ref": "#/components/schemas/UpgradeReason"

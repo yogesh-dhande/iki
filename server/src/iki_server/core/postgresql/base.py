@@ -23,12 +23,22 @@ from typing import Any
 import structlog
 from django.db.backends.postgresql import base
 
+from iki_server.core.postgresql import version
+
 logger = structlog.get_logger("iki.db")
 
 
 class DatabaseWrapper(base.DatabaseWrapper):
     def get_new_connection(self, conn_params: dict[str, Any]) -> Any:  # noqa: ANN401 - psycopg's
         connection = super().get_new_connection(conn_params)
+        # Check the server's startup parameters before Django can issue any SQL.
+        # An unsupported connection must not go back into the pool for reuse.
+        major = connection.info.server_version // 10000
+        if major not in version.SUPPORTED_POSTGRES_MAJORS:
+            connection.close()
+            if (pool := self.pool) is not None:
+                pool.putconn(connection)
+            raise version.UnsupportedPostgreSQLVersionError(major)
         context = structlog.contextvars.get_contextvars()
         self._opened_by = {
             "thread": threading.current_thread().name,

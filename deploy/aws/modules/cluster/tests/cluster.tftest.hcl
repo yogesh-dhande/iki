@@ -2,6 +2,17 @@
 # property ADR 0097 promises.
 
 mock_provider "aws" {
+  mock_data "aws_ssm_parameter" {
+    defaults = { insecure_value = "1.70.0-01234567" }
+  }
+  mock_data "aws_ami" {
+    defaults = {
+      block_device_mappings = [
+        { device_name = "/dev/xvda", ebs = { volume_size = "4" }, no_device = "", virtual_name = "" },
+        { device_name = "/dev/xvdb", ebs = { volume_size = "16" }, no_device = "", virtual_name = "" },
+      ]
+    }
+  }
   mock_data "aws_region" {
     defaults = { region = "eu-west-1" }
   }
@@ -34,7 +45,7 @@ mock_provider "aws" {
 
 variables {
   name               = "iki-test"
-  kubernetes_version = "1.35"
+  kubernetes_version = "1.37"
   vpc_id             = "vpc-0123"
   subnet_ids         = ["subnet-a", "subnet-b", "subnet-c"]
 }
@@ -144,6 +155,119 @@ run "plugins_code_gets_nodes_of_its_own" {
   assert {
     condition     = aws_eks_node_group.this["gpu"].ami_type == "BOTTLEROCKET_x86_64_NVIDIA" && aws_eks_node_group.this["runs"].ami_type == "BOTTLEROCKET_x86_64"
     error_message = "GPU nodes should run Bottlerocket's NVIDIA variant, the others plain Bottlerocket."
+  }
+}
+
+run "mixed_node_pools_size_their_two_bottlerocket_volumes" {
+  command = plan
+
+  variables {
+    node_pools = {
+      system    = { instance_types = ["m7i.xlarge"], min_size = 2, max_size = 4, disk_size_gib = 50 }
+      gpu       = { instance_types = ["g6.xlarge"], min_size = 0, max_size = 2, disk_size_gib = 1, gpu = true }
+      gpu_large = { instance_types = ["g6.xlarge"], min_size = 0, max_size = 2, disk_size_gib = 120, gpu = true }
+    }
+    kms_key_arns = {
+      nodes = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+    }
+  }
+
+  override_data {
+    target = module.external_keys.data.aws_kms_key.external["nodes"]
+    values = {
+      arn         = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
+  }
+
+  assert {
+    condition = {
+      for name, group in aws_eks_node_group.this : name => group.ami_type
+      } == {
+      system    = "BOTTLEROCKET_x86_64"
+      gpu       = "BOTTLEROCKET_x86_64_NVIDIA"
+      gpu_large = "BOTTLEROCKET_x86_64_NVIDIA"
+    }
+    error_message = "EKS should select the proper Bottlerocket variant for each pool."
+  }
+
+  assert {
+    condition = {
+      for name, template in aws_launch_template.node : name => {
+        for mapping in template.block_device_mappings : mapping.device_name => one(mapping.ebs).volume_size
+      }
+      } == {
+      system    = { "/dev/xvda" = 4, "/dev/xvdb" = 50 }
+      gpu       = { "/dev/xvda" = 6, "/dev/xvdb" = 16 }
+      gpu_large = { "/dev/xvda" = 6, "/dev/xvdb" = 120 }
+    }
+    error_message = "CPU disk sizes should stay the same. NVIDIA boot and data volumes must meet their image minima and retain a larger requested data size."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for template in aws_launch_template.node : [
+        for mapping in template.block_device_mappings :
+        one(mapping.ebs).encrypted == "true" &&
+        one(mapping.ebs).kms_key_id == var.kms_key_arns.nodes &&
+        one(mapping.ebs).delete_on_termination == "true"
+      ]
+    ]))
+    error_message = "Both devices should be encrypted with the supplied key and deleted on termination."
+  }
+}
+
+run "the_selected_bottlerocket_release_can_require_larger_volumes" {
+  command = plan
+
+  variables {
+    node_pools = {
+      system = { instance_types = ["m7i.xlarge"], min_size = 2, max_size = 4, disk_size_gib = 50 }
+      gpu    = { instance_types = ["g6.xlarge"], min_size = 0, max_size = 2, disk_size_gib = 20, gpu = true }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.bottlerocket_release["nvidia"]
+    values = { insecure_value = "1.71.0-89abcdef" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.bottlerocket_image["nvidia"]
+    values = { insecure_value = "ami-0123456789abcdef0" }
+  }
+
+  override_data {
+    target = data.aws_ami.bottlerocket["nvidia"]
+    values = {
+      block_device_mappings = [
+        { device_name = "/dev/xvdb", ebs = { volume_size = "32" }, no_device = "", virtual_name = "" },
+        { device_name = "/dev/xvda", ebs = { volume_size = "8" }, no_device = "", virtual_name = "" },
+      ]
+    }
+  }
+
+  assert {
+    condition     = data.aws_ssm_parameter.bottlerocket_image["nvidia"].name == "/aws/service/bottlerocket/aws-k8s-1.37-nvidia/x86_64/1.71.0/image_id"
+    error_message = "Look up the image ID for the selected NVIDIA release."
+  }
+  assert {
+    condition     = one(data.aws_ami.bottlerocket["nvidia"].filter).values == toset(["ami-0123456789abcdef0"])
+    error_message = "Read the mapping sizes from the AMI identified by the versioned parameter."
+  }
+  assert {
+    condition     = aws_eks_node_group.this["gpu"].version == "1.37" && aws_eks_node_group.this["gpu"].release_version == "1.71.0-89abcdef"
+    error_message = "EKS should launch the same release whose block devices were used to size the template."
+  }
+  assert {
+    condition = {
+      for mapping in aws_launch_template.node["gpu"].block_device_mappings : mapping.device_name => one(mapping.ebs).volume_size
+    } == { "/dev/xvda" = 8, "/dev/xvdb" = 32 }
+    error_message = "Use larger published minima for both volumes when the selected AMI requires them."
   }
 }
 

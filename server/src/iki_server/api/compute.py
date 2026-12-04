@@ -24,6 +24,7 @@ from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
 from iki_server.audit import log as audit
+from iki_server.core.postgresql.patterns import contains_text
 from iki_server.entities import registry
 from iki_server.org import permissions
 from iki_server.org.models import Project, Team
@@ -901,7 +902,7 @@ def quota_scopes(request: HttpRequest, params: Query[ScopeSearch]) -> dict[str, 
     require(caller(request), Action.COMPUTE_MANAGE)
     term = params.q.strip()
     if params.kind == "team":
-        teams = Team.objects.filter(archived_at__isnull=True, name__icontains=term)
+        teams = Team.objects.filter(contains_text("name", term), archived_at__isnull=True)
         found = page_by(teams, params, by=("name", "id"))
         return {
             **found,
@@ -910,7 +911,7 @@ def quota_scopes(request: HttpRequest, params: Query[ScopeSearch]) -> dict[str, 
             ],
         }
     projects = Project.objects.filter(
-        archived_at__isnull=True, team__archived_at__isnull=True, name__icontains=term
+        contains_text("name", term), archived_at__isnull=True, team__archived_at__isnull=True
     ).select_related("team")
     if params.team:
         projects = projects.filter(team__in=params.team)

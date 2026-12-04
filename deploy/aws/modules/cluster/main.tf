@@ -392,6 +392,46 @@ resource "aws_iam_role_policy_attachment" "node" {
   policy_arn = "arn:${local.partition}:iam::aws:policy/${each.key}"
 }
 
+locals {
+  bottlerocket_variant = { for name, pool in var.node_pools : name => pool.gpu ? "nvidia" : "standard" }
+  bottlerocket_ssm_paths = {
+    for variant in toset(values(local.bottlerocket_variant)) :
+    variant => "/aws/service/bottlerocket/aws-k8s-${var.kubernetes_version}${variant == "nvidia" ? "-nvidia" : ""}/x86_64"
+  }
+}
+
+data "aws_ssm_parameter" "bottlerocket_release" {
+  for_each        = local.bottlerocket_ssm_paths
+  name            = "${each.value}/latest/image_version"
+  with_decryption = false
+}
+
+data "aws_ssm_parameter" "bottlerocket_image" {
+  for_each = local.bottlerocket_ssm_paths
+  # EKS uses the full release (version and build hash). Bottlerocket's versioned
+  # image ID parameter uses the version alone, so it follows the same release.
+  name            = "${each.value}/${split("-", data.aws_ssm_parameter.bottlerocket_release[each.key].insecure_value)[0]}/image_id"
+  with_decryption = false
+}
+
+data "aws_ami" "bottlerocket" {
+  for_each = data.aws_ssm_parameter.bottlerocket_image
+
+  filter {
+    name   = "image-id"
+    values = [each.value.insecure_value]
+  }
+}
+
+locals {
+  bottlerocket_volume_sizes = {
+    for variant, image in data.aws_ami.bottlerocket : variant => {
+      for mapping in image.block_device_mappings : mapping.device_name => tonumber(mapping.ebs.volume_size)
+      if contains(["/dev/xvda", "/dev/xvdb"], mapping.device_name)
+    }
+  }
+}
+
 # Bottlerocket: a minimal, read-only OS built to run containers, with SELinux enforcing.
 # Its first disk holds the OS, its second images and pods' scratch space.
 resource "aws_launch_template" "node" {
@@ -411,7 +451,11 @@ resource "aws_launch_template" "node" {
   block_device_mappings {
     device_name = "/dev/xvda"
     ebs {
-      volume_size           = 4
+      # The 1.37 NVIDIA variant needs 6 GiB to hold both driver branches.
+      volume_size = max(
+        each.value.gpu && var.kubernetes_version == "1.37" ? 6 : 4,
+        local.bottlerocket_volume_sizes[local.bottlerocket_variant[each.key]]["/dev/xvda"],
+      )
       volume_type           = "gp3"
       encrypted             = true
       kms_key_id            = local.nodes_key_arn
@@ -422,7 +466,10 @@ resource "aws_launch_template" "node" {
   block_device_mappings {
     device_name = "/dev/xvdb"
     ebs {
-      volume_size           = each.value.disk_size_gib
+      volume_size = max(
+        each.value.disk_size_gib,
+        local.bottlerocket_volume_sizes[local.bottlerocket_variant[each.key]]["/dev/xvdb"],
+      )
       volume_type           = "gp3"
       encrypted             = true
       kms_key_id            = local.nodes_key_arn
@@ -454,6 +501,8 @@ resource "aws_eks_node_group" "this" {
   node_role_arn   = aws_iam_role.node.arn
   subnet_ids      = var.subnet_ids
   ami_type        = each.value.gpu ? "BOTTLEROCKET_x86_64_NVIDIA" : "BOTTLEROCKET_x86_64"
+  version         = var.kubernetes_version
+  release_version = data.aws_ssm_parameter.bottlerocket_release[local.bottlerocket_variant[each.key]].insecure_value
   capacity_type   = each.value.capacity_type
   instance_types  = each.value.instance_types
 

@@ -104,6 +104,58 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  postgres-17:
+    name: Nightly PostgreSQL 17 server suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        env:
+          POSTGRES_USER: iki
+          POSTGRES_PASSWORD: iki-ci-only
+          POSTGRES_DB: iki
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U iki"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      IKI_TEST_DATABASE_URL: postgres://iki:iki-ci-only@localhost:5432/iki
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/python-test-setup # zizmor: ignore[self-repository]
+        with:
+          kind: browser
+          uv-version: ${{ env.UV_VERSION }}
+          helm-version: ${{ env.HELM_VERSION }}
+      - name: Install browsers (Chromium, Firefox, WebKit)
+        timeout-minutes: 30
+        env:
+          UV_NO_SYNC: "1"
+        run: scripts/ci/install-browsers.sh chromium firefox webkit
+      - name: Build iki-worker
+        working-directory: worker
+        run: cargo build --locked -p iki-worker
+      - name: Run the full server suite against PostgreSQL 17
+        env:
+          IKI_WORKER: ${{ github.workspace }}/worker/target/debug/iki-worker
+        run: |
+          uv run --no-sync pytest server/tests -n auto --dist worksteal \
+            --junitxml="$RUNNER_TEMP/nightly/junit.xml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: nightly-${{ github.run_attempt }}-postgres-17
+          path: ${{ runner.temp }}/nightly/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Whole pieces of lab work, each done the way a scientist, QA or an admin does it, in
   # Chromium on the real deployment: Keycloak, workers, object storage, task runners. The
   # cluster is brought up and seeded with public data as `make dev-product-ci` does, with
@@ -186,7 +238,7 @@ jobs:
 
   report:
     name: Report nightly result
-    needs: [tests, journeys]
+    needs: [tests, postgres-17, journeys]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -208,6 +260,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           # Success only when every job above succeeded.
-          RESULT: ${{ (needs.tests.result == 'success' && needs.journeys.result == 'success') && 'success' || 'failure' }}
+          RESULT: ${{ (needs.tests.result == 'success' && needs.postgres-17.result == 'success' && needs.journeys.result == 'success') && 'success' || 'failure' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: scripts/ci/report-nightly.sh "$RUNNER_TEMP/nightly-reports"

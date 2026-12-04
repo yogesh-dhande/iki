@@ -198,7 +198,7 @@ resource "aws_db_parameter_group" "this" {
   # Who connected, from where, and for how long.
   parameter {
     name  = "log_connections"
-    value = "1"
+    value = local.major == "18" ? "receipt,authentication,authorization" : "1"
   }
   parameter {
     name  = "log_disconnections"

@@ -152,3 +152,21 @@ def test_compute_admins_find_any_team_or_project_to_limit(world: World) -> None:
     assert made["project"] == {"id": str(hidden.pk), "name": hidden.name}
     nobody = api_as(world, "editor").get("/compute/quota-scopes", kind="team")
     assert nobody.status_code == 403
+
+
+def test_team_scope_search_pages_case_insensitive_literal_matches(world: World) -> None:
+    for name in ("Écran_% A", "écran_% B", "Écran-X", "Ecran_% C"):
+        Team.objects.create(name=name)
+    admin = api_as(world, "compute_admin")
+    query = {"kind": "team", "q": "éCRAN_%", "limit": 1}
+
+    first = admin.get("/compute/quota-scopes", **query)
+    assert first.status_code == 200, first.content
+    body = first.json()
+    assert [item["name"] for item in body["items"]] == ["Écran_% A"]
+    assert body["next_cursor"]
+
+    rest = admin.get("/compute/quota-scopes", **query, cursor=body["next_cursor"])
+    assert rest.status_code == 200, rest.content
+    assert [item["name"] for item in rest.json()["items"]] == ["écran_% B"]
+    assert rest.json()["next_cursor"] is None

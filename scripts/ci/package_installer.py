@@ -1,0 +1,137 @@
+"""Assemble the release installer's archive from the signed release inputs."""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import io
+import json
+import re
+import tarfile
+from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
+from urllib.parse import quote
+
+VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?"
+SHA256 = r"[0-9a-f]{64}"
+
+
+def validate_lock(lock: bytes, now: datetime) -> None:
+    data = json.loads(lock)
+    k3s = data["k3s"]
+    version = k3s["version"]
+    if data["schema_version"] != 1 or not re.fullmatch(r"v1\.\d+\.\d+\+k3s\d+", version):
+        raise ValueError("The installer must pin a k3s patch.")
+    published = datetime.fromisoformat(k3s["published_at"])
+    if published.utcoffset() is None or now - published < timedelta(days=3):
+        raise ValueError("The pinned k3s patch must be at least 72 hours old.")
+    if now.date() >= date.fromisoformat(k3s["support_ends_on"]):
+        raise ValueError("The pinned k3s minor is outside its support window.")
+    assets = {"amd64": "k3s", "arm64": "k3s-arm64"}
+    if k3s["binaries"].keys() != assets.keys():
+        raise ValueError("Pin a k3s binary for each supported architecture.")
+    for arch, asset in assets.items():
+        binary = k3s["binaries"][arch]
+        url = f"https://github.com/k3s-io/k3s/releases/download/{quote(version)}/{asset}"
+        if binary["url"] != url or not re.fullmatch(SHA256, binary["sha256"]):
+            raise ValueError(f"Invalid k3s pin for {arch}.")
+
+
+def package_installer(
+    source: Path,
+    chart: Path,
+    manifest: Path,
+    output: Path,
+    *,
+    tag: str,
+    commit: str,
+    repo: str,
+    now: datetime,
+) -> Path:
+    if not re.fullmatch(f"v{VERSION}", tag):
+        raise ValueError("Expected a version tag.")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not re.fullmatch(
+        r"[\w-]+/[\w.-]+",
+        repo,
+        re.ASCII,
+    ):
+        raise ValueError("Expected a pinned release commit and source repository.")
+    version = tag[1:]
+    manifest_payload = manifest.read_bytes()
+    release = json.loads(manifest_payload)
+    if (
+        release["schema_version"] != 1
+        or release["tag"] != tag
+        or release["commit"] != commit
+        or release["version"] != version
+    ):
+        raise ValueError("The release manifest must match the selected version and commit.")
+    digest = release["migration_anchor"]["server_image_digest"]
+    if not re.fullmatch(f"sha256:{SHA256}", digest) or digest == "sha256:" + "0" * 64:
+        raise ValueError("The manifest must refer to a published server image by digest.")
+    if chart.name != f"iki-{version}.tgz":
+        raise ValueError("The chart must match the selected Iki version.")
+    chart_payload = chart.read_bytes()
+    lock = (source / "dependencies.json").read_bytes()
+    validate_lock(lock, now)
+
+    info = {
+        "tag": tag,
+        "chart": chart.name,
+        "chart_sha256": sha256(chart_payload).hexdigest(),
+        "server_image": f"ghcr.io/{repo.split('/')[0].lower()}/iki-server@{digest}",
+    }
+    files = {
+        chart.name: chart_payload,
+        "dependencies.json": lock,
+        "iki-release-manifest.json": manifest_payload,
+        "preflight.py": (source / "preflight.py").read_bytes(),
+        "release.json": (json.dumps(info, indent=2) + "\n").encode(),
+    }
+    name = f"iki-installer-{version}"
+    output.mkdir(parents=True, exist_ok=True)
+    archive = output / f"{name}.tar.gz"
+    with (
+        archive.open("wb") as raw,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz,
+        tarfile.open(fileobj=gz, mode="w|") as tar,
+    ):
+        for filename, payload in sorted(files.items()):
+            entry = tarfile.TarInfo(f"{name}/{filename}")
+            entry.size = len(payload)
+            entry.mode = 0o644
+            tar.addfile(entry, io.BytesIO(payload))
+    archive.with_suffix(".gz.sha256").write_text(
+        f"{sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n",
+        encoding="ascii",
+    )
+    return archive
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chart", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--tag", required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--repo", required=True)
+    args = parser.parse_args()
+    try:
+        package_installer(
+            Path(__file__).resolve().parents[2] / "deploy" / "installer",
+            args.chart,
+            args.manifest,
+            args.output,
+            tag=args.tag,
+            commit=args.commit,
+            repo=args.repo,
+            now=datetime.now(UTC),
+        )
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        parser.exit(1, f"Could not package the installer: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

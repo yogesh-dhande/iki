@@ -147,7 +147,7 @@ ones. Pass the source-issued token through `IKI_TOKEN` when using the CLI.
 iki deploy preflight request.json --url "$CANDIDATE_OPERATOR_URL" > report.json
 ```
 
-The versioned report includes the applied-migration fingerprint, both image
+The versioned report includes the source database's `postgres_major`, the applied-migration fingerprint, both image
 and lockfile digests, the path status, plugin findings, migration steps in
 execution order and the capacity used. REST returns HTTP 200 for a completed
 assessment, including a refusal. The CLI and management command use these exit codes.
@@ -170,6 +170,10 @@ estimated from a rehearsal on production-scale data. Supply zero extra only
 when the rehearsal supports that estimate. Include the measurement time and
 a reference to the provider data or rehearsal. Verify the measurements
 again before the scheduled hop. A missing measurement returns `incomplete`.
+
+An unsupported PostgreSQL major returns `refused`. Run a fresh assessment
+after an engine upgrade. See [PostgreSQL versions](postgresql-versions.md)
+for the supported majors and the upgrade procedure.
 
 ## Apply the exact hop
 

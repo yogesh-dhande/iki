@@ -31,7 +31,13 @@ variable "client_security_groups" {
 variable "engine_version" {
   description = "PostgreSQL's major version (RDS keeps the minor version current), or a full version to pin it."
   type        = string
-  default     = "17"
+  default     = "18"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^(17|18)([.][0-9]+)?$", var.engine_version))
+    error_message = "Iki supports PostgreSQL 17 and 18. Use a major or a full release such as 17.12."
+  }
 }
 
 variable "instance_class" {
