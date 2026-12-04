@@ -306,6 +306,8 @@ ACTIONS: dict[str, str] = {
     "notebook.protocol_step_recorded": "Recorded a notebook protocol step",
     "notebook.results_submitted": "Submitted a notebook result table",
     "notebook.autosaved": "Autosaved a notebook draft",
+    "notebook.amendment_started": "Started an amendment to a signed notebook entry",
+    "notebook.amendment_released": "Released a signed notebook amendment",
     "scim.group_deleted": "Identity provider removed a group",
     "scim.group_linked": "Linked a group to a team",
     "scim.group_unlinked": "Unlinked a group from a team",
