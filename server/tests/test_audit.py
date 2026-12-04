@@ -56,7 +56,7 @@ def test_setup_and_sign_ins_are_recorded(client: Browser, fake_idp: FakeIdP) -> 
 
     other = Browser()
     sign_in(other, fake_idp, SCIENTIST)
-    other.submit("/teams/", action="/logout/")
+    other.submit("/account/notifications/", action="/logout/")
     assert actions()[-3:] == ["user.created", "user.signed_in", "user.signed_out"]
     signed_in = AuditEvent.objects.filter(action="user.signed_in").first()  # newest first
     assert signed_in is not None and signed_in.actor_label == "rosalind@example.com"
@@ -267,6 +267,23 @@ def test_auditors_read_and_filter_the_log(world: World) -> None:
     assert "Created a team: Genomics" not in by_project
     by_person = auditor.get("/admin/audit/", {"person": "admin@ex"}).content.decode()
     assert "Changed a project: Kinase Atlas" in by_person
+
+
+def test_auditors_filter_the_log_to_one_team(world: World) -> None:
+    """A team's page links its roster changes: ?team=<its ID>, with ?target= for one person."""
+    from iki_server.org import services
+
+    services.add_team_member(world.team, world.users["outsider"], by=world.users["org_admin"])
+    services.add_team_member(world.other_team, world.users["outsider"], by=world.users["org_admin"])
+    auditor = world.browser("auditor")
+    shown = auditor.get("/admin/audit/", {"team": str(world.team.pk)}).content.decode()
+    assert shown.count("Added a team member:") == 1, shown
+    assert f'<option value="{world.team.pk}" selected>' in shown
+    person = auditor.get(
+        "/admin/audit/",
+        {"team": str(world.other_team.pk), "target": str(world.users["outsider"].pk)},
+    ).content.decode()
+    assert person.count("Added a team member:") == 1, person
 
 
 def test_auditors_filter_the_log_to_one_record_by_its_id(world: World) -> None:

@@ -448,6 +448,9 @@ async def test_team_tools_preview_and_apply_as_the_signed_in_person(world: World
     impact = data(
         await tool(token, "preview_team_roster_change", team=team, user=member, operation="add")
     )
+    # The change is made only as previewed: its plan goes with it (ADR 0365).
+    plan = impact.pop("plan")
+    assert re.fullmatch(r"[0-9a-f]{64}", plan)
     assert impact == {
         "changes_membership": True,
         "projects": [],
@@ -458,10 +461,16 @@ async def test_team_tools_preview_and_apply_as_the_signed_in_person(world: World
         item["user"]["id"]
         for item in data(await tool(token, "list_team_members", team=team))["items"]
     ] == [maintainer]
-    assert data(await tool(token, "add_team_member", team=team, user=member))["role"] == "member"
-    assert data(await tool(token, "remove_team_member", team=team, user=member)) == {
-        "removed": True
-    }
+    unplanned = await tool(token, "add_team_member", team=team, user=member)
+    assert unplanned.get("isError") is True
+    added = data(await tool(token, "add_team_member", team=team, user=member, plan=plan))
+    assert added["role"] == "member"
+    leaving = data(
+        await tool(token, "preview_team_roster_change", team=team, user=member, operation="remove")
+    )
+    assert data(
+        await tool(token, "remove_team_member", team=team, user=member, plan=leaving["plan"])
+    ) == {"removed": True}
 
     await ProjectMembership.objects.acreate(
         project=world.project, user=world.users["team_member"], role=ProjectRole.VIEWER

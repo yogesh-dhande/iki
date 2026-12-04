@@ -14,6 +14,7 @@ from iki_server.org.models import (
     ProjectMembership,
     ProjectRole,
     Team,
+    TeamRole,
 )
 
 ProjectRoleName = Literal["viewer", "editor", "runner", "admin"]
@@ -232,6 +233,13 @@ class TeamOut(TeamRef):
     linked_groups: list[str] = Field(
         description="Identity provider groups that decide the members, if any."
     )
+    member_count: int = Field(description="How many people are in it.")
+    admins: list[PersonRef] = Field(
+        description="Its Team Admins (ADR 0341), by name: who keeps its roster."
+    )
+    my_role: TeamRoleName | None = Field(
+        description="Your role in it: null when you're not in it, as an Org Admin may not be."
+    )
 
     @staticmethod
     def resolve_linked_groups(team: Team) -> list[str]:
@@ -241,6 +249,29 @@ class TeamOut(TeamRef):
         from iki_server.org.services import linked_groups
 
         return linked_groups(team)
+
+    @staticmethod
+    def resolve_member_count(team: Team) -> int:
+        cached = getattr(team, "member_count", None)
+        return cached if cached is not None else team.memberships.count()
+
+    @staticmethod
+    def resolve_admins(team: Team) -> list[User]:
+        cached = getattr(team, "admin_list", None)
+        if cached is None:
+            cached = (
+                team.memberships.filter(role=TeamRole.ADMIN)
+                .select_related("user")
+                .order_by("user__name", "user__email")
+            )
+        return [membership.user for membership in cached]
+
+    @staticmethod
+    def resolve_my_role(team: Team, context: dict[str, Any]) -> str | None:
+        cached = getattr(team, "my_membership_list", None)
+        if cached is None:
+            cached = list(team.memberships.filter(user=context["request"].auth))
+        return cached[0].role if cached else None
 
 
 class TeamCan(Schema):

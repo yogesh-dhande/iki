@@ -1,4 +1,4 @@
-"""Pages for teams and people. Projects are the web app's pages (``web/app``).
+"""Pages for people. Projects and teams are the web app's pages (``web/app``).
 
 Every view asks the permission service before showing or changing
 anything. Projects and teams someone can't see answer 404, so their
@@ -19,7 +19,7 @@ from django.db.models import Count, Prefetch, Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_http_methods
 
 from iki_server.accounts import service_accounts as service_account_services
 from iki_server.accounts.models import IdentityProvider, Kind, User
@@ -27,7 +27,6 @@ from iki_server.oauth import services as oauth_services
 from iki_server.oauth.forms import CredentialForm
 from iki_server.org import holds, permissions, registries, services
 from iki_server.org.forms import (
-    AddTeamMemberForm,
     AppointListCuratorForm,
     AppointRegistrarForm,
     LegalHoldForm,
@@ -36,7 +35,6 @@ from iki_server.org.forms import (
     RegistryForm,
     ServiceAccountForm,
     ServiceAccountRolesForm,
-    TeamForm,
     list_choices,
 )
 from iki_server.org.models import (
@@ -44,11 +42,9 @@ from iki_server.org.models import (
     OrgRole,
     OrgRoleAssignment,
     ProjectMembership,
-    ProjectRole,
     Registry,
     RegistryRole,
     Team,
-    TeamMembership,
 )
 from iki_server.org.permissions import Action
 
@@ -71,14 +67,6 @@ def _user(request: HttpRequest) -> User:
     return user
 
 
-def _team(request: HttpRequest, slug: str, action: Action) -> Team:
-    team = get_object_or_404(Team, slug=slug)
-    if not permissions.can(request.user, Action.TEAM_VIEW, team):
-        raise Http404
-    permissions.require(request.user, action, team)
-    return team
-
-
 def refusals(view: View) -> View:
     """Shows a refused change (a broken invariant) as an error message."""
 
@@ -91,110 +79,6 @@ def refusals(view: View) -> View:
             return redirect(request.path)
 
     return wrapper
-
-
-# --- Teams ---------------------------------------------------------------------
-
-
-@page("GET", "POST")
-def team_list(request: HttpRequest) -> HttpResponse:
-    user = _user(request)
-    can_create = permissions.can(user, Action.TEAM_CREATE)
-    form = TeamForm(request.POST or None)
-    if request.method == "POST":
-        permissions.require(user, Action.TEAM_CREATE)
-        if form.is_valid():
-            try:
-                team = services.create_team(
-                    form.cleaned_data["name"], form.cleaned_data["description"], by=user
-                )
-            except services.Refused as refusal:
-                form.add_error("name", str(refusal))
-            else:
-                messages.success(request, f"Created {team.name}. Add its members next.")
-                return redirect("org:team_detail", slug=team.slug)
-    teams = (
-        permissions.visible_teams(user)
-        .annotate(member_count=Count("memberships", distinct=True))
-        .order_by("archived_at", "name")
-    )
-    return render(
-        request, "org/team_list.html", {"teams": teams, "form": form, "can_create": can_create}
-    )
-
-
-@page("GET", "POST")
-@refusals
-def team_detail(request: HttpRequest, slug: str) -> HttpResponse:
-    team = _team(request, slug, Action.TEAM_VIEW)
-    user = _user(request)
-    can_manage = permissions.can(user, Action.TEAM_MANAGE, team)
-    form = AddTeamMemberForm()
-    if request.method == "POST":
-        permissions.require(user, Action.TEAM_MANAGE, team)
-        form = AddTeamMemberForm(request.POST)
-        if form.is_valid():
-            person = form.cleaned_data["person"]
-            services.add_team_member(team, person, by=user)
-            messages.success(request, f"Added {person.get_full_name()} to {team.name}.")
-            return redirect(request.path)
-    members = TeamMembership.objects.filter(team=team).select_related("user").order_by("user__name")
-    projects = permissions.visible_projects(user).filter(team=team).order_by("archived_at", "name")
-    return render(
-        request,
-        "org/team_detail.html",
-        {
-            "team": team,
-            "members": members,
-            "projects": projects,
-            "form": form,
-            "can_manage": can_manage,
-            "linked_groups": services.linked_groups(team),
-            "can_create_project": permissions.can(user, Action.PROJECT_CREATE, team),
-            "role_labels": dict(ProjectRole.choices),
-        },
-    )
-
-
-@login_required
-@require_POST
-def team_member_remove(request: HttpRequest, slug: str, user_id: str) -> HttpResponse:
-    team = _team(request, slug, Action.TEAM_MANAGE)
-    person = get_object_or_404(User, pk=user_id)
-    try:
-        services.remove_team_member(team, person, by=_user(request))
-    except services.Refused as refusal:
-        messages.error(request, str(refusal))
-    else:
-        messages.success(request, f"Removed {person.get_full_name()} from {team.name}.")
-    return redirect("org:team_detail", slug=team.slug)
-
-
-@page("GET", "POST")
-@refusals
-def team_settings(request: HttpRequest, slug: str) -> HttpResponse:
-    team = _team(request, slug, Action.TEAM_MANAGE)
-    user = _user(request)
-    action = request.POST.get("action")
-    if request.method == "POST" and action in ("archive", "restore"):
-        services.set_team_archived(team, action == "archive", by=user)
-        verb = "Archived" if action == "archive" else "Restored"
-        messages.success(request, f"{verb} {team.name}.")
-        return redirect("org:team_detail", slug=team.slug)
-    form = TeamForm(
-        request.POST or None, initial={"name": team.name, "description": team.description}
-    )
-    if request.method == "POST" and form.is_valid():
-        try:
-            services.update_team(
-                team, form.cleaned_data["name"], form.cleaned_data["description"], by=user
-            )
-        except services.Refused as refusal:
-            form.add_error("name", str(refusal))
-        else:
-            messages.success(request, "Saved.")
-            return redirect("org:team_detail", slug=team.slug)
-    return render(request, "org/team_settings.html", {"team": team, "form": form})
 
 
 # --- People --------------------------------------------------------------------

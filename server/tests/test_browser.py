@@ -600,7 +600,7 @@ def _focused(locator: Locator) -> bool:
 @pytest.mark.parametrize(
     ("path", "color_scheme"),
     # The web app's sidebar and the server's, in each theme.
-    [("/projects/", "light"), ("/teams/", "dark")],
+    [("/projects/", "light"), ("/account/notifications/", "dark")],
 )
 def test_the_sidebar_by_keyboard_and_as_a_drawer_on_a_phone(
     open_as: Any, path: str, color_scheme: str
@@ -672,7 +672,7 @@ def test_the_sidebar_by_keyboard_and_as_a_drawer_on_a_phone(
 
 @pytest.mark.parametrize(
     ("path", "current"),
-    # The web app's sidebar and the server's.
+    # The web app's sidebar, at the foot of its groups and lower down.
     [("/projects/", "All projects"), ("/teams/", "People and teams")],
 )
 def test_the_sidebars_list_scrolls_between_its_head_and_foot_to_the_current_item(
@@ -786,7 +786,7 @@ def test_a_pages_breadcrumb_and_actions_are_in_a_bar_across_its_top(
         ("org_admin", "/admin/people/", "#admin-sidebar", ["Admin", "People"], "Service accounts"),
     ],
 )
-def test_a_server_pages_header_is_the_apps(
+def test_server_and_app_pages_share_one_header(
     open_as: Any,
     world: World,
     principal: str,
@@ -795,7 +795,8 @@ def test_a_server_pages_header_is_the_apps(
     trail: list[str],
     action: str | None,
 ) -> None:
-    """A server-rendered page has the bar the app's pages have (ADR 0176): 46px tall beside
+    """A server-rendered page has the bar the app's pages have (ADR 0176), as a team's page
+    in the app does: 46px tall beside
     the sidebar, its breadcrumb on the left and its actions on the right, then its title. A
     line about it that doesn't fit opens whole in a toggletip. On a phone the actions go
     under the title, and the page is never wider than the screen."""
@@ -861,7 +862,8 @@ def test_a_server_pages_header_is_the_apps(
     assert crumbs.is_visible()
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     if action:
-        assert bar.get_by_role("link", name=action).count() == 0
+        # The app moves them as the width changes, a frame later.
+        expect(bar.get_by_role("link", name=action)).to_have_count(0)
         below = page.locator(".page-heading").get_by_role("link", name=action)
         below.wait_for()
         heading = page.get_by_role("heading", level=1).bounding_box()

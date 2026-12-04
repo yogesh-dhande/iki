@@ -129,7 +129,7 @@ export function ProjectNew() {
           <p>
             {me.can.manage_org ? (
               <>
-                <a href="/teams/">Create a team</a> and add yourself to it.
+                <Link to="/teams/">Create a team</Link> and add yourself to it.
               </>
             ) : (
               "Ask an Org Admin to add you to a team."

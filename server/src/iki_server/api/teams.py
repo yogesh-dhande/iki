@@ -1,10 +1,10 @@
 """Teams and their members."""
 
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
 
@@ -30,6 +30,21 @@ from iki_server.org.services import RosterOperation
 
 router = Router(tags=["teams"])
 
+#: A preview's plan (ADR 0365): the change is made only if it still does what that showed.
+Reviewed = Annotated[
+    str | None,
+    Query(
+        pattern="^[0-9a-f]{64}$",
+        description="The `plan` of the preview you reviewed. The change is made only if it "
+        "still does what that preview showed; otherwise nothing changes (409 "
+        "`roster_plan_changed`): preview it again. Without it, it's made as things are now.",
+    ),
+]
+
+
+def _plan_changed(error: services.RosterPlanChanged) -> Problem:
+    return Problem(409, str(error), code="roster_plan_changed")
+
 
 class TeamFilters(PageParams):
     slug: str | None = Field(None, description="The team's address, as in its page's URL.")
@@ -42,15 +57,32 @@ class TeamFilters(PageParams):
 @router.get("/teams", response=Page[TeamOut], summary="Teams you can see")
 def list_teams(request: HttpRequest, filters: Query[TeamFilters]) -> dict[str, Any]:
     """Org Admins see every team; others see the teams they belong to."""
-    teams = permissions.visible_teams(caller(request)).prefetch_related(
-        Prefetch("scim_groups", to_attr="linked_group_list")
+    me = caller(request)
+    teams = (
+        permissions.visible_teams(me)
+        .annotate(member_count=Count("memberships", distinct=True))
+        .prefetch_related(
+            Prefetch("scim_groups", to_attr="linked_group_list"),
+            Prefetch(
+                "memberships",
+                queryset=TeamMembership.objects.filter(role=TeamRole.ADMIN)
+                .select_related("user")
+                .order_by("user__name", "user__email"),
+                to_attr="admin_list",
+            ),
+            Prefetch(
+                "memberships",
+                queryset=TeamMembership.objects.filter(user=me),
+                to_attr="my_membership_list",
+            ),
+        )
     )
     if filters.slug is not None:
         teams = teams.filter(slug=filters.slug)
     if filters.archived is not None:
         teams = teams.filter(archived_at__isnull=not filters.archived)
     if filters.can_create_projects is not None:
-        creatable = permissions.teams_for_new_project(caller(request)).values("pk")
+        creatable = permissions.teams_for_new_project(me).values("pk")
         teams = (
             teams.filter(pk__in=creatable)
             if filters.can_create_projects
@@ -100,20 +132,31 @@ def list_members(request: HttpRequest, team_id: UUID, params: Query[PageParams])
 @router.put(
     "/teams/{team_id}/members/{user_id}", response=TeamMemberOut, summary="Add someone to a team"
 )
-def add_member(request: HttpRequest, team_id: UUID, user_id: UUID) -> TeamMembership:
+def add_member(
+    request: HttpRequest, team_id: UUID, user_id: UUID, plan: Reviewed = None
+) -> TeamMembership:
     """Refused while identity provider groups decide the team's members."""
     me = caller(request)
     found = team(me, team_id, Action.TEAM_ROSTER_MANAGE)
-    return services.add_team_member(found, person(user_id), by=me)
+    try:
+        return services.add_team_member(found, person(user_id), by=me, reviewed=plan)
+    except services.RosterPlanChanged as error:
+        raise _plan_changed(error) from None
 
 
 @router.delete(
     "/teams/{team_id}/members/{user_id}", response={204: None}, summary="Remove someone from a team"
 )
-def remove_member(request: HttpRequest, team_id: UUID, user_id: UUID) -> Status[None]:
+def remove_member(
+    request: HttpRequest, team_id: UUID, user_id: UUID, plan: Reviewed = None
+) -> Status[None]:
     me = caller(request)
     found = team(me, team_id, Action.TEAM_ROSTER_MANAGE)
-    if not services.remove_team_member(found, person(user_id), by=me):
+    try:
+        removed = services.remove_team_member(found, person(user_id), by=me, reviewed=plan)
+    except services.RosterPlanChanged as error:
+        raise _plan_changed(error) from None
+    if not removed:
         raise Problem(404, "That person isn’t in the team.")
     return Status(204, None)
 
@@ -183,6 +226,10 @@ class TeamRosterPreviewOut(Schema):
         "among records the caller can read. At most 100 per page."
     )
     next_assignment_cursor: str | None
+    plan: str = Field(
+        description="What the change does to the person's access, as a digest. Send it as "
+        "`plan` when making the change, so it's made only if it still does this."
+    )
 
 
 @router.post(

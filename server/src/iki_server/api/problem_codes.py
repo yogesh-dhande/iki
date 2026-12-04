@@ -344,6 +344,11 @@ CODES: dict[str, Code] = {
         ("candidates",),
     ),
     "scan_unavailable": Code(409, "The scan can't be used here, as `detail` says."),
+    "roster_plan_changed": Code(
+        409,
+        "What the roster change does to the person's access changed since it was previewed, "
+        "and nothing changed: preview it again, then confirm.",
+    ),
     "moves_plan_changed": Code(
         409,
         "What the moves do changed since they were previewed: review `moves`, then confirm.",

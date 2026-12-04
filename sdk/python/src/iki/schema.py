@@ -6273,8 +6273,8 @@ class Plain406Problem(TypedDict):
 
 
 class Plain409Problem(TypedDict):
-    """A 409 problem that carries no more members: `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now."""
-    code: Literal['deployment_read_only', 'deployment_recovery_mode', 'worker_fleet_full', 'conflict', 'review_assignment_changed', 'reviewer_ineligible', 'signatures_required', 'already_on_hold', 'not_on_hold', 'artifact_not_kept', 'file_scanning', 'file_quarantined', 'file_not_scanned', 'scan_unavailable', 'stale_plan', 'preflight_unavailable']
+    """A 409 problem that carries no more members: `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now."""
+    code: Literal['deployment_read_only', 'deployment_recovery_mode', 'worker_fleet_full', 'conflict', 'review_assignment_changed', 'reviewer_ineligible', 'signatures_required', 'already_on_hold', 'not_on_hold', 'artifact_not_kept', 'file_scanning', 'file_quarantined', 'file_not_scanned', 'scan_unavailable', 'roster_plan_changed', 'stale_plan', 'preflight_unavailable']
     #: What went wrong, for people.
     detail: str
     #: What's wrong, and where: a body field or a parameter.
@@ -10229,6 +10229,10 @@ class TakeIn(TypedDict):
 
 
 class TeamCan(TypedDict):
+    #: Create projects in the team.
+    create_projects: bool
+    #: Rename, describe, archive or restore the team.
+    manage: bool
     #: Appoint and remove Team Admins.
     manage_admins: bool
     #: Preview, add and remove ordinary team members.
@@ -10236,6 +10240,8 @@ class TeamCan(TypedDict):
 
 
 class TeamDetailOut(TypedDict):
+    #: Its Team Admins (ADR 0341), by name: who keeps its roster.
+    admins: list[PersonRef]
     archived: bool
     can: TeamCan
     created_at: str
@@ -10243,6 +10249,10 @@ class TeamDetailOut(TypedDict):
     id: str
     #: Identity provider groups that decide the members, if any.
     linked_groups: list[str]
+    #: How many people are in it.
+    member_count: int
+    #: Your role in it: null when you're not in it, as an Org Admin may not be.
+    my_role: Literal['member', 'admin'] | None
     name: str
     slug: str
 
@@ -10255,6 +10265,8 @@ class TeamFilters(TypedDict):
     cursor: NotRequired[str | None]
     #: Items per page.
     limit: NotRequired[int]
+    #: The team's address, as in its page's URL.
+    slug: NotRequired[str | None]
 
 
 class TeamIn(TypedDict):
@@ -10264,17 +10276,25 @@ class TeamIn(TypedDict):
 
 class TeamMemberOut(TypedDict):
     added_at: str
+    #: Who added them by hand. Null when an identity provider group did.
+    added_by: PersonRef | None
     role: Literal['member', 'admin']
     user: UserOut
 
 
 class TeamOut(TypedDict):
+    #: Its Team Admins (ADR 0341), by name: who keeps its roster.
+    admins: list[PersonRef]
     archived: bool
     created_at: str
     description: str
     id: str
     #: Identity provider groups that decide the members, if any.
     linked_groups: list[str]
+    #: How many people are in it.
+    member_count: int
+    #: Your role in it: null when you're not in it, as an Org Admin may not be.
+    my_role: Literal['member', 'admin'] | None
     name: str
     slug: str
 
@@ -10323,6 +10343,8 @@ class TeamRosterPreviewOut(TypedDict):
     assignments: list[TeamRosterAssignmentImpact]
     changes_membership: bool
     next_assignment_cursor: str | None
+    #: What the change does to the person's access, as a digest. Send it as `plan` when making the change, so it's made only if it still does this.
+    plan: str
     projects: list[TeamRosterProjectImpact]
 
 

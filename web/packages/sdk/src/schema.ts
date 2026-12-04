@@ -20818,13 +20818,13 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
-        /** @description A 409 problem that carries no more members: `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now. */
+        /** @description A 409 problem that carries no more members: `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now. */
         Plain409Problem: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            code: "already_on_hold" | "artifact_not_kept" | "conflict" | "deployment_read_only" | "deployment_recovery_mode" | "file_not_scanned" | "file_quarantined" | "file_scanning" | "not_on_hold" | "preflight_unavailable" | "review_assignment_changed" | "reviewer_ineligible" | "scan_unavailable" | "signatures_required" | "stale_plan" | "worker_fleet_full";
+            code: "already_on_hold" | "artifact_not_kept" | "conflict" | "deployment_read_only" | "deployment_recovery_mode" | "file_not_scanned" | "file_quarantined" | "file_scanning" | "not_on_hold" | "preflight_unavailable" | "review_assignment_changed" | "reviewer_ineligible" | "roster_plan_changed" | "scan_unavailable" | "signatures_required" | "stale_plan" | "worker_fleet_full";
             /** @description What went wrong, for people. */
             detail: string;
             /** @description What's wrong, and where: a body field or a parameter. */
@@ -28903,6 +28903,16 @@ export interface components {
         /** TeamCan */
         TeamCan: {
             /**
+             * Create Projects
+             * @description Create projects in the team.
+             */
+            create_projects: boolean;
+            /**
+             * Manage
+             * @description Rename, describe, archive or restore the team.
+             */
+            manage: boolean;
+            /**
              * Manage Admins
              * @description Appoint and remove Team Admins.
              */
@@ -28915,6 +28925,11 @@ export interface components {
         };
         /** TeamDetailOut */
         TeamDetailOut: {
+            /**
+             * Admins
+             * @description Its Team Admins (ADR 0341), by name: who keeps its roster.
+             */
+            admins: components["schemas"]["PersonRef"][];
             /** Archived */
             archived: boolean;
             can: components["schemas"]["TeamCan"];
@@ -28935,6 +28950,16 @@ export interface components {
              * @description Identity provider groups that decide the members, if any.
              */
             linked_groups: string[];
+            /**
+             * Member Count
+             * @description How many people are in it.
+             */
+            member_count: number;
+            /**
+             * My Role
+             * @description Your role in it: null when you're not in it, as an Org Admin may not be.
+             */
+            my_role: ("member" | "admin") | null;
             /** Name */
             name: string;
             /** Slug */
@@ -28960,6 +28985,11 @@ export interface components {
              * @default 50
              */
             limit: number;
+            /**
+             * Slug
+             * @description The team's address, as in its page's URL.
+             */
+            slug?: string | null;
         };
         /** TeamIn */
         TeamIn: {
@@ -28978,6 +29008,8 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
+            /** @description Who added them by hand. Null when an identity provider group did. */
+            added_by: components["schemas"]["PersonRef"] | null;
             /**
              * Role
              * @enum {string}
@@ -28987,6 +29019,11 @@ export interface components {
         };
         /** TeamOut */
         TeamOut: {
+            /**
+             * Admins
+             * @description Its Team Admins (ADR 0341), by name: who keeps its roster.
+             */
+            admins: components["schemas"]["PersonRef"][];
             /** Archived */
             archived: boolean;
             /**
@@ -29006,6 +29043,16 @@ export interface components {
              * @description Identity provider groups that decide the members, if any.
              */
             linked_groups: string[];
+            /**
+             * Member Count
+             * @description How many people are in it.
+             */
+            member_count: number;
+            /**
+             * My Role
+             * @description Your role in it: null when you're not in it, as an Org Admin may not be.
+             */
+            my_role: ("member" | "admin") | null;
             /** Name */
             name: string;
             /** Slug */
@@ -29101,6 +29148,11 @@ export interface components {
             changes_membership: boolean;
             /** Next Assignment Cursor */
             next_assignment_cursor: string | null;
+            /**
+             * Plan
+             * @description What the change does to the person's access, as a digest. Send it as `plan` when making the change, so it's made only if it still does this.
+             */
+            plan: string;
             /** Projects */
             projects: components["schemas"]["TeamRosterProjectImpact"][];
         };
@@ -63895,6 +63947,8 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description The team's address, as in its page's URL. */
+                slug?: string | null;
                 archived?: boolean | null;
                 /** @description true: only the teams you may create projects in. */
                 can_create_projects?: boolean | null;
@@ -64271,7 +64325,10 @@ export interface operations {
     };
     iki_server_api_teams_add_member: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The `plan` of the preview you reviewed. The change is made only if it still does what that preview showed; otherwise nothing changes (409 `roster_plan_changed`): preview it again. Without it, it's made as things are now. */
+                plan?: string | null;
+            };
             header?: never;
             path: {
                 team_id: string;
@@ -64355,7 +64412,10 @@ export interface operations {
     };
     iki_server_api_teams_remove_member: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The `plan` of the preview you reviewed. The change is made only if it still does what that preview showed; otherwise nothing changes (409 `roster_plan_changed`): preview it again. Without it, it's made as things are now. */
+                plan?: string | null;
+            };
             header?: never;
             path: {
                 team_id: string;
