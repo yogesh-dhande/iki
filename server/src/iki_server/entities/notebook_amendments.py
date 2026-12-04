@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Q
 from django.http import Http404
 
 from iki_plugin_iki__core.models import NotebookEntry_amendment
@@ -165,6 +166,23 @@ def chain(user: User, entry: Entity) -> Chain:
         cursor = successor
     reason = row.reason if row is not None and predecessor is not None else None
     return Chain(predecessor, first, pending, current, reason)
+
+
+def chains(user: User, entities: Iterable[Entity]) -> dict[UUID, Chain]:
+    """Amendment metadata for a page, with no lookups per unrelated record."""
+    entries = {entity.pk: entity for entity in entities if notebooks.is_entry(entity.type)}
+    if not entries:
+        return {}
+    related = NotebookEntry_amendment.objects.filter(
+        Q(entity_id__in=entries) | Q(record_id__in=entries)
+    ).values_list("entity_id", "record_id_id")
+    ids = {key for pair in related for key in pair if key in entries}
+    out = {}
+    for key in ids:
+        links = chain(user, entries[key])
+        if links.amends or links.amended_by or links.pending:
+            out[key] = links
+    return out
 
 
 def state_problem(state: State, values: Mapping[str, Any]) -> str | None:
