@@ -69,12 +69,13 @@ class Command(BaseCommand):
                 raise CommandError(
                     f"{error} Or pass --no-grant for a database with one role."
                 ) from None
-            wait_for(role, options["timeout"], self.stderr)
-        analyst = options.get("analyst_role") or sync.analyst_role()
-        if analyst and (problem := sync.check_analyst(analyst)):
-            raise CommandError(problem)
         try:
             version.require_supported()
+            if role is not None:
+                wait_for(role, options["timeout"], self.stderr)
+            analyst = options.get("analyst_role") or sync.analyst_role()
+            if analyst and (problem := sync.check_analyst(analyst)):
+                raise CommandError(problem)
             require_preflight = settings.IKI_ENVIRONMENT not in {"dev", "test", "build"}
             if (
                 require_preflight

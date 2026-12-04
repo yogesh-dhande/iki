@@ -11407,6 +11407,8 @@ export interface components {
             migration_plan?: components["schemas"]["UpgradeStep"][];
             /** Plugins */
             plugins?: components["schemas"]["UpgradePluginOutcome"][];
+            /** Postgres Major */
+            postgres_major?: number | null;
             /** Reasons */
             reasons?: components["schemas"]["UpgradeReason"][];
             /** Recorded Source Image Digest */

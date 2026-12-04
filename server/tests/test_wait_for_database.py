@@ -45,3 +45,16 @@ def test_unsupported_major_is_refused_without_retry() -> None:
     ):
         cursor.return_value.__enter__.return_value.fetchone.return_value = (160012,)
         call_command("wait_for_database", "--timeout", "0")
+
+
+def test_migration_refuses_an_unsupported_major_before_waiting_for_the_app_role() -> None:
+    from iki_server.plugins.management.commands import migrate_deployment
+
+    with (
+        mock.patch.object(type(connections["default"]), "cursor") as cursor,
+        mock.patch.object(migrate_deployment, "wait_for") as wait_for,
+        pytest.raises(CommandError, match=r"PostgreSQL 16.*17 and 18"),
+    ):
+        cursor.return_value.__enter__.return_value.fetchone.return_value = (160012,)
+        call_command("migrate_deployment", "--role", "iki_app")
+    wait_for.assert_not_called()

@@ -6,7 +6,7 @@
       "migration": "0001_iki_0_1",
       "after": {
         "iki__core": "0017_notebook_prose_mentions",
-        "iki_accounts": "0008_saml_scopes",
+        "iki_accounts": "0009_service_account_email_constraint",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",

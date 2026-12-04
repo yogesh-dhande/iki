@@ -28,6 +28,7 @@ from iki_server.api.pagination import PageParams, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
+from iki_server.core.postgresql.patterns import contains_text
 from iki_server.entities import services as entity_services
 from iki_server.org.permissions import Action
 from iki_server.reviews import assignments, choices, pins, readiness, sync
@@ -421,7 +422,7 @@ def list_eligible_reviewers(
     if row is not None and row.invalid_reason:
         candidates = candidates.exclude(pk=row.assignee_id)
     if text := filters.q.strip():
-        candidates = candidates.filter(Q(name__icontains=text) | Q(email__icontains=text))
+        candidates = candidates.filter(Q(name__icontains=text) | Q(contains_text("email", text)))
     eligible = assignments.eligible(entity, plan, plan.stages[stage], candidates)
     found = page_sorted(
         eligible,
