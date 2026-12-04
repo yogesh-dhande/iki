@@ -1,12 +1,16 @@
 """Revision-pinned discussion, independent of the record's content and review state."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import reduce
+from operator import or_
+from typing import Any
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import CharField, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Cast
 from django.utils import timezone
 
 from iki_server.accounts.models import Kind, User
@@ -85,7 +89,14 @@ def _event(thread: CommentThread, user: User, action: str, **data: int | str) ->
         actor=user,
         target=entity,
         project=entity.owner_project,
-        data={"thread": str(thread.pk), "revision": thread.pin.number, **data},
+        data={
+            "thread": str(thread.pk),
+            "revision": thread.pin.number,
+            "anchor": thread.anchor,
+            "block": str(thread.block_id) if thread.block_id is not None else None,
+            "row": str(thread.row_id) if thread.row_id is not None else None,
+            **data,
+        },
     )
     events.publish_to(topic(entity.pk), "comments")
     return event
@@ -208,3 +219,57 @@ def set_resolved(locked: CommentThread, user: User, *, resolved: bool) -> Commen
         version=locked.version,
     )
     return locked
+
+
+def audit_events(user: User) -> QuerySet[AuditEvent]:
+    targets = access.visible(user).values_list(Cast("pk", CharField()), flat=True)
+    return AuditEvent.objects.filter(
+        action__startswith="comment.", target_type="entity", target_id__in=targets
+    )
+
+
+def frozen_event_ids(user: User, revisions: Mapping[str, set[int]], limit: int) -> list[UUID]:
+    """Only committed actions visible inside the inspection request's database snapshot."""
+    selected = reduce(
+        or_,
+        (
+            Q(target_id=record, data__revision__in=sorted(numbers))
+            for record, numbers in revisions.items()
+        ),
+        Q(pk__in=[]),
+    )
+    return list(
+        audit_events(user)
+        .filter(selected)
+        .order_by("occurred_at", "pk")
+        .values_list("pk", flat=True)[:limit]
+    )
+
+
+def audit_details(found: QuerySet[AuditEvent]) -> QuerySet[AuditEvent]:
+    version = CommentVersion.objects.filter(event=OuterRef("pk"))
+    return found.select_related("actor", "agent").annotate(
+        comment_body=Subquery(version.values("body")),
+        comment_deleted=Subquery(version.values("deleted")),
+    )
+
+
+def event_out(event: AuditEvent) -> dict[str, Any]:
+    return {
+        "id": str(event.pk),
+        "at": event.occurred_at.isoformat(),
+        "actor": event.actor_label,
+        "agent": audit.agent_data(event.agent),
+        "via": event.via,
+        "action": event.action,
+        "thread": event.data["thread"],
+        "revision": event.data["revision"],
+        "message": event.data.get("message"),
+        "anchor": event.data.get("anchor"),
+        "block": event.data.get("block"),
+        "row": event.data.get("row"),
+        "version": event.data.get("version"),
+        "body": getattr(event, "comment_body", None)
+        if not getattr(event, "comment_deleted", False)
+        else None,
+    }

@@ -15,8 +15,8 @@ from pydantic import field_validator, model_validator
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, require_scope
-from iki_server.api.entities import _find
-from iki_server.api.pagination import PageParams, page
+from iki_server.api.entities import _find, _searching
+from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
@@ -418,5 +418,91 @@ def list_comment_message_history(
                 "at": version.event.occurred_at,
             }
             for version in result["items"]
+        ],
+    }
+
+
+class CommentSearchParams(PageParams):
+    q: str = Field(min_length=3, max_length=200, description="A phrase in current comment text.")
+    project: UUID | None = Field(None, description="Limit the search to records in this project.")
+
+
+class CommentSearchOut(CommentMessageOut):
+    record: UUID
+    revision: int
+
+
+class CommentAuditParams(PageParams):
+    project: UUID | None = None
+    person: UUID | None = None
+
+
+class CommentAuditOut(Schema):
+    id: UUID
+    at: datetime
+    actor: str
+    agent: AgentOut | None
+    via: str
+    action: str
+    revision: int
+    thread: UUID
+    message: UUID | None
+    version: int | None
+    anchor: CommentAnchor | None
+    block: UUID | None
+    row: UUID | None
+    body: str | None
+
+
+@router.get("/comment-messages/search", response=Page[CommentSearchOut])
+def search_comments(request: HttpRequest, params: Query[CommentSearchParams]) -> dict[str, Any]:
+    """Search current message text on records the caller can read."""
+    user = caller(request)
+    threads = comments.visible(user)
+    if params.project is not None:
+        threads = threads.filter(pin__entity__links__project_id=params.project)
+    query = params.q.strip()
+    if len(query) < 3:
+        raise Problem(
+            422,
+            "Some fields are invalid.",
+            errors=[{"parameter": "q", "detail": "Search for at least three characters."}],
+        )
+    with _searching():
+        matches = CommentMessage.objects.filter(
+            thread__in=threads,
+            deleted_at__isnull=True,
+            body__icontains=query,
+        ).select_related("thread__pin", "author", "agent")
+        result = page(matches, params, newest_first=True)
+    return {
+        **result,
+        "items": [
+            {
+                **_message_out(message),
+                "record": message.thread.pin.entity_id,
+                "revision": message.thread.pin.number,
+            }
+            for message in result["items"]
+        ],
+    }
+
+
+@router.get("/entities/{ref}/comment-audit", response=Page[CommentAuditOut])
+def list_comment_audit(
+    request: HttpRequest, ref: str, params: Query[CommentAuditParams]
+) -> dict[str, Any]:
+    """Read the comment events for the record's audit trail."""
+    user = caller(request)
+    entity = _find(user, ref, params.project)
+    found = comments.audit_events(user).filter(target_id=str(entity.pk))
+    if params.person is not None:
+        found = found.filter(actor_id=params.person)
+    result = page_by(comments.audit_details(found), params, by=("-occurred_at", "-id"))
+    return {
+        **result,
+        "items": [
+            {**comments.event_out(event), "agent": agent_out(event.agent, event.oauth_client)}
+            for event in result["items"]
         ],
     }

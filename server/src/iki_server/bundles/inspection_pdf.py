@@ -14,6 +14,7 @@ from fpdf import FPDF
 from fpdf.enums import MethodReturnValue, XPos, YPos
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from iki_server.audit import log as audit
 from iki_server.bundles import export
 from iki_server.bundles.inspection_evidence import checked_image
 from iki_server.signatures import proof
@@ -27,7 +28,8 @@ MAX_IMAGE_PIXELS = 16_000_000
 MAX_PAGES = 500
 LINE = 5
 NOTES = {
-    "comment_threads_unavailable": "Comment threads are unavailable in this deployment.",
+    "comment_threads_unavailable": "This request did not freeze comment evidence.",
+    "comment_events_limit": "Some comment events exceeded the inspection export limit.",
     "files_held": "Some original files were held by the deployment's scan policy.",
     "external_files": "Registered external originals are identified by checksum and location.",
     "image_previews_omitted": "Some images could not be shown inline. See the file list.",
@@ -329,9 +331,19 @@ def _record(
         pdf.paragraph("No record audit events in the export.")
     pdf.section("Comments")
     for comment in copy["comments"]:
-        pdf.paragraph(f"{comment['author']} · {comment['at']}\n{comment['text']}")
+        label = audit.ACTIONS[comment["action"]]
+        who = comment["actor"] or "System"
+        if agent := comment["agent"]:
+            who = f"{who}, through {agent['name']}"
+        pdf.paragraph(f"{comment['at']} · {label} · {who}")
+        pdf.paragraph(f"Thread {comment['thread']} · revision {comment['revision']}")
+        if comment["action"] == "comment.opened" and comment["anchor"]:
+            anchor = [str(comment[key]) for key in ("anchor", "block", "row") if comment[key]]
+            pdf.paragraph(" · ".join(anchor))
+        if comment["body"] is not None:
+            pdf.paragraph(comment["body"])
     if not copy["comments"]:
-        pdf.paragraph("No comment threads were available to include.")
+        pdf.paragraph("No comment events are included for this revision.")
 
 
 def _notebook_body(body: Any) -> bool:  # noqa: ANN401 - JSON

@@ -23,7 +23,7 @@ from iki_server.audit import log as audit
 from iki_server.bundles import export, exports
 from iki_server.bundles.models import BundleExport, ExportState
 from iki_server.core.snapshots import snapshot
-from iki_server.entities import access, services
+from iki_server.entities import access, comments, services
 from iki_server.entities.models import Entity, NotebookCaptureRow, NotebookEdit, Revision
 from iki_server.entities.values import shape
 from iki_server.files import storage
@@ -38,6 +38,7 @@ from iki_server.tasks import task
 Kind = Literal["copy", "pack"]
 MAX_RECORDS = 1000
 MAX_EDGES = 25_000
+MAX_COMMENT_EVENTS = 2_000
 ATTEMPTS = 4
 logger = structlog.get_logger("iki.inspection")
 
@@ -92,6 +93,10 @@ def start(
             .order_by("pk")
             .values_list("pk", flat=True)
         ]
+        revisions: dict[str, set[int]] = {}
+        for pin in pins:
+            revisions.setdefault(pin.record, set()).add(pin.revision)
+        discussion = comments.frozen_event_ids(user, revisions, MAX_COMMENT_EVENTS + 1)
     limits = permissions.token_limits(user)
     with transaction.atomic():
         _limit_pending(user)
@@ -108,6 +113,8 @@ def start(
                 "linked": linked,
                 "pins": [asdict(p) for p in pins],
                 "locked_records": locked_records,
+                "comment_events": [str(pk) for pk in discussion[:MAX_COMMENT_EVENTS]],
+                "comment_events_limited": len(discussion) > MAX_COMMENT_EVENTS,
                 "withheld": withheld,
                 "frozen_at": frozen_at.isoformat(),
                 "limits": limits.stored() if limits is not None else None,
@@ -389,6 +396,8 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
                     datetime.fromisoformat(plan["frozen_at"]),
                     plan["withheld"],
                     locked_records=set(plan.get("locked_records", [])),
+                    comment_ids=plan.get("comment_events"),
+                    comments_limited=plan.get("comment_events_limited", False),
                 )
             evidence.write(made, out, media_type(made))
             sha256, size = export._digest(out)
@@ -413,6 +422,11 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
         made.inspection = {
             **plan,
             "audit_projects": sorted(evidence.audit_projects()),
+            "comment_records": sorted(
+                str(record.entity.pk)
+                for record in evidence.records
+                if any(copy["comments"] for copy in record.copies)
+            ),
         }
         made.inspection_result = evidence.summary()
         made.save(
@@ -463,6 +477,9 @@ def download_url(user: User, made: BundleExport) -> str:
         .filter(pk__in=made.inspection_files)
         .values_list("pk", flat=True)
     ) != set(made.inspection_files):
+        raise Refused("You no longer have access to the complete export.")
+    comment_records = made.inspection_plan().get("comment_records", [])
+    if access.visible(user).filter(pk__in=comment_records).count() != len(comment_records):
         raise Refused("You no longer have access to the complete export.")
     audit_projects = made.inspection_plan().get("audit_projects", [])
     if audit_projects and (

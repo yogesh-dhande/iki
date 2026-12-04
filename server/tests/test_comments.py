@@ -213,3 +213,31 @@ def test_comment_body_and_shared_write_budget(
     open_thread(editor, entry)
     limited = Api(world.browser("editor")).post(route, {"revision": 1, "body": "Another"})
     assert limited.status_code == 429 and int(limited["Retry-After"]) > 0
+
+
+def test_search_audit_trail_and_export_share_the_target_visibility(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    outsider = Api(world.browser("outsider"))
+    entry = make(world, title="Searchable discussion")
+    path, thread = open_thread(editor, entry, body="Sentinel phrase")
+    root = f"/entities/{entry['id']}"
+    match = editor.every("/comment-messages/search", q="sentinel")
+    assert [(row["thread"], row["record"], row["revision"]) for row in match] == [
+        (thread["id"], entry["id"], 1)
+    ]
+    assert outsider.every("/comment-messages/search", q="sentinel") == []
+    problem(outsider.get(root + "/comment-audit"), 404, "not_found")
+    problem(outsider.get(root + "/revisions.csv"), 404, "not_found")
+    event = editor.every(root + "/comment-audit")[0]
+    assert event["action"] == "comment.opened" and event["body"] == "Sentinel phrase"
+    assert b"Sentinel phrase" in editor.get(root + "/revisions.csv").getvalue()
+
+    first = editor.every(path + "/messages")[0]
+    message = f"{path}/messages/{first['id']}"
+    response(editor.patch(message, {"body": "Updated phrase"}, headers=seen(1)))
+    assert editor.every("/comment-messages/search", q="sentinel") == []
+    assert len(editor.every("/comment-messages/search", q="updated")) == 1
+    response(editor.delete(message, headers=seen(2)))
+    assert editor.every("/comment-messages/search", q="updated") == []
+    changes = editor.every(root + "/comment-audit")
+    assert [change["body"] for change in changes] == [None, "Updated phrase", "Sentinel phrase"]

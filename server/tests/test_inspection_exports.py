@@ -315,3 +315,58 @@ def test_pending_inspection_limit_uses_the_documented_retry_response(world: Worl
     problem(refused, 429, "too_many_exports")
     answers_as_documented(refused, "post", route)
     assert refused["Retry-After"] == "60"
+
+
+def test_discussion_is_frozen_and_hidden_targets_stay_out_of_the_pack(
+    world: World, tmp_path: Path
+) -> None:
+    from test_comments import open_thread
+
+    editor = Api(world.browser("editor"))
+    viewer = Api(world.browser("viewer"))
+    root = make(world, title="Reviewed observations", body=[section(), prose("Measured values")])
+    other = Project.objects.create(team=world.team, name="Private data")
+    other.memberships.create(user=world.users["editor"], role=ProjectRole.EDITOR)
+    hidden = services.create(
+        world.users["editor"], "acme/protein.Lot", other, {"label": "Hidden observation"}
+    ).entity
+    root_path, thread = open_thread(editor, root, body="Frozen first question")
+    resolution = editor.patch(root_path, {"resolved": True}, headers=seen(1))
+    assert response(resolution)["resolved_at"]
+    _, hidden_thread = open_thread(
+        editor,
+        {"id": str(hidden.pk), "revision": 1},
+        body="Discussion on a hidden target",
+    )
+    api, url = start(world, [{"record": root["id"]}, {"record": str(hidden.pk)}])
+    problem(viewer.get(url + "/content-url"), 404, "not_found")
+    response(editor.patch(root_path, {"resolved": False}, headers=seen(2)))
+    response(editor.post(root_path + "/messages", {"body": "Reply after freezing"}), 201)
+    data, ready = download(api, url)
+    assert ready["result"]["withheld"] == 1
+    assert "comment_threads_unavailable" not in ready["result"]["omissions"]
+    archive = tmp_path / "discussion.iki-bundle.tar.gz"
+    archive.write_bytes(data)
+    bundle = reading.read(archive, TRUSTED, limit=1024**3)
+    (copy,) = bundle.lines("inspection.ndjson")
+    assert copy["record"] == root["id"]
+    assert [(event["action"], event["thread"], event["body"]) for event in copy["comments"]] == [
+        ("comment.opened", thread["id"], "Frozen first question"),
+        ("comment.resolved", thread["id"], None),
+    ]
+    assert [row["id"] for row in copy["audit"] if row["action"].startswith("comment.")] == [
+        row["id"] for row in copy["comments"]
+    ]
+    with tarfile.open(archive) as tar:
+        for member in tar:
+            stream = tar.extractfile(member)
+            assert stream is not None
+            raw = stream.read()
+            assert (
+                hidden_thread["id"].encode() not in raw
+                and b"Discussion on a hidden target" not in raw
+            )
+            if member.name == copy["path"]:
+                text = _text(raw)
+                assert "Frozen first question" in text and "Resolved a comment thread" in text
+                assert "Reply after freezing" not in text
