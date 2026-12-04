@@ -6,7 +6,7 @@ version runs must have run in exactly one of its shards, the one the plan gave i
 every test collected must have run on some version. A shard missing from CI's matrix, one
 there twice, or shards that disagree about the suite, all fail here.
 
-    python3 scripts/ci/shard_summary.py REPORTS --workflow .github/workflows/ci.yml \
+    python3 scripts/ci/shard_summary.py REPORTS --workflow .github/workflows/post-merge.yml \
         [--job python-tests] [--durations OUT] [--markdown OUT]
 
 The shards expected are the workflow's, read from the job's matrix, not learned from the
