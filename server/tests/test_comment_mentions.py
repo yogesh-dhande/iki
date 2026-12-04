@@ -59,10 +59,16 @@ def test_recipient_preferences_and_repeated_edit_mentions(world: World) -> None:
         world.users["viewer"].pk,
         world.users["admin"].pk,
     }
-    assert send_emails() == 1
-    assert len(mail.outbox) == 1
-    assert mail.outbox[0].to == [world.users["admin"].email]
-    assert "Review question" not in mail.outbox[0].body
+    send_emails()
+    (mailed,) = Notification.objects.filter(kind=MENTION, emailed_at__isnull=False)
+    assert mailed.recipient_id == world.users["admin"].pk
+    (email,) = [
+        email
+        for email in mail.outbox
+        if email.extra_headers["Message-ID"].startswith(f"<iki-{mailed.pk}@")
+    ]
+    assert email.to == [world.users["admin"].email]
+    assert "Review question" not in email.body
     messages = path + "/messages"
     first = editor.every(messages)[0]
     response(
@@ -83,6 +89,7 @@ def test_access_loss_hides_the_inbox_and_stops_queued_email_and_reply(world: Wor
     entry = make(world, title="Access may change")
     open_thread(editor, entry, mentions=[str(world.users["viewer"].pk)])
     note = viewer.every("/notifications")[0]
+    assert note["kind"] == MENTION
     ProjectMembership.objects.get(project=world.project, user=world.users["viewer"]).delete()
     assert viewer.every("/notifications") == []
     assert response(viewer.get("/notifications/summary")) == {"unread": 0}
@@ -91,7 +98,11 @@ def test_access_loss_hides_the_inbox_and_stops_queued_email_and_reply(world: Wor
         viewer.post(f"/notifications/{note['id']}/reply", {"body": "Late reply"}), 404, "not_found"
     )
     send_emails()
-    assert not mail.outbox
+    assert Notification.objects.get(pk=note["id"]).emailed_at is None
+    assert all(
+        not email.extra_headers["Message-ID"].startswith(f"<iki-{note['id']}@")
+        for email in mail.outbox
+    )
 
 
 def test_mentions_are_bounded(world: World) -> None:
