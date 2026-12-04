@@ -8,6 +8,7 @@ from typing import Any
 
 from django import forms
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import AnonymousUser
 from django.db.models import CharField, Q, QuerySet
 from django.db.models.functions import Cast
 from django.http import HttpRequest, HttpResponse, QueryDict, StreamingHttpResponse
@@ -15,11 +16,13 @@ from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
+from iki_server.accounts.models import User
 from iki_server.api import csvs
 from iki_server.api.schemas import agent_out
 from iki_server.audit import details, log
 from iki_server.audit.log import ACTIONS
 from iki_server.audit.models import AuditEvent, Via
+from iki_server.entities import access
 from iki_server.entities.models import Entity
 from iki_server.org import permissions
 from iki_server.org.models import Project
@@ -94,6 +97,12 @@ class FilterForm(forms.Form):
         self.fields["until"].help_text = f"To the end of that day, in {name}."
 
 
+def _visible_to(user: User | AnonymousUser, events: QuerySet[AuditEvent]) -> QuerySet[AuditEvent]:
+    # The Auditor role gives access to the log. Seeing discussion still requires its record.
+    targets = access.visible(user).values_list(Cast("pk", CharField()), flat=True)
+    return events.filter(~Q(action__startswith="comment.") | Q(target_id__in=targets))
+
+
 def _filtered(form: FilterForm) -> QuerySet[AuditEvent]:
     events = AuditEvent.objects.select_related("project", "team", "agent")
     if not form.is_valid():
@@ -163,10 +172,16 @@ def audit_log(request: HttpRequest) -> HttpResponse:
         if request.GET
         else AuditEvent.objects.select_related("project", "team", "agent")
     )
+    events = _visible_to(request.user, events)
     # Keyset pagination: stable while new events arrive.
     before = _uuid(request.GET.get("before"))
     if before:
-        anchor = AuditEvent.objects.filter(pk=before).values("occurred_at", "id").first()
+        anchor = (
+            _visible_to(request.user, AuditEvent.objects.all())
+            .filter(pk=before)
+            .values("occurred_at", "id")
+            .first()
+        )
         if anchor:
             events = events.filter(
                 Q(occurred_at__lt=anchor["occurred_at"])
@@ -213,7 +228,8 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
     if not form.is_valid():
         return HttpResponse("Check the audit log filters.", status=400)
     through = timezone.now()
-    events = _filtered(form).filter(occurred_at__lte=through).order_by("-occurred_at", "-id")
+    events = _visible_to(request.user, _filtered(form)).filter(occurred_at__lte=through)
+    events = events.order_by("-occurred_at", "-id")
     name = "Organization audit log.csv"
     filters = {
         key: str(value.pk if isinstance(value, Project) else value)

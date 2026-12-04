@@ -1,0 +1,380 @@
+"""Discussion on the exact record revision a person read (roadmap 62aa)."""
+
+from collections import defaultdict
+from datetime import datetime
+from typing import Any, Self
+from uuid import UUID
+
+from django.db import transaction
+from django.db.models import QuerySet
+from django.http import HttpRequest, HttpResponse
+from ninja import Field, Query, Router, Schema, Status
+from pydantic import field_validator, model_validator
+
+from iki_server.accounts.models import User
+from iki_server.api import preconditions
+from iki_server.api.common import caller, require_scope
+from iki_server.api.entities import _find
+from iki_server.api.pagination import PageParams, page
+from iki_server.api.preconditions import IfMatch
+from iki_server.api.problems import Problem
+from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
+from iki_server.entities import comments
+from iki_server.entities.models import CommentAnchor, CommentMessage, CommentThread, Revision
+from iki_server.entities.values import Invalid
+from iki_server.web.ratelimit import RateLimiter
+
+router = Router(tags=["comments"])
+
+
+class CommentIn(Schema):
+    body: str = Field(min_length=1, max_length=comments.BODY_LIMIT)
+
+    @field_validator("body")
+    @classmethod
+    def literal_text(cls, body: str) -> str:
+        if not body.strip() or "\x00" in body:
+            raise ValueError("Give a comment with text and no null characters.")
+        try:
+            body.encode()
+        except UnicodeEncodeError:
+            raise ValueError("Give a comment with valid Unicode.") from None
+        return body
+
+
+class CommentThreadIn(CommentIn):
+    revision: int = Field(ge=1, le=2**31 - 1)
+    anchor: CommentAnchor = CommentAnchor.RECORD
+    block_id: UUID | None = None
+    row_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def anchor_shape(self) -> Self:
+        shape = (self.block_id is not None, self.row_id is not None)
+        if (
+            shape
+            != {
+                CommentAnchor.RECORD: (False, False),
+                CommentAnchor.SECTION: (True, False),
+                CommentAnchor.OBSERVATION: (True, True),
+            }[self.anchor]
+        ):
+            raise ValueError("A section needs a block ID and an observation also needs a row ID.")
+        return self
+
+
+class CommentThreadStateIn(Schema):
+    resolved: bool
+
+
+class CommentThreadsParams(PageParams):
+    project: UUID | None = None
+    revision: int | None = Field(None, ge=1, le=2**31 - 1)
+
+
+class CommentPositionOut(Schema):
+    block_index: int = Field(description="Zero-based index in the revision's document.")
+    row_index: int | None = Field(description="Zero-based index of the observation in the block.")
+
+
+class CommentThreadOut(Schema):
+    id: UUID
+    record: UUID
+    revision: int
+    anchor: CommentAnchor
+    block_id: UUID | None
+    row_id: UUID | None
+    original_position: CommentPositionOut | None
+    current_revision: int
+    current_position: CommentPositionOut | None
+    author: PersonRef
+    created_at: datetime
+    resolved_at: datetime | None
+    version: int
+
+
+class CommentMessageOut(Schema):
+    id: UUID
+    thread: UUID
+    author: PersonRef
+    agent: AgentOut | None
+    body: str | None
+    created_at: datetime
+    deleted_at: datetime | None
+    version: int
+
+
+class CommentMessageVersionOut(Schema):
+    number: int
+    body: str | None
+    actor: PersonRef
+    agent: AgentOut | None
+    at: datetime
+
+
+def _write(user: User) -> None:
+    require_scope(user, "write")
+    result = RateLimiter("comments", comments.WRITES_PER_MINUTE).check(str(user.pk))
+    if not result.allowed:
+        raise Problem(429, headers={"Retry-After": str(result.retry_after)})
+
+
+def _thread(user: User, thread_id: UUID, *, lock: bool = False) -> CommentThread:
+    found = comments.visible(user)
+    if lock:
+        found = found.select_for_update(of=("self",))
+    return found.get(pk=thread_id)
+
+
+def _messages(thread: CommentThread) -> QuerySet[CommentMessage]:
+    return thread.messages.select_related("author", "agent")
+
+
+def _message_out(message: CommentMessage) -> dict[str, Any]:
+    return {
+        "id": message.pk,
+        "thread": message.thread_id,
+        "author": message.author,
+        "agent": agent_out(message.agent),
+        "body": message.body if message.deleted_at is None else None,
+        "created_at": message.created_at,
+        "deleted_at": message.deleted_at,
+        "version": message.version,
+    }
+
+
+def _threads_out(threads: list[CommentThread]) -> list[dict[str, Any]]:
+    if not threads:
+        return []
+    entity = threads[0].pin.entity
+    by_revision: dict[int, list[CommentThread]] = defaultdict(list)
+    for thread in threads:
+        by_revision[thread.pin.number].append(thread)
+    current = comments.positions(entity, entity.revision, threads)
+    original = {
+        thread.pk: current[thread.pk]
+        for thread in by_revision.pop(entity.revision, [])
+        if thread.pk in current
+    }
+    for number, pinned in by_revision.items():
+        original.update(comments.positions(entity, number, pinned))
+    return [
+        {
+            "id": thread.pk,
+            "record": entity.pk,
+            "revision": thread.pin.number,
+            "anchor": thread.anchor,
+            "block_id": thread.block_id,
+            "row_id": thread.row_id,
+            "original_position": original.get(thread.pk),
+            "current_revision": entity.revision,
+            "current_position": current.get(thread.pk),
+            "author": thread.author,
+            "created_at": thread.created_at,
+            "resolved_at": thread.resolved_at,
+            "version": thread.version,
+        }
+        for thread in threads
+    ]
+
+
+def _match(if_match: str | None, version: int) -> None:
+    if preconditions.expected(if_match) != version:
+        raise preconditions.stale(version)
+
+
+@router.get("/entities/{ref}/comment-threads", response=Page[CommentThreadOut])
+def list_comment_threads(
+    request: HttpRequest, ref: str, params: Query[CommentThreadsParams]
+) -> dict[str, Any]:
+    """Read discussion the caller can see on a record."""
+    user = caller(request)
+    entity = _find(user, ref, params.project)
+    threads = comments.visible(user).filter(pin__entity=entity)
+    if params.revision is not None:
+        threads = threads.filter(pin__number=params.revision)
+    result = page(threads, params)
+    return {**result, "items": _threads_out(result["items"])}
+
+
+@router.post(
+    "/entities/{ref}/comment-threads",
+    response={201: CommentThreadOut},
+    openapi_extra=preconditions.reads(201),
+)
+def open_comment_thread(
+    request: HttpRequest,
+    ref: str,
+    payload: CommentThreadIn,
+    response: HttpResponse,
+    project: UUID | None = None,
+) -> Status[dict[str, Any]]:
+    """Open a thread and store its first message on the supplied revision."""
+    user = caller(request)
+    entity = _find(user, ref, project)
+    _write(user)
+    pin = Revision.objects.get(entity=entity, number=payload.revision)
+    pin.entity = entity
+    try:
+        thread = comments.open_thread(
+            pin,
+            user,
+            anchor=payload.anchor,
+            block_id=payload.block_id,
+            row_id=payload.row_id,
+            body=payload.body,
+        )
+    except Invalid as invalid:
+        raise Problem(
+            422,
+            "Some fields are invalid.",
+            errors=[
+                {"pointer": f"#/{field}", "detail": " ".join(messages)}
+                for field, messages in invalid.errors.items()
+            ],
+        ) from invalid
+    preconditions.tagged(response, thread.version)
+    return Status(201, _threads_out([thread])[0])
+
+
+@router.get(
+    "/comment-threads/{thread_id}", response=CommentThreadOut, openapi_extra=preconditions.reads()
+)
+def get_comment_thread(
+    request: HttpRequest, thread_id: UUID, response: HttpResponse
+) -> dict[str, Any]:
+    """Read one thread and its anchor on the current revision."""
+    thread = _thread(caller(request), thread_id)
+    preconditions.tagged(response, thread.version)
+    return _threads_out([thread])[0]
+
+
+@router.patch(
+    "/comment-threads/{thread_id}", response=CommentThreadOut, openapi_extra=preconditions.changes()
+)
+def set_comment_thread_state(
+    request: HttpRequest,
+    thread_id: UUID,
+    payload: CommentThreadStateIn,
+    response: HttpResponse,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Resolve or reopen a thread using the version the caller read."""
+    user = caller(request)
+    _thread(user, thread_id)
+    _write(user)
+    with transaction.atomic():
+        thread = _thread(user, thread_id, lock=True)
+        _match(if_match, thread.version)
+        comments.set_resolved(thread, user, resolved=payload.resolved)
+    preconditions.tagged(response, thread.version)
+    return _threads_out([thread])[0]
+
+
+@router.get("/comment-threads/{thread_id}/messages", response=Page[CommentMessageOut])
+def list_comment_messages(
+    request: HttpRequest, thread_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    """Read the current messages and tombstones in a thread."""
+    thread = _thread(caller(request), thread_id)
+    result = page(_messages(thread), params)
+    return {**result, "items": [_message_out(message) for message in result["items"]]}
+
+
+@router.post(
+    "/comment-threads/{thread_id}/messages",
+    response={201: CommentMessageOut},
+    openapi_extra=preconditions.reads(201),
+)
+def reply_to_comment_thread(
+    request: HttpRequest, thread_id: UUID, payload: CommentIn, response: HttpResponse
+) -> Status[dict[str, Any]]:
+    """Reply on the revision this thread discusses."""
+    user = caller(request)
+    _thread(user, thread_id)
+    _write(user)
+    with transaction.atomic():
+        message = comments.reply(_thread(user, thread_id, lock=True), user, payload.body)
+    preconditions.tagged(response, message.version)
+    return Status(201, _message_out(message))
+
+
+def _change_message(
+    request: HttpRequest,
+    thread_id: UUID,
+    message_id: UUID,
+    response: HttpResponse,
+    if_match: str | None,
+    body: str | None,
+) -> dict[str, Any]:
+    user = caller(request)
+    _thread(user, thread_id)
+    _write(user)
+    with transaction.atomic():
+        thread = _thread(user, thread_id, lock=True)
+        message = _messages(thread).get(pk=message_id)
+        _match(if_match, message.version)
+        comments.change_message(message, user, body)
+    preconditions.tagged(response, message.version)
+    return _message_out(message)
+
+
+@router.patch(
+    "/comment-threads/{thread_id}/messages/{message_id}",
+    response=CommentMessageOut,
+    openapi_extra=preconditions.changes(),
+)
+def edit_comment_message(
+    request: HttpRequest,
+    thread_id: UUID,
+    message_id: UUID,
+    payload: CommentIn,
+    response: HttpResponse,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Replace a message's text and preserve the previous version."""
+    return _change_message(request, thread_id, message_id, response, if_match, payload.body)
+
+
+@router.delete(
+    "/comment-threads/{thread_id}/messages/{message_id}",
+    response=CommentMessageOut,
+    openapi_extra=preconditions.changes(),
+)
+def delete_comment_message(
+    request: HttpRequest,
+    thread_id: UUID,
+    message_id: UUID,
+    response: HttpResponse,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Replace a message with a tombstone, keeping it in history."""
+    return _change_message(request, thread_id, message_id, response, if_match, None)
+
+
+@router.get(
+    "/comment-threads/{thread_id}/messages/{message_id}/history",
+    response=Page[CommentMessageVersionOut],
+)
+def list_comment_message_history(
+    request: HttpRequest, thread_id: UUID, message_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    """Read the attributed versions and tombstone of a message."""
+    thread = _thread(caller(request), thread_id)
+    message = _messages(thread).get(pk=message_id)
+    result = page(
+        message.versions.select_related("event__actor", "event__agent"), params, key="number"
+    )
+    return {
+        **result,
+        "items": [
+            {
+                "number": version.number,
+                "body": None if version.deleted else version.body,
+                "actor": version.event.actor,
+                "agent": agent_out(version.event.agent),
+                "at": version.event.occurred_at,
+            }
+            for version in result["items"]
+        ],
+    }
