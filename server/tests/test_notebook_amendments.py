@@ -215,3 +215,35 @@ def test_concurrent_starts_have_one_winner(world: World) -> None:
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(lambda _: start(), range(2)))
     assert sorted(outcomes) == ["amendment_exists", "created"]
+
+
+def test_search_and_its_csv_report_the_current_conclusion(world):
+    from test_search_exports import by_header, download
+
+    source, proof = release(world)
+    reader = Api(world.browser("editor"))
+    path = draft_path(source) + "/amendments"
+    data = {"title": "Addendum", "reason": "Wrong calculation", "body": [prose("Corrected")]}
+    amendment = response(reader.post(path, data, headers=seen(proof.revision + 1)), 201)
+    fixed = signed(world, "editor", amendment["id"], "signed", field="review").signature
+    assert fixed is not None
+
+    query = {"type": "iki/core.NotebookEntry", "q": "Released observations"}
+    [hit] = response(reader.post("/entities/search", query))["items"]
+    assert hit["id"] == source["id"]
+    assert hit["values"]["body"][0]["prose"][0]["text"] == "Original conclusion"
+    assert hit["amendment_chain"]["current"] == {
+        "id": amendment["id"],
+        "revision": fixed.revision + 1,
+    }
+    [notebook_hit] = response(
+        reader.get(f"/projects/{world.project.pk}/notebook/entries", q="Original conclusion")
+    )["items"]
+    assert notebook_hit["amendment_chain"] == hit["amendment_chain"]
+    exported, rows = download(reader, **query)
+    assert exported.status_code == 200
+    [row] = by_header(rows)
+    assert row["UUID"] == source["id"]
+    assert (
+        row["Amended by"] == row["Current conclusion"] == f"{amendment['id']}@{fixed.revision + 1}"
+    )

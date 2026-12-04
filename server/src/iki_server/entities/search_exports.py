@@ -48,6 +48,20 @@ def _when(value: Any) -> str:  # noqa: ANN401 - a datetime, or one as JSON
     return "" if value is None else str(value)
 
 
+def _amendment(row: Row, link: str) -> str:
+    chain = row.get("amendment_chain")
+    version = getattr(chain, link, None)
+    return f"{version.id}@{version.revision}" if version is not None else ""
+
+
+_AMENDMENTS = {
+    "notebook_amends": ("Amends", lambda r: _amendment(r, "amends")),
+    "notebook_amended_by": ("Amended by", lambda r: _amendment(r, "amended_by")),
+    "notebook_amendment_pending": ("Amendment in review", lambda r: _amendment(r, "pending")),
+    "notebook_current_conclusion": ("Current conclusion", lambda r: _amendment(r, "current")),
+}
+
+
 #: Every entity's own columns: (key, heading, cell).
 _OWN: dict[str, tuple[str, Callable[[Row], str]]] = {
     "hrid": ("ID", lambda r: str(r["hrid"])),
@@ -60,6 +74,7 @@ _OWN: dict[str, tuple[str, Callable[[Row], str]]] = {
     "updated_at": ("Last changed", lambda r: _when(r["updated_at"])),
     "revision": ("Revision", lambda r: str(r["revision"])),
     "id": ("UUID", lambda r: str(r["id"])),
+    **_AMENDMENTS,
 }
 #: What every row ends with: when it last changed, its revision and UUID.
 _LAST = ("updated_at", "revision", "id")
@@ -75,6 +90,7 @@ def columns(
     wanted: Sequence[str] = (),
     *,
     projects: bool = False,
+    amendments: bool = False,
 ) -> list[Column]:
     """The columns of a search's export: ``wanted`` (by key) in that order, or else the
     grid's for the type (``EntityTypeOut``, or None for any entity), with the owning
@@ -82,7 +98,8 @@ def columns(
     fields = {f["name"]: f for f in entity_type["fields"]} if entity_type else {}
     request = bool(entity_type and entity_type.get("request"))
     if not wanted:
-        wanted = _grid(entity_type, request, projects=projects)
+        grid = _grid(entity_type, request, projects=projects)
+        wanted = [*grid, *_AMENDMENTS] if amendments else grid
     out: list[Column] = []
     for index, key in enumerate(wanted):
         if key in _LAST:

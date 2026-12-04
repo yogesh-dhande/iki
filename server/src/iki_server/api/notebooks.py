@@ -20,7 +20,7 @@ from iki_server.api.entities import CreatedOut, NamedOut, _created, _find, _inva
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
+from iki_server.api.schemas import AgentOut, NotebookAmendmentChain, Page, UserOut, agent_out
 from iki_server.api.spreadsheets import FieldTargetOut, field_targets
 from iki_server.entities import (
     access,
@@ -522,6 +522,7 @@ class NotebookChildOut(Schema):
 
 
 class NotebookEntrySummaryOut(NotebookChildOut):
+    amendment_chain: NotebookAmendmentChain | None = None
     part_of: UUID | None
     locked: bool
     created_by: UserOut | None = Field(description="Who started the entry.")
@@ -620,19 +621,6 @@ class NotebookAmendmentIn(_Closed):
     reason: str = Field(min_length=1, max_length=2000)
     body: list[NotebookBlock] = Field(default_factory=list, max_length=200)
     values: dict[str, Any] = Field(default_factory=dict, description="Additional subtype fields.")
-
-
-class NotebookAmendmentVersion(Schema):
-    id: UUID
-    revision: int
-
-
-class NotebookAmendmentChain(Schema):
-    amends: NotebookAmendmentVersion | None
-    amended_by: NotebookAmendmentVersion | None
-    pending: NotebookAmendmentVersion | None
-    current: NotebookAmendmentVersion | None
-    reason: str | None
 
 
 @router.get(
@@ -1674,6 +1662,7 @@ def list_notebook_entries(
         by=("-edited_at", "-pk"),
     )
     entries = result["items"]
+    amendments = notebook_amendments.chains(caller(request), entries)
     # The title and review state are the entry table's own columns: the body isn't read.
     reviews = _reviews(entries, {e.pk: {"review": e.review} for e in entries})
 
@@ -1696,6 +1685,7 @@ def list_notebook_entries(
                 **reviews[entry.pk],
                 "archived": entry.archived_at is not None,
                 "part_of": entry.part_of_id,
+                "amendment_chain": amendments.get(entry.pk),
                 "locked": entry.locked,
                 "created_by": entry.created_by,
                 "created_at": entry.created_at,

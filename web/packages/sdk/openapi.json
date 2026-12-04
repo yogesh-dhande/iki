@@ -6929,6 +6929,16 @@
       },
       "CreatedOut": {
         "properties": {
+          "amendment_chain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookAmendmentChain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "amount": {
             "anyOf": [
               {
@@ -8531,6 +8541,16 @@
       },
       "EntityOut": {
         "properties": {
+          "amendment_chain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookAmendmentChain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "amount": {
             "anyOf": [
               {
@@ -18624,6 +18644,16 @@
       },
       "MovedOut": {
         "properties": {
+          "amendment_chain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookAmendmentChain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "amount": {
             "anyOf": [
               {
@@ -20578,6 +20608,16 @@
       },
       "NotebookEntrySummaryOut": {
         "properties": {
+          "amendment_chain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookAmendmentChain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "archived": {
             "title": "Archived",
             "type": "boolean"
@@ -21897,6 +21937,16 @@
       },
       "NotebookStartOut": {
         "properties": {
+          "amendment_chain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookAmendmentChain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "amount": {
             "anyOf": [
               {

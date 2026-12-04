@@ -38,6 +38,7 @@ from iki_server.api.notebook_templates import (
     NotebookTemplatePatch,
 )
 from iki_server.api.notebooks import (
+    NotebookAmendmentIn,
     NotebookAutosaveIn,
     NotebookCaptureCheckIn,
     NotebookCaptureSubmitIn,
@@ -1512,6 +1513,26 @@ def build() -> MCPServer:
         """Read the entry's latest saved document and the revision and edit numbers to
         use when saving. The entity read gives its title, placement and review procedure."""
         return answer(await call("GET", path("/notebook-entries/{ref}/draft", ref=ref)))
+
+    @server.tool(annotations=READ, title="Read a notebook entry's amendment chain")
+    async def get_notebook_amendments(ref: Ref) -> CallToolResult:
+        """Read the version it amends, successor, pending addendum and current signed version."""
+        return answer(await call("GET", path("/notebook-entries/{ref}/amendments", ref=ref)))
+
+    @server.tool(annotations=ADD, title="Start an amendment to a released notebook entry")
+    async def start_notebook_amendment(
+        ref: Ref, revision: Revision, addendum: NotebookAmendmentIn
+    ) -> CallToolResult:
+        """Open a reasoned addendum against the released entry revision you read.
+        It stays in draft until people sign it under the source's review procedure."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-entries/{ref}/amendments", ref=ref),
+                if_match=f'"{revision}"',
+                body=addendum.model_dump(mode="json", exclude_none=True),
+            )
+        )
 
     @server.tool(annotations=CHANGE, title="Autosave a notebook entry")
     async def save_notebook_draft(

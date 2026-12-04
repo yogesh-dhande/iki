@@ -206,6 +206,8 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "list_record_organization_events",
         "list_notebook_entries",
         "get_notebook_draft",
+        "get_notebook_amendments",
+        "start_notebook_amendment",
         "save_notebook_draft",
         "get_notebook_references",
         "list_notebook_mentions",
@@ -317,6 +319,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "change_folder_placements",
         "delete_folder",
         "save_notebook_draft",
+        "start_notebook_amendment",
         "attach_notebook_file",
         "submit_notebook_result_table",
         "checkpoint_notebook",
@@ -2088,3 +2091,41 @@ async def test_usage_tool_requires_the_deployment_scope(world: World) -> None:
     assert page["records"] == []
     viewer = await token_for(world, "viewer", scope="usage:read")
     assert (await tool(viewer, "get_usage")).get("isError") is True
+
+
+async def test_notebook_amendment_tools_obey_rest_scope_and_keep_the_agent(world: World) -> None:
+    from test_notebook_amendments import release
+    from test_notebook_entries import AUTHOR, REVIEWER, choose
+    from test_signatures import ready
+    from test_states import roles
+
+    from iki_server.audit.models import AuditEvent
+
+    def prepare() -> tuple[str, int]:
+        roles(world, editor=(AUTHOR,), admin=(REVIEWER,))
+        ready(world)
+        choose(world, "author_signed")
+        entry, proof = release(world)
+        return str(entry["id"]), proof.revision + 1
+
+    ref, revision = await sync_to_async(prepare)()
+    addendum = {"title": "Addendum", "reason": "Wrong calculation"}
+    read = await token_for(world, "editor", scope="read", projects=[world.project])
+    assert data(await tool(read, "get_notebook_amendments", ref=ref))["current"]["id"] == ref
+    refused = await tool(
+        read, "start_notebook_amendment", ref=ref, revision=revision, addendum=addendum
+    )
+    assert "(403" in error(refused)
+    write = await token_for(world, "editor", scope="read write", projects=[world.project])
+    started = data(
+        await tool(write, "start_notebook_amendment", ref=ref, revision=revision, addendum=addendum)
+    )
+    links = data(await tool(read, "get_notebook_amendments", ref=ref))
+    assert links["pending"]["id"] == started["id"]
+    assert links["current"]["id"] == ref
+    event = await AuditEvent.objects.select_related("agent").aget(
+        action="notebook.amendment_started"
+    )
+    assert event.via == "mcp"
+    assert event.actor_id == world.users["editor"].pk
+    assert event.agent is not None

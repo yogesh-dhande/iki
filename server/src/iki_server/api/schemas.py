@@ -551,3 +551,16 @@ def org_role_names(user: User) -> list[str]:
 
 def org_roles_from(names: list[OrgRoleName]) -> set[OrgRole]:
     return {OrgRole(name) for name in names}
+
+
+class NotebookAmendmentVersion(Schema):
+    id: UUID
+    revision: int
+
+
+class NotebookAmendmentChain(Schema):
+    amends: NotebookAmendmentVersion | None
+    amended_by: NotebookAmendmentVersion | None
+    pending: NotebookAmendmentVersion | None
+    current: NotebookAmendmentVersion | None
+    reason: str | None
