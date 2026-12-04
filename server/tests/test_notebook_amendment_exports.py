@@ -9,7 +9,7 @@ from api_client import Api, seen
 from org_world import World
 from test_bundle_exports import run_tasks
 from test_bundle_imports import SOURCE, applied, bundle_of, upload
-from test_inspection_exports import _text, start
+from test_inspection_exports import _text, download, start
 from test_notebook_amendments import release
 from test_notebook_entries import draft_path, prose, response
 from test_notebook_entries import world as world
@@ -17,8 +17,9 @@ from test_signature_bundles import TRUSTED
 from test_signatures import signed
 
 from iki_server.bundles import amendments, reading
+from iki_server.entities import services
 from iki_server.entities.models import Entity
-from iki_server.org.models import OrgRole, OrgRoleAssignment
+from iki_server.org.models import OrgRole, OrgRoleAssignment, Project, ProjectRole
 from iki_server.signatures import offline
 from iki_server.signatures import services as signing
 from iki_server.signatures.models import Signature
@@ -105,3 +106,42 @@ def test_inspection_pack_freezes_amendment_status_before_release(
     assert "Amendment in review" in shown and "Amended by" not in shown
     shown = _text(retained(pdf_api, pdf_href))
     assert "Amended by" in shown and "Current conclusion" in shown
+
+
+def test_inspection_pack_omits_an_amendment_after_access_is_lost(
+    world: World, tmp_path: Path
+) -> None:
+    source, proof = release(world)
+    fixed = addendum(world, source, proof.revision + 1)
+    admin = world.users["admin"]
+    world.project.allow_sharing = True
+    world.project.save(update_fields=["allow_sharing"])
+    receiving = Project.objects.create(team=world.team, name="Inspection")
+    receiving.memberships.create(user=admin, role=ProjectRole.ADMIN)
+    assert services.link(admin, Entity.objects.get(pk=source["id"]), receiving)
+
+    api = Api(world.browser("admin"))
+    started = response(
+        api.post(
+            f"/projects/{receiving.pk}/inspection-exports",
+            {"kind": "pack", "records": [{"record": source["id"]}], "reason": "Internal QA"},
+        ),
+        202,
+    )
+    world.project.memberships.filter(user=admin).delete()
+    data, ready = download(api, f"/inspection-exports/{started['id']}")
+    assert ready["result"]["withheld"] == 1
+    assert ready["result"]["omissions"]["amendments_withheld"] == 1
+
+    path = tmp_path / "pack.tar.gz"
+    path.write_bytes(data)
+    bundle = reading.read(path, TRUSTED, limit=1024**3)
+    (copy,) = bundle.lines("inspection.ndjson")
+    assert copy["record"] == source["id"]
+    assert copy["amendment_chain"]["pending"] is None
+    with tarfile.open(path) as tar:
+        pdf = tar.extractfile(copy["path"])
+        assert pdf is not None
+        shown = _text(pdf.read())
+    assert fixed["id"] not in shown
+    assert "Amendment links were withheld because access changed." in shown
