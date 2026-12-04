@@ -217,7 +217,7 @@ def test_concurrent_starts_have_one_winner(world: World) -> None:
     assert sorted(outcomes) == ["amendment_exists", "created"]
 
 
-def test_search_and_its_csv_report_the_current_conclusion(world):
+def test_search_and_its_csv_report_the_current_conclusion(world: World) -> None:
     from test_search_exports import by_header, download
 
     source, proof = release(world)
