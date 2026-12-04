@@ -3,7 +3,7 @@ kind: EntityType
 name: NotebookEntry
 label: Notebook entry
 label_plural: Notebook entries
-schema_version: 6
+schema_version: 7
 description: A project's notebook entry, with its checkpointed document and review.
 hrid: { prefix: NBK }
 review:
@@ -67,6 +67,19 @@ fields:
       fields:
         record_id: { type: ref, to: NotebookEntry, required: true }
         record_revision: { type: int, min: 1, max: 2147483647, required: true }
+
+  amendment:
+    type: list
+    computed: true
+    immutable: true
+    max_items: 1
+    description: The signed release this entry amends and the reason the addendum was opened.
+    items:
+      type: row
+      fields:
+        record_id: { type: ref, to: NotebookEntry, required: true }
+        record_revision: { type: int, min: 1, max: 2147483647, required: true }
+        reason: { type: text, required: true, max_length: 2000 }
 
   started_from_template:
     type: list

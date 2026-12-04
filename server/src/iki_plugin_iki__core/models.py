@@ -601,7 +601,7 @@ class Complex_Entry_bonds(models.Model):
 
 
 class NotebookEntry(Entity):
-    """Notebook entry (iki/core.NotebookEntry), schema version 6. A project's notebook entry, with its checkpointed document and review."""
+    """Notebook entry (iki/core.NotebookEntry), schema version 7. A project's notebook entry, with its checkpointed document and review."""
 
     IKI_TYPE = 'iki/core.NotebookEntry'
 
@@ -771,6 +771,7 @@ class NotebookEntry_History(models.Model):
     protocol_revision = models.TextField(null=True)
     part_of = models.UUIDField(db_column='part_of_id', null=True)
     started_from = models.JSONField(null=True)
+    amendment = models.JSONField(null=True)
     started_from_template = models.JSONField(null=True)
     no_established_method_reason = models.TextField(null=True)
     protocol_version = models.JSONField(null=True)
@@ -986,6 +987,49 @@ class NotebookEntry_started_from(models.Model):
             models.CheckConstraint(
                 condition=Q(position__lt=1),
                 name='iki__core_notebookentry__started_from__position__max_items',
+            ),
+        ]
+
+
+class NotebookEntry_amendment(models.Model):
+    """The items of iki/core.NotebookEntry.amendment, in order."""
+
+    IKI_LIST_OF = ('NotebookEntry', 'amendment')
+
+    pk = models.CompositePrimaryKey('entity', 'position')
+    entity = models.ForeignKey(
+        'NotebookEntry',
+        models.CASCADE,
+        db_column='entity_id',
+        related_name='+',
+    )
+    position = models.PositiveIntegerField()
+    record_id = models.ForeignKey('NotebookEntry', models.PROTECT, related_name='+')
+    record_revision = models.BigIntegerField()
+    reason = models.TextField()
+
+    class Meta:
+        db_table = 'iki__core_notebookentry__amendment'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(record_revision__gte=1),
+                name='iki__core_notebookentry__amendment__record_revision__min',
+            ),
+            models.CheckConstraint(
+                condition=Q(record_revision__lte=2147483647),
+                name='iki__core_notebookentry__amendment__record_revision__max',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('reason'), 1),
+                name='iki__core_notebookentry__amendment__reason__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('reason'), 2000),
+                name='iki__core_notebookentry__amendment__reason__max_length',
+            ),
+            models.CheckConstraint(
+                condition=Q(position__lt=1),
+                name='iki__core_notebookentry__amendment__position__max_items',
             ),
         ]
 

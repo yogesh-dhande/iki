@@ -95,6 +95,7 @@ SHARED_SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 CODES: dict[str, Code] = {
+    "amendment_exists": Code(409, "This released version already has an amendment."),
     # --- Any request -------------------------------------------------------------------------
     "bad_request": Code(400, "The request couldn't be read."),
     "invalid_json": Code(400, "The request body isn't valid JSON."),
