@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from functools import reduce
 from operator import or_
 from typing import Any
@@ -228,7 +229,9 @@ def audit_events(user: User) -> QuerySet[AuditEvent]:
     )
 
 
-def frozen_event_ids(user: User, revisions: Mapping[str, set[int]], limit: int) -> list[UUID]:
+def frozen_event_ids(
+    user: User, revisions: Mapping[str, set[int]], at: datetime, limit: int
+) -> list[UUID]:
     """Only committed actions visible inside the inspection request's database snapshot."""
     selected = reduce(
         or_,
@@ -240,7 +243,7 @@ def frozen_event_ids(user: User, revisions: Mapping[str, set[int]], limit: int) 
     )
     return list(
         audit_events(user)
-        .filter(selected)
+        .filter(selected, occurred_at__lte=at)
         .order_by("occurred_at", "pk")
         .values_list("pk", flat=True)[:limit]
     )
