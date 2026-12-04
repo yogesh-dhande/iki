@@ -37,6 +37,41 @@ def validate_lock(lock: bytes, now: datetime) -> None:
         if binary["url"] != url or not re.fullmatch(SHA256, binary["sha256"]):
             raise ValueError(f"Invalid k3s pin for {arch}.")
 
+    helm = data["helm"]
+    helm_version = helm["version"]
+    helm_published = datetime.fromisoformat(helm["published_at"])
+    if helm_published.utcoffset() is None or now - helm_published < timedelta(days=3):
+        raise ValueError("The pinned Helm release must be at least 72 hours old.")
+    if not re.fullmatch(f"v{VERSION}", helm_version) or helm["archives"].keys() != assets.keys():
+        raise ValueError("Pin a Helm archive for each supported architecture.")
+    for arch, archive in helm["archives"].items():
+        url = f"https://get.helm.sh/helm-{helm_version}-linux-{arch}.tar.gz"
+        if archive["url"] != url or not re.fullmatch(SHA256, archive["sha256"]):
+            raise ValueError(f"Invalid Helm pin for {arch}.")
+
+    database = data["cloudnative_pg"]
+    certificates = data["cert_manager"]
+    if certificates["images"].keys() != {
+        "controller",
+        "webhook",
+        "cainjector",
+        "acmesolver",
+        "startupapicheck",
+    }:
+        raise ValueError("Pin every cert-manager image.")
+    for chart in (database["chart"], certificates["chart"]):
+        if not re.fullmatch(rf"oci://[^@\s]+@sha256:{SHA256}", chart):
+            raise ValueError("Pin installer charts by OCI digest.")
+    images = (
+        database["image"],
+        database["postgresql_image"],
+        data["seaweedfs"]["image"],
+        *certificates["images"].values(),
+    )
+    for image in images:
+        if not re.fullmatch(rf"[^@\s]+@sha256:{SHA256}", image):
+            raise ValueError("Pin installer images by OCI digest.")
+
 
 def package_installer(
     source: Path,

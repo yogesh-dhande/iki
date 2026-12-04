@@ -291,11 +291,21 @@ def main(argv: list[str] | None = None) -> int:
     package = Path(__file__).resolve().parent
     try:
         release = cast("Release", json.loads((package / "release.json").read_text()))
-        k3s = cast("K3s", json.loads((package / "dependencies.json").read_text())["k3s"])
+        dependencies = json.loads((package / "dependencies.json").read_text())
+        k3s = cast("K3s", dependencies["k3s"])
         arch = ARCHITECTURES.get(platform.machine())
         checks = inspect_host(args, arch, k3s, datetime.now(UTC).date())
+        versions: dict[str, str] = {"Helm": dependencies["helm"]["version"]}
+        if args.database == "bundled":
+            versions["CloudNativePG"] = dependencies["cloudnative_pg"]["version"]
+            versions["PostgreSQL"] = dependencies["cloudnative_pg"]["postgresql_version"]
+        if args.object_store == "bundled":
+            versions["SeaweedFS"] = dependencies["seaweedfs"]["version"]
+        if args.tls == "acme":
+            versions["cert-manager"] = dependencies["cert_manager"]["version"]
         plan = {
             "release": release,
+            "component_versions": versions,
             "k3s": {
                 "version": k3s["version"],
                 "architecture": arch,
@@ -340,6 +350,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Iki {release['tag']} from {release['chart']}")
         print(f"  Server image {release['server_image']}")
         print(f"  k3s {k3s['version']} ({arch or 'unsupported architecture'})")
+        for component, version in versions.items():
+            print(f"  {component} {version}")
         print(f"  Database: {plan['database']}")
         print(f"  Object storage: {plan['object_store']}")
         print(f"  TLS: {plan['tls']}")

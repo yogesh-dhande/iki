@@ -95,6 +95,13 @@ def test_plan_identifies_artifacts_and_choices_and_creates_no_data_directory(
     assert result["passed"] is True
     assert result["plan"]["k3s"]["architecture"] == "arm64"
     assert result["plan"]["k3s"]["version"] == lock["k3s"]["version"]
+    assert result["plan"]["component_versions"] == {
+        "Helm": lock["helm"]["version"],
+        "CloudNativePG": lock["cloudnative_pg"]["version"],
+        "PostgreSQL": lock["cloudnative_pg"]["postgresql_version"],
+        "SeaweedFS": lock["seaweedfs"]["version"],
+        "cert-manager": lock["cert_manager"]["version"],
+    }
     assert result["plan"]["release"]["chart"] == "iki-0.1.0.tgz"
     assert result["plan"]["database"] == "CloudNativePG PostgreSQL"
     assert result["plan"]["object_store"] == "SeaweedFS S3 gateway"
