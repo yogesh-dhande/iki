@@ -90,11 +90,13 @@ def test_an_author_amends_a_signed_entry_and_the_original_says_it_is_superseded(
     expect(note.get_by_role("heading")).to_have_text(
         "An addendum in review: not the current conclusion"
     )
-    expect(
-        note.get_by_role(
-            "link", name=f"{original.hrid} · {original.title}, revision {original.revision}"
-        )
-    ).to_have_attribute("href", f"/entities/{original.hrid}/revisions/{original.revision}/")
+    # Named in what it says and again in the chain's facts: each to the exact revision.
+    amended = note.get_by_role(
+        "link", name=f"{original.hrid} · {original.title}, revision {original.revision}"
+    )
+    expect(amended.first).to_be_visible()
+    for href in amended.evaluate_all("links => links.map(link => link.getAttribute('href'))"):
+        assert href == f"/entities/{original.hrid}/revisions/{original.revision}/"
     expect(note).to_contain_text(REASON)
     doc = document(page, addendum.title)
     doc.get_by_role("textbox", name="Text").last.click()
@@ -122,11 +124,12 @@ def test_an_author_amends_a_signed_entry_and_the_original_says_it_is_superseded(
     note = status(page)
     expect(note.get_by_role("heading")).to_have_text(f"Superseded by {addendum.hrid}")
     expect(note).to_contain_text("This version isn’t the current conclusion.")
-    expect(
-        note.get_by_role(
-            "link", name=f"{addendum.hrid} · {addendum.title}, revision {addendum.revision}"
-        )
-    ).to_have_attribute("href", f"/entities/{addendum.hrid}/revisions/{addendum.revision}/")
+    current = note.get_by_role(
+        "link", name=f"{addendum.hrid} · {addendum.title}, revision {addendum.revision}"
+    )
+    expect(current.first).to_be_visible()
+    for href in current.evaluate_all("links => links.map(link => link.getAttribute('href'))"):
+        assert href == f"/entities/{addendum.hrid}/revisions/{addendum.revision}/"
     doc = document(page, original.title)
     expect(doc).to_contain_text("ABL1 melts at 52.4 °C")
     expect(doc.get_by_role("button", name="Amend with a signed addendum")).to_have_count(0)
@@ -148,6 +151,9 @@ def test_an_author_amends_a_signed_entry_and_the_original_says_it_is_superseded(
     expect(table.get_by_role("group", name="Current conclusion")).to_contain_text(
         f"Amends {original.hrid}, revision {original.revision}."
     )
+    # Each label wraps within its entry's cell rather than running under the next column.
+    for group in (superseded, table.get_by_role("group", name="Current conclusion")):
+        assert group.evaluate("hit => hit.scrollWidth <= hit.clientWidth")
     assert_clean(page)
     fits_a_phone(page)
 

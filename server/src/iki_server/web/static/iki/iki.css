@@ -9370,6 +9370,11 @@ a.nb-mention:focus-visible {
   margin-left: 0;
 }
 
+/* In a list's cell, which doesn't wrap, the hit's sentence wraps within its column. */
+.list-table td .amendment-hit {
+  white-space: normal;
+}
+
 .amendment-hit a,
 .amendment-used a {
   display: inline-block;
