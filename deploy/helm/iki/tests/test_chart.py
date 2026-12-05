@@ -728,6 +728,35 @@ def test_storage_keys_come_only_from_a_secret() -> None:
     )
 
 
+def test_an_internal_stores_ca_is_trusted_by_every_pod_that_reaches_it() -> None:
+    values = {
+        "files": {
+            "bucket": "iki",
+            "endpoint": "https://files.lab.example.org",
+            "caSecret": {"name": "iki-files-ca", "key": "bundle.pem"},
+        }
+    }
+    servers = list(file_server_pods(manifests(values)))
+    assert servers
+    for name, spec in servers:
+        container = spec["containers"][0]
+        variables = {e["name"]: e.get("value") for e in container["env"]}
+        assert variables["IKI_FILES_CA_BUNDLE"] == "/etc/iki/files-ca/bundle.pem", name
+        mounts = {m["name"]: m for m in container["volumeMounts"]}
+        assert mounts["files-ca"]["readOnly"] is True, name
+        volumes = {v["name"]: v for v in spec["volumes"]}
+        assert volumes["files-ca"]["secret"] == {
+            "secretName": "iki-files-ca",
+            "items": [{"key": "bundle.pem", "path": "bundle.pem"}],
+        }, name
+    # Without one, nothing names it; and without a bucket, the CA isn't mounted.
+    for name, spec in pod_specs(manifests({"files": {"bucket": "iki"}})):
+        assert "files-ca" not in json.dumps(spec), name
+    no_bucket = {"files": {"caSecret": {"name": "iki-files-ca", "key": "ca.crt"}}}
+    for name, spec in pod_specs(manifests(no_bucket)):
+        assert "files-ca" not in json.dumps(spec), name
+
+
 def test_bundled_scanner_uses_pinned_signatures_and_serves_only_scan_clients() -> None:
     docs = manifests(
         merged(

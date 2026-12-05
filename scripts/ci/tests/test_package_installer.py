@@ -10,6 +10,7 @@ import pytest
 from package_installer import package_installer, validate_lock
 
 INSTALLER = Path(__file__).resolve().parents[3] / "deploy" / "installer"
+STOCK = INSTALLER.parent / "stock-plugins"
 RELEASE_TIME = datetime(2026, 12, 4, tzinfo=UTC)
 TAG = "v0.1.0"
 OWNER_PLACEHOLDER = "example"
@@ -57,7 +58,7 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         for entry in tar:
             assert entry.isfile() and entry.uid == entry.gid == 0
             assert entry.mode == 0o644
-            directory, filename = entry.name.split("/")
+            directory, filename = entry.name.split("/", 1)
             assert directory == "iki-installer-0.1.0"
             stream = tar.extractfile(entry)
             assert stream is not None
@@ -73,7 +74,10 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         chart.name: chart.read_bytes(),
         manifest.name: manifest.read_bytes(),
         "dependencies.json": (INSTALLER / "dependencies.json").read_bytes(),
+        "install.py": (INSTALLER / "install.py").read_bytes(),
         "preflight.py": (INSTALLER / "preflight.py").read_bytes(),
+        "stock-plugins/reconcile.py": (STOCK / "reconcile.py").read_bytes(),
+        "stock-plugins/stock_package.py": (STOCK / "stock_package.py").read_bytes(),
     }
     package_installer(
         INSTALLER,
@@ -110,6 +114,7 @@ def test_package_refuses_a_manifest_for_another_commit(tmp_path: Path) -> None:
         ({"published_at": "2026-12-01T00:00:01Z"}, "at least 72 hours old"),
         ({"support_ends_on": "2026-12-04"}, "outside its support window"),
         ({"binaries": {"amd64": {}}}, "for each supported architecture"),
+        ({"images": {"amd64": {}}}, "system images for each supported architecture"),
         ({"version": "stable"}, "must pin a k3s patch"),
     ],
 )
@@ -117,6 +122,15 @@ def test_lock_requires_qualified_k3s_pins(value: dict[str, object], message: str
     lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
     lock["k3s"].update(value)
     with pytest.raises(ValueError, match=message):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+
+
+def test_lock_requires_k3s_images_from_the_same_release() -> None:
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["k3s"]["images"]["arm64"]["url"] = lock["k3s"]["images"]["arm64"]["url"].replace(
+        "v1.36.6%2Bk3s1", "v1.36.5%2Bk3s1"
+    )
+    with pytest.raises(ValueError, match="Invalid k3s images pin for arm64"):
         validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
 
 

@@ -1,0 +1,2089 @@
+# ruff: noqa: T201 - the CLI reports progress and results on stdout.
+"""Install Iki on one Ubuntu server from a verified installer package (ADR 0360).
+
+Run as root from the extracted, verified archive. The command runs the read-only
+preflight first, then installs a pinned k3s, the production Iki chart and the chosen
+database, object storage and TLS, stages the first administrator and checks readiness.
+Each completed step is recorded, so running the same command again after an
+interruption resumes the same installation.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import http.client
+import ipaddress
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.request
+import uuid
+from base64 import b64encode, urlsafe_b64encode
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import IO, Any, Never
+
+try:
+    from . import preflight
+except ImportError:  # Run as a script from the extracted package.
+    import importlib.util
+
+    _spec = importlib.util.spec_from_file_location(
+        "iki_installer_preflight", Path(__file__).resolve().with_name("preflight.py")
+    )
+    if _spec is None or _spec.loader is None:
+        raise
+    preflight = importlib.util.module_from_spec(_spec)
+    sys.modules[_spec.name] = preflight  # dataclasses look their module up there.
+    _spec.loader.exec_module(preflight)
+
+SCHEMA_VERSION = 1
+NAMESPACE = "iki"
+RELEASE = "iki"
+NODE = "iki"
+DATABASE_CLUSTER = "iki-db"
+OBJECTS = "iki-objects"
+BUCKET = "iki"
+STORAGE_CLASS = "iki-local"
+TLS_SECRET = "iki-tls"  # noqa: S105 - a Secret's name
+OBJECTS_TLS_SECRET = "iki-objects-tls"  # noqa: S105 - a Secret's name
+ISSUER = "iki-letsencrypt"
+LETS_ENCRYPT = "https://acme-v02.api.letsencrypt.org/directory"
+POSTGRES_UID = 26
+SEAWEEDFS_UID = 1000
+#: Traefik's in-cluster HTTPS port: the ports the cluster's network policies see.
+TRAEFIK_WEBSECURE = 8443
+SECRET_FILE_LIMIT = 256 * 1024
+INSTALLATION_LABEL = "installer.ikisci.org/installation"
+TRAEFIK = {
+    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+    "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
+}
+IKI_PODS = {"matchLabels": {"app.kubernetes.io/name": "iki"}}
+#: Ports of cluster services that stay off the network: the API server, the kubelet,
+#: kube-proxy's health check, flannel's VXLAN and every NodePort.
+FIREWALL = """#!/usr/sbin/nft -f
+# Written by the Iki installer. Only the application's HTTP and HTTPS ports and the
+# machine's existing administration access are reachable from other machines.
+table inet iki_installer
+delete table inet iki_installer
+table inet iki_installer {
+  chain prerouting {
+    type filter hook prerouting priority -150; policy accept;
+    iifname { "lo", "cni0", "flannel.1", "flannel-v6.1" } accept
+    fib daddr type != local accept
+    tcp dport { 6443, 10250, 10256, 30000-32767 } drop
+    udp dport { 8472, 30000-32767 } drop
+  }
+}
+"""
+FIREWALL_UNIT = """[Unit]
+Description=Iki host firewall for the cluster's internal ports
+Documentation=https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md
+DefaultDependencies=no
+Before=network-pre.target k3s.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/iki/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet iki_installer
+
+[Install]
+WantedBy=multi-user.target
+"""
+# k3s's own unit, as its installer writes it, without environment files: every
+# setting is in the recorded configuration file. It never starts without the firewall.
+K3S_UNIT = """[Unit]
+Description=Lightweight Kubernetes for Iki
+Documentation=https://k3s.io
+Wants=network-online.target
+After=network-online.target iki-firewall.service
+Requires=iki-firewall.service
+
+[Install]
+WantedBy=multi-user.target
+
+[Service]
+Type=notify
+KillMode=process
+Delegate=yes
+User=root
+LimitNOFILE=1048576
+LimitNPROC=infinity
+LimitCORE=infinity
+TasksMax=infinity
+TimeoutStartSec=0
+Restart=always
+RestartSec=5s
+ExecStartPre=-/sbin/modprobe br_netfilter
+ExecStartPre=-/sbin/modprobe overlay
+ExecStart=/usr/local/bin/k3s server
+"""
+
+
+class InstallError(Exception):
+    """A step failed. The message says what to correct; secrets never appear in it."""
+
+
+class InstallParser(argparse.ArgumentParser):
+    #: Set while the installer checks the combination of options: its messages name
+    #: options only. argparse's own messages can quote a mistakenly pasted credential.
+    validating = False
+
+    def error(self, message: str) -> Never:
+        if self.validating:
+            self.exit(2, f"{self.prog}: {message}\n")
+        super().error("Invalid installer options. See --help for the accepted inputs.")
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def stamp(moment: datetime | None = None) -> str:
+    return (moment or now()).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def canonical(data: object) -> bytes:
+    return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+
+
+# --- Options ------------------------------------------------------------------------------------
+
+
+def network(value: str) -> str:
+    return str(ipaddress.ip_network(value, strict=True))
+
+
+def mirror(value: str) -> tuple[str, str]:
+    registry, sep, endpoint = value.partition("=")
+    if not sep or not re.fullmatch(r"[a-z0-9.-]+(:[0-9]+)?", registry):
+        raise argparse.ArgumentTypeError("Use REGISTRY=https://mirror.example.org")
+    if not re.fullmatch(r"https://[^\s/?#@]+(/[^\s?#@]*)?", endpoint):
+        raise argparse.ArgumentTypeError("Use REGISTRY=https://mirror.example.org")
+    return registry, endpoint.rstrip("/")
+
+
+def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = InstallParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    install = commands.add_parser("install", help="install Iki, or resume an interrupted install")
+    preflight.add_plan_arguments(install)
+    install.add_argument(
+        "--bootstrap-config",
+        type=Path,
+        required=True,
+        help="private JSON for the first administrator (docs/operator-bootstrap.md)",
+    )
+    install.add_argument(
+        "--invitation-out",
+        type=Path,
+        help="with personal access: a new private file for the owner's invitation code",
+    )
+    database = install.add_argument_group("external PostgreSQL")
+    database.add_argument("--database-app-uri-file", type=Path, help="the app role's URI")
+    database.add_argument("--database-migrator-uri-file", type=Path, help="the schema owner's URI")
+    database.add_argument("--database-ca-file", type=Path, help="CA that signs the database")
+    database.add_argument(
+        "--database-network",
+        action="append",
+        type=network,
+        default=[],
+        help="CIDR the database is reached at; repeat for each",
+    )
+    objects = install.add_argument_group("external object storage")
+    objects.add_argument("--bucket", help="versioned S3 bucket for Iki's files")
+    objects.add_argument("--object-endpoint", help="HTTPS endpoint of an S3-compatible store")
+    objects.add_argument("--object-region", default="us-east-1", help="the bucket's region")
+    objects.add_argument(
+        "--object-credentials-file",
+        type=Path,
+        help='private JSON: {"access_key_id": ..., "secret_access_key": ...}',
+    )
+    objects.add_argument("--object-ca-file", type=Path, help="CA that signs the store")
+    objects.add_argument(
+        "--object-network",
+        action="append",
+        type=network,
+        default=[],
+        help="CIDR the store is reached at, if not a public address; repeat for each",
+    )
+    acme = install.add_argument_group("Let's Encrypt")
+    acme.add_argument("--acme-email", help="contact address for the ACME account")
+    acme.add_argument("--acme-server", default=LETS_ENCRYPT, help="ACME directory URL")
+    registries = install.add_argument_group("image registries")
+    registries.add_argument(
+        "--registry-mirror",
+        action="append",
+        type=mirror,
+        default=[],
+        help="pull REGISTRY's images through an HTTPS mirror first: REGISTRY=URL",
+    )
+    registries.add_argument("--registry-ca", type=Path, help="CA that signs the mirrors")
+    status = commands.add_parser("status", help="report this machine's installation")
+    status.add_argument("--json", action="store_true", help="report as JSON")
+    args = parser.parse_args(argv)
+    if args.command == "install":
+        install.validating = True
+        preflight.validate_plan(install, args)
+        validate_install(install, args)
+    return args
+
+
+def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.access == "personal" and not args.invitation_out:
+        parser.error("Personal access needs --invitation-out for the owner's invitation code.")
+    if args.access == "organization" and args.invitation_out:
+        parser.error("Use --invitation-out only with personal access.")
+    if args.invitation_out and not args.invitation_out.is_absolute():
+        parser.error("Provide an absolute path for the invitation code.")
+    external_db = (
+        args.database_app_uri_file,
+        args.database_migrator_uri_file,
+        args.database_ca_file,
+    )
+    if args.database == "external":
+        if not all(external_db) or not args.database_network:
+            parser.error(
+                "Set --database-app-uri-file, --database-migrator-uri-file, "
+                "--database-ca-file and --database-network for external PostgreSQL."
+            )
+    elif any(external_db) or args.database_network:
+        parser.error("Set database files only with --database external.")
+    external_objects = (args.bucket, args.object_endpoint, args.object_credentials_file)
+    if args.object_store == "external":
+        if not all(external_objects):
+            parser.error(
+                "Set --bucket, --object-endpoint and --object-credentials-file "
+                "for external object storage."
+            )
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", args.bucket):
+            parser.error("Provide an S3 bucket name.")
+        if not re.fullmatch(r"https://[^\s/?#@]+/?", args.object_endpoint):
+            parser.error("Provide the object endpoint as an https:// origin.")
+        if not re.fullmatch(r"[a-z0-9-]{1,32}", args.object_region):
+            parser.error("Provide an object store region.")
+    elif any(external_objects) or args.object_ca_file or args.object_network:
+        parser.error("Set object store options only with --object-store external.")
+    if args.tls == "provided" and (args.acme_email or args.acme_server != LETS_ENCRYPT):
+        parser.error("Use the ACME options only with --tls acme.")
+    if not re.fullmatch(r"https://[^\s?#@]+", args.acme_server):
+        parser.error("Provide the ACME directory as an https:// URL.")
+    if args.acme_email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", args.acme_email):
+        parser.error("Provide an ACME contact email address.")
+    if args.registry_ca and not args.registry_mirror:
+        parser.error("Use --registry-ca only with --registry-mirror.")
+    if len({registry for registry, _ in args.registry_mirror}) != len(args.registry_mirror):
+        parser.error("Set one mirror per registry.")
+
+
+@dataclass(frozen=True)
+class Settings:
+    """What identifies an installation: resuming needs exactly the same choices."""
+
+    hostname: str
+    addresses: tuple[str, ...]
+    data_dir: str
+    access: str
+    database: str
+    object_store: str
+    object_hostname: str | None
+    tls: str
+    bucket: str
+    object_endpoint: str
+    object_region: str
+    database_networks: tuple[str, ...]
+    object_networks: tuple[str, ...]
+    acme_server: str | None
+    acme_email: str | None
+    registry_mirrors: tuple[tuple[str, str], ...]
+
+    @classmethod
+    def from_args(cls, args: argparse.Namespace) -> Settings:
+        bundled = args.object_store == "bundled"
+        return cls(
+            hostname=args.hostname.lower(),
+            addresses=tuple(sorted(str(a) for a in args.address)),
+            data_dir=str(args.data_dir),
+            access=args.access,
+            database=args.database,
+            object_store=args.object_store,
+            object_hostname=args.object_hostname.lower() if bundled else None,
+            tls=args.tls,
+            bucket=BUCKET if bundled else args.bucket,
+            object_endpoint=f"https://{args.object_hostname.lower()}"
+            if bundled
+            else args.object_endpoint.rstrip("/"),
+            object_region="us-east-1" if bundled else args.object_region,
+            database_networks=tuple(args.database_network),
+            object_networks=tuple(args.object_network),
+            acme_server=args.acme_server if args.tls == "acme" else None,
+            acme_email=args.acme_email if args.tls == "acme" else None,
+            registry_mirrors=tuple(sorted(args.registry_mirror)),
+        )
+
+    @property
+    def data(self) -> Path:
+        return Path(self.data_dir)
+
+    @property
+    def origin(self) -> str:
+        return f"https://{self.hostname}"
+
+    @property
+    def environment(self) -> str:
+        return self.hostname.split(".", 1)[0]
+
+
+# --- Host side effects --------------------------------------------------------------------------
+
+
+@dataclass
+class Paths:
+    """Where the installer writes on the host. Tests root it in a temporary directory."""
+
+    root: Path = Path("/")
+
+    def at(self, path: str) -> Path:
+        return self.root / path.lstrip("/")
+
+    @property
+    def state_dir(self) -> Path:
+        return self.at("/var/lib/iki-installer")
+
+    @property
+    def state(self) -> Path:
+        return self.state_dir / "state.json"
+
+    @property
+    def lock(self) -> Path:
+        return self.at("/run/iki-installer.lock")
+
+    @property
+    def tools(self) -> Path:
+        return self.state_dir / "bin"
+
+    @property
+    def downloads(self) -> Path:
+        return self.state_dir / "downloads"
+
+    @property
+    def receipts(self) -> Path:
+        return self.state_dir / "receipts"
+
+    @property
+    def k3s(self) -> Path:
+        return self.at("/usr/local/bin/k3s")
+
+    @property
+    def k3s_unit(self) -> Path:
+        return self.at("/etc/systemd/system/k3s.service")
+
+    @property
+    def k3s_etc(self) -> Path:
+        return self.at("/etc/rancher/k3s")
+
+    @property
+    def kubeconfig(self) -> Path:
+        return self.k3s_etc / "k3s.yaml"
+
+    @property
+    def iki_etc(self) -> Path:
+        return self.at("/etc/iki")
+
+    @property
+    def firewall(self) -> Path:
+        return self.iki_etc / "firewall.nft"
+
+    @property
+    def firewall_unit(self) -> Path:
+        return self.at("/etc/systemd/system/iki-firewall.service")
+
+    def data(self, settings: Settings) -> Path:
+        return self.at(settings.data_dir)
+
+
+Runner = Callable[..., subprocess.CompletedProcess[bytes]]
+
+
+def run_command(
+    *command: str,
+    stdin: bytes | None = None,
+    timeout: float = 600,
+    check: bool = True,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    try:
+        return subprocess.run(  # noqa: S603 - fixed programs; secrets travel on stdin only
+            command,
+            input=stdin,
+            capture_output=True,
+            check=check,
+            timeout=timeout,
+            env={**os.environ, **(env or {})},
+        )
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.decode(errors="replace").strip().splitlines()[-5:]
+        raise InstallError(
+            f"{Path(command[0]).name} {command[1] if len(command) > 1 else ''} failed: "
+            + " ".join(detail)
+        ) from None
+    except subprocess.TimeoutExpired:
+        raise InstallError(f"{Path(command[0]).name} timed out after {int(timeout)} s.") from None
+
+
+def write_private(path: Path, payload: bytes, mode: int = 0o600) -> None:
+    """Write atomically: a crash leaves the old content or the new, never a mix."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.chmod(mode)
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    with contextlib.suppress(OSError):
+        directory = os.open(path.parent, os.O_RDONLY)
+        os.fsync(directory)
+        os.close(directory)
+
+
+def read_secret_file(path: Path, what: str, *, limit: int = SECRET_FILE_LIMIT) -> bytes:
+    """Read an operator's private input, refusing one that others can read."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        raise InstallError(f"Could not open the {what} file.") from None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not (info.st_mode & 0o170000 == 0o100000):
+            raise InstallError(f"The {what} must be a regular file.")
+        if info.st_mode & 0o077:
+            raise InstallError(f"Restrict the {what} file to its owner (chmod 600).")
+        payload = stream.read(limit + 1)
+    if len(payload) > limit or not payload.strip():
+        raise InstallError(f"The {what} file is empty or too large.")
+    return payload
+
+
+def read_public_file(path: Path, what: str) -> bytes:
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        raise InstallError(f"Could not read the {what} file.") from None
+    if not payload.strip() or len(payload) > SECRET_FILE_LIMIT:
+        raise InstallError(f"The {what} file is empty or too large.")
+    return payload
+
+
+# --- State --------------------------------------------------------------------------------------
+
+
+@dataclass
+class State:
+    installation_id: str
+    created_at: str
+    fingerprint: str
+    settings: dict[str, Any]
+    plan: dict[str, Any]
+    steps: dict[str, dict[str, Any]] = field(default_factory=dict)
+    files: dict[str, str] = field(default_factory=dict)
+    events: list[dict[str, Any]] = field(default_factory=list)
+    completed_at: str | None = None
+    receipt: dict[str, str] | None = None
+    schema_version: int = SCHEMA_VERSION
+
+    @classmethod
+    def load(cls, path: Path) -> State | None:
+        try:
+            data = json.loads(path.read_bytes())
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as error:
+            raise InstallError("The installation record is unreadable.") from error
+        if data.get("schema_version") != SCHEMA_VERSION:
+            raise InstallError("The installation record was written by another installer version.")
+        return cls(**data)
+
+    def save(self, path: Path) -> None:
+        write_private(path, json.dumps(asdict(self), indent=2, sort_keys=True).encode() + b"\n")
+
+    def event(self, kind: str, **detail: Any) -> None:  # noqa: ANN401 - JSON values
+        self.events.append({"at": stamp(), "event": kind, **detail})
+
+
+@contextlib.contextmanager
+def exclusive(lock: Path) -> Iterator[None]:
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise InstallError("Another installer command is running on this machine.") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+# --- Manifests ----------------------------------------------------------------------------------
+
+
+def image_parts(reference: str) -> tuple[str, str]:
+    repository, sep, digest = reference.partition("@")
+    if not sep or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise InstallError("The package pins an image without a digest.")
+    return repository.rsplit(":", 1)[0] if "/" in repository else repository, digest
+
+
+def k3s_config(settings: Settings) -> dict[str, Any]:
+    data = settings.data
+    return {
+        "data-dir": str(data / "k3s"),
+        "node-name": NODE,
+        "write-kubeconfig-mode": "0600",
+        # Encrypts Kubernetes Secrets, such as the generated keys, at rest.
+        "secrets-encryption": True,
+        # Iki's volumes are installer-made local volumes; nothing provisions others.
+        "disable": ["local-storage"],
+        "default-local-storage-path": str(data / "volumes"),
+    }
+
+
+def registries(settings: Settings, ca: Path | None) -> dict[str, Any]:
+    mirrors = {registry: {"endpoint": [url]} for registry, url in settings.registry_mirrors}
+    configs: dict[str, Any] = {}
+    if ca is not None:
+        for _, url in settings.registry_mirrors:
+            host = url.removeprefix("https://").split("/", 1)[0]
+            configs[host] = {"tls": {"ca_file": str(ca)}}
+    return {"mirrors": mirrors, "configs": configs}
+
+
+def traefik_config() -> dict[str, Any]:
+    # Traefik's entry points read a request within 60 seconds by default, too short
+    # for a large part of a browser's upload on a slow link. Access logs stay off, so
+    # signed object URLs never reach a log.
+    values = {
+        "ports": {
+            "websecure": {"transport": {"respondingTimeouts": {"readTimeout": "900s"}}},
+            "web": {"transport": {"respondingTimeouts": {"readTimeout": "900s"}}},
+        },
+        "logs": {"access": {"enabled": False}},
+    }
+    return {
+        "apiVersion": "helm.cattle.io/v1",
+        "kind": "HelmChartConfig",
+        "metadata": {"name": "traefik", "namespace": "kube-system"},
+        "spec": {"valuesContent": json.dumps(values, sort_keys=True)},
+    }
+
+
+def coredns_override(settings: Settings) -> dict[str, Any]:
+    """Iki's pods reach bundled storage at its public name, through Traefik's Service,
+    so their requests are checked against the same certificate browsers see."""
+    name = settings.object_hostname
+    rule = f"rewrite name exact {name} traefik.kube-system.svc.cluster.local answer auto\n"
+    return {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {"name": "coredns-custom", "namespace": "kube-system"},
+        "data": {"iki-objects.override": rule},
+    }
+
+
+def namespace(installation: str) -> dict[str, Any]:
+    return {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+            "name": NAMESPACE,
+            "labels": {
+                INSTALLATION_LABEL: installation,
+                "pod-security.kubernetes.io/enforce": "baseline",
+                "pod-security.kubernetes.io/warn": "restricted",
+            },
+        },
+    }
+
+
+def storage_class() -> dict[str, Any]:
+    return {
+        "apiVersion": "storage.k8s.io/v1",
+        "kind": "StorageClass",
+        "metadata": {"name": STORAGE_CLASS},
+        "provisioner": "kubernetes.io/no-provisioner",
+        "reclaimPolicy": "Retain",
+        "volumeBindingMode": "WaitForFirstConsumer",
+    }
+
+
+def local_volume(name: str, path: Path, capacity: str, claim: str) -> dict[str, Any]:
+    return {
+        "apiVersion": "v1",
+        "kind": "PersistentVolume",
+        "metadata": {"name": name},
+        "spec": {
+            "capacity": {"storage": capacity},
+            "accessModes": ["ReadWriteOnce"],
+            "persistentVolumeReclaimPolicy": "Retain",
+            "storageClassName": STORAGE_CLASS,
+            "volumeMode": "Filesystem",
+            "claimRef": {"namespace": NAMESPACE, "name": claim},
+            "local": {"path": str(path)},
+            "nodeAffinity": {
+                "required": {
+                    "nodeSelectorTerms": [
+                        {
+                            "matchExpressions": [
+                                {
+                                    "key": "kubernetes.io/hostname",
+                                    "operator": "In",
+                                    "values": [NODE],
+                                }
+                            ]
+                        }
+                    ]
+                }
+            },
+        },
+    }
+
+
+def database_cluster(image: str, capacity: str) -> dict[str, Any]:
+    return {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "Cluster",
+        "metadata": {"name": DATABASE_CLUSTER, "namespace": NAMESPACE},
+        "spec": {
+            "instances": 1,
+            "imageName": image,
+            "bootstrap": {"initdb": {"database": "iki", "owner": "iki", "dataChecksums": True}},
+            "managed": {
+                "roles": [
+                    {
+                        "name": "iki_app",
+                        "ensure": "present",
+                        "login": True,
+                        "inherit": True,
+                        "passwordSecret": {"name": "iki-db-runtime-role"},
+                    }
+                ]
+            },
+            "storage": {"storageClass": STORAGE_CLASS, "size": capacity},
+            "resources": {
+                "requests": {"cpu": "250m", "memory": "512Mi"},
+                "limits": {"memory": "2Gi"},
+            },
+        },
+    }
+
+
+def database_policy() -> dict[str, Any]:
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": f"{DATABASE_CLUSTER}-clients", "namespace": NAMESPACE},
+        "spec": {
+            "podSelector": {"matchLabels": {"cnpg.io/cluster": DATABASE_CLUSTER}},
+            "policyTypes": ["Ingress"],
+            "ingress": [
+                {"from": [{"podSelector": IKI_PODS}], "ports": [{"port": 5432}]},
+                {
+                    "from": [
+                        {
+                            "namespaceSelector": {
+                                "matchLabels": {"kubernetes.io/metadata.name": "cnpg-system"}
+                            }
+                        },
+                        {"podSelector": {"matchLabels": {"cnpg.io/cluster": DATABASE_CLUSTER}}},
+                    ]
+                },
+            ],
+        },
+    }
+
+
+def objects_manifests(
+    settings: Settings, image: str, capacity: str, issuer: str | None
+) -> list[dict[str, Any]]:
+    labels = {"app.kubernetes.io/name": OBJECTS, "app.kubernetes.io/part-of": "iki"}
+    args = [
+        "server",
+        "-dir=/data",
+        "-ip=127.0.0.1",
+        "-ip.bind=0.0.0.0",
+        "-s3",
+        "-s3.port=8333",
+        "-s3.config=/etc/seaweedfs/s3.json",
+        "-s3.autoCreateBucket=false",
+        f"-s3.externalUrl={settings.object_endpoint}",
+        "-s3.port.iceberg=0",
+        "-s3.port.lance=0",
+        # Each upload in flight holds chunk buffers: admit 256 MiB at once and answer
+        # the rest 503 SlowDown, which S3 clients retry.
+        "-s3.concurrentUploadLimitMB=256",
+        "-s3.inflightUploadDataTimeout=20s",
+        "-master.volumeSizeLimitMB=1024",
+        "-volume.max=0",
+        "-master.telemetry=false",
+    ]
+    tls_secret = TLS_SECRET if issuer is None else OBJECTS_TLS_SECRET
+    annotations = {
+        "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
+        "traefik.ingress.kubernetes.io/router.tls": "true",
+    }
+    if issuer:
+        annotations["cert-manager.io/cluster-issuer"] = issuer
+    return [
+        {
+            "apiVersion": "v1",
+            "kind": "PersistentVolumeClaim",
+            "metadata": {"name": OBJECTS, "namespace": NAMESPACE, "labels": labels},
+            "spec": {
+                "accessModes": ["ReadWriteOnce"],
+                "storageClassName": STORAGE_CLASS,
+                "volumeName": OBJECTS,
+                "resources": {"requests": {"storage": capacity}},
+            },
+        },
+        {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {"name": OBJECTS, "namespace": NAMESPACE, "labels": labels},
+            "spec": {
+                "replicas": 1,
+                "strategy": {"type": "Recreate"},
+                "selector": {"matchLabels": {"app.kubernetes.io/name": OBJECTS}},
+                "template": {
+                    "metadata": {"labels": labels},
+                    "spec": {
+                        "automountServiceAccountToken": False,
+                        "enableServiceLinks": False,
+                        "securityContext": {
+                            "runAsNonRoot": True,
+                            "runAsUser": SEAWEEDFS_UID,
+                            "runAsGroup": SEAWEEDFS_UID,
+                            "fsGroup": SEAWEEDFS_UID,
+                            "seccompProfile": {"type": "RuntimeDefault"},
+                        },
+                        "containers": [
+                            {
+                                "name": "seaweedfs",
+                                "image": image,
+                                "args": args,
+                                "workingDir": "/data",
+                                "env": [{"name": "GOMEMLIMIT", "value": "1536MiB"}],
+                                "ports": [{"name": "s3", "containerPort": 8333}],
+                                "readinessProbe": {
+                                    "httpGet": {"path": "/healthz", "port": "s3"},
+                                    "periodSeconds": 5,
+                                    "failureThreshold": 3,
+                                },
+                                "startupProbe": {
+                                    "httpGet": {"path": "/healthz", "port": "s3"},
+                                    "periodSeconds": 5,
+                                    "failureThreshold": 120,
+                                },
+                                "resources": {
+                                    "requests": {"cpu": "100m", "memory": "512Mi"},
+                                    "limits": {"memory": "2Gi"},
+                                },
+                                "securityContext": {
+                                    "allowPrivilegeEscalation": False,
+                                    "readOnlyRootFilesystem": True,
+                                    "capabilities": {"drop": ["ALL"]},
+                                },
+                                "volumeMounts": [
+                                    {"name": "data", "mountPath": "/data"},
+                                    {"name": "tmp", "mountPath": "/tmp"},  # noqa: S108 - a volume
+                                    {
+                                        "name": "s3-config",
+                                        "mountPath": "/etc/seaweedfs",
+                                        "readOnly": True,
+                                    },
+                                ],
+                            }
+                        ],
+                        "volumes": [
+                            {"name": "data", "persistentVolumeClaim": {"claimName": OBJECTS}},
+                            {"name": "tmp", "emptyDir": {"sizeLimit": "256Mi"}},
+                            {
+                                "name": "s3-config",
+                                "secret": {
+                                    "secretName": f"{OBJECTS}-s3",
+                                    "items": [{"key": "s3.json", "path": "s3.json"}],
+                                },
+                            },
+                        ],
+                    },
+                },
+            },
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {"name": OBJECTS, "namespace": NAMESPACE, "labels": labels},
+            "spec": {
+                "selector": {"app.kubernetes.io/name": OBJECTS},
+                "ports": [{"name": "s3", "port": 8333, "targetPort": "s3"}],
+            },
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {"name": OBJECTS, "namespace": NAMESPACE},
+            "spec": {
+                "podSelector": {"matchLabels": {"app.kubernetes.io/name": OBJECTS}},
+                "policyTypes": ["Ingress", "Egress"],
+                # Only Traefik reaches the gateway, at the public name, over TLS.
+                "ingress": [{"from": [TRAEFIK], "ports": [{"port": 8333}]}],
+                "egress": [],
+            },
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "Ingress",
+            "metadata": {
+                "name": OBJECTS,
+                "namespace": NAMESPACE,
+                "labels": labels,
+                "annotations": annotations,
+            },
+            "spec": {
+                "ingressClassName": "traefik",
+                "tls": [{"hosts": [settings.object_hostname], "secretName": tls_secret}],
+                "rules": [
+                    {
+                        "host": settings.object_hostname,
+                        "http": {
+                            "paths": [
+                                {
+                                    "path": "/",
+                                    "pathType": "Prefix",
+                                    "backend": {
+                                        "service": {"name": OBJECTS, "port": {"name": "s3"}}
+                                    },
+                                }
+                            ]
+                        },
+                    }
+                ],
+            },
+        },
+    ]
+
+
+def cluster_issuer(settings: Settings) -> dict[str, Any]:
+    acme: dict[str, Any] = {
+        "server": settings.acme_server,
+        "privateKeySecretRef": {"name": f"{ISSUER}-account"},
+        "solvers": [{"http01": {"ingress": {"ingressClassName": "traefik"}}}],
+    }
+    if settings.acme_email:
+        acme["email"] = settings.acme_email
+    return {
+        "apiVersion": "cert-manager.io/v1",
+        "kind": "ClusterIssuer",
+        "metadata": {"name": ISSUER},
+        "spec": {"acme": acme},
+    }
+
+
+def secret(name: str, data: dict[str, bytes], kind: str = "Opaque") -> dict[str, Any]:
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {"name": name, "namespace": NAMESPACE},
+        "type": kind,
+        "data": {key: b64encode(value).decode() for key, value in data.items()},
+    }
+
+
+def iki_values(
+    settings: Settings, release: preflight.Release, stock_lock: str, file_ca: bool
+) -> dict[str, Any]:
+    repository, digest = image_parts(release["server_image"])
+    bundled_db = settings.database == "bundled"
+    bundled_objects = settings.object_store == "bundled"
+    files: dict[str, Any] = {
+        "bucket": settings.bucket,
+        "endpoint": settings.object_endpoint,
+        "publicEndpoint": settings.object_endpoint,
+        "region": settings.object_region,
+        "credentials": {
+            "existingSecret": "iki-object-credentials",
+            "accessKeyIdKey": "access-key-id",
+            "secretAccessKeyKey": "secret-access-key",
+        },
+    }
+    if file_ca:
+        files["caSecret"] = {"name": "iki-files-ca", "key": "ca.crt"}
+    ingress: dict[str, Any] = {"enabled": True, "className": "traefik", "tlsSecret": TLS_SECRET}
+    if settings.tls == "acme":
+        ingress["annotations"] = {"cert-manager.io/cluster-issuer": ISSUER}
+    if bundled_db:
+        database_to: list[dict[str, Any]] = [
+            {"podSelector": {"matchLabels": {"cnpg.io/cluster": DATABASE_CLUSTER}}}
+        ]
+    else:
+        database_to = [{"ipBlock": {"cidr": cidr}} for cidr in settings.database_networks]
+    egress: dict[str, Any] = {"database": {"to": database_to}}
+    if bundled_objects:
+        egress["objectStorage"] = {"ports": [TRAEFIK_WEBSECURE], "to": [TRAEFIK]}
+    elif settings.object_networks:
+        egress["objectStorage"] = {
+            "ports": [443],
+            "to": [{"ipBlock": {"cidr": cidr}} for cidr in settings.object_networks],
+        }
+    return {
+        "image": {"repository": repository, "digest": digest},
+        "environment": settings.environment,
+        "publicUrl": settings.origin,
+        "allowedHosts": [settings.hostname],
+        "https": True,
+        "plugins": {"stockLockConfigMap": stock_lock},
+        "secretKey": {"existingSecret": "iki-secret-key"},
+        "encryptionKeys": {"existingSecret": "iki-encryption-keys"},
+        "bundles": {"signingKey": {"existingSecret": "iki-bundle-key"}},
+        "database": {
+            "existingSecret": "iki-db-runtime",
+            "uriKey": "uri",
+            "migrator": {
+                "existingSecret": "iki-db-app" if bundled_db else "iki-db-migrator",
+                "uriKey": "uri",
+            },
+            "sslmode": "verify-full",
+            "caSecret": {"name": "iki-db-ca", "key": "ca.crt"},
+        },
+        "files": files,
+        "ingress": ingress,
+        # One machine: one web replica, and no disruption budget to block draining it.
+        "web": {"replicas": 1, "podDisruptionBudget": {"enabled": False}},
+        # Recorded backups come with the installer's backup command (ADR 0360).
+        "backupHealth": {"provider": "disabled"},
+        "networkPolicy": {"enabled": True, "ingressFrom": [TRAEFIK], "egress": egress},
+    }
+
+
+def stock_lock(package: Path, image: str, revision: str) -> dict[str, Any]:
+    """The immutable lock for the stock image (docs/upgrade-preflight.md)."""
+    directory = package / "stock-plugins"
+    lock_text = "apiVersion: iki/v1\nkind: PluginLock\nplugins: []\n"
+    digest = image.split("@", 1)[1]
+    return {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {
+            "name": f"iki-stock-lock-{digest.removeprefix('sha256:')[:12]}",
+            "namespace": NAMESPACE,
+        },
+        "immutable": True,
+        "data": {
+            "__init__.py": (directory / "stock_package.py").read_text("utf-8"),
+            "reconcile.py": (directory / "reconcile.py").read_text("utf-8"),
+            "image.json": json.dumps({"digest": digest, "revision": revision}),
+            "plugins.lock.yaml": lock_text,
+            "lock.json": json.dumps(
+                {
+                    "lockfile_sha256": sha256_bytes(lock_text.encode()),
+                    "lock": {"apiVersion": "iki/v1", "kind": "PluginLock", "plugins": []},
+                    "plugins": [],
+                }
+            ),
+        },
+    }
+
+
+# --- The installer ------------------------------------------------------------------------------
+
+
+@dataclass
+class Step:
+    key: str
+    title: str
+    action: Callable[[], dict[str, Any] | None]
+
+
+class Installer:
+    def __init__(
+        self,
+        args: argparse.Namespace,
+        *,
+        package: Path,
+        paths: Paths | None = None,
+        runner: Runner = run_command,
+        out: IO[str] = sys.stdout,
+    ) -> None:
+        self.args = args
+        self.package = package
+        self.paths = paths or Paths()
+        self.run = runner
+        self.out = out
+        self.settings = Settings.from_args(args)
+        self.release, self.dependencies = preflight.read_package(package)
+        self.manifest = json.loads((package / "iki-release-manifest.json").read_bytes())
+        self.arch = preflight.ARCHITECTURES.get(platform.machine())
+        self.plan = preflight.build_plan(args, self.release, self.dependencies, self.arch)
+        self._state: State | None = None
+
+    @property
+    def architecture(self) -> str:
+        if self.arch is None:
+            raise InstallError("Use an amd64 or arm64 machine.")
+        return self.arch
+
+    @property
+    def state(self) -> State:
+        if self._state is None:
+            raise InstallError("The installation record is missing.")
+        return self._state
+
+    # -- helpers --
+
+    def say(self, message: str) -> None:
+        print(message, file=self.out, flush=True)
+
+    @property
+    def data(self) -> Path:
+        return self.paths.data(self.settings)
+
+    def kubectl(
+        self, *args: str, stdin: bytes | None = None, timeout: float = 300, check: bool = True
+    ) -> subprocess.CompletedProcess[bytes]:
+        return self.run(
+            str(self.paths.k3s),
+            "kubectl",
+            "--kubeconfig",
+            str(self.paths.kubeconfig),
+            *args,
+            stdin=stdin,
+            timeout=timeout,
+            check=check,
+        )
+
+    def helm(
+        self, *args: str, timeout: float = 600, check: bool = True
+    ) -> subprocess.CompletedProcess[bytes]:
+        home = self.paths.state_dir / "helm"
+        return self.run(
+            str(self.paths.tools / "helm"),
+            "--kubeconfig",
+            str(self.paths.kubeconfig),
+            *args,
+            timeout=timeout,
+            check=check,
+            env={
+                "HELM_CACHE_HOME": str(home / "cache"),
+                "HELM_CONFIG_HOME": str(home / "config"),
+                "HELM_DATA_HOME": str(home / "data"),
+            },
+        )
+
+    def apply(self, *objects: dict[str, Any]) -> None:
+        document = {"apiVersion": "v1", "kind": "List", "items": list(objects)}
+        self.kubectl(
+            "apply",
+            "--server-side",
+            "--force-conflicts",
+            "--field-manager=iki-installer",
+            "-f",
+            "-",
+            stdin=json.dumps(document).encode(),
+        )
+
+    def get(self, *args: str) -> dict[str, Any] | None:
+        result = self.kubectl("get", *args, "-o", "json", check=False)
+        if result.returncode != 0:
+            return None
+        return dict(json.loads(result.stdout))
+
+    def wait_until(
+        self, what: str, predicate: Callable[[], bool], timeout: float, interval: float = 5
+    ) -> None:
+        deadline = time.monotonic() + timeout
+        while True:
+            with contextlib.suppress(InstallError):
+                if predicate():
+                    return
+            if time.monotonic() > deadline:
+                raise InstallError(f"Timed out waiting for {what}.")
+            time.sleep(interval)
+
+    def owned_file(self, path: Path, payload: bytes, mode: int = 0o644) -> None:
+        """Write a file the installer owns, refusing one changed by anyone else."""
+        key = str(path)
+        if path.exists():
+            current = sha256_file(path)
+            if current not in {self.state.files.get(key), sha256_bytes(payload)}:
+                raise InstallError(
+                    f"{path} was changed outside the installer. Restore it or investigate "
+                    "before running the installer again."
+                )
+        self.state.files[key] = sha256_bytes(payload)
+        self.save()
+        write_private(path, payload, mode)
+
+    def save(self) -> None:
+        self.state.save(self.paths.state)
+
+    def fetch(self, url: str, digest: str) -> Path:
+        """Download a pinned file once, keeping it only if its SHA-256 matches."""
+        target = self.paths.downloads / digest
+        if target.exists() and sha256_file(target) == digest:
+            return target
+        self.paths.downloads.mkdir(parents=True, exist_ok=True, mode=0o700)
+        partial = target.with_suffix(".part")
+        hasher = hashlib.sha256()
+        try:
+            with (
+                urllib.request.urlopen(url, timeout=120) as response,  # noqa: S310 - pinned https
+                partial.open("wb") as stream,
+            ):
+                for chunk in iter(lambda: response.read(1 << 20), b""):
+                    hasher.update(chunk)
+                    stream.write(chunk)
+        except OSError as error:
+            partial.unlink(missing_ok=True)
+            raise InstallError(f"Could not download {url}: {error}") from None
+        if hasher.hexdigest() != digest:
+            partial.unlink(missing_ok=True)
+            raise InstallError(f"{url} does not match its pinned SHA-256. Nothing was installed.")
+        partial.replace(target)
+        return target
+
+    # -- the command --
+
+    def steps(self) -> list[Step]:
+        steps = [
+            Step("machine", "Reserve the machine and data directory", self.reserve),
+            Step("firewall", "Keep the cluster's internal ports off the network", self.firewall),
+            Step("k3s", f"Install k3s {self.dependencies['k3s']['version']}", self.install_k3s),
+            Step("helm", f"Install Helm {self.dependencies['helm']['version']}", self.install_helm),
+            Step("namespace", "Prepare Iki's namespace and keys", self.prepare_namespace),
+        ]
+        if self.settings.tls == "acme":
+            steps.append(Step("certificates", "Install cert-manager", self.install_cert_manager))
+        steps.append(Step("tls", "Install the TLS configuration", self.install_tls))
+        if self.settings.database == "bundled":
+            steps.append(Step("database", "Start PostgreSQL", self.install_database))
+        else:
+            steps.append(Step("database", "Connect the external database", self.external_database))
+        if self.settings.object_store == "bundled":
+            steps.append(Step("objects", "Start the S3 object store", self.install_objects))
+        else:
+            steps.append(Step("objects", "Connect the external bucket", self.external_objects))
+        steps += [
+            Step("iki", f"Install Iki {self.release['tag']}", self.install_iki),
+            Step("bucket", "Configure the bucket for Iki", self.configure_bucket),
+            Step("readiness", "Check that Iki is ready", self.check_readiness),
+            Step("bootstrap", "Stage the first administrator", self.bootstrap),
+        ]
+        return steps
+
+    def install(self) -> int:
+        if os.geteuid() != 0 and self.paths.root == Path("/"):
+            raise InstallError("Run the install as root, for example with sudo.")
+        with exclusive(self.paths.lock):
+            return self._install()
+
+    def _install(self) -> int:
+        settings = asdict(self.settings)
+        fingerprint = sha256_bytes(canonical({"settings": settings, "release": self.release}))
+        state = State.load(self.paths.state)
+        if state is not None and state.fingerprint != fingerprint:
+            raise InstallError(
+                f"This machine holds Iki installation {state.installation_id}, started with "
+                "other settings or another release. Run the same command that started it; "
+                "changing an installation is an upgrade."
+            )
+        self.check_inputs()
+        resuming = state is not None
+        checks = self.machine_checks(resuming=resuming)
+        if state is None:
+            state = State(
+                installation_id=str(uuid.uuid4()),
+                created_at=stamp(),
+                fingerprint=fingerprint,
+                settings=settings,
+                plan=self.plan,
+            )
+            self._state = state
+            state.event("started", operator=operator(), checks=checks)
+            self.save()
+        else:
+            self._state = state
+            if state.completed_at:
+                self.say(
+                    f"Iki installation {state.installation_id} is complete. "
+                    f"Receipt: {(state.receipt or {}).get('path')}"
+                )
+                return 0
+            state.event("resumed", operator=operator(), checks=checks)
+            self.save()
+        self.say(
+            f"{'Resuming' if resuming else 'Installing'} Iki {self.release['tag']} at "
+            f"{self.settings.origin} (installation {state.installation_id})"
+        )
+        steps = self.steps()
+        for number, step in enumerate(steps, 1):
+            label = f"[{number:>2}/{len(steps)}] {step.title}"
+            if step.key in state.steps:
+                self.say(f"{label}: already done")
+                continue
+            self.say(f"{label} ...")
+            started = time.monotonic()
+            detail = step.action() or {}
+            state.steps[step.key] = {"completed_at": stamp(), **detail}
+            self.save()
+            self.say(f"{label}: done in {int(time.monotonic() - started)} s")
+        receipt = self.write_receipt(checks)
+        self.say(f"Iki is ready at {self.settings.origin}")
+        self.say(f"Install receipt: {receipt['path']} (SHA-256 {receipt['sha256']})")
+        self.say(self.next_steps())
+        return 0
+
+    def check_inputs(self) -> None:
+        """Read every private input before changing anything, so a typo fails early."""
+        config = self.bootstrap_config()
+        if self.settings.access == "personal":
+            if config.get("profile") != "personal":
+                raise InstallError('Personal access needs a bootstrap config with "profile".')
+            target = self.args.invitation_out
+            parent = target.parent
+            if not parent.is_dir() or (parent.stat().st_uid != 0 and self.paths.root == Path("/")):
+                raise InstallError("Put the invitation file in an existing root-owned directory.")
+            if parent.stat().st_mode & 0o022:
+                raise InstallError("Put the invitation file in a directory others cannot write.")
+            if target.exists() and "bootstrap" not in (self._state.steps if self._state else {}):
+                raise InstallError("Choose a new path for the invitation file.")
+        elif config.get("protocol") not in {"oidc", "saml"}:
+            raise InstallError('Organization access needs "protocol": "oidc" or "saml".')
+        if self.settings.tls == "provided":
+            read_public_file(self.args.certificate, "certificate")
+            read_secret_file(self.args.private_key, "private key")
+        if self.settings.database == "external":
+            for path, what in (
+                (self.args.database_app_uri_file, "database app URI"),
+                (self.args.database_migrator_uri_file, "database migrator URI"),
+            ):
+                uri = read_secret_file(path, what).decode(errors="replace").strip()
+                if not re.fullmatch(r"postgres(ql)?://\S+", uri):
+                    raise InstallError(f"The {what} must be a postgres:// URI.")
+            read_public_file(self.args.database_ca_file, "database CA")
+        if self.settings.object_store == "external":
+            self.object_credentials()
+            if self.args.object_ca_file:
+                read_public_file(self.args.object_ca_file, "object store CA")
+        if self.args.registry_ca:
+            read_public_file(self.args.registry_ca, "registry CA")
+
+    def bootstrap_config(self) -> dict[str, Any]:
+        payload = read_secret_file(self.args.bootstrap_config, "bootstrap configuration")
+        try:
+            config = json.loads(payload)
+        except ValueError:
+            raise InstallError("The bootstrap configuration must be a JSON object.") from None
+        if not isinstance(config, dict) or not all(isinstance(v, str) for v in config.values()):
+            raise InstallError("The bootstrap configuration must be a JSON object of strings.")
+        return config
+
+    def object_credentials(self) -> dict[str, str]:
+        payload = read_secret_file(self.args.object_credentials_file, "object store credentials")
+        try:
+            data = json.loads(payload)
+        except ValueError:
+            data = None
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"access_key_id", "secret_access_key"}
+            or not all(isinstance(v, str) and v for v in data.values())
+        ):
+            raise InstallError(
+                "The object store credentials must be JSON with access_key_id "
+                "and secret_access_key."
+            )
+        return data
+
+    def machine_checks(self, *, resuming: bool) -> list[dict[str, Any]]:
+        """The read-only preflight. A resumed install rechecks what its own services
+        don't change: the platform, DNS and the certificate."""
+        k3s = self.dependencies["k3s"]
+        checks = preflight.inspect_host(self.args, self.arch, k3s, now().date())
+        if resuming:
+            checks = [check for check in checks if check.id in {"platform", "dns", "tls"}]
+        failed = [check for check in checks if not check.passed]
+        for check in checks:
+            self.say(f"{'PASS' if check.passed else 'FAIL'} {check.id}: {check.detail}")
+        if failed:
+            raise InstallError("Preflight failed. Resolve the failed checks and run it again.")
+        return [asdict(check) for check in checks]
+
+    # -- steps --
+
+    def reserve(self) -> dict[str, Any]:
+        foreign = [
+            path
+            for path in (self.paths.k3s, self.paths.k3s_unit, self.paths.firewall_unit)
+            if path.exists() and str(path) not in self.state.files
+        ]
+        if (self.paths.k3s_etc / "config.yaml").exists() and str(
+            self.paths.k3s_etc / "config.yaml"
+        ) not in self.state.files:
+            foreign.append(self.paths.k3s_etc / "config.yaml")
+        if foreign:
+            raise InstallError(
+                "This machine already has k3s or an Iki firewall that this installer did not "
+                f"install ({', '.join(map(str, foreign))}). Use a fresh machine."
+            )
+        data = self.data
+        if data.exists() and any(data.iterdir()):
+            marker = data / ".iki-installation"
+            if not marker.exists() or marker.read_text().strip() != self.state.installation_id:
+                raise InstallError(
+                    f"{data} already holds data from something else. Choose an empty directory."
+                )
+        data.mkdir(parents=True, exist_ok=True, mode=0o700)
+        data.chmod(0o700)
+        write_private(data / ".iki-installation", f"{self.state.installation_id}\n".encode())
+        for name, uid in (("postgresql", POSTGRES_UID), ("objects", SEAWEEDFS_UID)):
+            directory = data / name
+            directory.mkdir(exist_ok=True, mode=0o700)
+            if self.paths.root == Path("/"):
+                os.chown(directory, uid, uid)
+        (data / "k3s").mkdir(exist_ok=True, mode=0o700)
+        return {"data_directory": str(data)}
+
+    def firewall(self) -> dict[str, Any]:
+        self.owned_file(self.paths.firewall, FIREWALL.encode(), 0o600)
+        self.owned_file(self.paths.firewall_unit, FIREWALL_UNIT.encode())
+        self.run("systemctl", "daemon-reload")
+        self.run("systemctl", "enable", "--now", "iki-firewall.service")
+        self.run("systemctl", "restart", "iki-firewall.service")
+        return {"rules_sha256": sha256_bytes(FIREWALL.encode())}
+
+    def install_k3s(self) -> dict[str, Any]:
+        k3s = self.dependencies["k3s"]
+        binary = k3s["binaries"][self.architecture]
+        images = k3s["images"][self.architecture]
+        downloaded = self.fetch(binary["url"], binary["sha256"])
+        archive = self.fetch(images["url"], images["sha256"])
+        images_dir = self.data / "k3s" / "agent" / "images"
+        images_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        name = images["url"].rsplit("/", 1)[1]
+        if not (images_dir / name).exists() or sha256_file(images_dir / name) != images["sha256"]:
+            shutil.copyfile(archive, images_dir / f".{name}.tmp")
+            (images_dir / f".{name}.tmp").replace(images_dir / name)
+        manifests = self.data / "k3s" / "server" / "manifests"
+        manifests.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.owned_file(manifests / "iki-traefik.yaml", json.dumps(traefik_config()).encode())
+        if self.settings.object_store == "bundled":
+            override = json.dumps(coredns_override(self.settings)).encode()
+            self.owned_file(manifests / "iki-coredns.yaml", override)
+        config = k3s_config(self.settings)
+        self.paths.k3s_etc.mkdir(parents=True, exist_ok=True, mode=0o755)
+        if self.settings.registry_mirrors:
+            ca = None
+            if self.args.registry_ca:
+                ca = self.paths.iki_etc / "registry-ca.pem"
+                self.owned_file(ca, read_public_file(self.args.registry_ca, "registry CA"))
+            payload = json.dumps(registries(self.settings, ca), indent=2).encode()
+            self.owned_file(self.paths.k3s_etc / "registries.yaml", payload, 0o600)
+        self.owned_file(
+            self.paths.k3s_etc / "config.yaml", json.dumps(config, indent=2).encode(), 0o600
+        )
+        payload = downloaded.read_bytes()
+        self.owned_file(self.paths.k3s, payload, 0o755)
+        self.owned_file(self.paths.k3s_unit, K3S_UNIT.encode())
+        self.run("systemctl", "daemon-reload")
+        self.run("systemctl", "enable", "--now", "k3s.service", timeout=900)
+
+        def node_ready() -> bool:
+            node = self.get("node", NODE)
+            conditions = (node or {}).get("status", {}).get("conditions", [])
+            return any(c["type"] == "Ready" and c["status"] == "True" for c in conditions)
+
+        self.wait_until("the k3s node", node_ready, timeout=1200)
+        self.wait_until(
+            "Traefik",
+            lambda: (
+                self.kubectl(
+                    "-n", "kube-system", "rollout", "status", "deploy/traefik", "--timeout=60s"
+                ).returncode
+                == 0
+            ),
+            timeout=1800,
+        )
+        self.kubectl(
+            "-n",
+            "kube-system",
+            "rollout",
+            "status",
+            "deploy/coredns",
+            "--timeout=600s",
+            timeout=660,
+        )
+        return {
+            "version": k3s["version"],
+            "binary_sha256": binary["sha256"],
+            "images_sha256": images["sha256"],
+            "unit_sha256": sha256_bytes(K3S_UNIT.encode()),
+        }
+
+    def install_helm(self) -> dict[str, Any]:
+        helm = self.dependencies["helm"]
+        pin = helm["archives"][self.architecture]
+        archive = self.fetch(pin["url"], pin["sha256"])
+        member = f"linux-{self.architecture}/helm"
+        with tarfile.open(archive) as tar:
+            extracted = tar.extractfile(member)
+            if extracted is None:
+                raise InstallError("The Helm archive has no helm binary.")
+            payload = extracted.read()
+        write_private(self.paths.tools / "helm", payload, 0o700)
+        return {"version": helm["version"], "archive_sha256": pin["sha256"]}
+
+    def prepare_namespace(self) -> dict[str, Any]:
+        existing = self.get("namespace", NAMESPACE)
+        if existing is not None:
+            labels = existing["metadata"].get("labels", {})
+            if labels.get(INSTALLATION_LABEL) != self.state.installation_id:
+                raise InstallError("The iki namespace belongs to another installation.")
+        self.apply(namespace(self.state.installation_id), storage_class())
+        generated = {
+            "iki-secret-key": {"secret-key": token(48)},
+            # Fernet: URL-safe base64 of 32 random bytes.
+            "iki-encryption-keys": {"keys": urlsafe_b64encode(secrets.token_bytes(32))},
+            # Bundle signing (ADR 0096): an Ed25519 seed in unpadded base64url.
+            "iki-bundle-key": {"key": urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=")},
+        }
+        created = []
+        for name, data in generated.items():
+            if self.get("secret", "-n", NAMESPACE, name) is None:
+                self.kubectl("create", "-f", "-", stdin=json.dumps(secret(name, data)).encode())
+                created.append(name)
+        return {"generated_secrets": sorted(generated), "created": created}
+
+    def install_cert_manager(self) -> dict[str, Any]:
+        pins = self.dependencies["cert_manager"]
+        chart, chart_digest = pins["chart"].split("@", 1)
+        reference, version = chart.rsplit(":", 1)
+        values: dict[str, Any] = {"crds": {"enabled": True}}
+        keys = {
+            "controller": None,
+            "webhook": "webhook",
+            "cainjector": "cainjector",
+            "acmesolver": "acmesolver",
+            "startupapicheck": "startupapicheck",
+        }
+        for image_key, section in keys.items():
+            repository, digest = image_parts(pins["images"][image_key])
+            target = values if section is None else values.setdefault(section, {})
+            target["image"] = {"repository": repository, "digest": digest}
+        self.helm_install("cert-manager", "cert-manager", reference, version, chart_digest, values)
+        self.apply(cluster_issuer(self.settings))
+        return {"version": pins["version"], "chart": pins["chart"]}
+
+    def helm_install(
+        self,
+        release: str,
+        namespace_name: str,
+        reference: str,
+        version: str,
+        digest: str,
+        values: dict[str, Any],
+    ) -> None:
+        path = self.paths.state_dir / f"{release}-values.json"
+        write_private(path, json.dumps(values, indent=2).encode())
+        self.helm(
+            "upgrade",
+            "--install",
+            release,
+            f"{reference}@{digest}" if digest else reference,
+            *(["--version", version] if version else []),
+            "--namespace",
+            namespace_name,
+            "--create-namespace",
+            "--values",
+            str(path),
+            "--wait",
+            "--timeout",
+            "20m",
+            timeout=1500,
+        )
+
+    def install_tls(self) -> dict[str, Any]:
+        if self.settings.tls == "acme":
+            return {"mode": "acme", "issuer": ISSUER, "server": self.settings.acme_server}
+        certificate = read_public_file(self.args.certificate, "certificate")
+        key = read_secret_file(self.args.private_key, "private key")
+        self.kubectl(
+            "apply",
+            "-f",
+            "-",
+            stdin=json.dumps(
+                secret(TLS_SECRET, {"tls.crt": certificate, "tls.key": key}, "kubernetes.io/tls")
+            ).encode(),
+        )
+        detail: dict[str, Any] = {
+            "mode": "provided",
+            "certificate_sha256": sha256_bytes(certificate),
+        }
+        ca = self.trusted_ca()
+        if ca is not None:
+            detail["ca_sha256"] = sha256_bytes(ca)
+        return detail
+
+    def trusted_ca(self) -> bytes | None:
+        """The CA bundle Iki's pods trust for its object storage, if not the public CAs."""
+        if self.settings.object_store == "bundled":
+            if self.settings.tls == "provided" and self.args.ca_file:
+                return read_public_file(self.args.ca_file, "CA")
+            return None
+        if self.args.object_ca_file:
+            return read_public_file(self.args.object_ca_file, "object store CA")
+        return None
+
+    def install_database(self) -> dict[str, Any]:
+        pins = self.dependencies["cloudnative_pg"]
+        chart, chart_digest = pins["chart"].split("@", 1)
+        reference, version = chart.rsplit(":", 1)
+        repository, digest = image_parts(pins["image"])
+        tag = pins["image"].split("@", 1)[0].rsplit(":", 1)[1]
+        values = {"image": {"repository": repository, "tag": f"{tag}@{digest}"}}
+        self.helm_install("cnpg", "cnpg-system", reference, version, chart_digest, values)
+        if self.get("secret", "-n", NAMESPACE, "iki-db-runtime") is None:
+            password = token(32).decode()
+            role = secret(
+                "iki-db-runtime-role",
+                {"username": b"iki_app", "password": password.encode()},
+                "kubernetes.io/basic-auth",
+            )
+            role["metadata"]["labels"] = {"cnpg.io/reload": "true"}
+            uri = f"postgresql://iki_app:{password}@{DATABASE_CLUSTER}-rw.{NAMESPACE}:5432/iki"
+            self.kubectl("apply", "-f", "-", stdin=json.dumps(role).encode())
+            runtime = secret("iki-db-runtime", {"uri": uri.encode()})
+            self.kubectl("create", "-f", "-", stdin=json.dumps(runtime).encode())
+        capacity = self.capacity()
+        self.apply(
+            local_volume(
+                "iki-postgresql",
+                self.data / "postgresql",
+                capacity,
+                f"{DATABASE_CLUSTER}-1",
+            ),
+            database_policy(),
+        )
+        self.apply(database_cluster(pins["postgresql_image"], capacity))
+
+        def healthy() -> bool:
+            cluster = self.get("cluster.postgresql.cnpg.io", "-n", NAMESPACE, DATABASE_CLUSTER)
+            phase = (cluster or {}).get("status", {}).get("phase", "")
+            ready = (cluster or {}).get("status", {}).get("readyInstances", 0)
+            return bool(phase == "Cluster in healthy state" and ready == 1)
+
+        self.wait_until("PostgreSQL", healthy, timeout=1800)
+        for name in ("iki-db-app", "iki-db-ca"):
+            self.wait_until(f"the {name} Secret", self.has_secret(name), timeout=300)
+        return {
+            "operator": pins["version"],
+            "postgresql": pins["postgresql_version"],
+            "image": pins["postgresql_image"],
+            "volume": str(self.data / "postgresql"),
+        }
+
+    def external_database(self) -> dict[str, Any]:
+        app = read_secret_file(self.args.database_app_uri_file, "database app URI").strip()
+        migrator = read_secret_file(
+            self.args.database_migrator_uri_file, "database migrator URI"
+        ).strip()
+        ca = read_public_file(self.args.database_ca_file, "database CA")
+        for name, data in (
+            ("iki-db-runtime", {"uri": app}),
+            ("iki-db-migrator", {"uri": migrator}),
+            ("iki-db-ca", {"ca.crt": ca}),
+        ):
+            self.kubectl("apply", "-f", "-", stdin=json.dumps(secret(name, data)).encode())
+        return {"ca_sha256": sha256_bytes(ca), "networks": list(self.settings.database_networks)}
+
+    def install_objects(self) -> dict[str, Any]:
+        pins = self.dependencies["seaweedfs"]
+        if self.get("secret", "-n", NAMESPACE, "iki-object-credentials") is None:
+            access, secret_key = "iki" + token(17).decode(), token(40).decode()
+            # Scoped to Iki's bucket alone.
+            actions = [f"{action}:{BUCKET}" for action in ("Admin", "Read", "Write", "List")]
+            config = {
+                "identities": [
+                    {
+                        "name": "iki",
+                        "credentials": [{"accessKey": access, "secretKey": secret_key}],
+                        "actions": [*actions, f"Tagging:{BUCKET}"],
+                    }
+                ]
+            }
+            self.kubectl(
+                "apply",
+                "-f",
+                "-",
+                stdin=json.dumps(
+                    secret(f"{OBJECTS}-s3", {"s3.json": json.dumps(config).encode()})
+                ).encode(),
+            )
+            credentials = secret(
+                "iki-object-credentials",
+                {"access-key-id": access.encode(), "secret-access-key": secret_key.encode()},
+            )
+            self.kubectl("create", "-f", "-", stdin=json.dumps(credentials).encode())
+        self.files_ca()
+        capacity = self.capacity()
+        issuer = ISSUER if self.settings.tls == "acme" else None
+        self.apply(
+            local_volume(OBJECTS, self.data / "objects", capacity, OBJECTS),
+            *objects_manifests(self.settings, pins["image"], capacity, issuer),
+        )
+        self.kubectl(
+            "-n", NAMESPACE, "rollout", "status", f"deploy/{OBJECTS}", "--timeout=900s", timeout=960
+        )
+        shell = (
+            "exec", "-i", "-n", NAMESPACE, f"deploy/{OBJECTS}", "--",
+            "weed", "shell", "-master=127.0.0.1:9333",
+        )  # fmt: skip
+        listed = self.kubectl(*shell, stdin=b"s3.bucket.list\n", timeout=120).stdout.decode()
+        if not re.search(rf"(^|\s){BUCKET}(\s|$)", listed):
+            self.kubectl(*shell, stdin=f"s3.bucket.create -name {BUCKET}\n".encode(), timeout=120)
+        return {"version": pins["version"], "image": pins["image"], "bucket": BUCKET}
+
+    def files_ca(self) -> None:
+        ca = self.trusted_ca()
+        if ca is not None:
+            payload = json.dumps(secret("iki-files-ca", {"ca.crt": ca})).encode()
+            self.kubectl("apply", "-f", "-", stdin=payload)
+
+    def external_objects(self) -> dict[str, Any]:
+        credentials = self.object_credentials()
+        payload = secret(
+            "iki-object-credentials",
+            {
+                "access-key-id": credentials["access_key_id"].encode(),
+                "secret-access-key": credentials["secret_access_key"].encode(),
+            },
+        )
+        self.kubectl("apply", "-f", "-", stdin=json.dumps(payload).encode())
+        self.files_ca()
+        return {
+            "bucket": self.settings.bucket,
+            "endpoint": self.settings.object_endpoint,
+            "region": self.settings.object_region,
+        }
+
+    def has_secret(self, name: str) -> Callable[[], bool]:
+        return lambda: self.get("secret", "-n", NAMESPACE, name) is not None
+
+    def capacity(self) -> str:
+        total = shutil.disk_usage(self.data).total // preflight.GIB
+        return f"{max(total, 1)}Gi"
+
+    def iki_values(self) -> dict[str, Any]:
+        lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
+        return iki_values(
+            self.settings,
+            self.release,
+            lock["metadata"]["name"],
+            self.trusted_ca() is not None,
+        )
+
+    def install_iki(self) -> dict[str, Any]:
+        chart = self.package / self.release["chart"]
+        if sha256_file(chart) != self.release["chart_sha256"]:
+            raise InstallError("The packaged chart does not match the release. Verify the archive.")
+        lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
+        if self.get("configmap", "-n", NAMESPACE, lock["metadata"]["name"]) is None:
+            self.kubectl("create", "-f", "-", stdin=json.dumps(lock).encode())
+        values = self.iki_values()
+        path = self.paths.state_dir / "iki-values.json"
+        write_private(path, json.dumps(values, indent=2, sort_keys=True).encode())
+        status = self.release_status()
+        hooks = True
+        if status == "deployed":
+            current = json.loads(
+                self.helm("get", "values", RELEASE, "-n", NAMESPACE, "-o", "json").stdout
+            )
+            if canonical(current) != canonical(values):
+                raise InstallError(
+                    "The Iki release on this machine differs from this installation's plan."
+                )
+            return self.release_detail(values, resumed="deployed")
+        if status is not None:
+            hooks = self.recover_release(status)
+        self.helm(
+            "install",
+            RELEASE,
+            str(chart),
+            "--namespace",
+            NAMESPACE,
+            "--values",
+            str(path),
+            *([] if hooks else ["--no-hooks"]),
+            "--wait",
+            "--timeout",
+            "30m",
+            timeout=2000,
+        )
+        self.state.event("iki_release_deployed", hooks=hooks)
+        self.save()
+        return self.release_detail(values, resumed=None if status is None else status)
+
+    def release_detail(self, values: dict[str, Any], resumed: str | None) -> dict[str, Any]:
+        detail = {
+            "tag": self.release["tag"],
+            "chart_sha256": self.release["chart_sha256"],
+            "server_image": self.release["server_image"],
+            "values_sha256": sha256_bytes(canonical(values)),
+            "manifest_sha256": sha256_file(self.package / "iki-release-manifest.json"),
+        }
+        if resumed:
+            detail["resumed_from"] = resumed
+        return detail
+
+    def release_status(self) -> str | None:
+        result = self.helm("status", RELEASE, "-n", NAMESPACE, "-o", "json", check=False)
+        if result.returncode != 0:
+            return None
+        return str(json.loads(result.stdout)["info"]["status"])
+
+    def recover_release(self, status: str) -> bool:
+        """Clear an interrupted first install. Returns whether the next install runs the
+        chart's hooks: not when the migration Job already migrated the database to
+        this exact build, which the recovery gate would otherwise refuse to repeat."""
+        image = self.release["server_image"]
+        self.wait_until("the migration Job", lambda: not self.migration_active(), timeout=1800)
+        job = self.get("job", "-n", NAMESPACE, f"{RELEASE}-migrate")
+        succeeded = bool(job and job.get("status", {}).get("succeeded"))
+        ran_image = (
+            job["spec"]["template"]["spec"]["containers"][0]["image"] if job is not None else None
+        )
+        if job is not None and not succeeded:
+            if self.settings.database != "bundled":
+                raise InstallError(
+                    "The first migration failed. See `kubectl -n iki logs job/iki-migrate`, "
+                    "restore the external database to empty, then run the installer again."
+                )
+            self.reset_bundled_database()
+        self.say(f"  Clearing the interrupted Iki release ({status})")
+        self.helm("uninstall", RELEASE, "-n", NAMESPACE, "--no-hooks", "--wait", timeout=900)
+        migrated = succeeded and ran_image == image
+        self.state.event("iki_release_cleared", status=status, migrated=migrated)
+        self.save()
+        return not migrated
+
+    def migration_active(self) -> bool:
+        job = self.get("job", "-n", NAMESPACE, f"{RELEASE}-migrate")
+        return bool(job and job.get("status", {}).get("active"))
+
+    def reset_bundled_database(self) -> None:
+        """A first migration that failed can leave part of the schema. Nobody can have
+        used this database: the first administrator is staged only after readiness."""
+        if any(e["event"] == "iki_release_deployed" for e in self.state.events):
+            raise InstallError("The database was in use. Investigate before retrying.")
+        self.say("  Recreating the bundled database after a failed first migration")
+        self.kubectl(
+            "-n", NAMESPACE, "delete", "cluster.postgresql.cnpg.io", DATABASE_CLUSTER,
+            "--ignore-not-found", "--wait", timeout=600,
+        )  # fmt: skip
+        self.kubectl(
+            "-n", NAMESPACE, "delete", "pvc", f"{DATABASE_CLUSTER}-1", "--ignore-not-found",
+            "--wait", timeout=600,
+        )  # fmt: skip
+        self.kubectl("delete", "pv", "iki-postgresql", "--ignore-not-found", "--wait", timeout=600)
+        directory = self.data / "postgresql"
+        for entry in directory.iterdir():
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+        self.state.event("bundled_database_recreated")
+        del self.state.steps["database"]
+        self.save()
+        self.install_database()
+        self.state.steps["database"] = {"completed_at": stamp(), "recreated": True}
+        self.save()
+
+    def exec_web(self, *args: str, stdin: bytes | None = None, timeout: float = 300) -> bytes:
+        return self.kubectl(
+            "exec", "-i", "-n", NAMESPACE, f"deploy/{RELEASE}-web", "-c", "web", "--",
+            "iki-server", *args, stdin=stdin, timeout=timeout,
+        ).stdout  # fmt: skip
+
+    def configure_bucket(self) -> dict[str, Any]:
+        bundled = self.settings.object_store == "bundled"
+        self.exec_web("setup_storage", *(["--enable-versioning"] if bundled else []))
+        self.exec_web("setup_storage", "--check")
+        return {"bucket": self.settings.bucket, "versioning": "enabled"}
+
+    def https(self, host: str) -> LoopbackHTTPS | http.client.HTTPSConnection:
+        context = ssl.create_default_context()
+        if self.settings.tls == "provided" and self.args.ca_file:
+            context.load_verify_locations(cafile=str(self.args.ca_file))
+        bundled_host = host in {self.settings.hostname, self.settings.object_hostname}
+        if not bundled_host:
+            context = ssl.create_default_context(
+                cafile=str(self.args.object_ca_file) if self.args.object_ca_file else None
+            )
+            return http.client.HTTPSConnection(host, 443, context=context, timeout=60)
+        return LoopbackHTTPS(host, context)
+
+    def request(
+        self, url: str, method: str = "GET", body: bytes | None = None
+    ) -> tuple[int, dict[str, str], bytes]:
+        match = re.fullmatch(r"https://([^/:]+)(?::(\d+))?(/.*)?", url)
+        if match is None:
+            raise InstallError("Iki signed an unexpected URL.")
+        host, port, target = match.group(1), match.group(2), match.group(3) or "/"
+        connection = self.https(host)
+        if port and port != "443":
+            connection.port = int(port)
+        try:
+            connection.request(method, target, body=body)
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        except (OSError, http.client.HTTPException) as error:
+            raise InstallError(f"Could not reach {host} over HTTPS: {error}") from None
+        finally:
+            connection.close()
+
+    def check_readiness(self) -> dict[str, Any]:
+        self.kubectl(
+            "-n", NAMESPACE, "wait", "--for=condition=Available", "deployment", "--all",
+            "--timeout=900s", timeout=960,
+        )  # fmt: skip
+
+        def ready() -> bool:
+            status, _, _ = self.request(f"{self.settings.origin}/healthz/ready")
+            return status == 200
+
+        # Certificate issuance and the first requests through Traefik can take minutes.
+        self.wait_until(f"{self.settings.origin} to answer over HTTPS", ready, timeout=1200)
+        self.exec_web("check", "--deploy", "--database", "default", "--fail-level", "ERROR")
+        files = self.check_file_path()
+        return {
+            "origin": self.settings.origin,
+            "certificate": "chain and hostname verified",
+            "file_path": files,
+        }
+
+    def check_file_path(self) -> dict[str, Any]:
+        """Two writes to one key through the browsers' signed URLs, then a read of the
+        first version: the bucket keeps versions and the ingress keeps the signed host."""
+        key = str(uuid.uuid4())
+
+        def signed(version: str = "") -> str:
+            operation = (
+                f"'get_object', Params={{**p, 'VersionId': {version!r}}}"
+                if version
+                else "'put_object', Params=p"
+            )
+            code = (
+                "import json; from iki_server.files import storage as s; "
+                f"p = {{'Bucket': s.bucket(), 'Key': s.staging_key({key!r})}}; "
+                f"print(json.dumps(s.signer().generate_presigned_url({operation}, ExpiresIn=300)))"
+            )
+            lines = self.exec_web("shell", "-c", code).decode().strip().splitlines()
+            return str(json.loads(lines[-1]))
+
+        put = signed()
+        versions = []
+        for body in (b"Iki installer readiness check 1\n", b"Iki installer readiness check 2\n"):
+            status, headers, _ = self.request(put, "PUT", body)
+            lowered = {name.lower(): value for name, value in headers.items()}
+            if status != 200 or not lowered.get("x-amz-version-id"):
+                raise InstallError("The object store refused a signed upload or kept no version.")
+            versions.append(lowered["x-amz-version-id"])
+        status, _, body = self.request(signed(versions[0]), "GET")
+        if status != 200 or body != b"Iki installer readiness check 1\n":
+            raise InstallError("The object store did not return the earlier version.")
+        return {"signed_upload": "ok", "earlier_version": "ok"}
+
+    def bootstrap(self) -> dict[str, Any]:
+        completed = self.exec_web(
+            "shell",
+            "-c",
+            "from iki_server.setup.models import Installation as I; "
+            "print(I.objects.filter(setup_completed_at__isnull=False).exists())",
+        )
+        if completed.decode().strip().splitlines()[-1:] == ["True"]:
+            return {"skipped": "setup already complete"}
+        config = self.bootstrap_config()
+        if self.settings.access == "organization":
+            self.exec_web("operator_bootstrap", "--config", "-", stdin=json.dumps(config).encode())
+            return {"access": "organization", "protocol": config["protocol"]}
+        target = self.args.invitation_out
+        script = (
+            "d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; "
+            'iki-server operator_bootstrap --config - --invitation-out "$d/code" >&2; '
+            'cat "$d/code"'
+        )
+        pod = self.kubectl(
+            "-n", NAMESPACE, "get", "pods", "-l", "app.kubernetes.io/component=tasks",
+            "-o", "jsonpath={.items[0].metadata.name}",
+        ).stdout.decode()  # fmt: skip
+        code = self.kubectl(
+            "exec", "-i", "-n", NAMESPACE, pod, "-c", "tasks", "--", "sh", "-eu", "-c", script,
+            stdin=json.dumps(config).encode(), timeout=300,
+        ).stdout.strip()  # fmt: skip
+        if not re.fullmatch(rb"[A-Za-z0-9_-]{20,}", code):
+            raise InstallError("Iki did not return an invitation code.")
+        target.unlink(missing_ok=True)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(code + b"\n")
+        expires = now() + timedelta(minutes=30)
+        return {
+            "access": "personal",
+            "invitation_file": str(self.args.invitation_out),
+            "invitation_expires_at": stamp(expires),
+        }
+
+    def write_receipt(self, checks: list[dict[str, Any]]) -> dict[str, str]:
+        completed = stamp()
+        files = sorted(p for p in self.package.iterdir() if p.is_file())
+        receipt = {
+            "schema_version": SCHEMA_VERSION,
+            "kind": "iki-install-receipt",
+            "installation_id": self.state.installation_id,
+            "machine": socket.gethostname(),
+            "operator": operator(),
+            "started_at": self.state.created_at,
+            "completed_at": completed,
+            "release": self.release,
+            "installer_package": {p.name: sha256_file(p) for p in files},
+            "dependencies": self.dependencies,
+            "settings": self.state.settings,
+            "plan": self.plan,
+            "preflight": checks,
+            "steps": self.state.steps,
+            "files": self.state.files,
+            "events": self.state.events,
+        }
+        payload = json.dumps(receipt, indent=2, sort_keys=True).encode() + b"\n"
+        path = self.paths.receipts / f"install-{completed.replace(':', '')}.json"
+        write_private(path, payload, 0o400)
+        self.state.receipt = {"path": str(path), "sha256": sha256_bytes(payload)}
+        self.state.completed_at = completed
+        self.save()
+        return self.state.receipt
+
+    def next_steps(self) -> str:
+        detail = self.state.steps.get("bootstrap", {})
+        if detail.get("access") == "personal":
+            return (
+                f"Give the invitation code in {detail['invitation_file']} to the owner privately, "
+                f"then delete the file. It expires at {detail['invitation_expires_at']}. The owner "
+                f"opens {self.settings.origin}, enters the code and creates a passkey."
+            )
+        if detail.get("access") == "organization":
+            return (
+                f"The designated administrator signs in at {self.settings.origin} through the "
+                "identity provider within 30 minutes. Delete the bootstrap configuration file."
+            )
+        return "Initial setup was already complete."
+
+
+class LoopbackHTTPS(http.client.HTTPSConnection):
+    """HTTPS to this machine's own ingress, checked against the public name: the chain
+    and hostname browsers see, whatever NAT sits between them and the machine."""
+
+    def __init__(self, host: str, context: ssl.SSLContext) -> None:
+        super().__init__(host, 443, context=context, timeout=60)
+        self._loopback_context = context
+
+    def connect(self) -> None:
+        sock = socket.create_connection(("127.0.0.1", self.port), self.timeout)
+        self.sock = self._loopback_context.wrap_socket(sock, server_hostname=self.host)
+
+
+def token(size: int) -> bytes:
+    """Random letters and digits, safe in URIs and S3 configuration."""
+    alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    return "".join(secrets.choice(alphabet) for _ in range(size)).encode()
+
+
+def operator() -> str:
+    return os.environ.get("SUDO_USER") or os.environ.get("USER") or "root"
+
+
+def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
+    state = State.load(paths.state)
+    if state is None:
+        print("No Iki installation on this machine.", file=out)
+        return 1
+    if as_json:
+        print(json.dumps(asdict(state), indent=2, sort_keys=True), file=out)
+        return 0
+    print(f"Iki installation {state.installation_id}", file=out)
+    print(f"  Started {state.created_at}", file=out)
+    print(f"  Origin {state.plan['origin']}", file=out)
+    for key, detail in state.steps.items():
+        print(f"  {key}: done at {detail['completed_at']}", file=out)
+    if state.completed_at:
+        print(f"  Completed {state.completed_at}", file=out)
+        print(f"  Receipt {(state.receipt or {}).get('path')}", file=out)
+    else:
+        print("  Incomplete: run the same install command again to resume.", file=out)
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
+    package = Path(__file__).resolve().parent
+    try:
+        if args.command == "status":
+            return status(Paths(), as_json=args.json)
+        installer = Installer(args, package=package)
+        return installer.install()
+    except InstallError as error:
+        print(f"Install stopped: {error}", file=sys.stderr)
+        print(
+            "Completed steps are recorded. Correct the cause and run the same command again.",
+            file=sys.stderr,
+        )
+        return 1
+    except (OSError, ValueError, KeyError) as error:
+        print(f"Install stopped: {type(error).__name__}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

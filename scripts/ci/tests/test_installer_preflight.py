@@ -22,6 +22,8 @@ def options(target: Path) -> list[str]:
         "8.8.8.8",
         "--data-dir",
         str(target),
+        "--access",
+        "organization",
         "--database",
         "bundled",
         "--object-store",
@@ -103,6 +105,7 @@ def test_plan_identifies_artifacts_and_choices_and_creates_no_data_directory(
         "cert-manager": lock["cert_manager"]["version"],
     }
     assert result["plan"]["release"]["chart"] == "iki-0.1.0.tgz"
+    assert result["plan"]["access"] == "Organization sign-in through OIDC or SAML"
     assert result["plan"]["database"] == "CloudNativePG PostgreSQL"
     assert result["plan"]["object_store"] == "SeaweedFS S3 gateway"
     assert result["plan"]["origin"] == "https://iki.example.org"

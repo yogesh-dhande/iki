@@ -31,11 +31,20 @@ def validate_lock(lock: bytes, now: datetime) -> None:
     assets = {"amd64": "k3s", "arm64": "k3s-arm64"}
     if k3s["binaries"].keys() != assets.keys():
         raise ValueError("Pin a k3s binary for each supported architecture.")
+    if k3s["images"].keys() != assets.keys():
+        raise ValueError("Pin k3s's system images for each supported architecture.")
     for arch, asset in assets.items():
         binary = k3s["binaries"][arch]
         url = f"https://github.com/k3s-io/k3s/releases/download/{quote(version)}/{asset}"
         if binary["url"] != url or not re.fullmatch(SHA256, binary["sha256"]):
             raise ValueError(f"Invalid k3s pin for {arch}.")
+        images = k3s["images"][arch]
+        url = (
+            f"https://github.com/k3s-io/k3s/releases/download/{quote(version)}/"
+            f"k3s-airgap-images-{arch}.tar.zst"
+        )
+        if images["url"] != url or not re.fullmatch(SHA256, images["sha256"]):
+            raise ValueError(f"Invalid k3s images pin for {arch}.")
 
     helm = data["helm"]
     helm_version = helm["version"]
@@ -117,12 +126,17 @@ def package_installer(
         "chart_sha256": sha256(chart_payload).hexdigest(),
         "server_image": f"ghcr.io/{repo.split('/')[0].lower()}/iki-server@{digest}",
     }
+    stock = source.parent / "stock-plugins"
     files = {
         chart.name: chart_payload,
         "dependencies.json": lock,
         "iki-release-manifest.json": manifest_payload,
+        "install.py": (source / "install.py").read_bytes(),
         "preflight.py": (source / "preflight.py").read_bytes(),
         "release.json": (json.dumps(info, indent=2) + "\n").encode(),
+        # The stock image's plugin lock, which the install writes for upgrade preflight.
+        "stock-plugins/reconcile.py": (stock / "reconcile.py").read_bytes(),
+        "stock-plugins/stock_package.py": (stock / "stock_package.py").read_bytes(),
     }
     name = f"iki-installer-{version}"
     output.mkdir(parents=True, exist_ok=True)

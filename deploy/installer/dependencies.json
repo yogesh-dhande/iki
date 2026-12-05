@@ -13,6 +13,16 @@
         "url": "https://github.com/k3s-io/k3s/releases/download/v1.36.6%2Bk3s1/k3s-arm64",
         "sha256": "49dcecdb4f64f5e92bdc52d204d407fb39729e492f09074488125ee58b6f2895"
       }
+    },
+    "images": {
+      "amd64": {
+        "url": "https://github.com/k3s-io/k3s/releases/download/v1.36.6%2Bk3s1/k3s-airgap-images-amd64.tar.zst",
+        "sha256": "b3029b1a682b8597587e89f5b1c48493e579a6ea1d0ec6a9aac718a8c356e5be"
+      },
+      "arm64": {
+        "url": "https://github.com/k3s-io/k3s/releases/download/v1.36.6%2Bk3s1/k3s-airgap-images-arm64.tar.zst",
+        "sha256": "881b93edba1b9d91cb0a4ea09ca08298d0f22ec9442ce9a80e697da97945532c"
+      }
     }
   },
   "helm": {
