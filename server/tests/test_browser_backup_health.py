@@ -107,11 +107,12 @@ def cells(page: Page, name: str) -> list[str]:
 
 def boxes(page: Page) -> list[list[float]]:
     """Where the summary, the table and each row are drawn."""
-    return page.evaluate(
+    drawn: list[list[float]] = page.evaluate(
         """() => [...document.querySelectorAll('main .alert, main table, main tbody tr')]
             .map((e) => e.getBoundingClientRect())
             .map((r) => [r.x, r.y, r.width, r.height])"""
     )
+    return drawn
 
 
 @pytest.mark.usefixtures("observed")
