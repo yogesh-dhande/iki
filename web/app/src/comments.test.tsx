@@ -8,7 +8,7 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   anchorChoices,
@@ -114,6 +114,18 @@ async function discussion() {
   return screen.findByRole("region", { name: /^Discussion/ });
 }
 
+/** The record's Discussion, opened with its button: its threads load then. */
+async function opened(user: { click: (element: Element) => Promise<void> }) {
+  const region = await discussion();
+  await user.click(await within(region).findByRole("button", { name: "Show the discussion" }));
+  return region;
+}
+
+beforeAll(async () => {
+  // The discussion loads when it's opened: compiled here, not in a test's wait for it.
+  await import("./pages/record-discussion");
+});
+
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => undefined;
 });
@@ -185,10 +197,18 @@ describe("what a comment says", () => {
 describe("a record's discussion", () => {
   it("shows each thread on the revision it's pinned to, its messages as text", async () => {
     onProtein([thread({ revision: 1, current_revision: 2 })]);
-    await renderApp("/entities/PRT-000001/");
+    const { user } = await renderApp("/entities/PRT-000001/");
     const region = await discussion();
     expect(region).toHaveTextContent("they don’t change its values, its revisions or its");
+    // Until it's opened, the section says how many threads there are, and nothing of them.
+    expect(await within(region).findByText("1 open thread.")).toBeVisible();
+    expect(within(region).queryByRole("article")).not.toBeInTheDocument();
+    await user.click(within(region).getByRole("button", { name: "Show the discussion" }));
     const card = await within(region).findByRole("article", { name: "On the record" });
+    // Opening it puts focus on its first thread.
+    await waitFor(() => {
+      expect(within(card).getByRole("heading", { name: "On the record" })).toHaveFocus();
+    });
     expect(card).toHaveTextContent("On revision 1. The record is at revision 2 now.");
     expect(within(card).getByRole("link", { name: "Open revision 1" })).toHaveAttribute(
       "href",
@@ -212,7 +232,7 @@ describe("a record's discussion", () => {
     const { user } = await renderApp("/entities/PRT-000001/");
     const region = await discussion();
     await user.click(await within(region).findByRole("button", { name: "Start a discussion" }));
-    const box = within(region).getByRole("textbox", { name: "Your comment" });
+    const box = await within(region).findByRole("textbox", { name: "Your comment" });
     expect(box).toHaveFocus();
     expect(region).toHaveTextContent("It’s on revision 2, as you read it.");
     await user.type(box, "Could @ma");
@@ -243,7 +263,7 @@ describe("a record's discussion", () => {
     const { user } = await renderApp("/entities/PRT-000001/");
     const region = await discussion();
     await user.click(await within(region).findByRole("button", { name: "Start a discussion" }));
-    const box = within(region).getByRole("textbox", { name: "Your comment" });
+    const box = await within(region).findByRole("textbox", { name: "Your comment" });
     await user.type(box, "@");
     const list = await within(region).findByRole("listbox", { name: "Mention someone" });
     await waitFor(() => {
@@ -260,7 +280,7 @@ describe("a record's discussion", () => {
     const region = await discussion();
     const start = await within(region).findByRole("button", { name: "Start a discussion" });
     await user.click(start);
-    const box = within(region).getByRole("textbox", { name: "Your comment" });
+    const box = await within(region).findByRole("textbox", { name: "Your comment" });
     await user.type(box, "@ad");
     await within(region).findByRole("listbox", { name: "Mention someone" });
     await user.keyboard("{Escape}");
@@ -284,7 +304,7 @@ describe("a record's discussion", () => {
       version: 2,
     });
     const { user } = await renderApp("/entities/PRT-000001/");
-    const region = await discussion();
+    const region = await opened(user);
     const card = await within(region).findByRole("article", { name: "On the record" });
     await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Thanks, agreed.");
     await user.click(within(card).getByRole("button", { name: "Reply" }));
@@ -357,7 +377,7 @@ describe("a record's discussion", () => {
       next_cursor: null,
     });
     const { user } = await renderApp("/entities/PRT-000001/");
-    const card = await within(await discussion()).findByRole("article", { name: "On the record" });
+    const card = await within(await opened(user)).findByRole("article", { name: "On the record" });
     expect(await within(card).findByText(/Deleted by Rosalind Franklin/)).toBeVisible();
     await user.click(within(card).getByRole("button", { name: "edited: show its history" }));
     const dialog = await screen.findByRole("dialog", { name: "History of Ada Lovelace’s comment" });
@@ -384,7 +404,7 @@ describe("a record's discussion", () => {
       return thread({ resolved_at: "2026-11-30T12:00:00Z", version: 2 });
     });
     const { user } = await renderApp("/entities/PRT-000001/");
-    const region = await discussion();
+    const region = await opened(user);
     const card = await within(region).findByRole("article", { name: "On the record" });
     await user.click(
       within(card).getByRole("button", { name: "Resolve the thread on the record" }),
@@ -434,7 +454,7 @@ describe("a record's discussion", () => {
       problem(409, "refused", "Reopen this thread before replying."),
     );
     const { user } = await renderApp("/entities/PRT-000001/");
-    const card = await within(await discussion()).findByRole("article", { name: "On the record" });
+    const card = await within(await opened(user)).findByRole("article", { name: "On the record" });
     await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Late");
     await user.click(within(card).getByRole("button", { name: "Reply" }));
     expect(await within(card).findByText("Reopen this thread before replying.")).toBeVisible();
@@ -515,7 +535,7 @@ describe("a notebook entry's blocks", () => {
       await screen.findByRole("button", { name: "Comment on Section “Transfection”" }),
     );
     const region = await discussion();
-    const box = within(region).getByRole("textbox", { name: "Your comment" });
+    const box = await within(region).findByRole("textbox", { name: "Your comment" });
     await waitFor(() => {
       expect(box).toHaveFocus();
     });

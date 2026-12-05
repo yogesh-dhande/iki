@@ -159,6 +159,16 @@ def test_a_question_is_asked_answered_from_the_inbox_and_resolved(
     expect(narrowed).to_contain_text("Replied on revision 1")
     fits_a_phone(page)
 
+    # Back on the record, the section says what it holds until it's opened, then shows it.
+    page.goto(f"/entities/{record.hrid}/")
+    region = discussion(page)
+    expect(region).to_contain_text("1 resolved thread.")
+    expect(region.get_by_role("article")).to_have_count(0)
+    region.get_by_role("button", name="Show the discussion").click()
+    expect(region.get_by_role("heading", name="On the record")).to_be_focused()
+    expect(region).to_contain_text("signal peptide is cleaved")
+    assert_clean(page)
+
 
 def test_a_block_s_button_starts_a_thread_pinned_to_the_entry_s_revision(
     open_as: Any, world: World

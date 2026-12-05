@@ -18,7 +18,7 @@
 import { isStale } from "@ikisci/sdk";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { meQuery, problemOf, useApiMutation } from "../api";
@@ -77,12 +77,16 @@ function bringIntoView(el: HTMLElement | null): void {
   el.focus({ preventScroll: true });
 }
 
+/** The section's threads and what's done with them, below its heading (discussion-section.tsx),
+ * once someone opens it: `section` is the section they're in. */
 export function RecordDiscussion({
   entity,
   type,
+  section,
 }: {
   entity: Entity;
   type: EntityType | undefined;
+  section: RefObject<HTMLElement | null>;
 }) {
   const ref = apiRef(entity);
   const id = useId();
@@ -120,7 +124,6 @@ export function RecordDiscussion({
   const focused = useRef(0);
   const startButton = useRef<HTMLButtonElement>(null);
   const resolvedToggle = useRef<HTMLButtonElement>(null);
-  const section = useRef<HTMLElement>(null);
 
   // Each pinned revision a thread on a block is about, other than the current one, for
   // what that block said then.
@@ -147,6 +150,16 @@ export function RecordDiscussion({
     setSeenIntent(intent.seq);
     if (intent.kind === "start") {
       setStarting({ at: intent.at });
+    } else if (intent.kind === "open") {
+      // Opened from the section's button, which shows only with threads: the first one.
+      const first = open[0] ?? resolved[0];
+      if (first) {
+        if (first.resolved_at) {
+          setShowResolved(true);
+          setExpanded((was) => new Set([...was, first.id]));
+        }
+        setFocusing(first.id);
+      }
     } else {
       const first =
         open.find((t) => t.block_id === intent.block) ??
@@ -187,7 +200,7 @@ export function RecordDiscussion({
   // The composer opened by a block's button: in view, its box focused (takeFocus).
   useEffect(() => {
     if (starting) section.current?.scrollIntoView({ block: "start" });
-  }, [starting]);
+  }, [starting, section]);
 
   // Focus for the resolved threads' toggle, which may not be shown yet.
   const toggleNext = useRef(false);
@@ -216,27 +229,7 @@ export function RecordDiscussion({
   };
 
   return (
-    <section
-      ref={section}
-      className="card record-section discussion"
-      aria-labelledby={`${id}-title`}
-      id="discussion"
-    >
-      <div className="section-head discussion-head">
-        <h2 className="section-title" id={`${id}-title`}>
-          Discussion
-          {open.length ? (
-            <span className="discussion-count">
-              {" "}
-              <span className="visually-hidden">:</span> {plural(open.length, "open", "open")}
-            </span>
-          ) : null}
-        </h2>
-        <p className="muted">
-          Comments are kept beside the record, never in it: they don’t change its values, its
-          revisions or its signatures. Each one is in its audit trail.
-        </p>
-      </div>
+    <>
       {missing ? (
         <div className="alert alert-warning" role="note">
           <p>
@@ -378,7 +371,7 @@ export function RecordDiscussion({
           </ol>
         </div>
       ) : null}
-    </section>
+    </>
   );
 }
 

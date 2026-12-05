@@ -4,48 +4,17 @@
  * without it. Esc closes it, putting focus back where it was.
  */
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Dialog, Modal, ModalOverlay } from "react-aria-components";
 
-import { isLeaving, staying } from "./page-reads";
+import { lazyPart } from "./lazy-part";
 import { bindSearchShortcut, SEARCH_EVENT } from "./search";
-import { Button, Loading } from "./ui";
+import { Loading } from "./ui";
 
-type Body = Pick<typeof import("./search-palette-body"), "Palette">;
-
-async function body(): Promise<Body> {
-  try {
-    return await import("./search-palette-body");
-  } catch (error) {
-    // A browser cuts off what a document is loading once it starts to leave: loaded again
-    // if it stays, rather than reported as an error nobody would see.
-    if (isLeaving()) {
-      await staying();
-      return body();
-    }
-    // Most likely a release replaced it. Reloading by itself could lose what's being
-    // written on the page, so the person chooses when.
-    console.warn("Could not load search.", error);
-    return { Palette: Unavailable };
-  }
-}
-
-const Palette = lazy(() => body().then((m) => ({ default: m.Palette })));
-
-function Unavailable() {
-  return (
-    <div className="alert alert-error" role="alert">
-      <p>Search couldn’t load.</p>
-      <Button
-        onClick={() => {
-          window.location.reload();
-        }}
-      >
-        Reload the page
-      </Button>
-    </div>
-  );
-}
+const Palette = lazyPart(
+  () => import("./search-palette-body").then((m) => m.Palette),
+  "Search couldn’t load.",
+);
 
 export function SearchPalette({ navigate }: { navigate: (href: string) => void }) {
   const [open, setOpen] = useState(false);

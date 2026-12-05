@@ -350,7 +350,9 @@ export function anchorLabel(thread: CommentThread, pinned: readonly ServerBlock[
 
 /** What a block's discussion button asks the record's Discussion section to do. */
 export type DiscussionIntent =
-  { kind: "start"; at: Anchor; seq: number } | { kind: "show"; block: string; seq: number };
+  | { kind: "start"; at: Anchor; seq: number }
+  | { kind: "show"; block: string; seq: number }
+  | { kind: "open"; seq: number };
 
 const intents = new Map<string, DiscussionIntent>();
 const listeners = new Set<() => void>();
@@ -359,7 +361,7 @@ let sequence = 0;
 /** Asks a record's Discussion section to start a thread somewhere, or show a block's. */
 export function askDiscussion(
   record: string,
-  intent: { kind: "start"; at: Anchor } | { kind: "show"; block: string },
+  intent: { kind: "start"; at: Anchor } | { kind: "show"; block: string } | { kind: "open" },
 ): void {
   sequence += 1;
   intents.set(record, { ...intent, seq: sequence });
