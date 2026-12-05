@@ -35,7 +35,9 @@ registry reads, and its records refer to, without a record of it: whoever can
 read a project reads its registry's lists.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, cast
 from uuid import UUID
 
@@ -51,9 +53,36 @@ from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectMembership
 from iki_server.org.permissions import Action
 
+#: The caller and the projects they read, while :func:`projects_read_now` holds them.
+_held: ContextVar[tuple[Any, tuple[UUID, ...]] | None] = ContextVar("iki_read_now", default=None)
+
+
+@contextmanager
+def projects_read_now(user: Any) -> Iterator[None]:  # noqa: ANN401 - User or AnonymousUser
+    """Within the block, the checks below read ``user``'s projects as one list, taken once.
+
+    A search compiles several of these checks into one statement. Each check names the
+    caller's projects, and planning the permission joins for each, at a search's join
+    limits (ADR 0103), costs far more than running the search. The list is read at the
+    start of the block, with the caller's roles and token as they are then, so it's the
+    same as the joins would give for the statement that follows."""
+    ids = tuple(_readable_projects(user).values_list("pk", flat=True))
+    held = _held.set((user, ids))
+    try:
+        yield
+    finally:
+        _held.reset(held)
+
 
 def readable_projects(user: Any) -> QuerySet[Project]:  # noqa: ANN401 - User or AnonymousUser
     """Projects whose data the user can read (:attr:`Action.PROJECT_READ`)."""
+    held = _held.get()
+    if held is not None and held[0] is user:
+        return Project.objects.filter(pk__in=held[1])
+    return _readable_projects(user)
+
+
+def _readable_projects(user: Any) -> QuerySet[Project]:  # noqa: ANN401 - User or AnonymousUser
     projects = permissions.visible_projects(user)
     if projects.query.is_empty():
         return projects  # none, and so without ``my_role`` to filter by

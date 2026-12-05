@@ -40,10 +40,31 @@ class NotebookSearchExcerptOut(Schema):
     after: str
 
 
+class NotebookSearchResultOut(Schema):
+    """The result revision a row captured. Open it at ``/entities/{id}/revisions/{revision}``,
+    with ``entry_revision`` for a registered record."""
+
+    id: UUID
+    hrid: str
+    type: str
+    revision: int = Field(description="The result's revision that the row captured.")
+    entry_revision: int | None = Field(
+        description="Its registry entry's revision at capture, for a registered record."
+    )
+
+
 class NotebookSearchMatchOut(Schema):
     revision: int = Field(description="Open this numbered revision of the result's notebook entry.")
     block_id: UUID = Field(description="Focus this block in the numbered revision.")
     excerpt: NotebookSearchExcerptOut | None = None
+    row_id: UUID | None = Field(None, description="For a captured value, the table row.")
+    field: str | None = Field(None, description="For a captured value, the result's field.")
+    unit: str | None = Field(
+        None, description="A captured quantity's displayed unit, as a UCUM code."
+    )
+    result: NotebookSearchResultOut | None = Field(
+        None, description="For a captured value, the readable result revision it was read from."
+    )
 
 
 class Page[T](Schema):
