@@ -7,6 +7,7 @@ project; the container and vm tiers take Runner. Runs are read by anyone who
 can read their project.
 """
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -1013,6 +1014,15 @@ def pin_out(entity: Entity, revision: int, readable: set[UUID]) -> dict[str, Any
     return {"entity": None, "hrid": None, "revision": None}
 
 
+def pin_chains(
+    me: User, entities: Iterable[Entity], readable: set[UUID]
+) -> dict[UUID, notebook_amendments.Chain]:
+    """Today's readable amendment links of each pinned notebook the reader can see, kept
+    beside the pin rather than replacing the revision the run used (ADR 0361)."""
+    shown = {e.pk: e for e in entities if e.pk in readable and e.purged_at is None}
+    return notebook_amendments.chains(me, shown.values())
+
+
 def pin_access(
     me: User, ids: set[UUID], projects: set[UUID]
 ) -> tuple[set[UUID], set[tuple[UUID, UUID]]]:
@@ -1103,14 +1113,8 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
         set(projects_by_run.values()),
     )
     visible_ids = {str(pk) for pk in visible_pins}
-    pinned_entities = {row.entity for row in direct} | {row.entity for row in nested}
-    amendment_chains = notebook_amendments.chains(
-        me,
-        (
-            entity
-            for entity in pinned_entities
-            if entity.pk in visible_pins and not entity.purged_at
-        ),
+    amendment_chains = pin_chains(
+        me, [row.entity for row in direct] + [row.entity for row in nested], visible_pins
     )
     missing_direct = {r.pk for r in originals_and_runs if r.imported and r.imported.get("inputs")}
     unavailable = missing_direct | {

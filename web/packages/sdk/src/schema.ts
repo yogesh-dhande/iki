@@ -31308,6 +31308,8 @@ export interface components {
         };
         /** WorkflowInputOut */
         WorkflowInputOut: {
+            /** @description Today's readable notebook amendment links alongside the run's pin. */
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /**
              * Entity
              * @description The record ID when you can read it.

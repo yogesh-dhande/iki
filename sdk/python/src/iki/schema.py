@@ -11290,6 +11290,8 @@ class WorkflowErrorOut(TypedDict):
 
 
 class WorkflowInputOut(TypedDict):
+    #: Today's readable notebook amendment links alongside the run's pin.
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: The record ID when you can read it.
     entity: str | None
     hrid: str | None

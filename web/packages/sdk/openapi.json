@@ -53836,6 +53836,17 @@
       },
       "WorkflowInputOut": {
         "properties": {
+          "amendment_chain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookAmendmentChain"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Today's readable notebook amendment links alongside the run's pin."
+          },
           "entity": {
             "anyOf": [
               {

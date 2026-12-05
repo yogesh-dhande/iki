@@ -241,7 +241,13 @@ def test_workflow_run_inputs_follow_the_readers_current_projects(world: World) -
     history = get(world, workflow, "viewer")
     query, target = history["inputs"]
     assert query == workflow["inputs"][0]
-    assert target == {"name": "target", "entity": None, "hrid": None, "revision": None}
+    assert target == {
+        "name": "target",
+        "entity": None,
+        "hrid": None,
+        "revision": None,
+        "amendment_chain": None,
+    }
     assert history["status"] == "failed" and history["error"]["step"] == "align"
     assert private["id"] not in str(history) and private["hrid"] not in str(history)
     # The runner has launch rights in the workflow project and can see its history.
