@@ -299,7 +299,7 @@ def test_server_pages_have_the_web_apps_sidebar(
 
     session = world.browser(principal)
     can = session.get("/api/v1/me").json()["can"]
-    html = session.get("/teams/").content.decode()
+    html = session.get("/account/notifications/").content.decode()
     projects = [
         p["name"]
         for p in session.get("/api/v1/projects?member=true&archived=false&sort=name").json()[
@@ -328,20 +328,6 @@ def test_server_pages_have_the_web_apps_sidebar(
     assert [link["href"] for link in links_in(html, "account-menu")] == [
         i["href"] for i in spec()["account"]
     ]
-
-
-@pytest.mark.parametrize(
-    ("path", "section"),
-    [
-        ("/teams/", "People and teams"),
-        ("/teams/structural-biology/", "People and teams"),
-        # The admin area's pages mark theirs in its own sidebar (test_admin_area.py).
-    ],
-)
-def test_the_sidebar_marks_the_section_a_page_is_in(world: World, path: str, section: str) -> None:
-    page = world.browser("org_admin").get(path)
-    assert page.status_code == 200
-    assert current_links(page.content.decode()) == [section]
 
 
 def test_the_admin_areas_pages_draw_its_frame_not_the_sidebar(world: World) -> None:
@@ -390,7 +376,7 @@ def test_the_sidebar_lists_the_readers_active_projects_and_saved_searches(world:
         project=left, user=world.users["editor"], role=ProjectRole.ADMIN
     )
 
-    html = world.browser("viewer").get("/teams/").content.decode()
+    html = world.browser("viewer").get("/account/notifications/").content.decode()
     links = {link["text"]: link["href"] for link in links_in(html)}
     assert links["Kinases"] == f"/saved-searches/{mine.pk}/"
     assert "Theirs" not in links and "Gone" not in links
@@ -408,7 +394,7 @@ def test_a_projects_square_is_its_color_as_the_app_draws_it(world: World) -> Non
     assert [swatch_of(pk) for pk in ("00000000-0000-7000-8000-000000000001", "p2")] == [4, 2]
     assert swatch_of("iki/dna.Plasmid") == 2
     assert {swatch_of(f"project-{n}") for n in range(64)} == set(range(1, 9))
-    html = world.browser("viewer").get("/teams/").content.decode()
+    html = world.browser("viewer").get("/account/notifications/").content.decode()
     swatch = swatch_of(str(world.project.pk))
     assert (
         f'<span class="swatch swatch-large" data-swatch="{swatch}" aria-hidden="true"></span>'
@@ -422,7 +408,7 @@ def test_the_account_is_marked_on_the_swatch_its_id_picks(world: World) -> None:
     from iki_server.web.navigation import swatch_of
 
     viewer = world.users["viewer"]
-    html = world.browser("viewer").get("/teams/").content.decode()
+    html = world.browser("viewer").get("/account/notifications/").content.decode()
     assert (
         f'<span class="avatar" data-swatch="{swatch_of(str(viewer.pk))}" aria-hidden="true">'
         in html
@@ -440,7 +426,11 @@ def test_the_sidebar_shows_the_project_a_page_is_in_beyond_the_first_few(world: 
             project=p, user=world.users["viewer"], role=ProjectRole.VIEWER
         )
     session = world.browser("viewer")
-    names = [t for t in sidebar_links(session.get("/teams/").content.decode()) if "Screen" in t]
+    names = [
+        t
+        for t in sidebar_links(session.get("/account/notifications/").content.decode())
+        if "Screen" in t
+    ]
     assert len(names) == shown
     # A project's pages are the app's, whose sidebar is the server's own.
     deep = sidebar(world.users["viewer"], "/projects/kinase-atlas/members/", {})
@@ -454,7 +444,7 @@ def test_the_inbox_says_how_many_are_unread(world: World) -> None:
 
     admin = world.users["admin"]
     notify([admin], kinds.TEAM_ADDED, title="Added", path="/teams/", actor=world.users["viewer"])
-    html = world.browser("admin").get("/teams/").content.decode()
+    html = world.browser("admin").get("/account/notifications/").content.decode()
     (inbox,) = [link for link in links_in(html) if link["href"] == "/notifications/"]
     # Named by what it shows, then how many, as a screen reader reads it.
     assert (inbox["text"], inbox["label"]) == ("Inbox 1 unread", None)
@@ -467,11 +457,11 @@ def test_the_entities_section_opens_as_the_reader_left_it(world: World) -> None:
     from iki_server.web.navigation import ENTITIES_COOKIE, entities_open
 
     session = world.browser("viewer")
-    html = session.get("/teams/").content.decode()
+    html = session.get("/account/notifications/").content.decode()
     assert 'aria-expanded="false" aria-controls="nav-entities"' in html
     assert 'id="nav-entities" hidden data-entity-types' in html
     session.cookies[ENTITIES_COOKIE] = "open"
-    html = session.get("/teams/").content.decode()
+    html = session.get("/account/notifications/").content.decode()
     assert 'aria-expanded="true" aria-controls="nav-entities"' in html
     assert 'id="nav-entities" data-entity-types' in html
     # As the app's sidebar works it out (sidebar.test.tsx).
@@ -493,7 +483,7 @@ def test_server_pages_load_the_search_palette_for_those_signed_in(
     """⌘K opens search everything (ADR 0176) on the server's own pages too: they load the
     palette's entry, with the chunks it shares with the app, and React Aria's stylesheet,
     which the CSP would refuse inline."""
-    html = world.browser("viewer").get("/teams/").content.decode()
+    html = world.browser("viewer").get("/account/notifications/").content.decode()
     scripts = re.findall(r'<script type="module" src="([^"]+)"', html)
     assert scripts == ["/static/app/assets/search-entry-test.js"]
     assert '<link rel="modulepreload" href="/static/app/assets/vendor-test.js">' in html
@@ -503,7 +493,7 @@ def test_server_pages_load_the_search_palette_for_those_signed_in(
     assert "search-entry" not in signed_out
     # Through the dev server, from its modules.
     settings.IKI_WEB_DEV_SERVER = True
-    dev = world.browser("viewer").get("/teams/", headers={frontend.DEV_HEADER: "1"})
+    dev = world.browser("viewer").get("/account/notifications/", headers={frontend.DEV_HEADER: "1"})
     assert re.findall(r'<script type="module" src="([^"]+)"', dev.content.decode()) == [
         "/static/app/@vite/client",
         "/static/app/dev-preamble.js",
@@ -516,7 +506,7 @@ def test_a_server_page_works_without_the_palette_when_it_isnt_built(
 ) -> None:
     without = {k: v for k, v in FAKE_WEB_APP_MANIFEST.items() if k != frontend.SEARCH_ENTRY}
     monkeypatch.setattr(frontend, "manifest", lambda: without)
-    page = world.browser("viewer").get("/teams/")
+    page = world.browser("viewer").get("/account/notifications/")
     assert page.status_code == 200
     assert "search-entry" not in page.content.decode()
 

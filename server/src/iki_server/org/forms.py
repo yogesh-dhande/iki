@@ -12,17 +12,6 @@ from iki_server.org.models import (
 )
 
 
-class TeamForm(forms.Form):
-    name = forms.CharField(label="Team name", max_length=100, strip=True)
-    description = forms.CharField(
-        label="Description",
-        max_length=1000,
-        required=False,
-        widget=forms.Textarea(attrs={"rows": 3}),
-        help_text="What the team works on.",
-    )
-
-
 def once_they_have_an_account() -> str:
     """When someone new can be added: once they have an account. With provisioning on,
     only the identity provider makes accounts, and a first sign-in is refused (ADR 0026),
@@ -77,10 +66,6 @@ class PersonField(forms.EmailField):
         if not user.is_active:
             raise forms.ValidationError("That person’s account is deactivated.")
         return user
-
-
-class AddTeamMemberForm(forms.Form):
-    person = PersonField()
 
 
 class OrgRolesForm(forms.Form):

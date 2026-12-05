@@ -241,12 +241,23 @@ def test_rejects_an_anchor_table_from_a_previous_release(repo: Path) -> None:
         generate(repo, REPORT, None, None, dry_run=True)
 
 
-def test_manifest_is_verified_and_uploaded_only_after_tag_validation() -> None:
+def test_candidate_manifest_binds_the_dry_run_version_to_the_built_anchor(repo: Path) -> None:
+    candidate = "0.0.0-dryrun.17"
+    release = json.loads(generate(repo, REPORT, TAG, DIGEST))
+    manifest = json.loads(generate(repo, REPORT, None, DIGEST, candidate_version=candidate))
+    assert manifest == {**release, "tag": f"v{candidate}", "version": candidate}
+    with pytest.raises(ValueError, match="installer dry-run version"):
+        generate(repo, REPORT, None, DIGEST, candidate_version="0.2.0")
+    with pytest.raises(ValueError, match="SHA-256 digest"):
+        generate(repo, REPORT, None, DRY_RUN_DIGEST, candidate_version=candidate)
+
+
+def test_manifest_signing_is_shared_by_releases_and_installer_dry_runs() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]
     assert jobs["version"]["needs"] == "live-tests"
     manifest = jobs["sign-release-manifest"]
-    assert manifest["needs"] == "version"
-    assert manifest["if"] == "github.ref_type == 'tag' && needs.version.outputs.publish == 'true'"
+    assert manifest["needs"] == ["version", "iki-wasm"]
+    assert manifest["if"] == "needs.version.outputs.publish == 'true' || inputs.installer_dry_run"
     assert manifest["permissions"]["actions"] == "read"
     assert manifest["permissions"]["id-token"] == manifest["permissions"]["attestations"] == "write"
     steps = manifest["steps"]
@@ -254,12 +265,21 @@ def test_manifest_is_verified_and_uploaded_only_after_tag_validation() -> None:
         step for step in steps if "scripts/ci/release_manifest.py" in step.get("run", "")
     )
     assert generate["env"]["SERVER_IDENTITY"].endswith("/publish.yml@${{ github.ref }}")
+    assert generate["if"] == "needs.version.outputs.publish == 'true'"
     assert generate["run"].index("fetch-release-server.sh") < generate["run"].index("cosign verify")
     assert generate["run"].index("gh attestation verify") < generate["run"].index(
         "release_manifest.py"
     )
     assert '--source-ref "$REF" --source-digest "$commit"' in generate["run"]
     sign = next(step for step in steps if "cosign sign-blob" in step.get("run", ""))
+    candidate = next(
+        step for step in steps if '--candidate-version "$VERSION"' in step.get("run", "")
+    )
+    assert candidate["if"] == "inputs.installer_dry_run"
+    assert candidate["run"].index("docker buildx build") < candidate["run"].index(
+        "server-release-anchor.sh"
+    )
+    assert steps.index(candidate) < steps.index(sign)
     attest = next(
         step for step in steps if "actions/attest-build-provenance@" in step.get("uses", "")
     )
@@ -272,6 +292,7 @@ def test_manifest_is_verified_and_uploaded_only_after_tag_validation() -> None:
     assert steps.index(generate) < steps.index(sign) < steps.index(attest) < steps.index(verify)
     assert steps.index(verify) < steps.index(upload)
     release = jobs["github-release"]
+    assert release["if"] == "needs.version.outputs.publish == 'true'"
     assert "sign-release-manifest" in release["needs"]
     assert "release-manifest" in release["steps"][0]["with"]["pattern"]
     assert "dist/*" in release["steps"][1]["run"]

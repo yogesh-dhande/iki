@@ -198,7 +198,9 @@ export function About({ project }: { project: Project }) {
         <dl className="summary">
           <dt>Team</dt>
           <dd>
-            <a href={`/teams/${project.team.slug}/`}>{project.team.name}</a>
+            <Link to="/teams/$slug/" params={{ slug: project.team.slug }}>
+              {project.team.name}
+            </Link>
           </dd>
           {role ? (
             <>

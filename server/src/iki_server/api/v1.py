@@ -21,6 +21,7 @@ from iki_server.api import (
     bundles,
     calculations,
     collections,
+    comments,
     components,
     compute,
     costs,
@@ -122,6 +123,7 @@ for module in (
     # Before entities: its `/entities/assign` would otherwise be read as `/entities/{ref}`.
     work,
     entities,
+    comments,
     notebook_templates,
     notebooks,
     protocols,

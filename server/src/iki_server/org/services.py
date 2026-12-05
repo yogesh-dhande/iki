@@ -258,11 +258,40 @@ def roster_membership(
     return membership
 
 
+class RosterPlanChanged(Exception):  # noqa: N818 - reads as "the plan changed"
+    """What a roster change does isn't what was previewed (ADR 0365), so nothing changed."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "What this change does has changed since it was previewed, so nothing changed. "
+            "Preview it again, then confirm."
+        )
+
+
 def _locked_team(team: Team) -> Team:
     return Team.objects.select_for_update(no_key=True).get(pk=team.pk)
 
 
-def add_team_member(team: Team, user: User, *, by: User) -> TeamMembership:
+def _require_plan(
+    team: Team,
+    user: User,
+    operation: RosterOperation,
+    membership: TeamMembership | None,
+    reviewed: str | None,
+) -> None:
+    """With the team and its projects locked: the change does what was previewed, if a plan
+    was reviewed."""
+    from iki_server.org import roster
+
+    if reviewed is not None and roster.current_plan(team, user, operation, membership) != reviewed:
+        raise RosterPlanChanged
+
+
+def add_team_member(
+    team: Team, user: User, *, by: User, reviewed: str | None = None
+) -> TeamMembership:
+    """Adds ``user`` to ``team``. With ``reviewed``, a preview's plan, only if it still does
+    what that preview showed."""
     from iki_server.reviews import assignments
 
     with transaction.atomic():
@@ -272,6 +301,7 @@ def add_team_member(team: Team, user: User, *, by: User) -> TeamMembership:
             return membership
         projects = Project.objects.filter(memberships__team=team)
         assignments.lock_membership_projects(projects)
+        _require_plan(team, user, "add", membership, reviewed)
         membership = TeamMembership.objects.create(team=team, user=user, added_by=by)
         assignments.roles_changed(
             actor=by, projects=projects, users=User.objects.filter(pk=user.pk)
@@ -287,7 +317,9 @@ def add_team_member(team: Team, user: User, *, by: User) -> TeamMembership:
         return membership
 
 
-def remove_team_member(team: Team, user: User, *, by: User) -> bool:
+def remove_team_member(team: Team, user: User, *, by: User, reviewed: str | None = None) -> bool:
+    """Removes ``user`` from ``team``. With ``reviewed``, a preview's plan, only if it still
+    does what that preview showed."""
     from iki_server.reviews import assignments
 
     with transaction.atomic():
@@ -297,6 +329,7 @@ def remove_team_member(team: Team, user: User, *, by: User) -> bool:
             return False
         projects = Project.objects.filter(memberships__team=team)
         assignments.lock_membership_projects(projects)
+        _require_plan(team, user, "remove", membership, reviewed)
         if membership.role == TeamRole.ADMIN:
             _record_team_role(team, user, TeamRole.ADMIN, TeamRole.MEMBER, by=by, path="/teams/")
         membership.delete()
