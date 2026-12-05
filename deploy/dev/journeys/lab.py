@@ -192,11 +192,7 @@ def lab(cluster: Cluster) -> Lab:
     # 11.100(c)); the seed does it too, so this is a no-op after it.
     sso.certify_dev_signatures(admin)
     name = f"Lab journeys {stamp()}"
-    made = sso.post(admin, f"{IKI}/teams/", {"name": name})
-    team_path = re.sub(r"^https?://[^/]+", "", made.url)
-    for email in ("alice@iki.test", "carol@iki.test"):
-        added = sso.post(admin, f"{IKI}{team_path}", {"person": email})
-        assert "Added " in added.text, (email, added.status_code)
+    sso.made_team(admin, name, ["alice@iki.test", "carol@iki.test"])
     found = sso.every(sso.sign_in_as("alice"), "/teams?can_create_projects=true")
     team = next(t for t in found if t["name"] == name)
     return Lab(cluster, admin, team["id"])

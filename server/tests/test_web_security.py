@@ -144,7 +144,7 @@ def test_sign_out_needs_post_with_csrf(client: Browser, fake_idp: FakeIdP) -> No
     forged = client.post("/logout/")
     assert forged.status_code == 403
     assert client.get("/").status_code == 200
-    response = client.submit("/teams/", action="/logout/")
+    response = client.submit("/account/notifications/", action="/logout/")
     assert response["Location"] == "/signed-out/"
     assert client.get("/").status_code == 302
     assert "signed out of Iki" in client.get("/signed-out/").content.decode()

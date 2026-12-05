@@ -190,12 +190,13 @@ See [Bundles with history](0096-bundles-carry-entities-between-deployments-with-
 7. **Agent setup guide.** Ship an agent skill and a docs page for checking
    the machine, installing Iki and verifying the result.
 
-Each slice has an automated regression check. Exercise the installer on
-a fresh Ubuntu 24.04 VM through an opt-in drill outside PR CI. Use the
-test VM or a disposable nested VM, and obtain approval before using a
-live cloud VM. Exercise successful restore and upgrade rollback as part
-of qualification. Setup pages consume the installer and server
-interfaces in a separate change.
+Each slice has an automated regression check. Nightly runs the archive on
+fresh Ubuntu 24.04 guests. For installer pull requests, run the same drill
+with `scripts/ci/test-installer-vm.sh` on a test VM as part of the local gate.
+The server install slice extends that drill to install Iki and verify readiness.
+Obtain approval before using a live cloud VM. Exercise successful restore
+and upgrade rollback as part of qualification. Setup pages consume the
+installer and server interfaces in a separate change.
 
 ## Consequences
 

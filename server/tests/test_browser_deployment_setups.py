@@ -150,7 +150,7 @@ def test_the_forms_that_add_people_say_who_makes_their_accounts(open_as: Any, wo
     team_page.reload()
     team_page.get_by_text(
         f"Members come from the identity provider group {GROUP}. Change who is in it at your "
-        "identity provider."
+        "identity provider"
     ).wait_for()
     assert team_page.get_by_role("heading", name="Add a member").count() == 0
     assert team_page.get_by_role("button", name=re.compile("^Remove ")).count() == 0

@@ -25,6 +25,9 @@ required-environments = [
   "sys_platform == 'linux' and platform_machine == 'aarch64'",
 ]
 exclude-newer = "2026-11-13T19:30:30Z"
+# Security fixes may move one package past the snapshot; each entry names its advisories.
+# filelock 4.3.0: GHSA-jcqr-c9r9-vgjh, -5qxg-3g64-7g62, -fmp2-7mgr-gp5h and others.
+exclude-newer-package = { filelock = "2026-11-22T02:16:00Z" }
 
 # PyTorch's CPU build, from its own index: PyPI's pulls in CUDA.
 [[tool.uv.index]]

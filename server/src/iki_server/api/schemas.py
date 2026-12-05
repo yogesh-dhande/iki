@@ -14,6 +14,7 @@ from iki_server.org.models import (
     ProjectMembership,
     ProjectRole,
     Team,
+    TeamRole,
 )
 
 ProjectRoleName = Literal["viewer", "editor", "runner", "admin"]
@@ -232,6 +233,13 @@ class TeamOut(TeamRef):
     linked_groups: list[str] = Field(
         description="Identity provider groups that decide the members, if any."
     )
+    member_count: int = Field(description="How many people are in it.")
+    admins: list[PersonRef] = Field(
+        description="Its Team Admins (ADR 0341), by name: who keeps its roster."
+    )
+    my_role: TeamRoleName | None = Field(
+        description="Your role in it: null when you're not in it, as an Org Admin may not be."
+    )
 
     @staticmethod
     def resolve_linked_groups(team: Team) -> list[str]:
@@ -242,10 +250,35 @@ class TeamOut(TeamRef):
 
         return linked_groups(team)
 
+    @staticmethod
+    def resolve_member_count(team: Team) -> int:
+        cached = getattr(team, "member_count", None)
+        return cached if cached is not None else team.memberships.count()
+
+    @staticmethod
+    def resolve_admins(team: Team) -> list[User]:
+        cached = getattr(team, "admin_list", None)
+        if cached is None:
+            cached = (
+                team.memberships.filter(role=TeamRole.ADMIN)
+                .select_related("user")
+                .order_by("user__name", "user__email")
+            )
+        return [membership.user for membership in cached]
+
+    @staticmethod
+    def resolve_my_role(team: Team, context: dict[str, Any]) -> str | None:
+        cached = getattr(team, "my_membership_list", None)
+        if cached is None:
+            cached = list(team.memberships.filter(user=context["request"].auth))
+        return cached[0].role if cached else None
+
 
 class TeamCan(Schema):
+    manage: bool = Field(description="Rename, describe, archive or restore the team.")
     manage_roster: bool = Field(description="Preview, add and remove ordinary team members.")
     manage_admins: bool = Field(description="Appoint and remove Team Admins.")
+    create_projects: bool = Field(description="Create projects in the team.")
 
 
 class TeamDetailOut(TeamOut):
@@ -258,10 +291,13 @@ class TeamDetailOut(TeamOut):
 
         managed_by_hand = not TeamOut.resolve_linked_groups(team)
         user = context["request"].auth
+        manage = permissions.can(user, Action.TEAM_MANAGE, team)
         return {
+            "manage": manage,
             "manage_roster": managed_by_hand
             and permissions.can(user, Action.TEAM_ROSTER_MANAGE, team),
-            "manage_admins": managed_by_hand and permissions.can(user, Action.TEAM_MANAGE, team),
+            "manage_admins": managed_by_hand and manage,
+            "create_projects": permissions.can(user, Action.PROJECT_CREATE, team),
         }
 
 
@@ -279,6 +315,9 @@ class TeamPatch(Schema):
 class TeamMemberOut(Schema):
     user: UserOut
     added_at: datetime
+    added_by: PersonRef | None = Field(
+        description="Who added them by hand. Null when an identity provider group did."
+    )
     role: TeamRoleName
 
 

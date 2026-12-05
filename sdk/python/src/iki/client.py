@@ -1990,16 +1990,26 @@ class Teams(_Part):
             ),
         )
 
-    def add_member(self, team: str, user: str) -> TeamMemberOut:
-        """Add an existing person to the team."""
+    def add_member(self, team: str, user: str, *, plan: str | None = None) -> TeamMemberOut:
+        """Add an existing person to the team. With a preview's ``plan``, only if it still
+        does what that preview showed."""
         return cast(
             "TeamMemberOut",
-            self._client.request("PUT", _path("/teams/{t}/members/{u}", t=team, u=user)),
+            self._client.request(
+                "PUT",
+                _path("/teams/{t}/members/{u}", t=team, u=user),
+                params={"plan": plan} if plan is not None else None,
+            ),
         )
 
-    def remove_member(self, team: str, user: str) -> None:
-        """Remove someone from the team."""
-        self._client.request("DELETE", _path("/teams/{t}/members/{u}", t=team, u=user))
+    def remove_member(self, team: str, user: str, *, plan: str | None = None) -> None:
+        """Remove someone from the team. With a preview's ``plan``, only if it still does
+        what that preview showed."""
+        self._client.request(
+            "DELETE",
+            _path("/teams/{t}/members/{u}", t=team, u=user),
+            params={"plan": plan} if plan is not None else None,
+        )
 
     def set_role(self, team: str, user: str, role: Literal["member", "admin"]) -> TeamMemberOut:
         """Appoint or remove a Team Admin. Requires Org Admin."""

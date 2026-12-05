@@ -538,6 +538,11 @@ export async function chooseInProject(
   );
 }
 
+// --- Teams -------------------------------------------------------------------------
+
+/** Every read of teams (teams.ts): a roster change refreshes them all. */
+export const TEAMS = ["teams"] as const;
+
 // --- Webhooks ----------------------------------------------------------------------
 
 export const WEBHOOKS = ["webhooks"] as const;

@@ -13,7 +13,7 @@
 import type { paths } from "@ikisci/sdk";
 import type { QueryKey } from "@tanstack/react-query";
 
-import { NOTIFICATIONS, WEBHOOKS } from "./api";
+import { NOTIFICATIONS, TEAMS, WEBHOOKS } from "./api";
 import { dashboardKey } from "./apps";
 import { COMPUTE } from "./compute";
 import { ENTITIES, NOTEBOOK, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
@@ -168,6 +168,13 @@ export const REFRESHES = {
   "PUT /api/v1/lists/{name}/order": () => [LAB_LISTS],
 
   // Projects
+  // Teams and their rosters (ADR 0341): a roster change changes its person's projects.
+  "POST /api/v1/teams": () => [TEAMS, ME],
+  "PATCH /api/v1/teams/{team_id}": () => [TEAMS, PROJECTS, ME],
+  "POST /api/v1/teams/{team_id}/members/{user_id}/preview": NOTHING,
+  "PUT /api/v1/teams/{team_id}/members/{user_id}": () => [TEAMS, PROJECTS, ME, WORK],
+  "DELETE /api/v1/teams/{team_id}/members/{user_id}": () => [TEAMS, PROJECTS, ME, WORK],
+  "PUT /api/v1/teams/{team_id}/members/{user_id}/role": () => [TEAMS],
   "POST /api/v1/projects": () => [PROJECTS, ME],
   "PATCH /api/v1/projects/{project_id}": () => [ENTITIES, PROJECTS],
   "PUT /api/v1/projects/{project_id}/members/users/{user_id}": () => [ENTITIES, PROJECTS, ME],

@@ -94,7 +94,9 @@ export function ProjectTabs() {
         <p className="project-summary">
           {summary.join(" · ")}
           {" · "}
-          <a href={`/teams/${project.team.slug}/`}>{project.team.name}</a>
+          <Link to="/teams/$slug/" params={{ slug: project.team.slug }}>
+            {project.team.name}
+          </Link>
         </p>
       </div>
       <TabStrip
