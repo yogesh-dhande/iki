@@ -87,7 +87,10 @@ write-back, and the [hosted-model recipe](../../examples/plugins/hosted_models).
 The [FoldCloud fixture](fixtures/fake-foldcloud.yaml) accepts a cancelled job
 and delivers a signed callback for a completed one. The seed checks the resumed
 run's structure, provenance and billed usage. Each run backs up the seeded
-database and checks the restored records and files.
+database and checks the restored records and files. It then runs the chart's
+migration Job from the verified recovery point, as an upgrade does. The checks
+run management commands in a pod of their own ([`ops-pod.sh`](ops-pod.sh)),
+never beside the web server, whose memory limit they would share.
 
 To work on those integrations interactively, run `IKI_DEV_FIXTURES=1 make dev-up`,
 then `IKI_DEV_FIXTURES=1 make dev-e2e`. Use a fresh cluster when returning

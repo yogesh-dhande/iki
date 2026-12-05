@@ -133,18 +133,7 @@ actual_major=$(psql_ -d postgres -c "SELECT current_setting('server_version_num'
 [[ "$actual_major" == "$postgres_major" ]] ||
   fail "the dev cluster uses PostgreSQL $actual_major, but the restore drill expects $postgres_major"
 kc rollout status deploy/iki-web --timeout=180s >/dev/null
-# The web Deployment's build, environment, volumes and resources, outside the Service's
-# selector so it never takes traffic, idle until the drill runs a command in it.
-kc get deployment iki-web -o json | jq --arg name "$OPS" '
-  {apiVersion: "v1", kind: "Pod", metadata: {name: $name}, spec: .spec.template.spec}
-  | .spec.restartPolicy = "Never"
-  | .spec.terminationGracePeriodSeconds = 5
-  | del(.spec.initContainers)
-  | .spec.containers |= map(select(.name == "web")
-      | .command = ["sleep"] | .args = ["7200"]
-      | del(.ports, .startupProbe, .livenessProbe, .readinessProbe, .lifecycle))
-' | kc create -f - >/dev/null
-kc wait --for=condition=Ready "pod/$OPS" --timeout=180s >/dev/null
+"$(dirname "$0")/ops-pod.sh" "$OPS"
 postgres_at_start=$(postgres_run)
 [[ "$postgres_at_start" =~ ^[^/]+/[0-9]+$ ]] || fail "could not identify the running Postgres container"
 
@@ -334,6 +323,6 @@ jq -S 'del(.capacity.database_bytes, .capacity.required_bytes, .approval)' \
 diff -u "$work/preflight-1.stable" "$work/preflight-2.stable"
 pass "deployment preflight agrees in successive read-only checks"
 
-# The cutover drill starts pods with the same CPU requests; free this one's first.
+# The cutover drill starts pods of its own; free this one's memory first.
 kc delete pod "$OPS" --wait=true >/dev/null
 "$(dirname "$0")/database-cutover-test.sh" "$work/iki.dump" "$postgres_major"
