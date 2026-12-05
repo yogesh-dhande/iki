@@ -16080,6 +16080,71 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
+        /** InspectionDetailOut */
+        InspectionDetailOut: {
+            /**
+             * Contents
+             * @description Each record revision a ready export holds that you can still read.
+             */
+            contents: components["schemas"]["InspectionRecordOut"][];
+            /** Error */
+            error: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** File Name */
+            file_name: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Frozen At
+             * Format: date-time
+             * @description When the selected revisions were frozen.
+             */
+            frozen_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "copy" | "pack";
+            /** Linked */
+            linked: boolean;
+            /** Media Type */
+            media_type: string;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            /** Reason */
+            reason: string;
+            result: components["schemas"]["InspectionResult"] | null;
+            /**
+             * Selected
+             * @description The records the request picked that you can still read, at the revisions it froze.
+             */
+            selected: components["schemas"]["InspectionRecordOut"][];
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "writing" | "ready" | "failed" | "expired";
+            /**
+             * Unreadable
+             * @description Revisions it holds of records you can no longer read, without identifiers.
+             */
+            unreadable: number;
+            /** @description For a ready pack: `iki bundle verify FILE --trust DEPLOYMENT=KEY`. */
+            verify_with: components["schemas"]["InspectionVerifyOut"] | null;
+        };
         /** InspectionIn */
         InspectionIn: {
             /**
@@ -16139,6 +16204,11 @@ export interface components {
             /** Reason */
             reason: string;
             result: components["schemas"]["InspectionResult"] | null;
+            /**
+             * Selected
+             * @description The records the request picked that you can still read, at the revisions it froze.
+             */
+            selected: components["schemas"]["InspectionRecordOut"][];
             /** Sha256 */
             sha256: string;
             /** Size */
@@ -16148,6 +16218,8 @@ export interface components {
              * @enum {string}
              */
             state: "queued" | "writing" | "ready" | "failed" | "expired";
+            /** @description For a ready pack: `iki bundle verify FILE --trust DEPLOYMENT=KEY`. */
+            verify_with: components["schemas"]["InspectionVerifyOut"] | null;
         };
         /** InspectionPickIn */
         InspectionPickIn: {
@@ -16161,6 +16233,33 @@ export interface components {
              * @description A saved revision. Defaults to current.
              */
             revision?: number | null;
+        };
+        /** InspectionRecordOut */
+        InspectionRecordOut: {
+            /**
+             * Entry Revision
+             * @description Its registry entry's frozen revision.
+             */
+            entry_revision: number | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Revision
+             * @description The revision frozen in the export.
+             */
+            revision: number;
+            /**
+             * Title
+             * @description Its title now. The copy shows the frozen revision.
+             */
+            title: string;
+            /** Type */
+            type: string;
         };
         /** InspectionResult */
         InspectionResult: {
@@ -16180,6 +16279,19 @@ export interface components {
              * @description Withheld records or selections, without identifiers.
              */
             withheld: number;
+        };
+        /** InspectionVerifyOut */
+        InspectionVerifyOut: {
+            /**
+             * Deployment
+             * @description The deployment name to pass to `iki bundle verify`.
+             */
+            deployment: string;
+            /**
+             * Key
+             * @description The public key that signed the pack, to trust it with.
+             */
+            key: string;
         };
         /** InstalledFormatOut */
         InstalledFormatOut: {
@@ -45567,7 +45679,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InspectionOut"];
+                    "application/json": components["schemas"]["InspectionDetailOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -55223,7 +55335,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InspectionOut"];
+                    "application/json": components["schemas"]["InspectionDetailOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

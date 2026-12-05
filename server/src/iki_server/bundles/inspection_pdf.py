@@ -17,6 +17,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from iki_server.audit import log as audit
 from iki_server.bundles import export
 from iki_server.bundles.inspection_evidence import checked_image
+from iki_server.entities import notebook_references
 from iki_server.signatures import proof
 
 if TYPE_CHECKING:
@@ -35,7 +36,10 @@ NOTES = {
     "external_files": "Registered external originals are identified by checksum and location.",
     "image_previews_omitted": "Some images could not be shown inline. See the file list.",
     "image_first_frames": "Multi-frame images are shown as their first frame.",
+    "mentions_unreadable": "Some mentioned records, files or runs can't be opened by the "
+    "exporter, so they are shown without a name.",
 }
+UNNAMED = "[not readable by the exporter]"
 
 
 class Images:
@@ -47,7 +51,7 @@ class Images:
         for record in self.evidence.records:
             for copy in record.copies:
                 body = copy["content"]["values"].get("body")
-                if not _notebook_body(body):
+                if not notebook_references.is_document(body):
                     continue
                 for block in body:
                     if block.get("kind") != "image" or not (file_id := block.get("image")):
@@ -177,6 +181,31 @@ class CopyPDF(FPDF):
                 ]
                 self._table_row([str(row_number), *shown], width, headers=headers)
 
+    def working_table(self, table: dict[str, Any], labels: dict[str, str]) -> None:
+        columns = table.get("columns", [])
+        if not columns:
+            return
+        self.section("Working table")
+        for offset in range(0, len(columns), 5):
+            group = columns[offset : offset + 5]
+            headers = [c["label"] + (f" ({c['unit']})" if c.get("unit") else "") for c in group]
+            width = self.epw / (1 + len(group))
+            self._table_row(["Row", *headers], width, heading=True)
+            for row_number, row in enumerate(table.get("rows", []), 1):
+                cells = row.get("cells") or {}
+                pins = row.get("pins") or {}
+                shown = []
+                for column in group:
+                    cell = cells.get(column["name"])
+                    if isinstance(cell, dict):
+                        text = _named(str(cell["record_id"]), labels)
+                        if pin := pins.get(column["name"]):
+                            text += f" · revision {pin['record_revision']}"
+                    else:
+                        text = "" if cell is None else _value(cell)
+                    shown.append(text)
+                self._table_row([str(row_number), *shown], width, headers=headers)
+
     def _table_row(
         self,
         cells: list[str],
@@ -239,12 +268,13 @@ def write(
     pdf.paragraph(f"Evidence frozen at {evidence.at.isoformat()}")
     if record is not None and copy is not None:
         _record(pdf, evidence, record, copy, images)
-    if evidence.withheld or evidence.notes:
-        pdf.section("Completeness")
-        if evidence.withheld:
-            pdf.paragraph(f"Withheld records or selections: {evidence.withheld}.")
-        for note in evidence.notes:
-            pdf.paragraph(NOTES[note])
+    pdf.section("Completeness")
+    if evidence.withheld:
+        pdf.paragraph(f"Withheld records or selections: {evidence.withheld}.")
+    for note in evidence.notes:
+        pdf.paragraph(NOTES[note])
+    if not evidence.withheld and not evidence.notes:
+        pdf.paragraph("Nothing in this export was withheld or omitted.")
     pdf.output(str(path))
 
 
@@ -273,7 +303,7 @@ def _record(
     pdf.section("Record content")
     values, units = content["values"], content["units"]
     body = values.get("body")
-    notebook = _notebook_body(body)
+    notebook = notebook_references.is_document(body)
     for name, value in sorted(values.items()):
         if value is None or value == [] or (notebook and name in {"body", "protocol_steps"}):
             continue
@@ -361,16 +391,6 @@ def _record(
         pdf.paragraph("No comment events are included for this revision.")
 
 
-def _notebook_body(body: Any) -> bool:  # noqa: ANN401 - JSON
-    return (
-        isinstance(body, list)
-        and bool(body)
-        and all(
-            isinstance(block, dict) and "block_id" in block and "kind" in block for block in body
-        )
-    )
-
-
 def _block(
     pdf: CopyPDF,
     evidence: Evidence,
@@ -384,7 +404,15 @@ def _block(
                 " · ".join(str(block[key]) for key in ("date", "heading") if block.get(key))
             )
         case "prose":
-            pdf.paragraph("".join(span["text"] for span in block["prose"]))
+            pdf.paragraph("".join(_span(span, evidence.labels) for span in block["prose"]))
+        case "mention" | "record":
+            pdf.paragraph(_reference(block, evidence.labels))
+        case "working_values":
+            for name, quantity in sorted((block.get("working_values") or {}).items()):
+                unit = f" {quantity['unit']}" if quantity.get("unit") else ""
+                pdf.paragraph(f"{name} = {_value(quantity['value'])}{unit}")
+        case "working_table":
+            pdf.working_table(block["working_table"], evidence.labels)
         case "checklist":
             for item in block["steps"]:
                 pdf.paragraph(f"[{'x' if item['checked'] else ' '}] {item['text']}")
@@ -412,6 +440,31 @@ def _block(
                 images.draw(pdf, file_id)
         case _:
             pdf.paragraph(_value(block, evidence.labels))
+
+
+def _named(target: str, labels: dict[str, str]) -> str:
+    return labels.get(target, UNNAMED)
+
+
+def _span(span: dict[str, Any], labels: dict[str, str]) -> str:
+    if target := span.get("mention"):
+        return f"@{_named(target, labels)}"
+    return str(span["text"])
+
+
+def _reference(block: dict[str, Any], labels: dict[str, str]) -> str:
+    """A mention or record block: what it names and the revision its checkpoint pinned."""
+    shown = f"{'Record' if block['kind'] == 'record' else 'Mention'} · "
+    shown += _named(block["record_id"], labels)
+    if revision := block.get("record_revision"):
+        shown += f" · pinned at revision {revision}"
+        if entry := block.get("entry_revision"):
+            shown += f", registry entry revision {entry}"
+    elif snapshot := block.get("run_snapshot"):
+        shown += f" · pinned run snapshot SHA-256 {snapshot}"
+    else:
+        shown += " · not pinned"
+    return shown
 
 
 def _outcome(pdf: CopyPDF, evidence: Evidence, outcome: dict[str, Any]) -> None:

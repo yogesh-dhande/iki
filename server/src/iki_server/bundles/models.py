@@ -73,6 +73,9 @@ class BundleExport(models.Model):
             ),
         ]
 
+    #: Not stored: an inspection export's records, named as the API's caller can read them now.
+    named: dict[str, Any]
+
     def inspection_plan(self) -> dict[str, Any]:
         """The persisted selection for an inspection export."""
         assert self.inspection is not None  # noqa: S101 - only called for inspection rows
