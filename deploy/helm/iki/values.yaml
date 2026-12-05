@@ -486,7 +486,9 @@ backupHealth:
   # when one is missed. The defaults are the documented targets (docs/disaster-recovery.md).
   targets:
     databaseMinutes: 5
-    replicaMinutes: 5
+    # Unset, the provider's documented target: 30 on AWS, whose copy is replicated automated
+    # backups (ADR 0097), and 5 on Google Cloud, whose copy is a replica (ADR 0107).
+    # replicaMinutes: 30
     fileReplicationMinutes: 15
     restoreDrillDays: 90
   recoveryWindowDays: 0

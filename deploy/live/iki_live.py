@@ -1258,6 +1258,27 @@ def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = Fals
         return replication in {"measured", "unknown", "unavailable"} and replica != "missing"
 
     until(f"{provider} backup telemetry readable with the collector's identity", received, 900)
+    if require_lag:
+        check_replica_target(tools, provider)
+
+
+#: The documented target for the database's copy in its other region, in minutes: on AWS
+#: it's replicated automated backups, whose restorable time advances every 6 to 12 minutes
+#: (ADR 0097); on Google Cloud it's a replica, seconds behind (ADR 0107).
+REPLICA_TARGET_MINUTES = {"aws": 30, "gcp": 5}
+
+
+def check_replica_target(tools: Tools, provider: str) -> None:
+    """The deployment, given the reference root's values, measures its database's copy in the
+    other region against its provider's documented target, and a measured copy is within it."""
+    output = tools.shell(
+        "from iki_server.core.backup_health import status; "
+        "c = next(c for c in status().checks if c.key == 'database_replica'); "
+        "print(c.target, c.state, c.measured)"
+    )
+    target, state, measured = output.strip().splitlines()[-1].split()
+    assert target == str(REPLICA_TARGET_MINUTES[provider] * 60), output
+    assert state != "failing", f"The {provider} database copy is {measured} seconds behind"
 
 
 def check_recovery_copies(tools: Tools, provider: str, window_days: int) -> None:

@@ -1,6 +1,6 @@
 # 0366. Backup health is shown and told against targets
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-05: the copy's default target is its provider's, 30 minutes on AWS)
 - Date: 2026-12-05
 - Refines: [0099](0099-restores-are-checked-and-tested-automatically.md) and [0349](0349-recovery-copies-have-independent-administrators.md); builds on [0097](0097-reference-aws-infrastructure-in-opentofu.md), [0107](0107-reference-gcp-infrastructure-in-opentofu.md) and [0360](0360-a-signed-installer-runs-iki-on-one-machine.md)
 
@@ -68,6 +68,18 @@ It is audited as `backup_health.alerted`, which the organization's webhooks
 receive. When conditions that were told end, a second notice is sent, audited as
 `backup_health.cleared`. A condition that ends before it is told is never told.
 One advisory lock lets one runner tell each change.
+
+## Amendment of 2026-12-05 — the copy's default target is its provider's
+
+ADR 0097 now sets 30 minutes as the most data lost after losing an AWS region,
+so the database's copy in its other region is measured against its provider's
+target. Left unset in `backupHealth.targets`, `replicaMinutes` is 30 on AWS,
+whose copy is replicated automated backups, and 5 on Google Cloud, whose copy is a
+replica. The server holds these defaults, so a deployment on AWS that doesn't use
+the reference OpenTofu gets the same one. The chart doesn't set it, and a
+deployment can still set its own. The database recovery point, files and drill
+defaults are unchanged. A copy 13 minutes behind, as the drill measured, is now
+good on AWS. One over 30 minutes behind fails and is told.
 
 ## Consequences
 
