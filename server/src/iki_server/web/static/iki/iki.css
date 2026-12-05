@@ -1838,6 +1838,35 @@ main.admin-main {
   color: var(--text);
 }
 
+/* --- Inspection exports (ADR 0343) ---------------------------------------- */
+
+/* The records a pack will hold, each with its Remove button. */
+.inspection-picked {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  max-width: 44rem;
+}
+
+.inspection-picked li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.inspection-picked-list {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.inspection-file {
+  overflow-wrap: anywhere;
+}
+
 /* --- Exporting records as one file (ADR 0229) ------------------------------ */
 
 .export-progress {

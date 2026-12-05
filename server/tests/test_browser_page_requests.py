@@ -141,6 +141,27 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
             },
         ],
     )
+    # An inspection copy of the protein, written and ready (ADR 0343).
+    from iki_server.bundles import inspection
+    from iki_server.bundles.models import ExportState
+
+    copy = inspection.start(
+        user,
+        world.project,
+        kind="copy",
+        records=[inspection.Pick(str(record.pk))],
+        linked=False,
+        reason="Internal QA",
+    )
+    copy.state = ExportState.READY
+    copy.sha256 = "a" * 64
+    copy.size = 9120
+    copy.inspection_result = {"records": 1, "copies": 1, "withheld": 0, "omissions": {}}
+    copy.inspection = {
+        **(copy.inspection or {}),
+        "copies": [{"record": str(record.pk), "revision": record.revision, "entry_revision": None}],
+    }
+    copy.save()
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
     for name, path, budget in (
@@ -153,6 +174,8 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
         ("notebook", project + "notebook/", 8),
         ("protocols", project + "notebook/protocols/", 8),
         ("templates", project + "notebook/templates/", 8),
+        ("inspection", project + "inspection/", 7),
+        ("inspection export", project + f"inspection/{copy.pk}/", 7),
     ):
         with browser.new_context(base_url=server.url) as context:
             context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
@@ -178,6 +201,12 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 "notebook": main.get_by_role("table", name="Entries").get_by_text(written.title),
                 "protocols": main.get_by_text("No protocols yet.", exact=True),
                 "templates": main.get_by_text("No templates yet.", exact=True),
+                "inspection": main.get_by_role(
+                    "table", name="Your inspection exports, newest first"
+                ).get_by_role("link", name=re.compile(record.hrid)),
+                "inspection export": main.get_by_role("region", name="What it holds").get_by_role(
+                    "link", name=f"{record.hrid}, revision {record.revision}"
+                ),
             }
             project_link = page.get_by_role("navigation", name="Main").get_by_role(
                 "link", name=world.project.name, exact=True

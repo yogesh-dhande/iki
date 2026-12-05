@@ -7,9 +7,10 @@
  * to the revision as JSON.
  */
 
+import type { Schemas } from "@ikisci/sdk";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { problemOf } from "../api";
 import {
@@ -27,14 +28,15 @@ import { entryQuery, entryRevisionQuery, type Entry } from "../registries";
 import { RevisionFacts, revisionTitle } from "./revision-facts";
 import { ChangesTable } from "./revision-changes";
 import { ExportButton } from "./entity-export";
-import { useEntity } from "./entity-header";
+import { useEntity, useRecordAddress } from "./entity-header";
+import { InspectionDialog } from "./inspection-request";
 import { Value } from "./entity-value";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
 import { NotebookDocument } from "./notebook-document";
 import { WithReferences } from "./notebook-mention";
 import { isNotebookType, type ServerBlock } from "../notebook";
-import { buttonClass, Loading, PageHeader, PageTitle, ProblemAlert } from "../ui";
+import { Button, buttonClass, Loading, PageHeader, PageTitle, ProblemAlert } from "../ui";
 
 /** A revision's number from its address: a whole number from 1, or null. */
 export function revisionNumber(param: string): number | null {
@@ -43,22 +45,29 @@ export function revisionNumber(param: string): number | null {
 
 /** The record at `/entities/$ref/revisions/$number/`. */
 export function RecordRevision() {
-  const { entity, type } = useEntity();
+  const { entity, type, page } = useEntity();
   const { number } = useParams({ from: "/entities/$ref/revisions/$number" });
   const n = revisionNumber(number);
   if (n === null) return <NotFound />;
-  return <RecordAt entity={entity} type={type} number={n} />;
+  return (
+    <RecordAt entity={entity} type={type} number={n} signatures={page.signatures.signatures} />
+  );
 }
 
 function RecordAt({
   entity,
   type,
   number,
+  signatures,
 }: {
   entity: Entity;
   type: EntityType | undefined;
   number: number;
+  signatures: Schemas["SignatureOut"][];
 }) {
+  const { search: address } = useRecordAddress();
+  const [inspecting, setInspecting] = useState(false);
+  const inspectFrom = address.project ?? entity.owner_project?.slug;
   const detail = useQuery(revisionQuery(apiRef(entity), number));
   // Named as it was then, never by what it's called now.
   const then = detail.data?.title;
@@ -101,17 +110,40 @@ function RecordAt({
         latest={entity.revision}
         detail={detail.data}
         current={
-          <Link
-            className={buttonClass("primary")}
-            to="/entities/$ref/"
-            params={{ ref: entity.hrid }}
-            search={search}
-          >
-            Open {entity.hrid} as it is now
-          </Link>
+          <>
+            <Link
+              className={buttonClass("primary")}
+              to="/entities/$ref/"
+              params={{ ref: entity.hrid }}
+              search={search}
+            >
+              Open {entity.hrid} as it is now
+            </Link>
+            {inspectFrom ? (
+              <Button
+                onClick={() => {
+                  setInspecting(true);
+                }}
+              >
+                Export for inspection
+              </Button>
+            ) : null}
+          </>
         }
         json={`/api/v1/entities/${entity.id}/revisions/${String(number)}`}
       />
+      {inspectFrom && inspecting ? (
+        <InspectionDialog
+          entity={entity}
+          project={inspectFrom}
+          signatures={signatures}
+          revision={number}
+          isOpen
+          onClose={() => {
+            setInspecting(false);
+          }}
+        />
+      ) : null}
       {detail.error ? <ProblemAlert problem={problemOf(detail.error)} /> : null}
       {detail.isPending ? <Loading label={`Loading revision ${String(number)}…`} /> : null}
       {detail.data ? (

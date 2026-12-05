@@ -105,7 +105,9 @@ export function ProjectTabs() {
         settled
         sure={[
           "Overview",
-          ...(project.can.read ? ["Entities", "Notebook", "Folders", "Runs", "Files"] : []),
+          ...(project.can.read
+            ? ["Entities", "Notebook", "Folders", "Runs", "Files", "Inspection"]
+            : []),
           ...(project.can.read || project.can.manage_webhooks ? ["Automation"] : []),
           "Members",
         ]}
@@ -155,6 +157,12 @@ export function ProjectTabs() {
         {project.can.read ? (
           <Link to="/projects/$slug/files/" params={{ slug: project.slug }} activeProps={tab}>
             Files
+          </Link>
+        ) : null}
+        {/* Readable copies and inspection packs (ADR 0343). */}
+        {project.can.read ? (
+          <Link to="/projects/$slug/inspection/" params={{ slug: project.slug }} activeProps={tab}>
+            Inspection
           </Link>
         ) : null}
         {/* It opens the first of its three the reader may see, and is current on any. */}
