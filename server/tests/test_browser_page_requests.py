@@ -240,6 +240,30 @@ def test_requests_on_a_fresh_compute_workers_load(
         assert sum(r.startswith("GET /api/v1/compute/collection-rules") for r in asked) == 1
 
 
+def test_requests_on_a_fresh_backup_health_load(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """Admin → Backup health reads the report once, with what every page reads, and is
+    shown with every check (ADR 0366)."""
+    cookie = session_cookie(world.users["org_admin"])
+    with browser.new_context(base_url=server.url) as context:
+        context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+        page = context.new_page()
+        contents = page.get_by_role("table", name="Checks").get_by_role(
+            "row", name="Last verified restore drill"
+        )
+        link = page.get_by_role("navigation", name="Admin").get_by_role(
+            "link", name="Backup health"
+        )
+        asked = measured(page, "/admin/backup-health/", contents, link)
+        sys.stdout.write(f"\nbackup health: {asked.total()} API requests\n")
+        for request, count in sorted(asked.items()):
+            sys.stdout.write(f"  {count} × {request}\n")
+        assert asked.total() <= 3, asked
+        assert all(count == 1 for count in asked.values()), asked
+        assert asked["GET /api/v1/backup-health"] == 1, asked
+
+
 def test_requests_on_a_fresh_collection_rules_load(
     browser: Browser, server: Server, world: World
 ) -> None:

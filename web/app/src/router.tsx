@@ -198,6 +198,10 @@ const OrgWebhook = lazyRouteComponent(webhookPages, "OrgWebhook");
 const quarantinePages = () => import("./pages/quarantine");
 const QuarantinePage = lazyRouteComponent(quarantinePages, "QuarantinePage");
 const QuarantinedPage = lazyRouteComponent(quarantinePages, "QuarantinedPage");
+const BackupHealthPage = lazyRouteComponent(
+  () => import("./pages/backup-health"),
+  "BackupHealthPage",
+);
 const ProjectWebhooks = lazyRouteComponent(webhookPages, "ProjectWebhooks");
 const ProjectWebhook = lazyRouteComponent(webhookPages, "ProjectWebhook");
 
@@ -1019,6 +1023,18 @@ const reviewDefaultsRoute = createRoute({
   component: ReviewDefaults,
 });
 
+// Admin → Backup health (ADR 0366): the deployment's backups against their targets.
+const backupHealthRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "backup-health",
+  // Loaded with its page, so the app doesn't start with it.
+  loader: async ({ context }) => {
+    const { backupHealthQuery } = await import("./backup-health");
+    return context.queryClient.query(backupHealthQuery);
+  },
+  component: BackupHealthPage,
+});
+
 // Admin → Quarantine (ADR 0217): the files the malware scan holds, and one's finding.
 const quarantineRoute = createRoute({ getParentRoute: () => adminRoute, path: "quarantine" });
 
@@ -1131,6 +1147,7 @@ const routeTree = rootRoute.addChildren([
     outsideApisRoute,
     reviewDefaultsRoute,
     quarantineRoute.addChildren([quarantineListRoute, quarantinedRoute]),
+    backupHealthRoute,
   ]),
 ]);
 

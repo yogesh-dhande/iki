@@ -43,6 +43,7 @@ output "helm_values" {
       project            = var.project_id
       database           = module.database.instance
       rule               = var.turbo_replication ? "turbo" : ""
+      replica            = module.database.dr_instance == null ? "" : module.database.dr_instance
       recoveryWindowDays = try(var.recovery_copies.window_days, 0)
       recoveryCopy = var.vaulted_backups ? {
         bucket          = var.recovery_copies.files_bucket

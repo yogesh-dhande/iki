@@ -30,6 +30,18 @@ data "aws_iam_policy_document" "backup_health" {
       values   = [var.backup_health.replica_region]
     }
   }
+  # The database's automated backups as copied to the replica region: how far behind
+  # they are. The collector names the copy's ARN, which the instance lists.
+  statement {
+    sid       = "ReadReplicatedBackupsInTheReplicaRegion"
+    actions   = ["rds:DescribeDBInstanceAutomatedBackups"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [var.backup_health.replica_region]
+    }
+  }
   dynamic "statement" {
     for_each = var.backup_health.recovery_observer_arn == null ? [] : [var.backup_health.recovery_observer_arn]
     content {

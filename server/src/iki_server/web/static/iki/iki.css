@@ -5859,6 +5859,48 @@ input[type="file"]::file-selector-button {
   flex: none;
 }
 
+/* --- Backup health (ADR 0366) ----------------------------------------------------------------- */
+
+.backup-checks th[scope="row"] {
+  min-width: 12rem;
+  font-weight: 400;
+}
+
+.backup-check-label {
+  display: block;
+  font-weight: 600;
+}
+
+.backup-check-note {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.backup-checks .backup-narrow {
+  display: none;
+}
+
+.backup-check-state {
+  margin-top: 0.25rem;
+}
+
+/* A narrow screen: two columns, the state under the check and the target under its reading. */
+@media (max-width: 48rem) {
+  .backup-checks .backup-wide {
+    display: none;
+  }
+
+  .backup-checks .backup-narrow {
+    display: block;
+  }
+
+  .backup-checks th[scope="row"] {
+    min-width: 0;
+  }
+}
+
 /* --- Quarantine (ADR 0217) -------------------------------------------------------------------- */
 
 /* Each cell's second line beneath its first: a file's size, a finding's signature, who. */

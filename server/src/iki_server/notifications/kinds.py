@@ -254,6 +254,16 @@ APP_AWAITING_APPROVAL = register(
         audience=Audience.ORG_ADMINS,
     )
 )
+BACKUP_HEALTH = register(
+    Kind(
+        "backup.health_changed",
+        "Backup health needs attention, or is back within its targets",
+        "A backup health condition lasts, such as the database's recovery point falling "
+        "behind its target or protection that can't be read; and when the conditions end.",
+        group="Administration",
+        audience=Audience.ORG_ADMINS,
+    )
+)
 RUN_APPROVAL_REQUESTED = register(
     Kind(
         "run.approval_requested",

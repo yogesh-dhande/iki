@@ -74,6 +74,8 @@ urlpatterns: list[URLPattern | URLResolver] = [
     # The files the malware scan holds, for Quarantine Admins (ADR 0217).
     path("admin/quarantine/", web.app, name="quarantine"),
     path("admin/quarantine/<uuid:decision_id>/", web.app, name="quarantined"),
+    # The deployment's backups against their targets, for Org Admins (ADR 0366).
+    path("admin/backup-health/", web.app, name="backup_health"),
     # One of the reader's saved searches, by its own address: the sidebar's saved views.
     path("saved-searches/<uuid:saved_id>/", web.app, name="saved_search"),
     # Entities and their types (a project's entities are in org.urls).
