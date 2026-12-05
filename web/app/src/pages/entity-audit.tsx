@@ -14,7 +14,7 @@ import {
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { lazy, Suspense, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { problemOf } from "../api";
 import {
@@ -45,12 +45,8 @@ import { FolderChanges } from "./record-folder-trail";
 import { UtcTime, Via } from "./revision-text";
 import { Button, buttonClass, Loading, ProblemAlert } from "../ui";
 import { ChangesTable } from "./revision-changes";
+import { DiscussionEvents } from "./record-discussion-trail";
 import { RevisionFacts, revisionTitle } from "./revision-facts";
-
-// The record's discussion (ADR 0362), loaded when its trail is shown.
-const DiscussionEvents = lazy(() =>
-  import("./record-discussion-trail").then((m) => ({ default: m.DiscussionEvents })),
-);
 
 export function EntityAudit() {
   const { entity, type } = useEntity();
@@ -222,11 +218,7 @@ function Timeline({
       {/* Filing changes no field: narrowed to one, there's none to show (ADR 0337). */}
       {filter.field ? null : <FolderChanges entity={entity} person={filter.person} />}
       {/* Comments change no field either (ADR 0362). */}
-      {filter.field ? null : (
-        <Suspense fallback={null}>
-          <DiscussionEvents entity={entity} person={filter.person} />
-        </Suspense>
-      )}
+      {filter.field ? null : <DiscussionEvents entity={entity} person={filter.person} />}
       {entry ? <EntryTimeline entity={entity} type={type} filter={filter} /> : null}
     </>
   );

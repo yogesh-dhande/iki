@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { lazy, Suspense, useRef, useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 
 import {
   inboxQuery,
@@ -12,14 +12,10 @@ import {
   type Notification,
   afterRefreshes,
 } from "../api";
+import { CommentComposer } from "../comment-composer";
 import { replyFromNotification, type Picked, type Written } from "../comments";
 import { usePageTitle } from "../layout";
 import { Button, Loading, PageHeader, ProblemAlert, RelativeTime, useMessages } from "../ui";
-
-// A mention's reply box (ADR 0362), loaded when Reply is pressed.
-const CommentComposer = lazy(() =>
-  import("../comment-composer").then((m) => ({ default: m.CommentComposer })),
-);
 
 export function Notifications() {
   usePageTitle("Notifications");
@@ -293,33 +289,31 @@ function InboxReply({
   return (
     <>
       {bodyError ? null : <ProblemAlert problem={problem} />}
-      <Suspense fallback={<Loading label="Opening the reply…" />}>
-        <CommentComposer
-          record={record}
-          label={`Reply to: ${notification.title}`}
-          submitLabel="Reply"
-          busy={reply.isPending}
-          error={bodyError}
-          takeFocus
-          onCancel={() => {
-            onDone(false, []);
-          }}
-          onSubmit={(written, named) => {
-            reply.mutate(
-              { written, named },
-              {
-                onSuccess: (sent) => {
-                  const notTold = (sent.unavailable_mentions ?? []).map(
-                    (id) => named.find((p) => p.id === id)?.name ?? "Someone",
-                  );
-                  say("Reply posted in the thread.");
-                  onDone(true, notTold);
-                },
+      <CommentComposer
+        record={record}
+        label={`Reply to: ${notification.title}`}
+        submitLabel="Reply"
+        busy={reply.isPending}
+        error={bodyError}
+        takeFocus
+        onCancel={() => {
+          onDone(false, []);
+        }}
+        onSubmit={(written, named) => {
+          reply.mutate(
+            { written, named },
+            {
+              onSuccess: (sent) => {
+                const notTold = (sent.unavailable_mentions ?? []).map(
+                  (id) => named.find((p) => p.id === id)?.name ?? "Someone",
+                );
+                say("Reply posted in the thread.");
+                onDone(true, notTold);
               },
-            );
-          }}
-        />
-      </Suspense>
+            },
+          );
+        }}
+      />
     </>
   );
 }
