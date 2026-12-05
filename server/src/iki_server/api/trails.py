@@ -143,7 +143,7 @@ def list_contributors(
     made = (
         Q(pk__in=Revision.objects.filter(entity=record).values("user_id"))
         | Q(pk__in=folders.events(me, record).values("actor_id"))
-        | Q(pk__in=comments.audit_events(me).filter(target_id=str(record.pk)).values("actor_id"))
+        | Q(pk__in=comments.audit_events(me, [record.pk]).values("actor_id"))
     )
     entry, readable, curates = _entry_revisions(me, record)
     if entry is not None:
@@ -287,9 +287,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
             ]
 
         discussion = comments.audit_details(
-            comments.audit_events(me).filter(
-                target_id=str(record.pk), occurred_at__lte=exported.occurred_at
-            )
+            comments.audit_events(me, [record.pk]).filter(occurred_at__lte=exported.occurred_at)
         )
         for event in discussion.order_by("occurred_at", "id").iterator(chunk_size=_Trail.BATCH):
             change = comments.event_out(event)

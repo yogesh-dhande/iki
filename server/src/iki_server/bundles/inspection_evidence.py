@@ -189,7 +189,9 @@ def collect(
         evidence.notes["comment_events_limit"] = 1
     discussion: dict[str, list[dict[str, Any]]] = {}
     if comment_ids:
-        events = comments.audit_events(user).filter(pk__in=comment_ids)
+        events = comments.audit_events(user, {pin.record for pin in pins}).filter(
+            pk__in=comment_ids
+        )
         for event in comments.audit_details(events).order_by("occurred_at", "pk"):
             discussion.setdefault(event.target_id, []).append(comments.event_out(event))
     by_record: dict[UUID, list[Pin]] = {}
