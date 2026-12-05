@@ -22,13 +22,19 @@ import {
   type Encoded,
   type Picked,
 } from "./entity-values";
+import { BREAKS_FIELD, HELD_FIELD, ME, type Filter } from "./filter-words";
 
-/** A condition, as the API and the address hold it. */
-export interface Filter {
-  field: string;
-  op: string;
-  value: unknown;
-}
+// The address's conditions and the search box's words: the app starts with these, and
+// without this module's inputs.
+export {
+  ME,
+  MAX_FILTERS,
+  sameJson,
+  searchWords,
+  validateFilters,
+  wordsOf,
+  type Filter,
+} from "./filter-words";
 
 /** The choices of operator: the API's, with `is_set` as two ("is set", "is empty"). */
 export type Op =
@@ -48,11 +54,6 @@ export type Op =
   | "unset"
   | "derived_from"
   | "used_for";
-
-/** Whoever searches (ADR 0117, ADR 0122). */
-export const ME = "{{ me }}";
-
-export const MAX_FILTERS = 20;
 
 function builtIn(name: string, label: string, type: string): FieldDef {
   return {
@@ -131,8 +132,8 @@ export const NEEDS_REASSIGNING = builtIn("needs_reassigning", "Needs reassigning
 /** What plugins' rules caught (ADR 0127): records a rule holds for review now, and records
  * that break a rule they were saved before (one added or changed since, or brought from
  * elsewhere). By one of the type's rules, or by any. */
-export const HELD = builtIn("held", "Held for review", "rule");
-export const BREAKS = builtIn("breaks", "Breaks", "rule");
+export const HELD = builtIn(HELD_FIELD, "Held for review", "rule");
+export const BREAKS = builtIn(BREAKS_FIELD, "Breaks", "rule");
 
 type Rule = Schemas["RuleOut"];
 
@@ -507,123 +508,6 @@ export function toFilter(
   return encoded.ok
     ? { filter: { field: field.name, op: row.op, value: encoded.value } }
     : { error: encoded.error };
-}
-
-/** What the search box's words say of people (ADR 0122), as conditions: `assigned:me`,
- * `assigned:none`, `assigned:@ana@example.com`, `needs:reassigning`, and a field naming
- * people, such as `reviewer:me` or `reviewer:@ana@example.com`; of lineage (ADR 0123):
- * `downstream:TUB-000001` (what was derived from it) and `upstream:RES-000004` (what it
- * was derived from); and of what rules caught (ADR 0135): `is:held` and `is:breaking`, by
- * any rule, and `held:purity_in_specification` and `breaks:expires_after_made`, by one.
- * The rest is text. */
-export function searchWords(q: string): { text: string; conditions: Filter[] } {
-  const conditions: Filter[] = [];
-  const rest: string[] = [];
-  // A list of rows' fields (ADR 0137), `components.part:PRT-000001`: one row with every
-  // value the words give for that list.
-  const rows = new Map<string, Record<string, string>>();
-  for (const word of q.split(/\s+/).filter(Boolean)) {
-    const inRow = /^([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*):(.+)$/i.exec(word);
-    if (inRow?.[1] && inRow[2] && inRow[3]) {
-      const list = inRow[1].toLowerCase();
-      const row = rows.get(list) ?? {};
-      if (!rows.has(list)) {
-        rows.set(list, row);
-        conditions.push({ field: list, op: "has", value: row });
-      }
-      row[inRow[2].toLowerCase()] = inRow[3];
-      continue;
-    }
-    const match = /^([a-z_][a-z0-9_]*):(.+)$/i.exec(word);
-    const name = match?.[1]?.toLowerCase();
-    const said = match?.[2] ?? "";
-    if ((name === "downstream" || name === "upstream") && said) {
-      conditions.push({ field: name, op: "of", value: said });
-    } else if (name === "is" && said.toLowerCase() === "held") {
-      conditions.push({ field: HELD.name, op: "is_set", value: true });
-    } else if (name === "is" && said.toLowerCase() === "breaking") {
-      conditions.push({ field: BREAKS.name, op: "is_set", value: true });
-    } else if ((name === HELD.name || name === BREAKS.name) && said) {
-      // A rule by its name, as its type lists it: an extension's has its plugin before it.
-      conditions.push({ field: name, op: "eq", value: said });
-    } else if (name === "needs" && said.toLowerCase() === "reassigning") {
-      conditions.push({ field: "needs_reassigning", op: "eq", value: true });
-    } else if (name === "assigned" && said.toLowerCase() === "none") {
-      conditions.push({ field: "assigned", op: "is_set", value: false });
-    } else if (name && (said.toLowerCase() === "me" || said.toLowerCase() === "@me")) {
-      conditions.push({ field: name, op: "eq", value: ME });
-    } else if (name && said.startsWith("@") && said.length > 1) {
-      conditions.push({ field: name, op: "eq", value: said.slice(1) });
-    } else {
-      rest.push(word);
-    }
-  }
-  return { text: rest.join(" "), conditions };
-}
-
-/** The words `searchWords` reads as these conditions, or null if some have none: each word
- * read again gives the same condition, so the words say just what the conditions do. */
-export function wordsOf(conditions: unknown[]): string[] | null {
-  const words: string[] = [];
-  for (const c of conditions) {
-    if (typeof c !== "object" || c === null || !("field" in c) || !("op" in c)) return null;
-    const { field, op, value } = c as Filter;
-    if (op === "of") words.push(`${field}:${String(value)}`);
-    else if (op === "is_set" && value === true && field === HELD.name) words.push("is:held");
-    else if (op === "is_set" && value === true && field === BREAKS.name) words.push("is:breaking");
-    else if (op === "is_set" && value === false && field === "assigned")
-      words.push("assigned:none");
-    else if (op === "eq" && value === true && field === "needs_reassigning")
-      words.push("needs:reassigning");
-    else if (op === "eq" && value === ME) words.push(`${field}:me`);
-    else if (op === "eq" && (field === HELD.name || field === BREAKS.name))
-      words.push(`${field}:${String(value)}`);
-    else if (op === "eq") words.push(`${field}:@${String(value)}`);
-    else if (op === "has" && typeof value === "object" && value !== null && !Array.isArray(value))
-      words.push(...Object.entries(value).map(([k, v]) => `${field}.${k}:${String(v)}`));
-    else return null;
-  }
-  const again = searchWords(words.join(" "));
-  return !again.text && sameJson(again.conditions, conditions) ? words : null;
-}
-
-/** Whether two JSON values say the same thing: arrays in order, objects whatever the order
- * of their keys, which a database needn't keep (PostgreSQL's jsonb sorts them). */
-export function sameJson(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, i) => sameJson(item, b[i]))
-    );
-  }
-  if (typeof a === "object" && a !== null && typeof b === "object" && b !== null) {
-    const keys = Object.keys(a);
-    const theirs = b as Record<string, unknown>;
-    return (
-      keys.length === Object.keys(b).length &&
-      keys.every((k) => k in theirs && sameJson((a as Record<string, unknown>)[k], theirs[k]))
-    );
-  }
-  return a === b;
-}
-
-/** The address's `filters`, if it holds them. */
-export function validateFilters(value: unknown): Filter[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const out = value
-    .filter(
-      (f): f is Filter =>
-        typeof f === "object" &&
-        f !== null &&
-        typeof (f as Filter).field === "string" &&
-        typeof (f as Filter).op === "string" &&
-        "value" in f,
-    )
-    .slice(0, MAX_FILTERS)
-    .map(({ field, op, value: v }) => ({ field, op, value: v }));
-  return out.length ? out : undefined;
 }
 
 /** For inputs that ask their type for a field's rules: one with none. */
