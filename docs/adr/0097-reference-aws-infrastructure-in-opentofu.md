@@ -146,10 +146,8 @@ a copy that falls further behind is seen and Org Admins are told.
 
 Google Cloud keeps 5 minutes: its copy is a replica, seconds behind (ADR 0107).
 
-A deployment that needs less can't choose it yet. A cross-Region RDS read
-replica, promoted after losing a region as Google Cloud's is, would bring it to
-about 5 minutes, at the cost of a second database running in the DR region. It's
-planned after M1.
+Thirty minutes is AWS's default. An optional 5-minute tier, with a cross-Region
+read replica, is planned before M1 (roadmap row 62an).
 
 ## Consequences
 

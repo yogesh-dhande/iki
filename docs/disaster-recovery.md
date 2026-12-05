@@ -8,7 +8,8 @@ targets. Losing the region loses at most **30 minutes of data** (RPO): the
 database's copy in the DR region is RDS's replicated automated backups, whose
 latest restorable time a drill measured 7 to 21 minutes behind. Restoring in the same region
 uses point-in-time recovery, to within 5 minutes. Either way, Iki serves again
-**within 4 hours** (RTO).
+**within 4 hours** (RTO). Thirty minutes is AWS's default: an optional 5-minute
+tier, with a cross-Region read replica, is planned (roadmap row 62an).
 [ADR 0099](adr/0099-restores-are-checked-and-tested-automatically.md) and
 [ADR 0100](adr/0100-recovering-from-a-lost-region-from-the-same-code.md)
 cover the checks and the recovery. On Google Cloud
