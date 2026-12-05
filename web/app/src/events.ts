@@ -27,6 +27,7 @@
 import { useEffect } from "react";
 
 import { iki, isSignedOut, markSignedOut, NOTIFICATIONS, queryClient, unreadQuery } from "./api";
+import { ENTITIES } from "./entities";
 import { isLeaving, whileHere } from "./page-reads";
 import { WORK } from "./people";
 
@@ -100,6 +101,10 @@ export function useLiveUpdates(enabled: boolean): void {
         void refresh(NOTIFICATIONS);
         void refresh(WORK);
       });
+      // A signed entry was amended, or its addendum released (ADR 0361): which version is
+      // the current conclusion, read again wherever records show. An open draft keeps its
+      // own copy (see draftQuery), so reading it again doesn't move what's being typed.
+      stream.addEventListener("notebook_amendment", () => void refresh(ENTITIES));
       // Someone's work changed (ADR 0122): My work, and the records on it, read again.
       stream.addEventListener("work", () => {
         void refresh(WORK);

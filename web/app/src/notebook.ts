@@ -39,6 +39,8 @@ export const NOTEBOOK_FIELDS = new Set([
   "part_of",
   "started_from",
   "started_from_template",
+  // What an addendum amends, and why: its page's amendment status says (ADR 0361).
+  "amendment",
   // Its method and protocol run, which have sections of their own.
   "protocol_id",
   "protocol_revision",
