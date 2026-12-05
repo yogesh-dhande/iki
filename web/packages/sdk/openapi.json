@@ -30626,7 +30626,7 @@
         "type": "object"
       },
       "Plain409Problem": {
-        "description": "A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
+        "description": "A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
         "properties": {
           "code": {
             "enum": [
@@ -30645,6 +30645,7 @@
               "file_quarantined",
               "file_not_scanned",
               "scan_unavailable",
+              "roster_plan_changed",
               "stale_plan",
               "preflight_unavailable"
             ],
@@ -31571,6 +31572,7 @@
             "review_assignment_changed": "#/components/schemas/Plain409Problem",
             "review_assignment_refused": "#/components/schemas/ReviewAssignmentRefusedProblem",
             "reviewer_ineligible": "#/components/schemas/Plain409Problem",
+            "roster_plan_changed": "#/components/schemas/Plain409Problem",
             "sandbox_unavailable": "#/components/schemas/Plain503Problem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
             "scan_unavailable": "#/components/schemas/Plain409Problem",
@@ -31839,6 +31841,7 @@
             "review_assignment_changed": "#/components/schemas/Plain409Problem",
             "review_assignment_refused": "#/components/schemas/ReviewAssignmentRefusedProblem",
             "reviewer_ineligible": "#/components/schemas/Plain409Problem",
+            "roster_plan_changed": "#/components/schemas/Plain409Problem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
             "scan_unavailable": "#/components/schemas/Plain409Problem",
             "signatures_required": "#/components/schemas/Plain409Problem",
@@ -49609,6 +49612,16 @@
       },
       "TeamCan": {
         "properties": {
+          "create_projects": {
+            "description": "Create projects in the team.",
+            "title": "Create Projects",
+            "type": "boolean"
+          },
+          "manage": {
+            "description": "Rename, describe, archive or restore the team.",
+            "title": "Manage",
+            "type": "boolean"
+          },
           "manage_admins": {
             "description": "Appoint and remove Team Admins.",
             "title": "Manage Admins",
@@ -49621,14 +49634,24 @@
           }
         },
         "required": [
+          "manage",
           "manage_roster",
-          "manage_admins"
+          "manage_admins",
+          "create_projects"
         ],
         "title": "TeamCan",
         "type": "object"
       },
       "TeamDetailOut": {
         "properties": {
+          "admins": {
+            "description": "Its Team Admins (ADR 0341), by name: who keeps its roster.",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "title": "Admins",
+            "type": "array"
+          },
           "archived": {
             "title": "Archived",
             "type": "boolean"
@@ -49658,6 +49681,27 @@
             "title": "Linked Groups",
             "type": "array"
           },
+          "member_count": {
+            "description": "How many people are in it.",
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "my_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "member",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your role in it: null when you're not in it, as an Org Admin may not be.",
+            "title": "My Role"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -49675,6 +49719,9 @@
           "archived",
           "created_at",
           "linked_groups",
+          "member_count",
+          "admins",
+          "my_role",
           "can"
         ],
         "title": "TeamDetailOut",
@@ -49724,6 +49771,18 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The team's address, as in its page's URL.",
+            "title": "Slug"
           }
         },
         "title": "TeamFilters",
@@ -49757,6 +49816,17 @@
             "title": "Added At",
             "type": "string"
           },
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who added them by hand. Null when an identity provider group did."
+          },
           "role": {
             "enum": [
               "member",
@@ -49772,6 +49842,7 @@
         "required": [
           "user",
           "added_at",
+          "added_by",
           "role"
         ],
         "title": "TeamMemberOut",
@@ -49779,6 +49850,14 @@
       },
       "TeamOut": {
         "properties": {
+          "admins": {
+            "description": "Its Team Admins (ADR 0341), by name: who keeps its roster.",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "title": "Admins",
+            "type": "array"
+          },
           "archived": {
             "title": "Archived",
             "type": "boolean"
@@ -49805,6 +49884,27 @@
             "title": "Linked Groups",
             "type": "array"
           },
+          "member_count": {
+            "description": "How many people are in it.",
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "my_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "member",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your role in it: null when you're not in it, as an Org Admin may not be.",
+            "title": "My Role"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -49821,7 +49921,10 @@
           "description",
           "archived",
           "created_at",
-          "linked_groups"
+          "linked_groups",
+          "member_count",
+          "admins",
+          "my_role"
         ],
         "title": "TeamOut",
         "type": "object"
@@ -50048,6 +50151,11 @@
             ],
             "title": "Next Assignment Cursor"
           },
+          "plan": {
+            "description": "What the change does to the person's access, as a digest. Send it as `plan` when making the change, so it's made only if it still does this.",
+            "title": "Plan",
+            "type": "string"
+          },
           "projects": {
             "items": {
               "$ref": "#/components/schemas/TeamRosterProjectImpact"
@@ -50060,7 +50168,8 @@
           "changes_membership",
           "projects",
           "assignments",
-          "next_assignment_cursor"
+          "next_assignment_cursor",
+          "plan"
         ],
         "title": "TeamRosterPreviewOut",
         "type": "object"
@@ -115077,6 +115186,24 @@
             }
           },
           {
+            "description": "The team's address, as in its page's URL.",
+            "in": "query",
+            "name": "slug",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The team's address, as in its page's URL.",
+              "title": "Slug"
+            }
+          },
+          {
             "in": "query",
             "name": "archived",
             "required": false,
@@ -115724,6 +115851,25 @@
               "title": "User Id",
               "type": "string"
             }
+          },
+          {
+            "description": "The `plan` of the preview you reviewed. The change is made only if it still does what that preview showed; otherwise nothing changes (409 `roster_plan_changed`): preview it again. Without it, it's made as things are now.",
+            "in": "query",
+            "name": "plan",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `plan` of the preview you reviewed. The change is made only if it still does what that preview showed; otherwise nothing changes (409 `roster_plan_changed`): preview it again. Without it, it's made as things are now.",
+              "title": "Plan"
+            }
           }
         ],
         "responses": {
@@ -115854,6 +116000,25 @@
               "format": "uuid",
               "title": "User Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The `plan` of the preview you reviewed. The change is made only if it still does what that preview showed; otherwise nothing changes (409 `roster_plan_changed`): preview it again. Without it, it's made as things are now.",
+            "in": "query",
+            "name": "plan",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `plan` of the preview you reviewed. The change is made only if it still does what that preview showed; otherwise nothing changes (409 `roster_plan_changed`): preview it again. Without it, it's made as things are now.",
+              "title": "Plan"
             }
           }
         ],

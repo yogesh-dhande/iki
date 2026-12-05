@@ -124,9 +124,9 @@ export function Home() {
                 }, and its members can create projects.`}
               </p>
               <p>
-                <a className="button button-primary" href="/teams/">
+                <Link className="button button-primary" to="/teams/">
                   Go to teams
-                </a>
+                </Link>
               </p>
             </>
           ) : (

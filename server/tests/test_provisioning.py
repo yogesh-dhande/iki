@@ -435,7 +435,11 @@ def test_linking_a_group_shows_who_joins_and_leaves_then_decides_the_team(
         f"/admin/sign-in/groups/{group.pk}/",
         {"action": "link", "team": str(team.pk)},
     )
-    assert path_of(response) == f"/teams/{team.slug}/"
+    # Back to sign-in settings, which says so: the team's page is the web app's.
+    assert path_of(response) == "/admin/sign-in/"
+    said = admin_browser.get(response["Location"]).content.decode()
+    assert "Linked Chemistry to Crystallography. It now decides who is on it." in said
+    assert "ordinary member" not in said  # It had no Team Admins.
     assert members(team) == {"rosalind@example.com"}
     linked = AuditEvent.objects.get(action="scim.group_linked")
     assert (linked.actor_label, linked.team_id) == ("ada@example.com", team.pk)
@@ -466,15 +470,56 @@ def test_a_linked_teams_members_cant_be_changed_by_hand(
     from iki_server.scim import services
 
     services.link_group(group, team, by=admin)
-    page = admin_browser.get(f"/teams/{team.slug}/").content.decode()
-    assert "Members come from the identity provider group <strong>Chemistry</strong>" in page
-    assert "Add a member" not in page
-    assert ">Remove<" not in page
     with pytest.raises(org_services.Refused, match="come from the identity provider group"):
         org_services.add_team_member(team, admin, by=admin)
-    response = post(admin_browser, f"/teams/{team.slug}/members/{people['rosalind']}/remove/")
-    assert path_of(response) == f"/teams/{team.slug}/"
+    rosalind = User.objects.get(pk=people["rosalind"])
+    with pytest.raises(org_services.Refused, match="come from the identity provider group"):
+        org_services.remove_team_member(team, rosalind, by=admin)
     assert "rosalind@example.com" in members(team)
+
+
+def test_linking_a_group_first_makes_the_team_admins_it_showed_members(
+    admin_browser: Browser, chemistry: tuple[ScimGroup, Team, dict[str, str]], admin: User
+) -> None:
+    """A team's Team Admins become ordinary members as a group is linked to it (ADR 0341),
+    as the review page says: only those it showed, each told and audited. Anyone appointed
+    after it was shown refuses the link, and nothing changes."""
+    from iki_server.org.models import TeamRole
+
+    group, team, people = chemistry
+    dorothy = User.objects.get(pk=people["dorothy"])
+    org_services.set_team_role(team, dorothy, TeamRole.ADMIN, by=admin)
+    review = admin_browser.get(f"/admin/sign-in/groups/{group.pk}/?team={team.pk}")
+    page = review.content.decode()
+    assert "Team Admins (1)" in page and "dorothy@example.com" in page
+    assert "Its Team Admin becomes an ordinary member first" in page
+    assert "Remove the Team Admin role and link group" in page
+
+    rosalind = User.objects.get(pk=people["rosalind"])
+    org_services.add_team_member(team, rosalind, by=admin)
+    org_services.set_team_role(team, rosalind, TeamRole.ADMIN, by=admin)
+    shown = {"action": "link", "team": str(team.pk), "demote": [str(dorothy.pk)]}
+    refused = post(admin_browser, f"/admin/sign-in/groups/{group.pk}/", shown)
+    assert refused["Location"] == f"/admin/sign-in/groups/{group.pk}/?team={team.pk}"
+    group.refresh_from_db()
+    assert group.team is None
+    assert set(team.memberships.filter(role=TeamRole.ADMIN).values_list("user", flat=True)) == {
+        dorothy.pk,
+        rosalind.pk,
+    }
+    assert "Rosalind became a Team Admin" in admin_browser.get(refused["Location"]).content.decode()
+
+    shown["demote"] = [str(dorothy.pk), str(rosalind.pk)]
+    response = post(admin_browser, f"/admin/sign-in/groups/{group.pk}/", shown)
+    assert path_of(response) == "/admin/sign-in/"
+    assert (
+        "Linked Chemistry to Crystallography. It now decides who is on it. "
+        "Dorothy and Rosalind are ordinary members now."
+    ) in admin_browser.get(response["Location"]).content.decode()
+    assert ScimGroup.objects.get(pk=group.pk).team == team
+    assert not team.memberships.filter(role=TeamRole.ADMIN).exists()
+    revoked = AuditEvent.objects.filter(action="team.admin_revoked", team=team)
+    assert set(revoked.values_list("target_id", flat=True)) == {str(dorothy.pk), str(rosalind.pk)}
 
 
 def test_unlinking_keeps_members_and_hands_the_team_back(
@@ -497,7 +542,14 @@ def test_a_group_can_become_a_new_team(
     group, _, _ = chemistry
     review = admin_browser.get(f"/admin/sign-in/groups/{group.pk}/?team=new")
     assert "Link Chemistry to a new team" in review.content.decode()
-    post(admin_browser, f"/admin/sign-in/groups/{group.pk}/", {"action": "link", "team": "new"})
+    response = post(
+        admin_browser, f"/admin/sign-in/groups/{group.pk}/", {"action": "link", "team": "new"}
+    )
+    assert path_of(response) == "/admin/sign-in/"
+    assert (
+        "Linked Chemistry to Chemistry. It now decides who is on it."
+        in admin_browser.get(response["Location"]).content.decode()
+    )
     team = Team.objects.get(name="Chemistry")
     assert members(team) == {"rosalind@example.com"}
 
@@ -632,5 +684,5 @@ def test_settings_page_warns_before_the_saml_certificate_expires(
 
 def test_the_nav_shows_sign_in_settings_to_org_admins(admin_browser: Browser) -> None:
     # The sidebar's Admin opens the admin area (ADR 0176), whose own sidebar lists them.
-    assert 'href="/admin/"' in admin_browser.get("/teams/").content.decode()
+    assert 'href="/admin/"' in admin_browser.get("/account/notifications/").content.decode()
     assert 'href="/admin/sign-in/"' in admin_browser.get("/admin/email/").content.decode()

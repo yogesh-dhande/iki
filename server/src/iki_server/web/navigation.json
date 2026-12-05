@@ -239,6 +239,7 @@
       {
         "label": "People and teams",
         "href": "/teams/",
+        "app": true,
         "icon": "people"
       }
     ],

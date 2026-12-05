@@ -1,5 +1,7 @@
 """Preview the access and named work affected by a change to a team roster."""
 
+import hashlib
+import json
 from collections import defaultdict
 from dataclasses import dataclass
 from uuid import UUID
@@ -35,6 +37,7 @@ class Preview:
     projects: list[ProjectImpact]
     assignments: list[assignments.NamedWork]
     next_assignment_cursor: str | None
+    plan: str
 
 
 class BadCursor(ValueError):  # noqa: N818 - reads as "the cursor is bad"
@@ -92,6 +95,48 @@ def _project_impacts(team: Team, user: User, *, adding: bool) -> list[ProjectImp
     return impacts
 
 
+def plan(
+    team: Team,
+    user: User,
+    operation: RosterOperation,
+    membership: TeamMembership | None,
+    projects: list[ProjectImpact],
+) -> str:
+    """What a change does to the person's access, as a digest (ADR 0365): whether it changes
+    the roster, the team role they hold, and each project's role and lab roles before and
+    after. A change made with it is made only if it still does exactly that. Named work isn't
+    in it: it can change at any moment, and roster changes flag what needs someone else."""
+    shown = {
+        "team": str(team.pk),
+        "user": str(user.pk),
+        "operation": operation,
+        "changes_membership": (operation == "add") == (membership is None),
+        "team_role": membership.role if membership is not None else None,
+        "projects": [
+            [
+                str(impact.project.pk),
+                impact.role_before,
+                impact.role_after,
+                impact.lab_roles_gained,
+                impact.lab_roles_lost,
+            ]
+            for impact in projects
+        ],
+    }
+    return hashlib.sha256(json.dumps(shown, sort_keys=True).encode()).hexdigest()
+
+
+def current_plan(
+    team: Team, user: User, operation: RosterOperation, membership: TeamMembership | None
+) -> str:
+    """The plan of the change as it would be made now. Call it with the team and the projects
+    it's granted locked, so it's what is made."""
+    adding = operation == "add"
+    changes = adding == (membership is None)
+    projects = _project_impacts(team, user, adding=adding) if changes else []
+    return plan(team, user, operation, membership, projects)
+
+
 @transaction.atomic
 def preview(
     team: Team,
@@ -122,7 +167,7 @@ def preview(
             raise BadCursor from error
     adding = operation == "add"
     if adding == (membership is not None):
-        return Preview(False, [], [], None)
+        return Preview(False, [], [], None, plan(locked, user, operation, membership, []))
     projects = _project_impacts(locked, user, adding=adding)
     named_work: list[assignments.NamedWork] = []
     if projects and not user.is_placeholder and not user.is_service_account:
@@ -159,4 +204,10 @@ def preview(
             next_cursor = signer.sign_object([context, "review", str(last.review_assignment_id)])
         else:
             next_cursor = signer.sign_object([context, "work", last.type, last.field, str(last.id)])
-    return Preview(True, projects, named_work[:ASSIGNMENT_LIMIT], next_cursor)
+    return Preview(
+        True,
+        projects,
+        named_work[:ASSIGNMENT_LIMIT],
+        next_cursor,
+        plan(locked, user, operation, membership, projects),
+    )

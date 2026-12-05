@@ -1808,6 +1808,36 @@ main.admin-main {
   margin: 0 0 0.5rem;
 }
 
+/* --- A team's roster (ADR 0341) --------------------------------------------- */
+
+/* Its heading, with the link to its changes in the audit log on the right. */
+.roster-header h2 {
+  margin: 0;
+}
+
+/* What adding or removing someone changes, in the dialog that confirms it. */
+.roster-preview-title {
+  margin: 1.25rem 0 0.5rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.roster-projects li,
+.roster-work li {
+  overflow-wrap: anywhere;
+}
+
+/* A project's role and lab roles, each on a line of its own under its name. */
+.roster-change {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.roster-change strong {
+  color: var(--text);
+}
+
 /* --- Exporting records as one file (ADR 0229) ------------------------------ */
 
 .export-progress {

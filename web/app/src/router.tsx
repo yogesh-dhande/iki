@@ -75,6 +75,10 @@ const reviewPages = () => import("./pages/review-inbox");
 const ReviewInbox = lazyRouteComponent(reviewPages, "ReviewInbox");
 const ReviewSubstitutes = lazyRouteComponent(reviewPages, "ReviewSubstitutes");
 const ProjectList = lazyRouteComponent(() => import("./pages/project-list"), "ProjectList");
+const teamPages = () => import("./pages/teams");
+const TeamList = lazyRouteComponent(teamPages, "TeamList");
+const TeamPage = lazyRouteComponent(teamPages, "TeamPage");
+const TeamSettings = lazyRouteComponent(teamPages, "TeamSettings");
 const ProjectNew = lazyRouteComponent(() => import("./pages/project-new"), "ProjectNew");
 const ProjectOverview = lazyRouteComponent(
   () => import("./pages/project-overview"),
@@ -327,6 +331,50 @@ const computeImagesRoute = createRoute({
   getParentRoute: () => computeRoute,
   path: "images",
   component: ComputeImages,
+});
+
+// Teams (ADR 0364): the list, a team's page with its roster, and its settings.
+const teamsRoute = createRoute({ getParentRoute: () => rootRoute, path: "teams" });
+
+const teamListRoute = createRoute({
+  getParentRoute: () => teamsRoute,
+  path: "/",
+  // The team pages' reads come with their code, not the app's start.
+  loader: async ({ context }) => {
+    const { teamsQuery } = await import("./teams");
+    return context.queryClient.query(teamsQuery);
+  },
+  component: TeamList,
+});
+
+const teamRoute = createRoute({
+  getParentRoute: () => teamsRoute,
+  path: "$slug",
+  loader: async ({ context, params }) => {
+    const { teamQuery } = await import("./teams");
+    return context.queryClient.query(teamQuery(params.slug));
+  },
+});
+
+const teamPageRoute = createRoute({
+  getParentRoute: () => teamRoute,
+  path: "/",
+  // Its projects and roster, read before it's shown, so nothing read late moves it.
+  loader: async ({ context, params }) => {
+    const { teamMembersQuery, teamProjectsQuery, teamQuery } = await import("./teams");
+    const team = await context.queryClient.query(teamQuery(params.slug));
+    await Promise.all([
+      context.queryClient.query(teamMembersQuery(team.id)),
+      context.queryClient.query(teamProjectsQuery(team.id)),
+    ]);
+  },
+  component: TeamPage,
+});
+
+const teamSettingsRoute = createRoute({
+  getParentRoute: () => teamRoute,
+  path: "settings",
+  component: TeamSettings,
 });
 
 const projectsRoute = createRoute({ getParentRoute: () => rootRoute, path: "projects" });
@@ -1032,6 +1080,10 @@ const routeTree = rootRoute.addChildren([
       projectImportRoute,
       projectAppDraftRoute,
     ]),
+  ]),
+  teamsRoute.addChildren([
+    teamListRoute,
+    teamRoute.addChildren([teamPageRoute, teamSettingsRoute]),
   ]),
   typesRoute.addChildren([typeListRoute, typeRoute]),
   entitiesRoute.addChildren([
