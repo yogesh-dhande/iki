@@ -10,7 +10,7 @@
 import type { Schemas } from "@ikisci/sdk";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useId, useState, type ReactNode } from "react";
+import { lazy, useId, useState, type ReactNode } from "react";
 
 import { problemOf } from "../api";
 import {
@@ -38,6 +38,8 @@ import { WithReferences } from "./notebook-mention";
 import { isNotebookType, type ServerBlock } from "../notebook";
 import { Button, buttonClass, Loading, PageHeader, PageTitle, ProblemAlert } from "../ui";
 
+/** Where a signed entry stands (ADR 0361): loaded only for a notebook entry's revision. */
+const AmendmentStatus = lazy(() => import("./notebook-amendment-status"));
 /** A revision's number from its address: a whole number from 1, or null. */
 export function revisionNumber(param: string): number | null {
   return /^[1-9][0-9]{0,14}$/.test(param) ? Number(param) : null;
@@ -132,6 +134,8 @@ function RecordAt({
         }
         json={`/api/v1/entities/${entity.id}/revisions/${String(number)}`}
       />
+      {/* A signed entry's revision says too whether the entry is the current conclusion. */}
+      {isNotebookType(type) ? <AmendmentStatus entity={entity} at={number} /> : null}
       {inspectFrom && inspecting ? (
         <InspectionDialog
           entity={entity}

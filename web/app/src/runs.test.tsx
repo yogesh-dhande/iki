@@ -177,7 +177,11 @@ describe("a run's page", () => {
       "href",
       "/entities/PRT-000001/",
     );
-    expect(within(inputs).getByText("as of revision 2")).toBeInTheDocument();
+    // The exact revision it used opens as that revision, never as the record is now.
+    expect(within(inputs).getByRole("link", { name: "revision 2" })).toHaveAttribute(
+      "href",
+      "/entities/PRT-000001/revisions/2/",
+    );
     expect(within(inputs).getByText("pH").nextSibling).toHaveTextContent("7.4");
     const attempts = screen.getByRole("region", { name: "Attempts" });
     expect(await within(attempts).findByText(/On pod-7/)).toHaveTextContent(
