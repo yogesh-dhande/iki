@@ -41,6 +41,7 @@ output "helm_values" {
       destination        = module.storage.dr_bucket
       replicaRegion      = module.storage.dr_region
       rule               = "everything-to-${module.storage.dr_region}"
+      replica            = module.storage.dr_region
       recoveryWindowDays = try(var.recovery_copies.window_days, 0)
       recoveryCopy = var.recovery_copies == null ? null : {
         bucket          = split(":::", var.recovery_copies.bucket_arn)[1]

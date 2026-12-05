@@ -223,6 +223,14 @@ export const PROTOCOL_PUBLICATION: Record<
 };
 
 /** Every table above, by what it names: what status-words.test.ts checks pages against. */
+/** A backup health check's state (ADR 0366): "unknown" is one Iki can't read. */
+export const BACKUP_CHECK_STATE: Record<Schemas["BackupCheckOut"]["state"], string> = {
+  good: "Good",
+  warning: "Warning",
+  failing: "Failing",
+  unknown: "Can’t be read",
+};
+
 export const STATUS_WORDS = {
   run: RUN_STATUS,
   attempt: ATTEMPT_STATE,
@@ -243,4 +251,5 @@ export const STATUS_WORDS = {
   quarantine: QUARANTINE_STATE,
   count: COUNT_STATUS,
   protocolStep: PROTOCOL_STEP_STATUS,
+  backupCheck: BACKUP_CHECK_STATE,
 } as const;

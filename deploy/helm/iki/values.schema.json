@@ -97,13 +97,24 @@
     "backupHealth": {
       "type": "object",
       "properties": {
-        "provider": { "enum": ["aws", "gcp", "disabled", "unknown"] },
+        "provider": { "enum": ["aws", "gcp", "disabled", "installer", "unknown"] },
         "database": { "type": "string" },
         "region": { "type": "string" },
         "project": { "type": "string" },
         "destination": { "type": "string" },
         "replicaRegion": { "type": "string" },
         "rule": { "type": "string" },
+        "replica": { "type": "string" },
+        "targets": {
+          "type": "object",
+          "properties": {
+            "databaseMinutes": { "type": "integer", "minimum": 1 },
+            "replicaMinutes": { "type": "integer", "minimum": 1 },
+            "fileReplicationMinutes": { "type": "integer", "minimum": 1 },
+            "restoreDrillDays": { "type": "integer", "minimum": 1 }
+          },
+          "additionalProperties": false
+        },
         "recoveryWindowDays": { "type": "integer", "minimum": 0, "maximum": 35 },
         "recoveryCopy": {
           "type": ["object", "null"],

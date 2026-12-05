@@ -238,6 +238,21 @@ _register(
         project=True,
         org=True,
     ),
+    EventType(
+        "backup_health.alerted",
+        "Backup health conditions lasted (ADR 0366), such as the database's recovery point "
+        "falling behind its target: `conditions`, each with its `code`, `severity` and "
+        "`message`, and every condition `active` now.",
+        project=False,
+        org=True,
+    ),
+    EventType(
+        "backup_health.cleared",
+        "Backup health conditions Org Admins were told of ended: `conditions`, and those "
+        "still `active`.",
+        project=False,
+        org=True,
+    ),
     EventType("team.created", "Someone creates a team.", project=False, org=True),
     EventType("team.updated", "Someone renames or redescribes a team.", project=False, org=True),
     EventType("team.archived", "Someone archives a team.", project=False, org=True),
@@ -459,6 +474,12 @@ def _budget(event: AuditEvent, target: models.Model | None) -> tuple[str, dict[s
     }
 
 
+def _backup_health(
+    event: AuditEvent, _target: models.Model | None
+) -> tuple[str, dict[str, Any]] | None:
+    return event.action, {k: event.data.get(k, []) for k in ("conditions", "active")}
+
+
 def _assigned(event: AuditEvent, target: models.Model | None) -> tuple[str, dict[str, Any]] | None:
     from iki_server.entities.models import Entity
 
@@ -595,6 +616,8 @@ FROM_AUDIT: dict[str, Builder] = {
     "request.result_released": _request,
     "project.intake_changed": _intake,
     "budget.threshold_reached": _budget,
+    "backup_health.alerted": _backup_health,
+    "backup_health.cleared": _backup_health,
     "entity.amount_moved": _amount_moved,
     "storage.moved": _moved,
     "request.receipt_completed": _receipt,

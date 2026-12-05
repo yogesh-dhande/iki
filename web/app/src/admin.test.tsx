@@ -75,7 +75,13 @@ describe("the admin area", () => {
           ["Costs and budgets", "/admin/costs/"],
         ],
       ],
-      ["Security", [["Quarantine", "/admin/quarantine/"]]],
+      [
+        "Security",
+        [
+          ["Quarantine", "/admin/quarantine/"],
+          ["Backup health", "/admin/backup-health/"],
+        ],
+      ],
       [
         "Compliance",
         [

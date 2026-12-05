@@ -994,8 +994,9 @@ def iki_values(
         "ingress": ingress,
         # One machine: one web replica, and no disruption budget to block draining it.
         "web": {"replicas": 1, "podDisruptionBudget": {"enabled": False}},
-        # Recorded backups come with the installer's backup command (ADR 0360).
-        "backupHealth": {"provider": "disabled"},
+        # Backups come with the installer's backup command (ADR 0360, slice 3): until
+        # then Admin → Backup health says plainly that none are configured.
+        "backupHealth": {"provider": "installer"},
         "networkPolicy": {"enabled": True, "ingressFrom": [TRAEFIK], "egress": egress},
     }
 

@@ -38,9 +38,10 @@ also says how far the data reaches. Run it before anyone signs in.
   takes effect quickly.
 - **This repository, and your `terraform.tfvars`, somewhere the region's
   loss doesn't take**, such as your Git host.
-- **Watch replication.** S3 reports the files' replication lag
-  (`ReplicationLatency`, with `replication_time_control`), and RDS the
-  backups' (`describe-db-instance-automated-backups`, `RestoreWindow`).
+- **Watch replication** on [Admin → Backup health](#backup-health). It reads
+  the files' replication lag from S3 (`ReplicationLatency`, with
+  `replication_time_control`), and the backups' from RDS
+  (`describe-db-instance-automated-backups`, `RestoreWindow`).
 - **A drill every quarter** (below), timed against the RTO.
 
 ## Fence the deployment
@@ -286,30 +287,58 @@ if the primary database is lost.
 
 ## Backup health
 
-Org Admins can read `GET /api/v1/backup-health`, Python
-`client.backup_health()`, or the `get_backup_health` MCP tool. Tokens
-need read and admin scopes and access to all projects. Provider
-observations expire after ten minutes. The response supplies the last
-observation time, the latest restorable **database** time, failures the
-provider reported in the last 24 hours, file replication lag and the last
-verified restore drill. A reported database recovery window alone does
-not qualify as evidence for an upgrade.
+Org Admins see **Admin → Backup health** in the web app
+([ADR 0366](adr/0366-backup-health-is-shown-and-told-against-targets.md)).
+It lists each check with what was measured, its target and its state: good,
+warning, failing or can't be read. The checks are:
 
-Production OpenTofu configures a dedicated collector identity and
-network route. It reads RDS and CloudWatch on AWS, and Cloud SQL and
-Cloud Monitoring on Google Cloud. The AWS reference deployment enables
-CloudWatch replication metrics and reads them in the replica region.
-The reference GCP deployment enables Turbo Replication to report lag.
-Turbo Replication adds a per-GB charge. Setting `turbo_replication=false`
-on GCP leaves numeric lag unavailable. Missing samples or access failures
-appear as unknown. A deployment with no provider integration reports
-unknown protection. A deployment known to have no PITR can declare
-`backupHealth.provider=disabled` to show that explicitly.
+| Check                             | Measured                                                             | Default target |
+| --------------------------------- | -------------------------------------------------------------------- | -------------- |
+| Database recovery point           | How old the latest restorable database time is                       | 5 minutes      |
+| Database copy in the other region | How far the cross-region copy is behind                              | 5 minutes      |
+| Failed backups                    | Failures the provider reported in the last 24 hours                  | None           |
+| File replication lag              | The files bucket's replication lag                                   | 15 minutes     |
+| Last verified restore drill       | How long ago the last drill was recorded with `record_restore_drill` | 90 days        |
 
-With Helm's monitoring alerts enabled, Prometheus alerts on unavailable
-PITR or a database point over five minutes old, failed backups or
-unreadable backup history, file replication lag over 15 minutes or
-unavailable, and a missing restore drill or one over 90 days old.
+With [recovery copies](adr/0349-recovery-copies-have-independent-administrators.md),
+it also checks the locked recovery window, the newest locked database copy and
+locked file replication. The same report is `GET /api/v1/backup-health`, Python
+`client.backup_health()` and the `get_backup_health` MCP tool. Tokens need read
+and admin scopes and access to all projects. A reported database recovery window
+alone does not qualify as evidence for an upgrade.
+
+Set other targets with `backupHealth.targets` (`databaseMinutes`,
+`replicaMinutes`, `fileReplicationMinutes`, `restoreDrillDays`). The page shows
+each reading beside the target it's measured against, so a missed target shows.
+
+Production OpenTofu configures a dedicated collector identity and network
+route. It reads the provider every two minutes. On AWS it reads RDS, the
+automated backups replicated to the DR region, and CloudWatch's replication
+metrics in the replica region. On Google Cloud it reads Cloud SQL, the replica's
+lag and Cloud Monitoring. The reference GCP deployment enables Turbo Replication
+to report file lag. Turbo Replication adds a per-GB charge. Setting
+`turbo_replication=false` on GCP leaves numeric lag unavailable. Readings
+older than ten minutes aren't trusted. Missing samples or access failures
+appear as can't be read, never as passing.
+
+A deployment with no provider integration shows each check as one Iki can't
+read. A deployment known to have no PITR can declare
+`backupHealth.provider=disabled`: its database check fails, saying point-in-time
+recovery is off. The single-machine installer declares `installer`. The page
+says it has no backups configured yet, until the installer's backup command
+arrives
+([ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md), slice 3).
+
+Iki tells Org Admins, in Iki and by email unless they turn it off, when a
+condition lasts. That is five minutes for a critical one: no PITR, an
+unreadable or late database point, a missing or late cross-region copy, or a
+locked copy that fails. It is ten minutes for a warning: failed backups,
+unreadable backup history or replica, file replication lag over its target or
+unavailable, or a restore drill missing or overdue. Iki tells them again when
+those conditions end. Each notice is audited as `backup_health.alerted` or
+`backup_health.cleared`, and organization webhooks receive both, to forward to
+an on-call tool. With Helm's monitoring alerts enabled, Prometheus alerts on the
+same conditions.
 
 ## Restoring in the same region
 
