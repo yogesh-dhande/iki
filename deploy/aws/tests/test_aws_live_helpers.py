@@ -1,6 +1,7 @@
 """The live AWS test's own helpers, and teardown.sh's start, checked offline: they need no
 account, so they run everywhere, CI included, while test_aws_live.py's checks don't."""
 
+import dataclasses
 import json
 import shutil
 import subprocess
@@ -9,8 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 import test_aws_live as live
-from aws_inventory import Settings
+import yaml
+from aws_inventory import Aws, Settings
 
 SETTINGS = Settings(
     role_arn="arn:aws:iam::000000000000:role/r",
@@ -261,3 +264,202 @@ def test_teardown_clears_the_clusters_leftovers_once_production_lost_its_outputs
     assert made.index(cleared[-1]) < made.index("tofu plan")
     assert [c for c in made if c.startswith("tofu ")] == ["tofu plan", "tofu show", "tofu apply"]
     assert not any("sg-inuse" in c for c in cleared)
+
+
+# --- The regional recovery tier (ADR 0368) -----------------------------------------------
+
+
+def settings_from(monkeypatch: Any, tmp_path: Path, **env: str) -> Settings:
+    monkeypatch.setenv("IKI_AWS_ROLE_ARN", "arn:aws:iam::000000000000:role/r")
+    monkeypatch.setenv("IKI_AWS_TOKEN_COMMAND", "true")
+    monkeypatch.setenv("IKI_AWS_NAME", "iki-test-x")
+    monkeypatch.setenv("IKI_AWS_WORKDIR", str(tmp_path))
+    for name in ("IKI_AWS_DATABASE_REPLICA", "IKI_AWS_CAP_HOURS", "IKI_AWS_DR_ZONES"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    return Settings.from_env()
+
+
+@pytest.mark.parametrize(
+    ("value", "mode", "cap"),
+    [("", "then-on", 3), ("then-on", "then-on", 3), ("1", "on", 2), ("0", "off", 2)],
+)
+def test_a_run_turns_the_tier_on_in_place_unless_told_otherwise(
+    monkeypatch: Any, tmp_path: Path, value: str, mode: str, cap: float
+) -> None:
+    """Unset, a run checks both tier states, the only run the release gate counts; and
+    making the replica in the running deployment takes longer, so its cap is an hour more."""
+    s = settings_from(monkeypatch, tmp_path, IKI_AWS_DATABASE_REPLICA=value)
+    assert (s.replica_mode, s.cap_hours, s.variant) == (mode, cap, f"database_replica={mode}")
+    assert s.replica_from_the_start == (mode == "on")
+    assert s.dr_zones == ("us-west-2a", "us-west-2b")
+
+
+def test_a_replica_setting_that_isnt_one_is_refused(monkeypatch: Any, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="then-on"):
+        settings_from(monkeypatch, tmp_path, IKI_AWS_DATABASE_REPLICA="yes")
+
+
+class FakeDeploymentAws(Aws):
+    """The CLI, OpenTofu and Helm as the tier's helpers use them, recording each call: an
+    Aws in name only, with no identity of its own."""
+
+    def __init__(
+        self, workdir: Path, values: dict[str, Any], log_groups: tuple[str, ...] = ()
+    ) -> None:  # no identity to start, so Aws's __init__ isn't called
+        self.workdir = workdir
+        self.values = values
+        self.log_groups = list(log_groups)
+        self.calls: list[tuple[str, ...]] = []
+        self.tfvars: list[dict[str, Any]] = []
+
+    def tofu(self, root: str, *args: str, **_: Any) -> None:
+        self.calls.append(("tofu", root, *args))
+        if args[0] == "plan":
+            path = self.workdir / "deploy/aws/production/terraform.tfvars.json"
+            self.tfvars.append(json.loads(path.read_text()))
+
+    def run(self, *argv: str, check: bool = True, **_: Any) -> Any:
+        self.calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def output(self, name: str) -> str:
+        assert name == "helm_values"
+        return yaml.safe_dump(self.values)
+
+    def helm(self, *args: str, timeout: float = 1800) -> None:
+        self.calls.append(("helm", *args))
+
+    def aws_json(self, *args: str, region: str | None = None) -> Any:
+        assert args[:2] == ("logs", "describe-log-groups") and region == "us-west-2", args
+        prefix = args[args.index("--log-group-name-prefix") + 1]
+        return {"logGroups": [{"logGroupName": g} for g in self.log_groups if g.startswith(prefix)]}
+
+
+def deployment_with(aws: FakeDeploymentAws, tmp_path: Path, mode: str) -> live.Deployment:
+    (tmp_path / "deploy/aws/production").mkdir(parents=True, exist_ok=True)
+    s = dataclasses.replace(
+        SETTINGS, workdir=tmp_path, replica_mode=mode, dr_zones=("us-west-2a", "us-west-2b")
+    )
+    d = live.Deployment(
+        cloud="aws",
+        name=s.name,
+        workdir=tmp_path,
+        tools=aws,
+        suite_version=live.SUITE_VERSION,
+        settings=s,
+        variant=s.variant,
+    )
+    d.configuration = {"name": s.name, "region": s.region}
+    d.chart = ("upgrade", "--install", "iki", "chart")
+    return d
+
+
+def test_turning_the_tier_on_applies_a_reviewed_plan_then_upgrades_iki(tmp_path: Path) -> None:
+    aws = FakeDeploymentAws(tmp_path, {"backupHealth": {"replicaInstance": "iki-test-x-dr"}})
+    d = deployment_with(aws, tmp_path, "then-on")
+    live.turn_the_replica_on(d)
+    assert d.replica_on
+    # The plan saw the runbook's variable, and check_plan.py reviewed it before it applied.
+    assert aws.tfvars == [
+        {
+            "name": "iki-test-x",
+            "region": "us-east-1",
+            "database_replica": {"zones": ["us-west-2a", "us-west-2b"]},
+        }
+    ]
+    steps = [c[:3] if c[0] == "tofu" else c[:2] for c in aws.calls]
+    plan = steps.index(("tofu", "production", "plan"))
+    review = next(i for i, c in enumerate(aws.calls) if "check_plan.py" in " ".join(c))
+    apply = steps.index(("tofu", "production", "apply"))
+    assert plan < review < apply
+    (helm,) = [c for c in aws.calls if c[0] == "helm"]
+    assert helm[1:5] == d.chart and "--wait" in helm
+    assert "migrate.recovery.overrideReason=Turn the regional recovery tier on" in helm
+    values = yaml.safe_load((tmp_path / "deploy/aws/production/values-aws.yaml").read_text())
+    assert values["backupHealth"]["replicaInstance"] == "iki-test-x-dr"
+
+
+def test_turning_the_tier_on_stops_if_iki_wouldnt_be_told_the_replica(tmp_path: Path) -> None:
+    aws = FakeDeploymentAws(tmp_path, {"backupHealth": {"replicaInstance": ""}})
+    d = deployment_with(aws, tmp_path, "then-on")
+    with pytest.raises(AssertionError, match="replicaInstance"):
+        live.turn_the_replica_on(d)
+    assert not any(c[0] == "helm" for c in aws.calls)
+
+
+@pytest.mark.parametrize("mode", ["on", "off"])
+def test_only_then_on_turns_the_tier_on(tmp_path: Path, mode: str) -> None:
+    aws = FakeDeploymentAws(tmp_path, {})
+    d = deployment_with(aws, tmp_path, mode)
+    live.test_the_regional_recovery_tier_turns_on_in_the_running_deployment(d)
+    assert aws.calls == []
+
+
+def test_then_on_starts_without_the_tier(tmp_path: Path) -> None:
+    d = deployment_with(FakeDeploymentAws(tmp_path, {}), tmp_path, "then-on")
+    d.replica_on = True
+    with pytest.raises(AssertionError, match="starts without"):
+        live.test_the_regional_recovery_tier_turns_on_in_the_running_deployment(d)
+
+
+def test_the_variables_have_the_tier_only_when_asked() -> None:
+    class Versions:
+        def aws_json(self, *args: str, region: str | None = None) -> Any:
+            return {"clusterVersions": [{"clusterVersion": live.EKS_VERSION}]}
+
+    s = dataclasses.replace(SETTINGS, dr_zones=("us-west-2a", "us-west-2b"))
+    off = live.variables(s, Versions(), "key", "cert", "203.0.113.7/32", replica=False)  # type: ignore[arg-type]
+    on = live.variables(s, Versions(), "key", "cert", "203.0.113.7/32", replica=True)  # type: ignore[arg-type]
+    assert "database_replica" not in off
+    assert on == {**off, "database_replica": {"zones": ["us-west-2a", "us-west-2b"]}}
+
+
+def inventory_with(*log_groups: str) -> Any:
+    return SimpleNamespace(listings={"log groups": set(log_groups)})
+
+
+@pytest.mark.parametrize(
+    ("before", "deleted"),
+    [
+        # Neither region had it: the database's and the replica's monitoring made both.
+        ((), ["us-east-1", "us-west-2"]),
+        # Another database's in the primary region: only the DR region's is the run's.
+        (("us-east-1 RDSOSMetrics",), ["us-west-2"]),
+        (("us-east-1 RDSOSMetrics", "us-west-2 RDSOSMetrics"), []),
+    ],
+)
+def test_rds_monitoring_logs_go_from_each_region_the_run_made_them_in(
+    tmp_path: Path, before: tuple[str, ...], deleted: list[str]
+) -> None:
+    aws = FakeDeploymentAws(tmp_path, {})
+    live.delete_rds_os_metrics(aws, SETTINGS, inventory_with(*before))
+    assert [c[c.index("--region") + 1] for c in aws.calls] == deleted
+    assert all(
+        c[1:6] == ("logs", "delete-log-group", "--log-group-name", "RDSOSMetrics", "--region")
+        for c in aws.calls
+    )
+
+
+def test_without_a_first_inventory_no_monitoring_logs_are_deleted(tmp_path: Path) -> None:
+    aws = FakeDeploymentAws(tmp_path, {})
+    live.delete_rds_os_metrics(aws, SETTINGS, None)
+    assert aws.calls == []
+
+
+def test_the_replicas_log_groups_left_in_the_dr_region_are_found(tmp_path: Path) -> None:
+    aws = FakeDeploymentAws(
+        tmp_path,
+        {},
+        (
+            "/aws/rds/instance/iki-test-x-dr/postgresql",
+            "/aws/vpc/iki-test-x-dr/flow-logs",
+            "/aws/rds/instance/iki-test-y-dr/postgresql",
+        ),
+    )
+    assert live.replica_log_groups(aws, SETTINGS) == [
+        "/aws/rds/instance/iki-test-x-dr/postgresql",
+        "/aws/vpc/iki-test-x-dr/flow-logs",
+    ]
+    assert live.replica_log_groups(FakeDeploymentAws(tmp_path, {}), SETTINGS) == []

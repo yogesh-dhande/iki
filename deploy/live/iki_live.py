@@ -1021,6 +1021,13 @@ def check_aws_read_replica(
     assert replica["DeletionProtection"], replica
     assert replica["DBInstanceClass"] == database["DBInstanceClass"], replica
     assert replica["EngineVersion"] == database["EngineVersion"], replica
+    # Monitored and logged as the database is, with its own key for Performance Insights.
+    assert replica["PerformanceInsightsEnabled"], replica
+    assert replica["PerformanceInsightsKMSKeyId"] == replica["KmsKeyId"], replica
+    assert replica["MonitoringInterval"] == 30, replica
+    assert {"postgresql", "upgrade"} <= set(replica.get("EnabledCloudwatchLogsExports", [])), (
+        replica
+    )
     statuses = {i["StatusType"]: i for i in replica.get("StatusInfos", [])}
     replication = statuses.get("read replication")
     assert replication is None or replication["Normal"], replica
@@ -1068,6 +1075,9 @@ class Live:
     tools: Tools
     #: The suite's version, recorded with a passing run: bumped when what it checks changes.
     suite_version: str
+    #: The deployment's variant, recorded with a passing run, if the suite has more than one
+    #: (live_runs.REQUIRED_VARIANT).
+    variant: str = ""
     before: Any = None
     after: Any = None
     torn_down: bool = False
@@ -1268,6 +1278,7 @@ def _record(
         cost_usd=None if d.cost_usd is None else round(d.cost_usd, 2),
         suite_version=d.suite_version,
         checks=sorted(passed),
+        variant=d.variant,
     )
     live_runs.append(entry, live_runs.RECORD)
     sys.stdout.write(

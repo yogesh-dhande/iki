@@ -210,8 +210,15 @@ def test_an_estimate_prices_a_usual_run_and_a_capped_one(tmp_path: Path) -> None
     assert 0 < usual.total < capped.total
     assert any(line.resource.startswith("eks cluster") for line in usual.lines)
     assert not any(line.resource.startswith("db instance iki-test-x-dr") for line in usual.lines)
-    tier = aws_cost.estimate(
-        FakeAws([]), SimpleNamespace(**vars(settings), database_replica=True), 1.75, tmp_path
-    )
-    assert tier.total > usual.total
-    assert any(line.resource.startswith("db instance iki-test-x-dr") for line in tier.lines)
+    estimates = {
+        mode: aws_cost.estimate(
+            FakeAws([]), SimpleNamespace(**vars(settings), replica_mode=mode), 2.75, tmp_path
+        )
+        for mode in ("off", "on", "then-on")
+    }
+    # The replica from the start costs most; turned on late, less; never, nothing.
+    assert estimates["off"].total < estimates["then-on"].total < estimates["on"].total
+    for mode in ("on", "then-on"):
+        assert any(
+            line.resource.startswith("db instance iki-test-x-dr") for line in estimates[mode].lines
+        )

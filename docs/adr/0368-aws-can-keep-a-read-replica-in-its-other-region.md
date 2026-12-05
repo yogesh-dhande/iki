@@ -142,14 +142,22 @@ The replicated backups' costs don't change.
 - Server tests for each Backup Health state: measured, over target, missing,
   broken, unreadable, the backups' check, and both tiers' defaults; the chart's
   tests for the collector's configuration.
-- The AWS live test (`IKI_AWS_DATABASE_REPLICA=1`) turns the tier on and checks
-  the replica as AWS reports it: replicating from the database, encrypted with
-  the DR key, not public, deletion protected, within 5 minutes by `ReplicaLag`,
-  the replicated backups still beside it, and Backup Health measuring both. Off,
-  it checks there's no replica.
-- The live outage drill promotes the replica, recovers from it, and measures the
-  data lost against the RPO and the time against the RTO. It recovers from the
-  replicated backups as well, as the fallback.
+- The AWS live test starts a deployment without the tier and checks there's no
+  replica, the copy is measured against 30 minutes and there's no check of the
+  replicated backups. It then turns the tier on as the runbook does (a reviewed
+  plan of `database_replica`, then Iki upgraded with the new `helm_values`) and
+  checks the replica as AWS reports it: replicating from the database, encrypted
+  with the DR key, not public, deletion protected, monitored and logged as the
+  database is, within 5 minutes by `ReplicaLag`, the replicated backups still
+  beside it, and Backup Health measuring both. Tearing down checks nothing of the
+  replica is left in the DR region. Its record in `deploy/live-runs.json` names
+  that variant, and the release gate counts only a run of it.
+- **Pending: the promotion drill.** Promoting the replica, recovering the
+  deployment from it, measuring the data lost against the RPO and the time
+  against the RTO, and recovering from the replicated backups as the fallback are
+  proven by a later live outage drill, not yet run. Until it passes, the recovery
+  path is tested against a mocked AWS and by the saved-plan check's tests only,
+  and roadmap row 62an stays in progress.
 
 ## Consequences
 

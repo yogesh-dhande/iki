@@ -43,6 +43,10 @@ REPLICA = {
     "DBInstanceClass": "db.t4g.small",
     "EngineVersion": "18.1",
     "StatusInfos": [{"StatusType": "read replication", "Normal": True, "Status": "replicating"}],
+    "PerformanceInsightsEnabled": True,
+    "PerformanceInsightsKMSKeyId": DR_KEY,
+    "MonitoringInterval": 30,
+    "EnabledCloudwatchLogsExports": ["postgresql", "upgrade"],
 }
 SOURCE = {"DBInstanceArn": SOURCE_ARN, "DBInstanceClass": "db.t4g.small", "EngineVersion": "18.1"}
 BACKUPS = {"KmsKeyId": DR_KEY, "Status": "replicating"}
@@ -61,6 +65,14 @@ def test_the_live_aws_check_accepts_a_read_replica_as_adr_0368_promises() -> Non
         ({**REPLICA, "PubliclyAccessible": True}, BACKUPS),
         ({**REPLICA, "DeletionProtection": False}, BACKUPS),
         ({**REPLICA, "DBInstanceClass": "db.t4g.micro"}, BACKUPS),
+        # Not monitored or logged as the database is.
+        ({**REPLICA, "PerformanceInsightsEnabled": False}, BACKUPS),
+        (
+            {**REPLICA, "PerformanceInsightsKMSKeyId": "arn:aws:kms:us-west-2:123456789012:key/pi"},
+            BACKUPS,
+        ),
+        ({**REPLICA, "MonitoringInterval": 0}, BACKUPS),
+        ({**REPLICA, "EnabledCloudwatchLogsExports": ["postgresql"]}, BACKUPS),
         (
             {
                 **REPLICA,

@@ -34,7 +34,10 @@ def commit(repo: Path, files: dict[str, str], message: str) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
-def entry(cloud: str, sha: str, started: str = "2026-11-17T10:00:00Z") -> live_runs.Entry:
+def entry(
+    cloud: str, sha: str, started: str = "2026-11-17T10:00:00Z", variant: str | None = None
+) -> live_runs.Entry:
+    """A passing run, of the variant its cloud requires unless told another."""
     return live_runs.Entry(
         cloud=cloud,
         commit=sha,
@@ -43,6 +46,7 @@ def entry(cloud: str, sha: str, started: str = "2026-11-17T10:00:00Z") -> live_r
         cost_usd=2.5,
         suite_version="1",
         checks=["test_web_pods_are_ready_with_their_database"],
+        variant=live_runs.REQUIRED_VARIANT.get(cloud, "") if variant is None else variant,
     )
 
 
@@ -301,12 +305,45 @@ def test_an_entry_holds_only_what_it_should(tmp_path: Path) -> None:
         live_runs.load(record)
 
 
+def test_only_an_aws_run_that_checked_both_tier_states_counts(repo: Path) -> None:
+    """AWS's suite can run with the regional recovery tier off, on, or off then on (ADR
+    0368): only a run of the last checked both, so only it counts for the gate."""
+    tested = commit(repo, {"deploy/aws/x.tf": "a"}, "1")
+    record = repo / "runs.json"
+    for variant in ("", "database_replica=off", "database_replica=on"):
+        live_runs.append(entry("aws", tested, variant=variant), record)
+        (aws,) = [v for v in live_runs.due("HEAD", repo, record) if v.cloud == "aws"]
+        assert aws.due and aws.entry is None, variant
+        assert "no passing run with database_replica=then-on" in aws.text()
+    live_runs.append(entry("aws", tested, "2026-11-16T10:00:00Z"), record)
+    (aws,) = [v for v in live_runs.due("HEAD", repo, record) if v.cloud == "aws"]
+    assert not aws.due and aws.entry is not None
+    assert "database_replica=then-on" in aws.text()
+    # Google Cloud's suite has one variant, and requires none.
+    live_runs.append(entry("gcp", tested), record)
+    (gcp,) = [v for v in live_runs.due("HEAD", repo, record) if v.cloud == "gcp"]
+    assert not gcp.due
+
+
+def test_a_variant_is_recorded_only_when_there_is_one(tmp_path: Path) -> None:
+    record = tmp_path / "runs.json"
+    live_runs.append(entry("gcp", "a" * 40), record)
+    live_runs.append(entry("aws", "b" * 40), record)
+    gcp, aws = json.loads(record.read_text())
+    assert "variant" not in gcp and aws["variant"] == "database_replica=then-on"
+    # Entries from before variants were recorded still load.
+    assert [e.variant for e in live_runs.load(record)] == ["", "database_replica=then-on"]
+    with pytest.raises(ValueError, match="variant"):
+        live_runs.append(entry("aws", "c" * 40, variant="tier on"), record)
+
+
 def test_the_record_is_written_as_prettier_writes_it(tmp_path: Path) -> None:
     record = tmp_path / "runs.json"
     live_runs.append(entry("aws", "a" * 40), record)
     text = record.read_text()
     assert text.startswith('[\n  {\n    "cloud": "aws",\n')
-    assert '    "checks": ["test_web_pods_are_ready_with_their_database"]\n' in text
+    assert '    "checks": ["test_web_pods_are_ready_with_their_database"],\n' in text
+    assert text.endswith('    "variant": "database_replica=then-on"\n  }\n]\n')
     long = [f"test_{c * 30}" for c in "abc"]
     assert live_runs.pretty({"checks": long}) == (
         '{\n  "checks": [\n' + ",\n".join(f'    "{c}"' for c in long) + "\n  ]\n}"
@@ -323,7 +360,7 @@ def test_this_repositorys_record_is_well_formed() -> None:
     entries = live_runs.load()
     for e in entries:
         assert not e.problems(), e
-    assert text == live_runs.pretty([dataclasses.asdict(e) for e in entries]) + "\n"
+    assert text == live_runs.pretty([e.row() for e in entries]) + "\n"
     # No AWS account ID, email address or token, in anything but the commits' SHAs.
     rest = json.dumps([{**dataclasses.asdict(e), "commit": ""} for e in entries])
     assert not re.search(r"\d{12}|@|ya29\.|eyJ", rest)

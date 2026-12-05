@@ -366,6 +366,7 @@ def estimate_facts(settings: Any, hours: float) -> dict[str, Any]:
     """The facts a run of hours would record, for --estimate."""
     region, dr = settings.region, settings.dr_region
     zones = len(settings.zones)
+    mode = getattr(settings, "replica_mode", "off")
     later = max(0.0, hours - 1 / 6)
     resources: dict[str, list[dict[str, Any]]] = {
         "eks cluster": [{"id": settings.name, "region": region, "hours": later}],
@@ -405,8 +406,9 @@ def estimate_facts(settings: Any, hours: float) -> dict[str, Any]:
                 "region": region,
                 "hours": max(0.0, hours - 1 / 3),
             },
-            # The read replica, if the run turns the regional recovery tier on: made once
-            # the database is, in about as long again.
+            # The read replica, if the run has the regional recovery tier: made once the
+            # database is, in about as long again; or, turned on in the running deployment,
+            # for its last hour or so.
             *(
                 [
                     {
@@ -415,10 +417,10 @@ def estimate_facts(settings: Any, hours: float) -> dict[str, Any]:
                         "storage_gib": 20,
                         "multi_az": False,
                         "region": dr,
-                        "hours": max(0.0, hours - 2 / 3),
+                        "hours": min(hours, 1.25) if mode == "then-on" else max(0.0, hours - 2 / 3),
                     }
                 ]
-                if getattr(settings, "database_replica", False)
+                if mode in ("on", "then-on")
                 else []
             ),
         ],
@@ -427,7 +429,7 @@ def estimate_facts(settings: Any, hours: float) -> dict[str, Any]:
         # two, for its logs and flow logs, if the run makes one.
         "kms key": [
             {"id": f"key-{i}", "region": dr if i in (5, 7, 9, 11, 12) else region, "hours": hours}
-            for i in range(13 if getattr(settings, "database_replica", False) else 11)
+            for i in range(13 if mode in ("on", "then-on") else 11)
         ],
         # Iki's five, the database's three, one optional: each replicated to the DR region.
         "secret": [

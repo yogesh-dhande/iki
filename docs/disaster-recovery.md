@@ -65,6 +65,12 @@ Both tiers restore within the region to within 5 minutes. With the tier on, a
 recovery from losing the region falls back to the replicated backups when the
 replica can't be promoted, losing up to 30 minutes.
 
+The AWS live test checks both tier states in one deployment, turning the tier on
+as below. Promoting the replica and recovering from it, with the fallback to the
+replicated backups, is still to be proven by a live outage drill
+([ADR 0368](adr/0368-aws-can-keep-a-read-replica-in-its-other-region.md)): until
+then, rehearse it in your own drill before relying on it.
+
 To turn it on, add to `terraform.tfvars` and apply, as for any change:
 
 ```hcl
