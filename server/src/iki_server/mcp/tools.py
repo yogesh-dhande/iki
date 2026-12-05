@@ -1052,7 +1052,11 @@ def build() -> MCPServer:
         ] = None,
         project: Annotated[UUID | None, Field(description="Only this project's.")] = None,
         q: Annotated[
-            str | None, Field(max_length=200, description="Text in their HRID or title.")
+            str | None,
+            Field(
+                max_length=200,
+                description="Text in their HRID, title or numbered notebook document.",
+            ),
         ] = None,
         where: Annotated[
             Condition | None,
@@ -1164,7 +1168,11 @@ def build() -> MCPServer:
         ] = None,
         project: Annotated[UUID | None, Field(description="Only this project's.")] = None,
         q: Annotated[
-            str | None, Field(max_length=200, description="Text in their HRID or title.")
+            str | None,
+            Field(
+                max_length=200,
+                description="Text in their HRID, title or numbered notebook document.",
+            ),
         ] = None,
         where: Annotated[
             Condition | None, Field(description="Conditions on fields, as search_entities takes.")

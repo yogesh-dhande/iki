@@ -16,11 +16,26 @@ from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import CreatedOut, NamedOut, _created, _find, _invalid, _title
+from iki_server.api.entities import (
+    CreatedOut,
+    NamedOut,
+    _created,
+    _find,
+    _invalid,
+    _searching,
+    _title,
+)
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import AgentOut, NotebookAmendmentChain, Page, UserOut, agent_out
+from iki_server.api.schemas import (
+    AgentOut,
+    NotebookAmendmentChain,
+    NotebookSearchMatchOut,
+    Page,
+    UserOut,
+    agent_out,
+)
 from iki_server.api.spreadsheets import FieldTargetOut, field_targets
 from iki_server.entities import (
     access,
@@ -531,11 +546,16 @@ class NotebookEntrySummaryOut(NotebookChildOut):
     edited_at: datetime = Field(description="When its document or record last changed.")
     edited_by: UserOut | None = Field(description="Who made the last save.")
     pending: bool = Field(description="Whether autosaves are waiting for a checkpoint.")
+    notebook_matches: list[NotebookSearchMatchOut] = Field(
+        default_factory=list, description="Matching blocks in the readable numbered document."
+    )
 
 
 class NotebookEntryFilters(PageParams):
     entry_kind: notebooks.EntryKind | None = Field(None, description="Filter by entry kind.")
-    q: str = Field("", max_length=200, description="Entries whose HRID or title contains it.")
+    q: str = Field(
+        "", max_length=200, description="Text in the entry’s HRID, title or numbered document."
+    )
     archived: bool = Field(False, description="Archived entries instead of active ones.")
 
 
@@ -1623,11 +1643,7 @@ def _entries_in(user: User, target: Any, filters: NotebookEntryFilters) -> Query
         entries = entries.filter(
             Q(hrid__icontains=q)
             | Q(title__icontains=q)
-            | Q(
-                pk__in=notebook_search.matching(user, q, project=target.pk, draft=True).values(
-                    "entity_id"
-                )
-            )
+            | Q(pk__in=notebook_search.matching(user, q, project=target.pk).values("pk"))
         )
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
     revised = Revision.objects.filter(entity_id=OuterRef("pk")).order_by("-number")
@@ -1655,14 +1671,17 @@ def list_notebook_entries(
     started it and made the last save, and whether autosaves wait for a checkpoint."""
     from iki_server.accounts.models import User
 
+    user = caller(request)
     target = _notebook_project(request, project_id)
-    result = page_by(
-        _entries_in(caller(request), target, filters).select_related("created_by"),
-        filters,
-        by=("-edited_at", "-pk"),
-    )
-    entries = result["items"]
-    amendments = notebook_amendments.chains(caller(request), entries)
+    with _searching():
+        result = page_by(
+            _entries_in(user, target, filters).select_related("created_by"),
+            filters,
+            by=("-edited_at", "-pk"),
+        )
+        entries = result["items"]
+        matches = notebook_search.previews(user, filters.q, entries, project=target.pk)
+    amendments = notebook_amendments.chains(user, entries)
     # The title and review state are the entry table's own columns: the body isn't read.
     reviews = _reviews(entries, {e.pk: {"review": e.review} for e in entries})
 
@@ -1693,6 +1712,7 @@ def list_notebook_entries(
                 "edited_at": entry.edited_at,
                 "edited_by": editors.get(editor(entry)),
                 "pending": pending,
+                "notebook_matches": matches.get(entry.pk, []),
             }
         )
     result["items"] = items

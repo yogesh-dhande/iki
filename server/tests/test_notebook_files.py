@@ -91,7 +91,7 @@ def test_document_search_applies_person_and_token_scope_before_matching(world: W
 
     person = world.users["editor"]
     for term in terms:
-        assert list(notebook_search.matching(person, term).values_list("entity_id", flat=True)) == [
+        assert list(notebook_search.matching(person, term).values_list("pk", flat=True)) == [
             UUID(entries[0])
         ]
 
@@ -103,7 +103,7 @@ def test_document_search_applies_person_and_token_scope_before_matching(world: W
     )
     permissions.limit_to(person, scope)
     for term in terms:
-        assert list(notebook_search.matching(person, term).values_list("entity_id", flat=True)) == [
+        assert list(notebook_search.matching(person, term).values_list("pk", flat=True)) == [
             UUID(entries[0])
         ]
         url = "/search?" + urlencode({"kind": "entities", "q": term})
@@ -189,8 +189,8 @@ def test_file_search_history_backlink_and_signature_keep_the_original(world: Wor
     assert [row["record_id"] for row in result] == [record["id"]]
     project = str(world.project.pk)
     search = f"/projects/{project}/notebook/entries"
-    assert len(api.every(search, q="detector trace")) == 1
-    assert len(api.every(search, q=original.name)) == 1
+    assert api.every(search, q="detector trace") == []
+    assert api.every(search, q=original.name) == []
     foreign = build_world("Foreign ")
     denied = Api(foreign.browser("editor"))
     problem(denied.get(records, draft=True), 404, "not_found")
@@ -210,8 +210,8 @@ def test_file_search_history_backlink_and_signature_keep_the_original(world: Wor
     assert api.every(records, revision=frozen["revision"]) == result
     sources = api.every(f"/entities/{record['id']}/notebook-file-sources")
     assert [(row["file_id"], row["block_id"]) for row in sources] == [(str(original.pk), block_id)]
-    assert len(api.every(search, q=replacement.name)) == 1
-    assert api.every(search, q=original.name) == []
+    assert api.every(search, q=replacement.name) == []
+    assert len(api.every(search, q=original.name)) == 1
 
     restored = response(attach(api, url, newer, str(original.pk), block_id=block_id))
     signed_body = checkpoint(api, url, restored, "sign")

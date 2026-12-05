@@ -22,7 +22,13 @@ from django.utils import timezone
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.entities import registry, services, standing
-from iki_server.entities.models import Entity, ProjectLink, Revision, Tombstone
+from iki_server.entities.models import (
+    Entity,
+    NotebookSearchDocument,
+    ProjectLink,
+    Revision,
+    Tombstone,
+)
 from iki_server.entities.values import shape, to_json
 from iki_server.graph.models import Edge
 from iki_server.org import holds, permissions
@@ -253,10 +259,12 @@ def _tombstone_batch(scheduled: PluginPurge) -> int:
             )
             for e in batch
         )
-        Entity.objects.filter(pk__in=[e.pk for e in batch]).update(purged_at=now)
+        ids = [e.pk for e in batch]
+        Entity.objects.filter(pk__in=ids).update(purged_at=now)
+        NotebookSearchDocument.objects.filter(entity_id__in=ids).delete()
         # The standing guards of the records they referred to (ADR 0320): their sets no
         # longer hold them.
-        standing.changed([e.pk for e in batch])
+        standing.changed(ids)
     return len(batch)
 
 
