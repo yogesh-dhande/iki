@@ -178,6 +178,7 @@ def cluster() -> Cluster:
     sso.route(*found.ports)
     sso.MAILPIT["url"] = f"http://127.0.0.1:{_port('MAILPIT', 8025)}"
     sso.WEB["target"] = os.environ.get("IKI_JOURNEY_WEB", sso.WEB["target"])
+    sso.OPS["target"] = os.environ.get("IKI_JOURNEY_OPS", sso.OPS["target"])
     if not _signed_up(found):
         # A cluster nobody has set up yet (make dev-up, then straight here): as make dev-sso.
         sso.set_up("bob")

@@ -9,6 +9,10 @@ if kc get secret iki-worker-registration >/dev/null 2>&1; then
   echo "The workers' registration token is in the iki-worker-registration Secret."
   exit 0
 fi
-kc exec deploy/iki-web -c web -- iki-server create_registration_token --auto-approve \
+# Not beside the web server, which would share its memory limit (deploy/dev/ops-pod.sh).
+ops="iki-registration-ops-$(openssl rand -hex 4)"
+trap 'kc delete pod "$ops" --ignore-not-found --wait=false >/dev/null 2>&1 || true' EXIT
+"$(dirname "$0")/ops-pod.sh" "$ops"
+kc exec "pod/$ops" -c web -- iki-server create_registration_token --auto-approve \
     --tier backend --label "Dev backend pool" \
   | kc create secret generic iki-worker-registration --from-file=token=/dev/stdin

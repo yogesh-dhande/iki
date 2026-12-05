@@ -140,7 +140,8 @@ snapshot() {
 }
 snapshot >"$work/before.sql"
 source_version=$(kc exec source -- python -c 'from iki_server import __version__; print(__version__)')
-kc exec source -- iki-server shell -c '
+# Management commands run in the idle pods with the same build, never beside the web server.
+kc exec bootstrap -- iki-server shell -c '
 from iki_server.entities import registry
 assert set(registry.plugins()) == {"iki/core"}
 assert registry.installed()["lock"]["plugins"] == []

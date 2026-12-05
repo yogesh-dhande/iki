@@ -78,7 +78,7 @@ def deployment_key() -> str:
     """The dev deployment's public bundle key, as DEPLOYMENT=KEY: what an importing lab
     lists as trusted, read from the deployment itself."""
     out = sso.kubectl(
-        "exec", sso.WEB["target"], "-c", "web", "--", "iki-server", "bundle_key", "--public"
+        "exec", sso.OPS["target"], "-c", "web", "--", "iki-server", "bundle_key", "--public"
     )
     key = out.strip().splitlines()[-1]
     assert re.fullmatch(r"[\w.-]+=ed25519:\S+", key), out

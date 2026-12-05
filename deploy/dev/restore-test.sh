@@ -4,6 +4,10 @@
 # same files bucket and keys. It must hold everything the live database held when the
 # backup began, and every file its records name must be in storage. It drops the restored
 # database when it's done. Run after `tilt ci` and the e2e checks, so there's data.
+#
+# Nothing here runs in the serving web container: a management command beside the web
+# server would share its memory limit. The commands run in a pod of their own, and the
+# guarded migration runs as the chart's own migration Job, as Helm runs it.
 set -euo pipefail
 
 CONTEXT=kind-iki
@@ -11,6 +15,9 @@ NS=iki
 DB_POD=iki-db-1
 postgres_major=${1:-${IKI_DEV_POSTGRES_MAJOR:-18}}
 RESTORED=iki_restore_test
+CHART="$(dirname "$0")/../helm/iki"
+suffix=$(openssl rand -hex 4)
+OPS="iki-restore-ops-$suffix"
 kc() { kubectl --context "$CONTEXT" -n "$NS" "$@"; }
 pass() { printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
@@ -20,16 +27,28 @@ postgres_run() {
 }
 
 work=$(mktemp -d)
+migrate_jobs=()
 drop() { psql_ -c "DROP DATABASE IF EXISTS $RESTORED WITH (FORCE)" >/dev/null 2>&1 || true; }
-cleanup() { drop; rm -r -f -- "$work"; }
+cleanup() {
+  # A Job takes its pod and evidence Secret with it; the label finds a Secret whose Job never started.
+  if ((${#migrate_jobs[@]})); then
+    kc delete job "${migrate_jobs[@]}" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  fi
+  kc delete secret -l "iki.dev/restore-drill=$suffix" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kc delete pod "$OPS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  drop
+  rm -r -f -- "$work"
+}
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# check_restore in a web pod, against the database named $1.
+# check_restore with the web pod's build and settings, against the database named $1.
 check() {
   local db=$1
   shift
   # shellcheck disable=SC2016 # expanded by the pod's shell, from its own environment
-  kc exec deploy/iki-web -c web -- sh -c \
+  kc exec "pod/$OPS" -c web -- sh -c \
     'IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$0" IKI_DB_POOL=false exec iki-server check_restore --json "$@"' \
     "$db" "$@"
 }
@@ -37,7 +56,7 @@ check() {
 # Read the journal through the same pager used by the operator endpoint.
 usage() {
   # shellcheck disable=SC2016 # expanded by the pod's shell
-  kc exec deploy/iki-web -c web -- sh -c \
+  kc exec "pod/$OPS" -c web -- sh -c \
     'IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$0" IKI_DB_POOL=false exec iki-server usage_export --cursor "$1"' \
     "$1" "$2" | tail -1
 }
@@ -47,17 +66,66 @@ db_command() {
   local db=$1
   shift
   # shellcheck disable=SC2016 # expanded by the pod's shell
-  kc exec deploy/iki-web -c web -- sh -c \
+  kc exec "pod/$OPS" -c web -- sh -c \
     'IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$0" IKI_DB_POOL=false exec iki-server "$@"' \
     "$db" "$@"
 }
 
 recovery_fixture() {
   # shellcheck disable=SC2016 # expanded by the pod's shell
-  kc exec -i deploy/iki-web -c web -- sh -c \
+  kc exec -i "pod/$OPS" -c web -- sh -c \
     'IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$0" IKI_DB_POOL=false \
      IKI_DEV_RECOVERY_STEP="$1" IKI_DEV_RECOVERY_FIXTURE="$2" exec iki-server shell' \
     "$1" "$2" "${3:-}" <"$(dirname "$0")/recovery_fixture.py"
+}
+
+# Runs the chart's migration Job (templates/migrate-job.yaml) beside the serving web pod, as
+# Helm runs it before an upgrade: rendered from the chart with this cluster's values, as the
+# Tiltfile renders them, with the serving build. Its database URLs come from the chart's own
+# Secret references. With an evidence file, the evidence reaches the Job as the chart's
+# evidence Secret; without one, the Job has neither evidence nor the dev cluster's recovery
+# override. Sets migrate_state to Complete or Failed and writes the logs to $work/$1.log.
+migrate_job() {
+  local name="iki-migrate-$1-$suffix" evidence=${2:-} image uid conditions=""
+  local deadline=$((SECONDS + 1900)) here
+  here=$(dirname "$0")
+  local values=(-f "$here/values-dev.yaml")
+  if kc get deployment fake-lims >/dev/null 2>&1; then values+=(-f "$here/fixtures/values.yaml"); fi
+  local settings=(--set migrate.recovery.overrideReason= --set migrate.recovery.overrideOperator=
+    --set "image.digest=$digest")
+  migrate_jobs+=("$name")
+  if [[ -n "$evidence" ]]; then
+    settings+=(--set "migrate.recovery.evidenceSecret=$name")
+    jq -n --arg name "$name" --arg suffix "$suffix" --rawfile evidence "$evidence" '{
+      apiVersion: "v1", kind: "Secret", type: "Opaque",
+      metadata: {name: $name, labels: {"iki.dev/restore-drill": $suffix}},
+      stringData: {"evidence.json": $evidence}
+    }' | kc create -f - >/dev/null
+  fi
+  # The chart names the image by its digest; the pod runs Tilt's reference to the same build.
+  image=$(kc get deployment iki-web -o jsonpath='{.spec.template.spec.containers[?(@.name=="web")].image}')
+  [[ -n "$image" ]] || fail "could not find the web Deployment's image"
+  helm template iki "$CHART" --namespace "$NS" "${values[@]}" "${settings[@]}" \
+      --show-only templates/migrate-job.yaml |
+    kc create --dry-run=client -o json -f - |
+    jq --arg name "$name" --arg image "$image" '
+      .metadata.name = $name
+      | del(.metadata.annotations)
+      | (.spec.template.spec.initContainers[]?, .spec.template.spec.containers[]) |= (.image = $image)
+    ' | kc create -f - >/dev/null
+  if [[ -n "$evidence" ]]; then
+    # The Job owns its Secret, so Kubernetes removes both even if this script can't.
+    uid=$(kc get job "$name" -o jsonpath='{.metadata.uid}')
+    kc patch secret "$name" --type=merge -p "$(jq -cn --arg name "$name" --arg uid "$uid" \
+      '{metadata: {ownerReferences: [{apiVersion: "batch/v1", kind: "Job", name: $name, uid: $uid}]}}')" >/dev/null
+  fi
+  until [[ " $conditions" == *" Complete "* || " $conditions" == *" Failed "* ]]; do
+    ((SECONDS < deadline)) || fail "the migration Job $name didn't finish"
+    sleep 2
+    conditions=$(kc get job "$name" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type}{" "}{end}')
+  done
+  kc logs "job/$name" --all-containers >"$work/$1.log" 2>&1 || true
+  if [[ " $conditions" == *" Complete "* ]]; then migrate_state=Complete; else migrate_state=Failed; fi
 }
 
 echo "Iki restore test on PostgreSQL $postgres_major"
@@ -65,6 +133,7 @@ actual_major=$(psql_ -d postgres -c "SELECT current_setting('server_version_num'
 [[ "$actual_major" == "$postgres_major" ]] ||
   fail "the dev cluster uses PostgreSQL $actual_major, but the restore drill expects $postgres_major"
 kc rollout status deploy/iki-web --timeout=180s >/dev/null
+"$(dirname "$0")/ops-pod.sh" "$OPS"
 postgres_at_start=$(postgres_run)
 [[ "$postgres_at_start" =~ ^[^/]+/[0-9]+$ ]] || fail "could not identify the running Postgres container"
 
@@ -81,7 +150,7 @@ image_id=$(kc get pods -l app.kubernetes.io/component=web \
 digest="sha256:${image_id##*sha256:}"
 [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || fail "could not identify the running server image"
 image="iki-server@$digest"
-source_marker=$(kc exec deploy/iki-web -c web -- iki-server prepare_recovery_point \
+source_marker=$(kc exec "pod/$OPS" -c web -- iki-server prepare_recovery_point \
   --image "$image" --operator deploy/dev | tail -1)
 read -r marker marker_time <<<"$source_marker"
 [ -n "$marker_time" ] || fail "recovery marker was not written"
@@ -167,7 +236,7 @@ pass "the restore holds everything the live deployment did when the backup began
 # Verify an actual restore with the source deployment's image and keys. Each manifest line
 # names the version that was hashed, including those read without a version in the app.
 # shellcheck disable=SC2016 # expanded by the pod's shell
-kc exec deploy/iki-web -c web -- sh -ceu '
+kc exec "pod/$OPS" -c web -- sh -ceu '
     temp=$(mktemp -d)
     trap "rm -rf \"$temp\"" EXIT
     IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$1" IKI_DB_POOL=false \
@@ -199,17 +268,15 @@ db_command "$RESTORED" "${resume[@]}"
 recovery_fixture "$RESTORED" resumed "$fixture"
 pass "reconciled the worker and webhook without repeating them, then resumed the queue"
 
-# A real migration command must stop before doing any work without evidence.
-if kc exec deploy/iki-web -c web -- iki-server migrate_deployment --no-grant \
-  --require-recovery --deployment-image "$image" >"$work/refused.log" 2>&1; then
-  fail "migration without recovery evidence was allowed"
-fi
+# The migration Job, as the migrator, must stop before doing any work without evidence.
+migrate_job refused
+[[ "$migrate_state" == Failed ]] || fail "migration without recovery evidence was allowed"
 grep -q 'No verified recovery point was supplied' "$work/refused.log" ||
-  fail "migration refused for the wrong reason: $(cat "$work/refused.log")"
-pass "migration stopped before writing without evidence"
+  fail "migration refused for the wrong reason: $(tail -30 "$work/refused.log")"
+pass "the migration Job stopped before writing without evidence"
 
 # shellcheck disable=SC2016 # expanded by the pod's shell
-kc exec -i deploy/iki-web -c web -- sh -ceu '
+kc exec -i "pod/$OPS" -c web -- sh -ceu '
     evidence=$(mktemp)
     trap "rm -f \"$evidence\"" EXIT
     cat >"$evidence"
@@ -218,32 +285,16 @@ kc exec -i deploy/iki-web -c web -- sh -ceu '
   ' <"$work/evidence.json"
 pass "backup health records the drill and reports the dev database has no point-in-time recovery"
 
-# Exercise the same guarded migration command as the Helm hook, as the dev migrator.
-# Feed its database URL directly into the pod alongside the verified evidence.
-migration_rc=0
-# shellcheck disable=SC2016 # expanded by the pod's shell
-{
-  kc get secret iki-db-app -o jsonpath='{.data.uri}' | base64 -d
-  printf '\n'
-  cat "$work/evidence.json"
-} | kc exec -i deploy/iki-web -c web -- sh -ceu '
-    IFS= read -r migrator_url
-    export IKI_APP_DATABASE_URL="$IKI_DATABASE_URL"
-    export IKI_DATABASE_URL="$migrator_url" IKI_DB_POOL=false
-    evidence=$(mktemp)
-    trap "rm -f \"$evidence\"" EXIT
-    cat >"$evidence"
-    iki-server migrate_deployment --require-recovery --deployment-image "$1" \
-      --recovery-evidence "$evidence"
-  ' sh "$image" >"$work/migration.log" 2>&1 || migration_rc=$?
+# The same Job with the verified evidence, as an upgrade supplies it.
+migrate_job migration "$work/evidence.json"
 [[ "$(postgres_run)" == "$postgres_at_start" ]] || fail "Postgres restarted during the restore drill"
-[[ "$migration_rc" -eq 0 ]] || fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
+[[ "$migrate_state" == Complete ]] || fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
 grep -q 'Deployment audit record' "$work/migration.log" || fail "migration had no audit record"
-pass "migration ran from the verified point and recorded the attempt"
+pass "the migration Job ran from the verified point and recorded the attempt"
 pass "Postgres stayed up throughout the restore drill"
 
 # Preflight through the candidate command with a read-only session while the web still serves.
-kc exec deploy/iki-web -c web -- iki-server shell -c '
+kc exec "pod/$OPS" -c web -- iki-server shell -c '
 import json
 from django.conf import settings
 from iki_server.entities import registry
@@ -257,7 +308,7 @@ print(json.dumps([settings.IKI_VERSION, settings.IKI_BUILD_REVISION,
 }' >"$work/preflight-request.json"
 for run in 1 2; do
   # shellcheck disable=SC2016 # expanded by the pod's shell
-  kc exec -i deploy/iki-web -c web -- sh -c '
+  kc exec -i "pod/$OPS" -c web -- sh -c '
     export IKI_DEPLOYMENT_IMAGE="$1" IKI_DB_POOL=false PGOPTIONS="-c default_transaction_read_only=on"
     exec iki-server deployment_preflight --request /dev/stdin
   ' sh "$image" <"$work/preflight-request.json" >"$work/preflight-$run.json"
@@ -272,4 +323,6 @@ jq -S 'del(.capacity.database_bytes, .capacity.required_bytes, .approval)' \
 diff -u "$work/preflight-1.stable" "$work/preflight-2.stable"
 pass "deployment preflight agrees in successive read-only checks"
 
+# The cutover drill starts pods of its own; free this one's memory first.
+kc delete pod "$OPS" --wait=true >/dev/null
 "$(dirname "$0")/database-cutover-test.sh" "$work/iki.dump" "$postgres_major"

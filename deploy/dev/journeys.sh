@@ -16,10 +16,13 @@ kc() { kubectl --context "$CONTEXT" -n "$NS" "$@"; }
 fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
 
 PIDS=()
+# Management commands run here, not beside the web server (deploy/dev/ops-pod.sh).
+ops="iki-journeys-ops-$(openssl rand -hex 4)"
 cleanup() {
   if (( ${#PIDS[@]} )); then
     for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
   fi
+  kc delete pod "$ops" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -41,6 +44,7 @@ web_pod=$(kc get pods -l app.kubernetes.io/component=web -o json | jq -r '
             | select([.status.containerStatuses[]?.ready] | all and length > 0)]
   | .[0].metadata.name // empty')
 [ -n "$web_pod" ] || fail "no ready web pod"
+"$here/ops-pod.sh" "$ops"
 forward "pod/$web_pod" 18100 8000
 forward svc/keycloak 18180 8080
 forward svc/mailpit 18125 8025
@@ -53,7 +57,7 @@ rm -rf "$evidence"
 mkdir -p "$evidence"
 export IKI_JOURNEYS_EVIDENCE=$evidence
 export IKI_JOURNEY_IKI_PORT=18100 IKI_JOURNEY_KEYCLOAK_PORT=18180 IKI_JOURNEY_MAILPIT_PORT=18125
-export IKI_JOURNEY_WEB="pod/$web_pod"
+export IKI_JOURNEY_WEB="pod/$web_pod" IKI_JOURNEY_OPS="pod/$ops"
 cd "$root"
 # Not the repository's pytest setup: the journeys use the deployment, not Django's test
 # database or the test plugins it builds.
