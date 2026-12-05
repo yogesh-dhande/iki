@@ -7,8 +7,9 @@ import json
 from typing import Any
 
 import pytest
-from api_client import Api
+from api_client import Api, seen
 from org_world import World, build_world
+from test_comments import open_thread
 from test_oauth import bearer, signed_in_token
 
 from iki_server.accounts.models import User
@@ -444,3 +445,38 @@ def test_a_kind_too_slow_to_search_says_so_and_the_rest_still_answer(
     assert group(body, "entities")["total"] is None
     assert group(body, "entities")["results"] == []
     assert titles(body, "saved_views") == ["Lysozyme work"]
+
+
+def test_comments_are_found_on_records_their_caller_reads(world: World, foreign: World) -> None:
+    editor = Api(world.browser("editor"))
+    record = protein(world.users["editor"], world.project, "Lysozyme C")
+    target = {"id": str(record.pk), "revision": record.revision}
+    path, thread = open_thread(editor, target, body="Lysozyme melts at 72 °C <b>here</b>")
+    hidden = protein(foreign.users["editor"], foreign.project, "Lysozyme B")
+    open_thread(
+        Api(foreign.browser("editor")),
+        {"id": str(hidden.pk), "revision": hidden.revision},
+        body="Lysozyme melts elsewhere",
+    )
+    body = searched(Api(world.browser("viewer")), q="melts at")
+    found = group(body, "comments")
+    assert found["total"] == 1 and found["href"] is None
+    (result,) = found["results"]
+    assert result["kind"] == "comment" and result["hrid"] == record.hrid
+    assert result["title"] == "Lysozyme C" and result["detail"] == "Revision 1"
+    # A protein is a record of a registry entry: its link names the project's record.
+    assert result["href"] == (
+        f"/entities/{record.hrid}/?project={world.project.slug}&comment_thread={thread['id']}"
+    )
+    comment = result["comment"]
+    assert comment["thread"] == thread["id"] and comment["anchor"] == "record"
+    assert comment["body"] == "Lysozyme melts at 72 °C <b>here</b>"
+    assert comment["author"] == "Editor"
+    # Another organization's discussion is neither found nor counted, and two characters
+    # search nothing, as records need three.
+    assert group(searched(Api(world.browser("viewer")), q="elsewhere"), "comments")["total"] == 0
+    assert group(searched(Api(world.browser("viewer")), q="me"), "comments")["results"] == []
+    # A deleted message isn't found.
+    first = editor.every(path + "/messages")[0]
+    assert editor.delete(f"{path}/messages/{first['id']}", headers=seen(1)).status_code == 200
+    assert group(searched(Api(world.browser("viewer")), q="melts at"), "comments")["total"] == 0

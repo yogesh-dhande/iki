@@ -143,10 +143,12 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     )
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
+    # A record's page has its discussion (ADR 0362): its threads, read again once its
+    # stream is listening, and the stream: three requests more than without it.
     for name, path, budget in (
-        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 8),
-        ("entry", f"/entities/{written.hrid}/", 13),
-        ("working entry", f"/entities/{working.hrid}/", 18),
+        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 11),
+        ("entry", f"/entities/{written.hrid}/", 16),
+        ("working entry", f"/entities/{working.hrid}/", 21),
         ("project", project, 8),
         ("records list", project + "entities/", 8),
         ("run", f"/runs/{run.hrid}/", 7),
@@ -195,9 +197,16 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 sys.stdout.write(f"  {count} × {request}\n")
             assert asked.total() <= budget + catch_up, (name, asked)
             run_page = f"GET /api/v1/runs/{run.hrid}/page"
+            # The discussion's stream's `ready` reads its threads again, as a comment may
+            # have come while it opened (useStream). Its notebook blocks' buttons share
+            # that read. Everything else is read once.
+            threads = [r for r in asked if r.endswith("/comment-threads")]
+            assert len(threads) == (name in ("record", "entry", "working entry")), asked
+            assert all(asked[r] <= 2 for r in threads), asked
             assert all(
                 count == 1 + (catch_up if request == run_page else 0)
                 for request, count in asked.items()
+                if request not in threads
             ), (name, asked)
             if name == "entry":
                 # Its mentions and record block are read once, for the saved draft; nothing

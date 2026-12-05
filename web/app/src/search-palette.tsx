@@ -1,6 +1,6 @@
 /**
- * Search everything (ADR 0176): the ⌘K palette. It finds records, requests, runs,
- * projects, saved views and people in every project the signed-in person can read,
+ * Search everything (ADR 0176): the ⌘K palette. It finds records, requests, runs, files,
+ * comments, projects, saved views and people in every project the signed-in person can read,
  * grouped by kind, each with its project, and each group with a link to its full list.
  *
  * It's a combobox (WAI-ARIA's pattern): focus stays in the text box, and ↑ and ↓ move
@@ -261,7 +261,7 @@ function Palette({ onOpen, onClose }: { onOpen: (href: string) => void; onClose:
           type="text"
           value={text}
           maxLength={200}
-          placeholder="Search records, requests, runs, projects, people"
+          placeholder="Search records, requests, runs, comments, projects, people"
           onChange={(event) => {
             setText(event.target.value);
           }}
@@ -314,6 +314,7 @@ function Palette({ onOpen, onClose }: { onOpen: (href: string) => void; onClose:
             active={activeRow}
             setActive={setActive}
             onOpen={go}
+            q={q}
           />
         ) : null}
         {groups.map((g) => (
@@ -325,6 +326,7 @@ function Palette({ onOpen, onClose }: { onOpen: (href: string) => void; onClose:
             active={activeRow}
             setActive={setActive}
             onOpen={go}
+            q={q}
           />
         ))}
       </div>
@@ -411,9 +413,12 @@ function ResultGroup({
   active,
   setActive,
   onOpen,
+  q,
 }: {
   id: string;
   title: string;
+  /** What was searched for, which a comment's excerpt is cut around. */
+  q: string;
   rows: Row[];
   active: Row | undefined;
   setActive: (index: number) => void;
@@ -444,7 +449,7 @@ function ResultGroup({
             onOpen(row, false);
           }}
         >
-          {row.result ? <ResultRow result={row.result} active={row === active} /> : row.label}
+          {row.result ? <ResultRow result={row.result} active={row === active} q={q} /> : row.label}
           {!row.result ? <span aria-hidden="true"> →</span> : null}
         </a>
       ))}
@@ -452,7 +457,43 @@ function ResultGroup({
   );
 }
 
-function ResultRow({ result, active }: { result: SearchResult; active: boolean }) {
+/** A comment's text around what was searched for, on one line: literal text, never markup. */
+export function commentExcerpt(body: string, q: string, length = 110): string {
+  const line = body.replace(/\s+/g, " ").trim();
+  if (line.length <= length) return line;
+  const at = q ? line.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  const start = at > length / 3 ? at - Math.floor(length / 3) : 0;
+  const cut = line.slice(start, start + length).trim();
+  return `${start > 0 ? "…" : ""}${cut}${start + length < line.length ? "…" : ""}`;
+}
+
+function ResultRow({ result, active, q }: { result: SearchResult; active: boolean; q: string }) {
+  if (result.kind === "comment" && result.comment) {
+    const comment = result.comment;
+    return (
+      <>
+        {result.type ? (
+          <TypeDot type={result.type} className="palette-dot" />
+        ) : (
+          <span className="palette-dot" aria-hidden="true" />
+        )}
+        {result.hrid ? <span className="palette-hrid">{result.hrid}</span> : null}
+        <span className="palette-title palette-comment">
+          <span className="visually-hidden">Comment: </span>“{commentExcerpt(comment.body, q)}”
+        </span>
+        <span className="palette-meta">
+          <span className="palette-detail">
+            {comment.author} on {result.title}, revision {comment.revision}
+          </span>
+          {active ? (
+            <kbd className="kbd palette-enter" aria-hidden="true">
+              ↵
+            </kbd>
+          ) : null}
+        </span>
+      </>
+    );
+  }
   const record = result.kind === "entity" || result.kind === "request";
   const [first, ...others] = result.projects;
   return (

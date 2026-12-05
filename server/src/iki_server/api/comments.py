@@ -7,12 +7,12 @@ from typing import Any, Self
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, Prefetch, Q, QuerySet, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema, Status
 from pydantic import field_validator, model_validator
 
-from iki_server.accounts.models import User
+from iki_server.accounts.models import Kind, User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, require_scope
 from iki_server.api.entities import _find, _searching
@@ -20,11 +20,22 @@ from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
+from iki_server.api.work import NameableOut, ranked_people
 from iki_server.entities import access, comments
-from iki_server.entities.models import CommentAnchor, CommentMessage, CommentThread, Revision
+from iki_server.entities.models import (
+    CommentAnchor,
+    CommentMention,
+    CommentMessage,
+    CommentThread,
+    ProjectLink,
+    Revision,
+)
 from iki_server.entities.values import Invalid
 from iki_server.notifications import kinds
 from iki_server.notifications import services as notifications
+from iki_server.org import permissions
+from iki_server.org.models import ProjectMembership, ProjectRole
+from iki_server.org.permissions import Action
 from iki_server.web.ratelimit import RateLimiter
 
 router = Router(tags=["comments"])
@@ -85,6 +96,12 @@ class CommentPositionOut(Schema):
     row_index: int | None = Field(description="Zero-based index of the observation in the block.")
 
 
+class CommentThreadCan(Schema):
+    resolve: bool = Field(
+        description="Resolve or reopen it: its author, or a manager of the record's project."
+    )
+
+
 class CommentThreadOut(Schema):
     id: UUID
     record: UUID
@@ -98,7 +115,12 @@ class CommentThreadOut(Schema):
     author: PersonRef
     created_at: datetime
     resolved_at: datetime | None
+    resolved_by: PersonRef | None = Field(
+        description="Who resolved it, while it's resolved: the person of its last resolution."
+    )
+    message_count: int = Field(description="Its messages, tombstones included.")
     version: int
+    can: CommentThreadCan = Field(description="What the caller may do with it.")
     unavailable_mentions: list[UUID] = Field(
         default_factory=list,
         description="On a write, the selected people who could not open the target or be reached.",
@@ -114,6 +136,10 @@ class CommentMessageOut(Schema):
     created_at: datetime
     deleted_at: datetime | None
     version: int
+    mentions: list[PersonRef] = Field(
+        default_factory=list,
+        description="The people it mentions who could open the record when they were named.",
+    )
     unavailable_mentions: list[UUID] = Field(
         default_factory=list,
         description="On a write, the selected people who could not open the target or be reached.",
@@ -146,7 +172,16 @@ def _messages(thread: CommentThread) -> QuerySet[CommentMessage]:
     return thread.messages.select_related("author", "agent")
 
 
+#: The people a message mentions, read with it: what :func:`_message_out` lists.
+_MENTIONS = Prefetch("mentions", CommentMention.objects.select_related("recipient").order_by("pk"))
+
+
+def _with_mentions(messages: QuerySet[CommentMessage]) -> QuerySet[CommentMessage]:
+    return messages.prefetch_related(_MENTIONS)
+
+
 def _message_out(message: CommentMessage) -> dict[str, Any]:
+    """A message as the API reads it. Its mentions must be read with it (``_MENTIONS``)."""
     return {
         "id": message.pk,
         "thread": message.thread_id,
@@ -156,13 +191,23 @@ def _message_out(message: CommentMessage) -> dict[str, Any]:
         "created_at": message.created_at,
         "deleted_at": message.deleted_at,
         "version": message.version,
+        "mentions": [mention.recipient for mention in message.mentions.all()],
     }
 
 
-def _threads_out(threads: list[CommentThread]) -> list[dict[str, Any]]:
+def _threads_out(user: User, threads: list[CommentThread]) -> list[dict[str, Any]]:
     if not threads:
         return []
     entity = threads[0].pin.entity
+    ids = [thread.pk for thread in threads]
+    counts = dict(
+        CommentMessage.objects.filter(thread__in=ids)
+        .values("thread")
+        .annotate(n=Count("pk"))
+        .values_list("thread", "n")
+    )
+    resolvers = comments.resolvers([thread for thread in threads if thread.resolved_at])
+    manages = permissions.can(user, Action.PROJECT_MANAGE, entity.owner_project)
     by_revision: dict[int, list[CommentThread]] = defaultdict(list)
     for thread in threads:
         by_revision[thread.pin.number].append(thread)
@@ -188,7 +233,10 @@ def _threads_out(threads: list[CommentThread]) -> list[dict[str, Any]]:
             "author": thread.author,
             "created_at": thread.created_at,
             "resolved_at": thread.resolved_at,
+            "resolved_by": resolvers.get(thread.pk),
+            "message_count": counts.get(thread.pk, 0),
             "version": thread.version,
+            "can": {"resolve": manages or thread.author_id == user.pk},
         }
         for thread in threads
     ]
@@ -210,7 +258,7 @@ def list_comment_threads(
     if params.revision is not None:
         threads = threads.filter(pin__number=params.revision)
     result = page(threads, params)
-    return {**result, "items": _threads_out(result["items"])}
+    return {**result, "items": _threads_out(user, result["items"])}
 
 
 @router.post(
@@ -256,7 +304,7 @@ def open_comment_thread(
             ],
         ) from invalid
     preconditions.tagged(response, thread.version)
-    return Status(201, {**_threads_out([thread])[0], "unavailable_mentions": unavailable})
+    return Status(201, {**_threads_out(user, [thread])[0], "unavailable_mentions": unavailable})
 
 
 @router.get(
@@ -266,9 +314,10 @@ def get_comment_thread(
     request: HttpRequest, thread_id: UUID, response: HttpResponse
 ) -> dict[str, Any]:
     """Read one thread and its anchor on the current revision."""
-    thread = _thread(caller(request), thread_id)
+    user = caller(request)
+    thread = _thread(user, thread_id)
     preconditions.tagged(response, thread.version)
-    return _threads_out([thread])[0]
+    return _threads_out(user, [thread])[0]
 
 
 @router.patch(
@@ -290,7 +339,7 @@ def set_comment_thread_state(
         _match(if_match, thread.version)
         comments.set_resolved(thread, user, resolved=payload.resolved)
     preconditions.tagged(response, thread.version)
-    return _threads_out([thread])[0]
+    return _threads_out(user, [thread])[0]
 
 
 @router.get("/comment-threads/{thread_id}/messages", response=Page[CommentMessageOut])
@@ -299,7 +348,7 @@ def list_comment_messages(
 ) -> dict[str, Any]:
     """Read the current messages and tombstones in a thread."""
     thread = _thread(caller(request), thread_id)
-    result = page(_messages(thread), params)
+    result = page(_with_mentions(_messages(thread)), params)
     return {**result, "items": [_message_out(message) for message in result["items"]]}
 
 
@@ -340,6 +389,7 @@ def _reply(
     with transaction.atomic():
         message = comments.reply(_thread(user, thread_id, lock=True), user, payload.body)
         unavailable = comments.mention(message, user, payload.mentions)
+    prefetch_related_objects([message], _MENTIONS)
     preconditions.tagged(response, message.version)
     return Status(201, {**_message_out(message), "unavailable_mentions": unavailable})
 
@@ -362,6 +412,7 @@ def _change_message(
         _match(if_match, message.version)
         comments.change_message(message, user, body)
         unavailable = comments.mention(message, user, mentions)
+    prefetch_related_objects([message], _MENTIONS)
     preconditions.tagged(response, message.version)
     return {**_message_out(message), "unavailable_mentions": unavailable}
 
@@ -429,6 +480,43 @@ def list_comment_message_history(
     }
 
 
+class CommentPeopleParams(PageParams):
+    q: str = Field("", max_length=200, description="Part of their name or email address.")
+    project: UUID | None = None
+
+
+@router.get(
+    "/entities/{ref}/comment-people",
+    response=Page[NameableOut],
+    summary="Whom discussion on a record can mention",
+)
+def list_comment_people(
+    request: HttpRequest, ref: str, params: Query[CommentPeopleParams]
+) -> dict[str, Any]:
+    """Active people, other than you, who read the record through a project you can read
+    too, for mentioning: best matches first, as ``GET /projects/{id}/people`` orders them.
+    Nobody is listed from a project you can't read, so the list reveals no one you couldn't
+    see on its Members page."""
+    user = caller(request)
+    entity = _find(user, ref, params.project)
+    projects = access.readable_projects(user).filter(
+        pk__in=ProjectLink.objects.filter(entity=entity).values("project")
+    )
+    grants = ProjectMembership.objects.filter(project__in=projects, role__gte=ProjectRole.VIEWER)
+    candidates = (
+        User.objects.filter(
+            Q(pk__in=grants.filter(user__isnull=False).values("user"))
+            | Q(team_memberships__team__in=grants.filter(team__isnull=False).values("team")),
+            is_active=True,
+            kind=Kind.PERSON,
+            imported_from="",
+        )
+        .exclude(pk=user.pk)
+        .distinct()
+    )
+    return ranked_people(candidates, params.q, params)
+
+
 class CommentSearchParams(PageParams):
     q: str = Field(min_length=3, max_length=200, description="A phrase in current comment text.")
     project: UUID | None = Field(None, description="Limit the search to records in this project.")
@@ -487,6 +575,7 @@ def search_comments(request: HttpRequest, params: Query[CommentSearchParams]) ->
             deleted_at__isnull=True,
             body__icontains=query,
         ).select_related("thread__pin", "author", "agent")
+        matches = _with_mentions(matches)
         result = page(matches, params, newest_first=True)
     return {
         **result,

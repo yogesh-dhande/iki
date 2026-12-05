@@ -58,6 +58,7 @@ import { LIBRARY_FIELDS, libraryType } from "../notebook-library";
 import { AppPanel, AppSpec } from "./app";
 import { COLLECTION_FIELDS, CollectionMembers, isCollection } from "./collections";
 import { DetachedNote } from "./detached-note";
+import { RecordDiscussion } from "./record-discussion";
 import { MentionedInCard, UsedByCard } from "./mentioned-in";
 import { SavedViewPanel } from "./view";
 import { EntityHold } from "./entity-hold";
@@ -1292,6 +1293,7 @@ export function EntityOverview() {
           {editor.dialog}
           {collection ? <CollectionMembers entity={entity} types={types} /> : null}
           {app ? <AppSpec app={entity} /> : null}
+          <RecordDiscussion entity={entity} type={type} />
         </div>
         <aside className="record-rail" aria-label="About this record">
           {map ? (

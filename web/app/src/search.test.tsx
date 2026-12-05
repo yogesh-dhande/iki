@@ -59,6 +59,7 @@ function group(
     requests: "Requests",
     runs: "Runs",
     files: "Files",
+    comments: "Comments",
     projects: "Projects",
     saved_views: "Saved views",
     people: "People",

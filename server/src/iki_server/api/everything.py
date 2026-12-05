@@ -1,5 +1,5 @@
-"""Search everything (ADR 0176): records, requests, runs, projects, people and saved views,
-across every project the caller can read, in one call.
+"""Search everything (ADR 0176): records, requests, runs, files, comments, projects, people
+and saved views, across every project the caller can read, in one call.
 
 Each kind is found by its own reading rules, the ones its own list uses, so this finds
 nothing its caller couldn't open there:
@@ -16,6 +16,8 @@ nothing its caller couldn't open there:
   shared with the project.
 - **files**: those the caller can read, by part of their name, as ``GET /files`` finds
   them (ADR 0177).
+- **comments**: current message text in discussion on records the caller can read, as
+  ``GET /comment-messages/search`` finds it (ADR 0362). Deleted messages aren't found.
 
 Each group says how many it found, up to :data:`TOTAL_CAP`, and links to its full list.
 A count that runs out of time is left out, not estimated.
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import urlencode
 from uuid import UUID
@@ -42,8 +45,22 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api.common import caller
 from iki_server.api.schemas import NotebookSearchMatchOut, ProjectRef
 from iki_server.core.postgresql.patterns import contains_text
-from iki_server.entities import access, notebook_search, registry, requests, search, services
-from iki_server.entities.models import Entity, ProjectLink, Revision
+from iki_server.entities import (
+    access,
+    comments,
+    notebook_search,
+    registry,
+    requests,
+    search,
+    services,
+)
+from iki_server.entities.models import (
+    CommentAnchor,
+    CommentMessage,
+    Entity,
+    ProjectLink,
+    Revision,
+)
 from iki_server.entities.values import shape, to_json
 from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectMembership, TeamMembership
@@ -57,9 +74,24 @@ from iki_spec import titles
 router = Router(tags=["search"])
 
 #: The kinds of thing searched, in the order they're shown.
-KINDS = ("entities", "requests", "runs", "files", "projects", "saved_views", "people")
-SearchKind = Literal["entities", "requests", "runs", "files", "projects", "saved_views", "people"]
-ResultKind = Literal["entity", "request", "run", "file", "project", "saved_view", "person"]
+KINDS = (
+    "entities",
+    "requests",
+    "runs",
+    "files",
+    "comments",
+    "projects",
+    "saved_views",
+    "people",
+)
+SearchKind = Literal[
+    "entities", "requests", "runs", "files", "comments", "projects", "saved_views", "people"
+]
+ResultKind = Literal[
+    "entity", "request", "run", "file", "comment", "project", "saved_view", "person"
+]
+#: The kinds whose text is found by trigram indexes: they need :data:`MIN_TEXT`.
+TEXT_KINDS = ("entities", "requests", "runs", "files", "comments")
 
 #: Counts stop here: past it, a group says "1,000+". Counting further reads more rows.
 TOTAL_CAP = 1000
@@ -77,6 +109,7 @@ _LABELS = {
     "requests": "Requests",
     "runs": "Runs",
     "files": "Files",
+    "comments": "Comments",
     "projects": "Projects",
     "saved_views": "Saved views",
     "people": "People",
@@ -93,6 +126,17 @@ class SearchEverythingParams(Schema):
         description="Results of each kind: 5 by default, 20 for one `kind`. Each group's "
         "`href` is its full list.",
     )
+
+
+class CommentMatchOut(Schema):
+    """A message found in a record's discussion, as it reads now."""
+
+    thread: UUID
+    revision: int = Field(description="The record revision its thread is pinned to.")
+    anchor: CommentAnchor
+    author: str = Field(description="Who wrote it, by name.")
+    body: str = Field(description="Its current text: literal text, never markup.")
+    created_at: datetime
 
 
 class SearchResultOut(Schema):
@@ -115,6 +159,9 @@ class SearchResultOut(Schema):
     )
     query: dict[str, Any] | None = Field(
         description="A saved view's search, as `POST /entities/search` takes it."
+    )
+    comment: CommentMatchOut | None = Field(
+        None, description="For a comment: the message found. The rest names its record."
     )
 
 
@@ -155,11 +202,12 @@ class _Group:
 def search_everything(
     request: HttpRequest, params: Query[SearchEverythingParams]
 ) -> dict[str, Any]:
-    """Records, requests, runs, projects, people and saved views matching `q`, across every
-    project you can read, grouped by kind: each kind by its own reading rules, so nothing
-    you couldn't open is found, or counted. Records, requests and runs are found by their
-    HRID (or its start), or text in their title, notebook document or action. The other
-    groups match names. With no `q`, `recent` lists what you changed or ran lately."""
+    """Records, requests, runs, files, comments, projects, people and saved views matching
+    `q`, across every project you can read, grouped by kind: each kind by its own reading
+    rules, so nothing you couldn't open is found, or counted. Records, requests and runs are
+    found by their HRID (or its start), or text in their title, notebook document or action;
+    comments by their current text, each with the record it's on. The other groups match
+    names. With no `q`, `recent` lists what you changed or ran lately."""
     me = caller(request)
     q = " ".join(params.q.split())
     kinds = [params.kind] if params.kind else list(KINDS)
@@ -176,9 +224,10 @@ def search_everything(
             "projects": _projects,
             "saved_views": _saved_views,
             "people": _people,
+            "comments": _comments,
         }
         for kind in kinds:
-            if kind in ("entities", "requests", "runs", "files") and not records:
+            if kind in TEXT_KINDS and not (len(q) >= MIN_TEXT if kind == "comments" else records):
                 groups.append(_Group(kind))
                 continue
             groups.append(_timed(kind, finders[kind], me, q, limit))
@@ -376,6 +425,44 @@ def _files(me: User, q: str, limit: int) -> _Group:
         )
         for f in found
     ]
+    return group
+
+
+# --- Comments -----------------------------------------------------------------------------------
+
+
+def _comments(me: User, q: str, limit: int) -> _Group:
+    group = _Group("comments")
+    found = CommentMessage.objects.filter(
+        thread__in=comments.visible(me), deleted_at__isnull=True, body__icontains=q
+    )
+    group.total, group.more = _counted(found)
+    shown = list(
+        found.select_related("thread__pin__entity", "author").order_by("-created_at", "-pk")[:limit]
+    )
+    pinned = {m.thread.pin.entity_id: m.thread.pin.entity for m in shown}
+    records = {r["id"]: r for r in _entities_out(me, list(pinned.values()), "entity")}
+    for message in shown:
+        record = records[message.thread.pin.entity_id]
+        thread = message.thread
+        href = record["href"] + ("&" if "?" in record["href"] else "?")
+        group.items.append(
+            {
+                **record,
+                "kind": "comment",
+                "id": message.pk,
+                "detail": f"Revision {thread.pin.number}",
+                "href": href + urlencode({"comment_thread": str(thread.pk)}),
+                "comment": {
+                    "thread": thread.pk,
+                    "revision": thread.pin.number,
+                    "anchor": thread.anchor,
+                    "author": message.author.get_full_name(),
+                    "body": message.body,
+                    "created_at": message.created_at,
+                },
+            }
+        )
     return group
 
 
