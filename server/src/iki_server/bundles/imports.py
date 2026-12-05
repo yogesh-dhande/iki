@@ -36,7 +36,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
-from iki_server.bundles import reading
+from iki_server.bundles import amendments, reading
 from iki_server.bundles.models import (
     BundleImport,
     EntityPlan,
@@ -356,6 +356,7 @@ class _Planner:
     )
 
     def plan(self) -> dict[str, Any]:
+        amendments.validate(self.bundle.lines("entities.ndjson"))
         types = self._types()
         people = self._people()
         stored = self._files()

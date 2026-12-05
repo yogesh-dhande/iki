@@ -27,6 +27,7 @@ MAX_IMAGE_PIXELS = 16_000_000
 MAX_PAGES = 500
 LINE = 5
 NOTES = {
+    "amendments_withheld": "Amendment links were withheld because access changed.",
     "comment_threads_unavailable": "Comment threads are unavailable in this deployment.",
     "files_held": "Some original files were held by the deployment's scan policy.",
     "external_files": "Registered external originals are identified by checksum and location.",
@@ -253,6 +254,20 @@ def _record(
     pdf.paragraph(f"{record.history['type']} · {record.history['id']}")
     if entry := content.get("entry"):
         pdf.paragraph(f"Registry entry {entry['id']} · Revision {entry['revision']}")
+    if chain := copy.get("amendment_chain"):
+        pdf.section("Amendments")
+        for key, label in (
+            ("amends", "Amends"),
+            ("amended_by", "Amended by"),
+            ("pending", "Amendment in review"),
+            ("current", "Current conclusion"),
+        ):
+            if version := chain.get(key):
+                record_id = version["id"]
+                name = evidence.labels.get(record_id, record_id)
+                pdf.paragraph(f"{label} · {name} · Revision {version['revision']}")
+        if chain["reason"]:
+            pdf.paragraph(f"Reason for amending · {chain['reason']}")
     pdf.section("Record content")
     values, units = content["values"], content["units"]
     body = values.get("body")

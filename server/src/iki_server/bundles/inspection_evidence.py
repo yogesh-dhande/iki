@@ -173,7 +173,13 @@ class Evidence:
 
 
 def collect(
-    user: User, pins: Sequence[Pin], at: datetime, withheld: int, *, locked_records: set[str]
+    user: User,
+    pins: Sequence[Pin],
+    at: datetime,
+    withheld: int,
+    *,
+    locked_records: set[str],
+    amendments: dict[str, dict[str, Any]] | None = None,
 ) -> Evidence:
     evidence = Evidence(at, withheld, notes={"comment_threads_unavailable": 1})
     by_record: dict[UUID, list[Pin]] = {}
@@ -193,6 +199,7 @@ def collect(
         evidence.references.update(record.references)
         people.update(record.people)
     evidence.withheld += len(omitted)
+    _include_amendments(user, evidence, amendments or {})
     file_ids = set().union(*(r.files for r in evidence.records))
     evidence.files = dict(
         access.readable_files(user)
@@ -230,6 +237,35 @@ def collect(
             if status:
                 copy["file_statuses"] = status
     return evidence
+
+
+def _include_amendments(user: User, evidence: Evidence, frozen: dict[str, dict[str, Any]]) -> None:
+    keys = ("amends", "amended_by", "pending", "current")
+    references = {
+        UUID(chain[key]["id"])
+        for chain in frozen.values()
+        for key in keys
+        if chain[key] is not None
+    }
+    readable = access.readable_reference_ids(user, references) if references else set()
+    for record in evidence.records:
+        chain = frozen.get(str(record.entity.pk))
+        if chain is None:
+            continue
+        shown = dict(chain)
+        for key in keys:
+            if (version := chain[key]) is None:
+                continue
+            pk = UUID(version["id"])
+            if pk in readable:
+                evidence.references.add(pk)
+            else:
+                shown[key] = None
+                evidence.notes["amendments_withheld"] = 1
+        if shown["amends"] is None:
+            shown["reason"] = None
+        for copy in record.copies:
+            copy["amendment_chain"] = shown
 
 
 def _record(user: User, entity: Entity, pins: list[Pin], at: datetime) -> Record | None:
