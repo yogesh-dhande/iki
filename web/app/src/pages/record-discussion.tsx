@@ -611,7 +611,7 @@ function ThreadCard({
             {inEntry && thread.block_id ? (
               <Button
                 variant="quiet"
-                label={`Show ${label.replace(/^On /, "")} in the entry`}
+                label={`Show in the entry: ${label.replace(/^On /, "")}`}
                 onClick={() => {
                   const block = document.getElementById(`block-${thread.block_id ?? ""}`);
                   if (!block) {
@@ -835,11 +835,12 @@ function MessageItem({
             <button
               type="button"
               className="button button-quiet comment-edited"
+              aria-label="edited: show its history"
               onClick={() => {
                 setHistory(true);
               }}
             >
-              edited<span className="visually-hidden">: show its history</span>
+              edited
             </button>
           </>
         ) : null}

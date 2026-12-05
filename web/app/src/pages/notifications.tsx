@@ -136,7 +136,8 @@ function NotificationRow({ notification }: { notification: Notification }) {
 
   const go = () => {
     if (isAppPath(notification.path)) {
-      void navigate({ to: notification.path });
+      // A path can have a query (a mention's thread): an href, which the router parses.
+      void navigate({ href: notification.path });
     } else {
       window.location.assign(notification.path);
     }
@@ -215,11 +216,12 @@ function NotificationRow({ notification }: { notification: Notification }) {
             type="button"
             className="button button-quiet"
             aria-expanded={replying}
+            aria-label={`Reply: ${notification.title}`}
             onClick={() => {
               setReplying(!replying);
             }}
           >
-            Reply<span className="visually-hidden">: {notification.title}</span>
+            Reply
           </button>
         ) : null}
         <Button

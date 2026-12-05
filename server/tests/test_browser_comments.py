@@ -28,6 +28,7 @@ from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.entities import comments
 from iki_server.entities import services as entities
 from iki_server.entities.models import CommentAnchor, CommentThread, Entity, Revision
+from iki_server.notifications.models import Notification
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
@@ -100,6 +101,8 @@ def test_a_question_is_asked_answered_from_the_inbox_and_resolved(
     fits_a_phone(page)
 
     # The colleague is told, answers from their inbox, then opens the thread from it.
+    told = Notification.objects.filter(recipient=world.users["viewer"])
+    assert list(told.values_list("kind", flat=True)) == ["comment.mentioned"]
     inbox = open_as("viewer", "/notifications/", color_scheme)
     reply = inbox.get_by_role("button", name="Reply: You were mentioned in a comment")
     reply.click()
@@ -171,7 +174,12 @@ def test_a_block_s_button_starts_a_thread_pinned_to_the_entry_s_revision(
     entities.update(
         world.users["editor"],
         seeded,
-        {"body": [body[0], {**body[1], "prose": [{"text": "Seeded 3e5 cells (P12) per well."}]}]},
+        {
+            "body": [
+                {**body[0], "date": "2026-11-30"},
+                {**body[1], "prose": [{"text": "Seeded 3e5 cells (P12) per well."}]},
+            ]
+        },
         expected_revision=1,
     )
     page = open_as("editor", f"/entities/{made.hrid}/")
@@ -186,7 +194,7 @@ def test_a_block_s_button_starts_a_thread_pinned_to_the_entry_s_revision(
         "It’s changed since: revision 2 reads differently."
     )
     expect(card).to_contain_text("Which passage were the cells at?")
-    card.get_by_role("button", name=re.compile("in the entry$")).click()
+    card.get_by_role("button", name=re.compile("^Show in the entry")).click()
     expect(page.locator(f"#block-{block}")).to_be_focused()
     assert_clean(page)
 

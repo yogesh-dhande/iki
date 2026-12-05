@@ -58,6 +58,12 @@ function useDebounced<T>(value: T, ms: number): T {
   return debounced;
 }
 
+/** Whether `query` could name `person`, as the server matches: in their name or email. */
+function couldBe(person: Mentionable, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return !q || person.name.toLowerCase().includes(q) || person.email.toLowerCase().includes(q);
+}
+
 export function CommentComposer({
   record,
   label,
@@ -132,10 +138,18 @@ export function CommentComposer({
   });
 
   const typing = mentionAt(text, caret);
-  const open = typing !== null && typing.start !== closedAt;
+  // A name already picked, and the text typed after it, isn't a mention being typed.
+  const picking =
+    typing !== null && !picked.some((p) => text.startsWith(`${mentionText(p)} `, typing.start));
+  const open = picking && typing.start !== closedAt;
   const query = useDebounced(open ? typing.query : "", PAUSE_MS);
   const people = useQuery({ ...mentionableQuery(record, query), enabled: open });
-  const shown: Mentionable[] = open ? (people.data ?? []) : [];
+  // The answer for what was typed before the pause, until the one for what's typed now
+  // comes: only the people it names who could still be meant, so Enter never picks someone
+  // the text no longer names.
+  const shown: Mentionable[] = open
+    ? (people.data ?? []).filter((person) => couldBe(person, typing.query))
+    : [];
   // A name of three words with no match: it's text, not a mention.
   const listed = open && shown.length > 0;
   const choice = listed ? Math.min(active, shown.length - 1) : -1;

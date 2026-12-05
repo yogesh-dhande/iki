@@ -321,10 +321,18 @@ export function anchorKey(at: {
   return at.anchor === "observation" && at.row_id ? `${at.block_id}:${at.row_id}` : at.block_id;
 }
 
-/** The body of a revision's values: a notebook entry's document, or nothing. */
+/** The body of a revision's values: a notebook entry's document, or nothing. A record's
+ * values give each block every part a block can have, those it hasn't as null (a record
+ * block's caption): left out here, as a draft's blocks leave them. */
 export function bodyOf(values: Record<string, unknown> | undefined): ServerBlock[] {
   const body = values?.["body"];
-  return Array.isArray(body) ? (body as ServerBlock[]) : [];
+  if (!Array.isArray(body)) return [];
+  return body.map(
+    (block: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(block).filter(([, value]) => value !== null),
+      ) as unknown as ServerBlock,
+  );
 }
 
 /** What a thread is on, in a sentence, as its pinned revision's document has it. */

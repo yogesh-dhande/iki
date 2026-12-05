@@ -191,6 +191,9 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 page.get_by_role("list", name="In folder", exact=True).get_by_role(
                     "link", name="Assays"
                 ).wait_for()
+            if name in ("record", "entry", "working entry"):
+                # Its discussion, once its threads are read: none yet.
+                main.get_by_role("button", name="Start a discussion").wait_for()
             catch_up = run_catch_up(page, asked, run.hrid) if name == "run" else 0
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
@@ -200,7 +203,7 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
             # The discussion's stream's `ready` reads its threads again, as a comment may
             # have come while it opened (useStream). Its notebook blocks' buttons share
             # that read. Everything else is read once.
-            threads = [r for r in asked if r.endswith("/comment-threads")]
+            threads = [r for r in asked if "/comment-threads" in r]
             assert len(threads) == (name in ("record", "entry", "working entry")), asked
             assert all(asked[r] <= 2 for r in threads), asked
             assert all(

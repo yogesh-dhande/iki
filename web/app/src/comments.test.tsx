@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   anchorChoices,
   anchorLabel,
+  bodyOf,
   bodyPieces,
   mentionAt,
   mentionsIn,
@@ -165,6 +166,14 @@ describe("what a comment says", () => {
     );
   });
 
+  it("reads a revision's blocks as a draft has them, without the parts they haven't", () => {
+    const body = bodyOf({
+      body: [{ block_id: "b1", kind: "record", record_id: PROTEIN_ID, caption: null }],
+    });
+    expect(body).toEqual([{ block_id: "b1", kind: "record", record_id: PROTEIN_ID }]);
+    expect(anchorChoices(body).map((c) => c.label)).toEqual(["The whole record", "Record"]);
+  });
+
   it("cuts a long comment around what was searched for", () => {
     const body = `${"Calibrated the plate reader. ".repeat(6)}Lysozyme melted at 72 °C, then the rest.`;
     const excerpt = commentExcerpt(body, "melted", 60);
@@ -196,7 +205,10 @@ describe("a record's discussion", () => {
 
   it("starts a thread from the revision read, mentioning someone picked by keys", async () => {
     onProtein([]);
-    answer(`POST ${THREADS}`, thread({ id: T2, unavailable_mentions: [MAURICE.id] }));
+    answer(`POST ${THREADS}`, () => {
+      answer(`GET ${THREADS}`, page([thread({ id: T2 })]));
+      return thread({ id: T2, unavailable_mentions: [MAURICE.id] });
+    });
     const { user } = await renderApp("/entities/PRT-000001/");
     const region = await discussion();
     await user.click(await within(region).findByRole("button", { name: "Start a discussion" }));
@@ -210,6 +222,7 @@ describe("a record's discussion", () => {
     });
     await user.keyboard("{Enter}");
     expect(box).toHaveValue("Could @Maurice Wilkins ");
+    expect(within(region).queryByRole("listbox")).not.toBeInTheDocument();
     await user.type(box, "rerun the gel?");
     await user.click(within(region).getByRole("button", { name: "Comment" }));
     await waitFor(() => {
@@ -222,8 +235,23 @@ describe("a record's discussion", () => {
       mentions: [MAURICE.id],
     });
     // Whom the server didn't tell, by name, in the new thread.
-    answer(`GET ${THREADS}`, page([thread({ id: T2 })]));
     expect(await within(region).findByText(/Not told: Maurice Wilkins\./)).toBeInTheDocument();
+  });
+
+  it("never picks someone the text no longer names, while the answer for it is coming", async () => {
+    onProtein([]);
+    const { user } = await renderApp("/entities/PRT-000001/");
+    const region = await discussion();
+    await user.click(await within(region).findByRole("button", { name: "Start a discussion" }));
+    const box = within(region).getByRole("textbox", { name: "Your comment" });
+    await user.type(box, "@");
+    const list = await within(region).findByRole("listbox", { name: "Mention someone" });
+    await waitFor(() => {
+      expect(within(list).getAllByRole("option")).toHaveLength(2);
+    });
+    // Ada is first; "ma" names only Maurice, before its own answer comes.
+    await user.type(box, "ma{Enter}");
+    expect(box).toHaveValue("@Maurice Wilkins ");
   });
 
   it("closes the suggestions with Esc, and cancels the comment with a second Esc", async () => {
@@ -532,7 +560,7 @@ describe("a notebook entry's blocks", () => {
     await waitFor(() => {
       expect(heading).toHaveFocus();
     });
-    await user.click(screen.getByRole("button", { name: /in the entry$/ }));
+    await user.click(screen.getByRole("button", { name: /^Show in the entry/ }));
     expect(document.activeElement?.id).toBe(`block-${B2}`);
   });
 });
@@ -573,10 +601,19 @@ describe("a mention's notification", () => {
     await waitFor(() => {
       expect(reply).toHaveFocus();
     });
-    expect(screen.getByRole("link", { name: /You were mentioned/ })).toHaveAttribute(
-      "href",
-      `/entities/${PROTEIN_ID}?comment_thread=${T1}`,
-    );
+    const link = screen.getByRole("link", { name: /You were mentioned/ });
+    expect(link).toHaveAttribute("href", `/entities/${PROTEIN_ID}?comment_thread=${T1}`);
+
+    // It opens the record at its thread, which has focus rather than the page's title.
+    onProtein();
+    answer(`GET /api/v1/entities/${PROTEIN_ID}`, entity());
+    answer(`GET /api/v1/entities/${PROTEIN_ID}/comment-threads`, page([thread()]));
+    answer(`GET /api/v1/comment-threads/${T1}/messages`, page([message()]));
+    await user.click(link);
+    const heading = await screen.findByRole("heading", { name: "On the record" });
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+    });
   });
 });
 
