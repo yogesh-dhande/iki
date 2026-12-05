@@ -4,14 +4,19 @@ How a production deployment on AWS
 ([`deploy/aws/production`](../deploy/aws/production)) comes back after
 losing data or its region, and how you prove it would.
 [ADR 0097](adr/0097-reference-aws-infrastructure-in-opentofu.md) sets the
-targets: at most **5 minutes of data lost** (RPO) and Iki serving again
-**within 4 hours** (RTO).
+targets. Losing the region loses at most **30 minutes of data** (RPO): the
+database's copy in the DR region is RDS's replicated automated backups, whose
+latest restorable time a drill measured 7 to 21 minutes behind. Restoring in the same region
+uses point-in-time recovery, to within 5 minutes. Either way, Iki serves again
+**within 4 hours** (RTO). Thirty minutes is AWS's default: an optional 5-minute
+tier, with a cross-Region read replica, is planned (roadmap row 62an).
 [ADR 0099](adr/0099-restores-are-checked-and-tested-automatically.md) and
 [ADR 0100](adr/0100-recovering-from-a-lost-region-from-the-same-code.md)
 cover the checks and the recovery. On Google Cloud
 ([`deploy/gcp/production`](../deploy/gcp/production), ADR 0107), the
 database's replica is promoted and the dual-region files bucket adopted
-instead: its runbook's
+instead. The replica is seconds behind, so losing a region loses at most 5
+minutes of data there. Its runbook's
 [Recovering from a lost region](../deploy/gcp/production/README.md#recovering-from-a-lost-region)
 has the provider-specific steps. Both clouds use the fencing and verification below.
 
@@ -292,13 +297,13 @@ Org Admins see **Admin → Backup health** in the web app
 It lists each check with what was measured, its target and its state: good,
 warning, failing or can't be read. The checks are:
 
-| Check                             | Measured                                                             | Default target |
-| --------------------------------- | -------------------------------------------------------------------- | -------------- |
-| Database recovery point           | How old the latest restorable database time is                       | 5 minutes      |
-| Database copy in the other region | How far the cross-region copy is behind                              | 5 minutes      |
-| Failed backups                    | Failures the provider reported in the last 24 hours                  | None           |
-| File replication lag              | The files bucket's replication lag                                   | 15 minutes     |
-| Last verified restore drill       | How long ago the last drill was recorded with `record_restore_drill` | 90 days        |
+| Check                             | Measured                                                             | Default target                       |
+| --------------------------------- | -------------------------------------------------------------------- | ------------------------------------ |
+| Database recovery point           | How old the latest restorable database time is                       | 5 minutes                            |
+| Database copy in the other region | How far the cross-region copy is behind                              | 30 minutes on AWS, 5 on Google Cloud |
+| Failed backups                    | Failures the provider reported in the last 24 hours                  | None                                 |
+| File replication lag              | The files bucket's replication lag                                   | 15 minutes                           |
+| Last verified restore drill       | How long ago the last drill was recorded with `record_restore_drill` | 90 days                              |
 
 With [recovery copies](adr/0349-recovery-copies-have-independent-administrators.md),
 it also checks the locked recovery window, the newest locked database copy and
@@ -308,8 +313,10 @@ and admin scopes and access to all projects. A reported database recovery window
 alone does not qualify as evidence for an upgrade.
 
 Set other targets with `backupHealth.targets` (`databaseMinutes`,
-`replicaMinutes`, `fileReplicationMinutes`, `restoreDrillDays`). The page shows
-each reading beside the target it's measured against, so a missed target shows.
+`replicaMinutes`, `fileReplicationMinutes`, `restoreDrillDays`). Left unset,
+`replicaMinutes` is the provider's: AWS's copy is replicated automated backups,
+and Google Cloud's is a replica. The page shows each reading beside the target
+it's measured against, so a missed target shows.
 
 Production OpenTofu configures a dedicated collector identity and network
 route. It reads the provider every two minutes. On AWS it reads RDS, the
@@ -390,7 +397,8 @@ bulk change or a bad migration:
 The deployment is stood up again in the DR region from the same code, with
 another name, `iki-production-r1` in the examples. Bucket and IAM role
 names are global, and the lost deployment's still exist. Its database is
-restored from the replicated backups. Its secrets are copied from their
+restored from the replicated backups, to the latest time they reach: up to 30
+minutes before the region was lost. Its secrets are copied from their
 replicas, so the same keys decrypt the same values. Its files bucket is
 the lost deployment's replica. Check which files made it there at the
 database's recovery point. The records still name the lost bucket, so the chart is told
@@ -560,7 +568,8 @@ depends on it.
 
 | Case                                                                  | Database recovery point                                                          | Target and evidence                                                                                                                                                                                                                          |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AWS everyday and regional recovery                                    | Native or replicated RDS PITR                                                    | Five minutes. Check the latest restorable time in Backup Health.                                                                                                                                                                             |
+| AWS everyday recovery                                                 | Native RDS PITR                                                                  | Five minutes. Check the latest restorable time in Backup Health.                                                                                                                                                                             |
+| AWS regional recovery                                                 | Replicated RDS PITR in the DR region                                             | Thirty minutes. Check how far the copy in the other region is behind in Backup Health.                                                                                                                                                       |
 | AWS source credentials lost                                           | Completed snapshot in the independent AWS Backup vault                           | One hour. The hourly schedule has a start window, and completion, copy delays or maintenance can extend actual data loss. Backup Health alerts when the source snapshot is older than one hour.                                              |
 | Google Cloud everyday and project-loss recovery with enhanced backups | Cloud SQL PITR through the independently administered plan and vault data source | Five minutes for PITR. A six-hour snapshot cadence supplies anchors. Backup Health also reports snapshot age and alerts at six hours. If transaction logs are unavailable, recover the selected retained snapshot and report its actual age. |
 
