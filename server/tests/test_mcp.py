@@ -330,6 +330,12 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "move_folders",
         "change_folder_placements",
         "delete_folder",
+        "open_comment_thread",
+        "reply_to_comment_thread",
+        "reply_to_comment_notification",
+        "edit_comment_message",
+        "delete_comment_message",
+        "set_comment_thread_state",
         "save_notebook_draft",
         "start_notebook_amendment",
         "attach_notebook_file",
@@ -375,6 +381,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     hints = {t["name"]: t["annotations"].get("destructiveHint") for t in listed}
     assert (hints["create_entity"], hints["update_entity"]) == (False, True)
     assert (hints["run_action"], hints["cancel_run"]) == (False, True)
+    assert (hints["open_comment_thread"], hints["delete_comment_message"]) == (False, True)
     search = next(t for t in listed if t["name"] == "search_entities")
     assert set(search["inputSchema"]["properties"]) >= {"type", "project", "q", "where", "sort"}
 
