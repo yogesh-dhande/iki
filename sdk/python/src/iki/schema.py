@@ -8608,6 +8608,8 @@ class RunIn(TypedDict):
 
 
 class RunInclusionOut(TypedDict):
+    #: Today's readable notebook amendment links alongside the run's pin.
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: The record ID when you can read it.
     entity: str | None
     #: The reference.
@@ -8624,6 +8626,8 @@ class RunInclusionOut(TypedDict):
 
 
 class RunInputOut(TypedDict):
+    #: Today's readable notebook amendment links alongside the run's pin.
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: The record ID when you can read it.
     entity: str | None
     hrid: str | None
@@ -11378,6 +11382,8 @@ class WorkflowErrorOut(TypedDict):
 
 
 class WorkflowInputOut(TypedDict):
+    #: Today's readable notebook amendment links alongside the run's pin.
+    amendment_chain: NotRequired[NotebookAmendmentChain | None]
     #: The record ID when you can read it.
     entity: str | None
     hrid: str | None

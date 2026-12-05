@@ -149,7 +149,13 @@ def test_a_run_whose_input_left_the_project_cant_be_reproduced(world: World) -> 
     viewer = api_as(world, "viewer")
     for shown in (viewer.get(detail).json(), viewer.get("/runs").json()["items"][0]):
         assert shown["inputs"] == [
-            {"name": "protein", "entity": None, "hrid": None, "revision": None}
+            {
+                "name": "protein",
+                "entity": None,
+                "hrid": None,
+                "revision": None,
+                "amendment_chain": None,
+            }
         ]
         assert shown["messages"] == [{**message, "entity": None}]
         assert theirs["id"] not in str(shown) and theirs["hrid"] not in str(shown)

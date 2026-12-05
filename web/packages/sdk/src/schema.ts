@@ -25743,6 +25743,8 @@ export interface components {
         };
         /** RunInclusionOut */
         RunInclusionOut: {
+            /** @description Today's readable notebook amendment links alongside the run's pin. */
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /**
              * Entity
              * @description The record ID when you can read it.
@@ -25778,6 +25780,8 @@ export interface components {
         };
         /** RunInputOut */
         RunInputOut: {
+            /** @description Today's readable notebook amendment links alongside the run's pin. */
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /**
              * Entity
              * @description The record ID when you can read it.
@@ -31530,6 +31534,8 @@ export interface components {
         };
         /** WorkflowInputOut */
         WorkflowInputOut: {
+            /** @description Today's readable notebook amendment links alongside the run's pin. */
+            amendment_chain?: components["schemas"]["NotebookAmendmentChain"] | null;
             /**
              * Entity
              * @description The record ID when you can read it.

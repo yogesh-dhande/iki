@@ -7,6 +7,7 @@ project; the container and vm tiers take Runner. Runs are read by anyone who
 can read their project.
 """
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -24,6 +25,7 @@ from iki_server.api.problems import Problem, downloads
 from iki_server.api.schemas import (
     AgentOut,
     FileScanOut,
+    NotebookAmendmentChain,
     Page,
     PersonRef,
     ProjectRef,
@@ -32,7 +34,7 @@ from iki_server.api.schemas import (
     agent_out,
 )
 from iki_server.audit.models import Via
-from iki_server.entities import access, registry, schema
+from iki_server.entities import access, notebook_amendments, registry, schema
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import Invalid
 from iki_server.files import scan_state, storage
@@ -409,6 +411,9 @@ class RunInputOut(Schema):
     entity: UUID | None = Field(description="The record ID when you can read it.")
     hrid: str | None
     revision: int | None = Field(description="The revision read, shown with its record.")
+    amendment_chain: NotebookAmendmentChain | None = Field(
+        None, description="Today's readable notebook amendment links alongside the run's pin."
+    )
 
 
 class RunInclusionOut(Schema):
@@ -419,6 +424,9 @@ class RunInclusionOut(Schema):
     entity: UUID | None = Field(description="The record ID when you can read it.")
     hrid: str | None
     revision: int | None = Field(description="The revision read, shown with its record.")
+    amendment_chain: NotebookAmendmentChain | None = Field(
+        None, description="Today's readable notebook amendment links alongside the run's pin."
+    )
 
 
 class RunFileOut(Schema):
@@ -1006,6 +1014,15 @@ def pin_out(entity: Entity, revision: int, readable: set[UUID]) -> dict[str, Any
     return {"entity": None, "hrid": None, "revision": None}
 
 
+def pin_chains(
+    me: User, entities: Iterable[Entity], readable: set[UUID]
+) -> dict[UUID, notebook_amendments.Chain]:
+    """Today's readable amendment links of each pinned notebook the reader can see, kept
+    beside the pin rather than replacing the revision the run used (ADR 0361)."""
+    shown = {e.pk: e for e in entities if e.pk in readable and e.purged_at is None}
+    return notebook_amendments.chains(me, shown.values())
+
+
 def pin_access(
     me: User, ids: set[UUID], projects: set[UUID]
 ) -> tuple[set[UUID], set[tuple[UUID, UUID]]]:
@@ -1096,6 +1113,9 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
         set(projects_by_run.values()),
     )
     visible_ids = {str(pk) for pk in visible_pins}
+    amendment_chains = pin_chains(
+        me, [row.entity for row in direct] + [row.entity for row in nested], visible_pins
+    )
     missing_direct = {r.pk for r in originals_and_runs if r.imported and r.imported.get("inputs")}
     unavailable = missing_direct | {
         r.pk for r in originals_and_runs if r.imported and r.imported.get("included")
@@ -1104,7 +1124,11 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
     included: dict[UUID, list[dict[str, Any]]] = {}
     for row in direct:
         inputs.setdefault(row.run_id, []).append(
-            {"name": row.name, **pin_out(row.entity, row.revision, visible_pins)}
+            {
+                "name": row.name,
+                **pin_out(row.entity, row.revision, visible_pins),
+                "amendment_chain": amendment_chains.get(row.entity_id),
+            }
         )
         if (row.entity_id, projects_by_run[row.run_id]) not in available:
             missing_direct.add(row.run_id)
@@ -1117,6 +1141,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
                 "field": inclusion.field,
                 "index": inclusion.index,
                 **pin_out(inclusion.entity, inclusion.revision, visible_pins),
+                "amendment_chain": amendment_chains.get(inclusion.entity_id),
             }
         )
         if (inclusion.entity_id, projects_by_run[inclusion.run_id]) not in available:
