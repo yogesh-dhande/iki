@@ -56,6 +56,7 @@ def run_check(root: Path, group: str) -> subprocess.CompletedProcess[str]:
         "check-scale-grid",
         "check-scale-queue",
         "check-scale-files",
+        "check-scale-notebook-search",
     ],
 )
 def test_scale_targets_fail_before_pytest_without_wasm(
