@@ -31,6 +31,7 @@ import { useEntity } from "./entity-header";
 import { Value } from "./entity-value";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
+import { AmendmentStatus } from "./notebook-amendments";
 import { NotebookDocument } from "./notebook-document";
 import { WithReferences } from "./notebook-mention";
 import { isNotebookType, type ServerBlock } from "../notebook";
@@ -112,6 +113,8 @@ function RecordAt({
         }
         json={`/api/v1/entities/${entity.id}/revisions/${String(number)}`}
       />
+      {/* A signed entry's revision says too whether the entry is the current conclusion. */}
+      {isNotebookType(type) ? <AmendmentStatus entity={entity} at={number} /> : null}
       {detail.error ? <ProblemAlert problem={problemOf(detail.error)} /> : null}
       {detail.isPending ? <Loading label={`Loading revision ${String(number)}…`} /> : null}
       {detail.data ? (

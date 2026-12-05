@@ -65,6 +65,7 @@ import {
 import { ToolbarSelect } from "./entity-filters";
 import { useProject } from "../project";
 import { ParkedNote, RunOutsideApis } from "./run-outside-apis";
+import { UsedRevision, UsedVersionNote } from "./notebook-amendments";
 import { StatusBadge } from "./run-text";
 import { refreshFor, useRefreshWhenDone } from "../refreshed-when";
 import { APPROVAL_STATE, ARTIFACT_STATE, RUN_STATUS } from "../status-words";
@@ -1887,7 +1888,16 @@ function RunDetails({
                     <Link to="/entities/$ref/" params={{ ref: input.hrid }}>
                       {input.hrid}
                     </Link>{" "}
-                    <span className="muted">as of revision {input.revision}</span>
+                    <span className="muted">
+                      as of <UsedRevision hrid={input.hrid} revision={input.revision} />
+                    </span>
+                    {input.entity && input.revision !== null ? (
+                      <UsedVersionNote
+                        entity={input.entity}
+                        revision={input.revision}
+                        chain={input.amendment_chain}
+                      />
+                    ) : null}
                   </>
                 ) : (
                   "An entity you can’t read"
@@ -1908,11 +1918,18 @@ function RunDetails({
                       {read.hrid}
                     </Link>{" "}
                     <span className="muted">
-                      as of revision {read.revision}, which{" "}
+                      as of <UsedRevision hrid={read.hrid} revision={read.revision} />, which{" "}
                       {run.inputs.filter((i) => i.name === read.input)[read.position]?.hrid ??
                         "an input"}{" "}
                       names
                     </span>
+                    {read.entity && read.revision !== null ? (
+                      <UsedVersionNote
+                        entity={read.entity}
+                        revision={read.revision}
+                        chain={read.amendment_chain}
+                      />
+                    ) : null}
                   </>
                 ) : (
                   "An entity you can’t read"

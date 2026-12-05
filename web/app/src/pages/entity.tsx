@@ -64,6 +64,7 @@ import { EntityHold } from "./entity-hold";
 import { EntityHolds } from "./entity-holds";
 import { EntityReviewers } from "./entity-reviewers";
 import { EntitySignatures } from "./entity-signatures";
+import { AmendmentStatus } from "./notebook-amendments";
 import { EntityRequest, ResultNote } from "./entity-request";
 import { EntityAmount } from "./entity-amount";
 import { EntityLocation } from "./entity-location";
@@ -1158,6 +1159,8 @@ export function EntityOverview() {
     <>
       <div className="record-body">
         <div className="record-main">
+          {/* Whether a signed entry is the current conclusion comes before all else (ADR 0361). */}
+          {notebook ? <AmendmentStatus entity={entity} /> : null}
           {moved?.to === entity.hrid ? <MovedNote moved={moved} entity={entity} /> : null}
           {entry?.superseded ? <Superseded entity={entity} /> : null}
           {entity.archived ? (

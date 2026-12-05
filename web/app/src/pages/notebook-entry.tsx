@@ -51,6 +51,7 @@ import { EntryContext } from "./notebook-context";
 import { NotebookDocument } from "./notebook-document";
 import { NotebookEditor } from "./notebook-editor";
 import { WithReferences } from "./notebook-mention";
+import { StartAddendumDialog, useAmendable } from "./notebook-amendments";
 import { MethodCard, outcomesOf, ProtocolRunPanel, StepActions } from "./notebook-run";
 import { StartFromDialog } from "./notebook-start";
 
@@ -69,6 +70,7 @@ export default function NotebookEntryPanel({
   types: EntityType[];
 }) {
   const [starting, setStarting] = useState(false);
+  const [amending, setAmending] = useState(false);
   // Where it is in the notebook shows once the document above it has, so its buttons
   // don't move down as someone presses them.
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -80,6 +82,9 @@ export default function NotebookEntryPanel({
       entity={entity}
       onStart={() => {
         setStarting(true);
+      }}
+      onAmend={() => {
+        setAmending(true);
       }}
     />
   );
@@ -100,6 +105,9 @@ export default function NotebookEntryPanel({
           types={types}
           actions={actions}
           onShown={onShown}
+          onAmend={() => {
+            setAmending(true);
+          }}
         />
       )}
       {shownFor === entity.id ? <InTheNotebook entity={entity} types={types} /> : null}
@@ -119,12 +127,29 @@ export default function NotebookEntryPanel({
           }}
         />
       ) : null}
+      {amending ? (
+        <StartAddendumDialog
+          entity={entity}
+          onClose={() => {
+            setAmending(false);
+          }}
+        />
+      ) : null}
     </>
   );
 }
 
-function EntryActions({ entity, onStart }: { entity: Entity; onStart: () => void }) {
+function EntryActions({
+  entity,
+  onStart,
+  onAmend,
+}: {
+  entity: Entity;
+  onStart: () => void;
+  onAmend: () => void;
+}) {
   const navigate = useNavigate();
+  const amend = useAmendable(entity) === true;
   return (
     <MenuTrigger>
       <AriaButton className="button button-icon" aria-label={`More for ${entity.hrid}’s entry`}>
@@ -142,6 +167,7 @@ function EntryActions({ entity, onStart }: { entity: Entity; onStart: () => void
             if (key === "history")
               void navigate({ to: "/entities/$ref/history/", params: { ref: entity.hrid } });
             if (key === "start") onStart();
+            if (key === "amend") onAmend();
           }}
         >
           <MenuItem id="history" className="menu-item">
@@ -150,6 +176,11 @@ function EntryActions({ entity, onStart }: { entity: Entity; onStart: () => void
           {entity.owner_project ? (
             <MenuItem id="start" className="menu-item">
               Copy into a new entry…
+            </MenuItem>
+          ) : null}
+          {amend ? (
+            <MenuItem id="amend" className="menu-item">
+              Amend with a signed addendum…
             </MenuItem>
           ) : null}
         </Menu>
@@ -274,6 +305,7 @@ function ReadOnlyEntry({
   types,
   actions,
   onShown,
+  onAmend,
 }: {
   entity: Entity;
   type: EntityType | undefined;
@@ -281,26 +313,36 @@ function ReadOnlyEntry({
   actions: React.ReactNode;
   /** Once its document, or why it can't be read, is shown. */
   onShown: () => void;
+  /** Starts an addendum, for a released entry this person can amend (ADR 0361). */
+  onAmend: () => void;
 }) {
   const id = useId();
+  // Whether it can be amended is said with why it can't change, so it's worked out first.
+  const amendable = useAmendable(entity);
+  const amend = amendable === true;
   // Readers of its project read its latest draft; others see the revision they can open.
   const readsDraft = entity.owner_project !== null;
   const draft = useQuery({ ...draftQuery(entity.id), enabled: readsDraft, staleTime: 0 });
   const body = readsDraft ? draft.data?.body : (entity.values["body"] as ServerBlock[] | undefined);
   const pinned = useRun(entity, body ?? []);
-  const shown = !readsDraft || draft.data !== undefined || Boolean(draft.error);
+  const shown =
+    amendable !== undefined && (!readsDraft || draft.data !== undefined || Boolean(draft.error));
   useLayoutEffect(() => {
     if (shown) onShown();
   }, [shown, onShown]);
   if (readsDraft && draft.error) return <ProblemAlert problem={problemOf(draft.error)} />;
-  if (readsDraft && !draft.data) return <Loading label="Loading the entry…" />;
+  if ((readsDraft && !draft.data) || amendable === undefined) {
+    return <Loading label="Loading the entry…" />;
+  }
   const why = entity.archived
     ? "It’s archived, so it can’t change."
-    : entity.locked
-      ? "It’s locked by its review state, so it can’t change."
-      : entity.can.edit
-        ? ""
-        : "You can read it. Editors of its project write in it.";
+    : amend
+      ? "It’s signed and released, so it can’t change. A correction is a signed addendum that amends it."
+      : entity.locked
+        ? "It’s locked by its review state, so it can’t change."
+        : entity.can.edit
+          ? ""
+          : "You can read it. Editors of its project write in it.";
   return (
     <EntryContext.Provider value={{ entryId: entity.id, types }}>
       {pinned?.run.protocol ? (
@@ -319,7 +361,19 @@ function ReadOnlyEntry({
           </p>
           <div className="nb-bar-actions">{actions}</div>
         </div>
-        {why ? <p className="nb-pending muted">{why}</p> : null}
+        {why ? (
+          <p className="nb-pending muted">
+            {why}
+            {amend ? (
+              <>
+                {" "}
+                <button type="button" className="button button-quiet" onClick={onAmend}>
+                  Amend with a signed addendum
+                </button>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         <WithReferences
           entryId={entity.id}
           document={readsDraft ? { draft: draft.data?.edit ?? 0 } : { revision: entity.revision }}
