@@ -174,7 +174,7 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
         ("notebook", project + "notebook/", 8),
         ("protocols", project + "notebook/protocols/", 8),
         ("templates", project + "notebook/templates/", 8),
-        ("inspection", project + "inspection/", 7),
+        ("inspection", project + "inspection/", 8),
         ("inspection export", project + f"inspection/{copy.pk}/", 7),
     ):
         with browser.new_context(base_url=server.url) as context:

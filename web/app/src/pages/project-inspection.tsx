@@ -57,8 +57,10 @@ export function ProjectInspection() {
   usePageTitle(`Inspection · ${project.name}`);
   return (
     <div className="columns">
-      <section className="card">
-        <h2 className="section-title">Inspection exports</h2>
+      <section aria-labelledby="inspection-about" className="card">
+        <h2 className="section-title" id="inspection-about">
+          Inspection exports
+        </h2>
         <p>
           A readable copy is a PDF of one revision of a record, with its signatures, revision
           history, audit trail and comments. An inspection pack holds readable copies of several
@@ -163,7 +165,6 @@ function PackForm({ project }: { project: Project }) {
       },
       {
         onSuccess: (made) => {
-          void client.invalidateQueries({ queryKey: INSPECTIONS });
           client.setQueryData([...INSPECTIONS, made.id], made);
           void navigate({
             to: "/projects/$slug/inspection/$exportId/",
@@ -175,8 +176,10 @@ function PackForm({ project }: { project: Project }) {
   }
 
   return (
-    <section className="card">
-      <h2 className="section-title">Pack records for an inspection</h2>
+    <section aria-labelledby="inspection-pack" className="card">
+      <h2 className="section-title" id="inspection-pack">
+        Pack records for an inspection
+      </h2>
       {form.alert}
       <form {...form.props} onSubmit={submit}>
         <SearchPicker
@@ -310,8 +313,13 @@ function InspectionList({ project }: { project: Project }) {
     );
   }
   return (
-    <section className={query.data?.pages[0]?.items.length ? "card card-wide" : "card"}>
-      <h2 className="section-title">Yours</h2>
+    <section
+      aria-labelledby="inspection-yours"
+      className={query.data?.pages[0]?.items.length ? "card card-wide" : "card"}
+    >
+      <h2 className="section-title" id="inspection-yours">
+        Yours
+      </h2>
       {body}
     </section>
   );
@@ -381,8 +389,10 @@ export function InspectionPage() {
 
 function Summary({ made }: { made: Inspection }) {
   return (
-    <section className="card">
-      <h3 className="section-title">What was asked for</h3>
+    <section aria-labelledby="inspection-asked" className="card">
+      <h3 className="section-title" id="inspection-asked">
+        What was asked for
+      </h3>
       <dl className="summary">
         <dt>Export</dt>
         <dd>{kindText(made)}</dd>

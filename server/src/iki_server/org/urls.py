@@ -62,6 +62,13 @@ urlpatterns: list[URLPattern] = [
     path("projects/<slug:slug>/settings/", app, name="project_settings"),
     path("projects/<slug:slug>/settings/starters/", app, name="project_starters"),
     path("projects/<slug:slug>/imports/<uuid:import_id>/", app, name="project_import"),
+    # Its inspection exports (ADR 0343), and one export's page.
+    path("projects/<slug:slug>/inspection/", app, name="project_inspection"),
+    path(
+        "projects/<slug:slug>/inspection/<uuid:export_id>/",
+        app,
+        name="project_inspection_export",
+    ),
     path("projects/<slug:slug>/apps/drafts/<uuid:draft>/", app, name="project_app_draft"),
     # Teams (ADR 0364): the list, a team's page with its roster, and its settings.
     path("teams/", app, name="team_list"),

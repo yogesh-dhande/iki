@@ -58,7 +58,7 @@ def test_a_reader_exports_a_readable_copy_and_checks_the_download(
     expect(dialog.get_by_role("radio", name=re.compile("^Readable copy"))).to_be_checked()
     expect(dialog.get_by_role("radio", name=re.compile("^Inspection pack"))).to_be_disabled()
     expect(dialog).to_contain_text("Only the project’s Admins can export inspection packs.")
-    expect(dialog.get_by_label("Revision")).to_have_value("1")
+    expect(dialog.get_by_label("Revision", exact=True)).to_have_value("1")
     assert_clean(page)
     dialog.get_by_role("textbox", name=re.compile("^Why")).fill("FDA inspection, request 4")
     dialog.get_by_role("button", name="Export").click()

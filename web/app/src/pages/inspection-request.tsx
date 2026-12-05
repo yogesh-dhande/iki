@@ -94,7 +94,6 @@ export function InspectionDialog({
       },
       {
         onSuccess: (made) => {
-          void client.invalidateQueries({ queryKey: INSPECTIONS });
           client.setQueryData([...INSPECTIONS, made.id], made);
           void navigate({
             to: "/projects/$slug/inspection/$exportId/",
