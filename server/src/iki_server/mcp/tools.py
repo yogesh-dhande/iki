@@ -20,6 +20,7 @@ from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from iki_server.amounts.models import DrawPurpose
+from iki_server.api.comments import CommentIn, CommentThreadIn
 from iki_server.api.entities import Condition, SortIn
 from iki_server.api.folders import (
     FolderIn,
@@ -48,6 +49,7 @@ from iki_server.api.notebooks import (
     NotebookWorkingPreview,
 )
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
+from iki_server.api.preconditions import etag
 from iki_server.api.protocols import (
     FinishProtocolStepsIn,
     NotebookProtocolIn,
@@ -1371,6 +1373,198 @@ def build() -> MCPServer:
         `relabelled.was` in `refs`."""
         return answer(
             await call("GET", path("/entities/{ref}/revisions/{number}", ref=ref, number=number))
+        )
+
+    @server.tool(annotations=READ, title="List revision-pinned comment threads")
+    async def list_comment_threads(
+        ref: Ref,
+        project: UUID | None = None,
+        revision: Annotated[int | None, Field(ge=1)] = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Read discussion on a record. An optional revision selects only threads pinned there."""
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/comment-threads", ref=ref),
+                query={
+                    "project": str(project) if project else None,
+                    "revision": revision,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="Get a comment thread")
+    async def get_comment_thread(thread_id: UUID) -> CallToolResult:
+        """Read its pin, current anchor position if available, and resolution state and version."""
+        return answer(await call("GET", path("/comment-threads/{id}", id=str(thread_id))))
+
+    @server.tool(annotations=READ, title="List a thread's messages")
+    async def list_comment_messages(
+        thread_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """Read a thread's current messages, authors and tombstones."""
+        return answer(
+            await call(
+                "GET",
+                path("/comment-threads/{id}/messages", id=str(thread_id)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read a comment's edit history")
+    async def list_comment_message_history(
+        thread_id: UUID, message_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """Read each version of a message with its person, agent and timestamp."""
+        return answer(
+            await call(
+                "GET",
+                path(
+                    "/comment-threads/{thread}/messages/{message}/history",
+                    thread=str(thread_id),
+                    message=str(message_id),
+                ),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Search readable comments")
+    async def search_comments(
+        q: Annotated[str, Field(min_length=3, max_length=200)],
+        project: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Find current messages on readable records by a phrase in their text."""
+        return answer(
+            await call(
+                "GET",
+                "/comment-messages/search",
+                query={
+                    "q": q,
+                    "project": str(project) if project else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read a record's comment audit events")
+    async def list_comment_audit(
+        ref: Ref,
+        project: UUID | None = None,
+        person: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Read the attributed history of comments, edits, deletions and resolution."""
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/comment-audit", ref=ref),
+                query={
+                    "project": str(project) if project else None,
+                    "person": str(person) if person else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Open a comment thread")
+    async def open_comment_thread(
+        ref: Ref, comment: CommentThreadIn, project: UUID | None = None
+    ) -> CallToolResult:
+        """Post to the numbered revision you read. A section names a block ID, and a
+        table observation names both the block and row ID. Mentions are Iki person IDs.
+        The write reports people who could not open the target or be reached."""
+        return answer(
+            await call(
+                "POST",
+                path("/entities/{ref}/comment-threads", ref=ref),
+                query={"project": str(project) if project else None},
+                body=comment.model_dump(mode="json", exclude_none=True),
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Reply to a comment thread")
+    async def reply_to_comment_thread(thread_id: UUID, comment: CommentIn) -> CallToolResult:
+        """Post a reply on the thread's pinned revision. A resolved thread must reopen first."""
+        return answer(
+            await call(
+                "POST",
+                path("/comment-threads/{thread}/messages", thread=str(thread_id)),
+                body=comment.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Reply to a mention notification")
+    async def reply_to_comment_notification(
+        notification_id: UUID, comment: CommentIn
+    ) -> CallToolResult:
+        """Open the discussion from a mention notification belonging to the authorizing person."""
+        return answer(
+            await call(
+                "POST",
+                path("/notifications/{id}/reply", id=str(notification_id)),
+                body=comment.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Edit a comment")
+    async def edit_comment_message(
+        thread_id: UUID,
+        message_id: UUID,
+        version: Annotated[int, Field(ge=1)],
+        comment: CommentIn,
+    ) -> CallToolResult:
+        """Edit a message written by the authorizing person, using the message version read."""
+        return answer(
+            await call(
+                "PATCH",
+                path(
+                    "/comment-threads/{thread}/messages/{message}",
+                    thread=str(thread_id),
+                    message=str(message_id),
+                ),
+                if_match=etag(version),
+                body=comment.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Delete a comment")
+    async def delete_comment_message(
+        thread_id: UUID, message_id: UUID, version: Annotated[int, Field(ge=1)]
+    ) -> CallToolResult:
+        """Tombstone a message written by the authorizing person, using its version read."""
+        return answer(
+            await call(
+                "DELETE",
+                path(
+                    "/comment-threads/{thread}/messages/{message}",
+                    thread=str(thread_id),
+                    message=str(message_id),
+                ),
+                if_match=etag(version),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Resolve or reopen a comment thread")
+    async def set_comment_thread_state(
+        thread_id: UUID, version: Annotated[int, Field(ge=1)], resolved: bool
+    ) -> CallToolResult:
+        """Resolve or reopen a thread using the version returned by a thread read."""
+        return answer(
+            await call(
+                "PATCH",
+                path("/comment-threads/{id}", id=str(thread_id)),
+                if_match=etag(version),
+                body={"resolved": resolved},
+            )
         )
 
     @server.tool(annotations=READ, title="List project folder contents")
