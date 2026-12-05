@@ -64,7 +64,6 @@ import { EntityHold } from "./entity-hold";
 import { EntityHolds } from "./entity-holds";
 import { EntityReviewers } from "./entity-reviewers";
 import { EntitySignatures } from "./entity-signatures";
-import { AmendmentStatus } from "./notebook-amendments";
 import { EntityRequest, ResultNote } from "./entity-request";
 import { EntityAmount } from "./entity-amount";
 import { EntityLocation } from "./entity-location";
@@ -102,6 +101,7 @@ import { refreshFor } from "../refreshed-when";
 
 const EntityGel = lazy(() => import("./entity-gel"));
 const NotebookEntryPanel = lazy(() => import("./notebook-entry"));
+const AmendmentStatus = lazy(() => import("./notebook-amendment-status"));
 const LibraryPanel = lazy(() => import("./notebook-library-panel"));
 
 /** What the page after a move shows: the records it changed to refer to the new entry. */

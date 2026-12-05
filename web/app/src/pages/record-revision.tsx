@@ -9,7 +9,7 @@
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useId, type ReactNode } from "react";
+import { lazy, useId, type ReactNode } from "react";
 
 import { problemOf } from "../api";
 import {
@@ -31,12 +31,13 @@ import { useEntity } from "./entity-header";
 import { Value } from "./entity-value";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
-import { AmendmentStatus } from "./notebook-amendments";
 import { NotebookDocument } from "./notebook-document";
 import { WithReferences } from "./notebook-mention";
 import { isNotebookType, type ServerBlock } from "../notebook";
 import { buttonClass, Loading, PageHeader, PageTitle, ProblemAlert } from "../ui";
 
+/** Where a signed entry stands (ADR 0361): loaded only for a notebook entry's revision. */
+const AmendmentStatus = lazy(() => import("./notebook-amendment-status"));
 /** A revision's number from its address: a whole number from 1, or null. */
 export function revisionNumber(param: string): number | null {
   return /^[1-9][0-9]{0,14}$/.test(param) ? Number(param) : null;

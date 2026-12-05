@@ -8,7 +8,7 @@
 import { ifMatch, unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useId, useLayoutEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useId, useLayoutEffect, useState } from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
 import { iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
@@ -51,9 +51,12 @@ import { EntryContext } from "./notebook-context";
 import { NotebookDocument } from "./notebook-document";
 import { NotebookEditor } from "./notebook-editor";
 import { WithReferences } from "./notebook-mention";
-import { StartAddendumDialog, useAmendable } from "./notebook-amendments";
+import { useAmendable } from "./notebook-amendments";
 import { MethodCard, outcomesOf, ProtocolRunPanel, StepActions } from "./notebook-run";
 import { StartFromDialog } from "./notebook-start";
+
+/** Starting an addendum (ADR 0361): loaded when someone starts one. */
+const StartAddendumDialog = lazy(() => import("./notebook-addendum"));
 
 /** Whether this person writes in the entry now: they edit it, and nothing stops it. */
 export function writable(entity: Entity): boolean {
@@ -128,12 +131,14 @@ export default function NotebookEntryPanel({
         />
       ) : null}
       {amending ? (
-        <StartAddendumDialog
-          entity={entity}
-          onClose={() => {
-            setAmending(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <StartAddendumDialog
+            entity={entity}
+            onClose={() => {
+              setAmending(false);
+            }}
+          />
+        </Suspense>
       ) : null}
     </>
   );

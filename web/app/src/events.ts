@@ -101,17 +101,10 @@ export function useLiveUpdates(enabled: boolean): void {
         void refresh(NOTIFICATIONS);
         void refresh(WORK);
       });
-      // A signed entry was amended, or its addendum released (ADR 0361): both versions'
-      // links and which is the current conclusion, read again wherever records show. An
-      // entry's own draft isn't: only writing in it changes it, and reading it again could
-      // move what someone is typing.
-      stream.addEventListener("notebook_amendment", () => {
-        void queryClient.invalidateQueries({
-          queryKey: ENTITIES,
-          predicate: ({ queryKey: [, part, what] }) =>
-            !(part === "notebook" && (what === "draft" || what === "edits")),
-        });
-      });
+      // A signed entry was amended, or its addendum released (ADR 0361): which version is
+      // the current conclusion, read again wherever records show. An open draft keeps its
+      // own copy (see draftQuery), so reading it again doesn't move what's being typed.
+      stream.addEventListener("notebook_amendment", () => void refresh(ENTITIES));
       // Someone's work changed (ADR 0122): My work, and the records on it, read again.
       stream.addEventListener("work", () => {
         void refresh(WORK);
