@@ -518,19 +518,37 @@ def post(
     return session.post(url, data={"csrfmiddlewaretoken": token, **data}, headers={"Origin": IKI})
 
 
+def made_team(admin: requests.Session, name: str, emails: list[str]) -> dict[str, Any]:
+    """The Org Admin creates a team and adds people to it, as the team's page does: each
+    found by email, the change previewed, then made as previewed (ADR 0365)."""
+    created = api_call(admin, "POST", "/teams", {"name": name})
+    if created.status_code != 201:
+        fail(f"creating a team: HTTP {created.status_code} {created.text[:200]}")
+    team: dict[str, Any] = created.json()
+    if admin.get(f"{IKI}/teams/{team['slug']}/").status_code != 200:
+        fail("the team's page doesn't load")
+    for email in emails:
+        found = api_call(admin, "GET", f"/users?email={quote(email)}&kind=person&active=true")
+        person = next(iter(found.json()["items"]), None)
+        if person is None:
+            fail(f"{email} isn't found to add (HTTP {found.status_code})")
+        member = f"/teams/{team['id']}/members/{person['id']}"
+        preview = api_call(admin, "POST", f"{member}/preview", {"operation": "add"})
+        if preview.status_code != 200 or not preview.json()["changes_membership"]:
+            fail(f"previewing adding {email}: HTTP {preview.status_code} {preview.text[:200]}")
+        added = api_call(admin, "PUT", f"{member}?plan={preview.json()['plan']}")
+        if added.status_code != 200:
+            fail(f"adding {email} to the team: HTTP {added.status_code} {added.text[:200]}")
+    return team
+
+
 def teams_and_projects(
     admin: requests.Session, member: requests.Session, email: str
 ) -> dict[str, Any]:
     """The Org Admin creates a team and adds someone; they create a project in it."""
     name = f"E2E {int(time.time())}"
-    response = post(admin, f"{IKI}/teams/", {"name": name})
-    team_path = urlsplit(response.url).path
-    if not team_path.startswith("/teams/e2e-"):
-        fail(f"creating a team landed on {response.url}")
-    response = post(admin, f"{IKI}{team_path}", {"person": email})
-    if "Added " not in response.text:
-        fail(f"adding {email} to the team failed (HTTP {response.status_code})")
-    ok("the Org Admin created a team and added a member")
+    made_team(admin, name, [email])
+    ok("the Org Admin created a team, previewed adding a member, and added them")
     told(member, email, name)
 
     # Every run makes a team, so a long-lived cluster has many: look through them all.
@@ -735,11 +753,16 @@ def provisioning(admin: requests.Session) -> Scim:
     response = post(
         admin, f"{IKI}/admin/sign-in/groups/{group['id']}/", {"action": "link", "team": "new"}
     )
-    if (
-        "Members come from the identity provider group" not in response.text
-        or "alice@iki.test" not in response.text
-    ):
+    if f"Linked {html.escape(name)} to {html.escape(name)}." not in response.text:
         fail(f"linking {name} to a new team landed on {response.url} (HTTP {response.status_code})")
+    team = next((t for t in every(admin, "/teams") if t["name"] == name), None)
+    if team is None or team["linked_groups"] != [name]:
+        fail(f"the new team for {name} isn't linked to it: {team}")
+    members = every(admin, f"/teams/{team['id']}/members")
+    if [m["user"]["email"] for m in members] != ["alice@iki.test"]:
+        fail(f"the group's team has {[m['user']['email'] for m in members]}, not alice")
+    if admin.get(f"{IKI}/teams/{team['slug']}/").status_code != 200:
+        fail("the linked team's page doesn't load")
     ok("a pushed group, linked to a team, decides who is on it")
 
     alice = sign_in_as("alice")
@@ -1520,7 +1543,7 @@ def check(user: str, admin: requests.Session, ports: tuple[int, int]) -> dict[st
     identity_provider_mail(user)
     in_a_browser(user, ports)
 
-    action, inputs = form(session.get(f"{IKI}/teams/"))
+    action, inputs = form(session.get(f"{IKI}/account/notifications/"))
     response = session.post(action, data=inputs, headers={"Origin": IKI})
     if urlsplit(response.url).path != "/signed-out/":
         fail(f"signing out landed on {response.url}")

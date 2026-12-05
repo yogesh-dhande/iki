@@ -117,9 +117,7 @@ class KindOut(Schema):
         description="The type that declares it (ADR 0129), or null for one of Iki's own."
     )
     required: bool = Field(description="Its plugin requires it: it can't be turned off in Iki.")
-    can_turn_off: bool = Field(
-        description="Whether the recipient can turn this kind off."
-    )
+    can_turn_off: bool = Field(description="Whether the recipient can turn this kind off.")
     per_project: bool = Field(description="Whether it can be chosen for one project.")
     default: DeliveryName = Field(description="How it's told to those who haven't chosen.")
     delivery: DeliveryName = Field(

@@ -222,6 +222,8 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     them: one made through a project you can't read says what it set, not who, how or when.
 
     Organization events in readable projects follow the revisions with a blank revision number.
+    Discussion events follow them, each with the revision its thread is pinned to and, in
+    After, the thread, anchor and message text of that version (ADR 0362).
     Anyone who can read the record may download it, and each download is in the audit
     log (``entity.trail_exported``) before its first row is sent, with the record's
     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -302,7 +304,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
                 event.actor_label,
                 VIA.get(event.via, event.via),
                 "",
-                event.oauth_client,
+                event.agent.client_name if event.agent else event.oauth_client,
                 "",
                 "Comment",
                 "",

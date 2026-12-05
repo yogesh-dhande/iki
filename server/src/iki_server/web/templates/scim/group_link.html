@@ -15,10 +15,19 @@
     <ul class="plain-list">{% for person in leaving %}<li>{{ person.get_full_name }} <span class="muted">{{ person.email }}</span></li>{% empty %}<li class="muted">Nobody</li>{% endfor %}</ul>
   </section>
 </div>
+{% if admins %}
+<section class="card" aria-labelledby="team-admins-heading">
+  <h2 class="section-title" id="team-admins-heading">Team Admins ({{ admins|length }})</h2>
+  <p>Once the group decides who is on {{ team.name }}, nobody keeps its roster in Iki. {% if admins|length == 1 %}Its Team Admin becomes an ordinary member{% else %}Its Team Admins become ordinary members{% endif %} first, so the role can’t come back unnoticed if the group is ever unlinked.</p>
+  <ul class="plain-list">{% for person in admins %}<li>{{ person.get_full_name }} <span class="muted">{{ person.email }}</span></li>{% endfor %}</ul>
+  <p class="muted">{% if admins|length == 1 %}They’re{% else %}Each is{% endif %} told, and it’s recorded in the audit log.</p>
+</section>
+{% endif %}
 <form method="post" class="actions" data-busy-form>
   {% csrf_token %}
   <input type="hidden" name="team" value="{{ choice }}">
-  <button class="button button-primary" type="submit" name="action" value="link" data-busy-text="Linking…">Link group</button>
+  {% for person in admins %}<input type="hidden" name="demote" value="{{ person.pk }}">{% endfor %}
+  <button class="button button-primary" type="submit" name="action" value="link" data-busy-text="Linking…">{% if admins|length == 1 %}Remove the Team Admin role and link group{% elif admins %}Remove {{ admins|length }} Team Admin roles and link group{% else %}Link group{% endif %}</button>
   <a class="button button-quiet" href="{% url 'identity:sign_in_settings' %}">Cancel</a>
 </form>
 {% endblock %}

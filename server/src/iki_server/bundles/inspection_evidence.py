@@ -310,7 +310,19 @@ def _record(
             for event in events
             if event["revision"] is None or event["revision"] <= pin.revision
         ]
-        trail.extend({**event, "project": None} for event in exchanges)
+        # The audit line has the same fields as any other: the prose stays in "comments".
+        trail.extend(
+            {
+                "id": event["id"],
+                "at": event["at"],
+                "actor": event["actor"],
+                "action": event["action"],
+                "via": event["via"],
+                "project": None,
+                "revision": event["revision"],
+            }
+            for event in exchanges
+        )
         trail.sort(key=lambda event: (event["at"], event["id"]))
         copies.append(
             {

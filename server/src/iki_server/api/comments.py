@@ -441,24 +441,28 @@ class CommentSearchOut(CommentMessageOut):
 
 class CommentAuditParams(PageParams):
     project: UUID | None = None
-    person: UUID | None = None
+    person: UUID | None = Field(None, description="Only discussion events by this person.")
 
 
 class CommentAuditOut(Schema):
     id: UUID
     at: datetime
-    actor: str
-    agent: AgentOut | None
+    action: str = Field(description="The audit action, such as comment.opened or comment.edited.")
+    actor_id: UUID | None
+    actor_name: str
+    actor_email: str = Field(description="The actor's email address when they acted.")
+    agent: AgentOut | None = Field(description="The agent that acted for the person, if one did.")
     via: str
-    action: str
-    revision: int
+    revision: int = Field(description="The record revision the thread is pinned to.")
     thread: UUID
     message: UUID | None
-    version: int | None
+    version: int | None = Field(description="The message version this event wrote.")
     anchor: CommentAnchor | None
     block: UUID | None
     row: UUID | None
-    body: str | None
+    body: str | None = Field(
+        description="The message text of this version, or null for a tombstone or thread state."
+    )
 
 
 @router.get("/comment-messages/search", response=Page[CommentSearchOut])
@@ -497,11 +501,16 @@ def search_comments(request: HttpRequest, params: Query[CommentSearchParams]) ->
     }
 
 
-@router.get("/entities/{ref}/comment-audit", response=Page[CommentAuditOut])
+@router.get(
+    "/entities/{ref}/comment-audit",
+    response=Page[CommentAuditOut],
+    summary="List a record's discussion events",
+)
 def list_comment_audit(
     request: HttpRequest, ref: str, params: Query[CommentAuditParams]
 ) -> dict[str, Any]:
-    """Read the comment events for the record's audit trail."""
+    """Discussion events, newest first, for the record's audit trail. Each carries the person
+    who acted and any agent acting for them, and the message text of the version it wrote."""
     user = caller(request)
     entity = _find(user, ref, params.project)
     found = comments.audit_events(user).filter(target_id=str(entity.pk))
@@ -511,7 +520,13 @@ def list_comment_audit(
     return {
         **result,
         "items": [
-            {**comments.event_out(event), "agent": agent_out(event.agent, event.oauth_client)}
+            {
+                **comments.event_out(event),
+                "actor_id": event.actor_id,
+                "actor_name": event.actor.name if event.actor else "",
+                "actor_email": event.actor_label,
+                "agent": agent_out(event.agent, event.oauth_client),
+            }
             for event in result["items"]
         ],
     }

@@ -387,6 +387,7 @@ def test_every_operation_beyond_its_projects_is_refused(
 #: The views under /api/v1 outside the OpenAPI document: event streams.
 STREAMS = {
     "api/v1/events": "the person's own",
+    "api/v1/entities/<str:ref>/comment-events": "a readable record",
     "api/v1/runs/<str:ref>/events": "a run in a project",
     "api/v1/batches/<str:ref>/events": "a batch in a project",
     "api/v1/workflow-runs/<str:ref>/events": "a workflow run in a project",
