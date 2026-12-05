@@ -69,7 +69,8 @@ export default tseslint.config(
       "web/packages/science/generated/oligo-temperature.js",
       "**/node_modules/**",
       "worker/target/**",
-      ".venv/**",
+      // Python environments, wherever uv made one (a server/.venv too): packages' own JS.
+      "**/.venv/**",
       ".venv-py312/**",
       // Claude Code's git worktrees: other checkouts, each checked on its own.
       ".claude/**",
