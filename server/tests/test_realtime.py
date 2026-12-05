@@ -533,6 +533,23 @@ def test_open_streams_dont_hold_database_connections(django_db_blocker: Any, tmp
                     stream.close()
 
 
+async def test_comment_stream_requires_token_access_to_the_record(world: World) -> None:
+    from test_api_access import _entity
+
+    record = await sync_to_async(_entity)(world)
+    other = await Project.objects.acreate(team=world.team, name="Other records")
+    await ProjectMembership.objects.acreate(
+        project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    _, tokens = await sync_to_async(signed_in_token)(world, scope="read", projects=[other])
+    denied = await AsyncClient().get(
+        f"/api/v1/entities/{record.pk}/comment-events",
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        secure=True,
+    )
+    assert denied.status_code == 404
+
+
 async def test_comment_stream_checks_target_access_before_each_invalidation(world: World) -> None:
     from test_api_access import _entity
 

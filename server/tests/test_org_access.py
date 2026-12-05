@@ -45,10 +45,6 @@ def team_url(suffix: str = "") -> Callable[[World], tuple[str, dict[str, str]]]:
     return lambda w: (f"/teams/{w.team.slug}/{suffix}", {})
 
 
-def team_member_remove_url(w: World) -> tuple[str, dict[str, str]]:
-    return f"/teams/{w.team.slug}/members/{w.users['team_member'].pk}/remove/", {}
-
-
 def group_url(**data: str) -> Callable[[World], tuple[str, dict[str, str]]]:
     def build(w: World) -> tuple[str, dict[str, str]]:
         from iki_server.scim.models import ScimGroup
@@ -212,38 +208,10 @@ CASES: list[Case] = [
         project_url("automation/webhooks/01a1c452-a14b-7195-acd0-4b6ba266a652/"),
         row(OK),
     ),
+    # The web app's pages (ADR 0364): the API it reads says who sees and changes what.
     ("team_list", "GET", lambda w: ("/teams/", {}), row(OK)),
-    (
-        "team_list",
-        "POST",
-        lambda w: ("/teams/", {"name": "Genomics"}),
-        row(FORBIDDEN, org_admin=DONE),
-    ),
-    ("team_detail", "GET", team_url(), row(HIDDEN, org_admin=OK, team_member=OK)),
-    (
-        "team_detail",
-        "POST",
-        lambda w: (f"/teams/{w.team.slug}/", {"person": "outsider@example.com"}),
-        row(HIDDEN, org_admin=DONE, team_member=FORBIDDEN),
-    ),
-    (
-        "team_member_remove",
-        "POST",
-        team_member_remove_url,
-        row(HIDDEN, org_admin=DONE, team_member=FORBIDDEN),
-    ),
-    (
-        "team_settings",
-        "GET",
-        team_url("settings/"),
-        row(HIDDEN, org_admin=OK, team_member=FORBIDDEN),
-    ),
-    (
-        "team_settings",
-        "POST",
-        lambda w: (f"/teams/{w.team.slug}/settings/", {"action": "archive"}),
-        row(HIDDEN, org_admin=DONE, team_member=FORBIDDEN),
-    ),
+    ("team_detail", "GET", team_url(), row(OK)),
+    ("team_settings", "GET", team_url("settings/"), row(OK)),
     ("people", "GET", lambda w: ("/admin/people/", {}), row(FORBIDDEN, org_admin=OK)),
     ("audit_log", "GET", lambda w: ("/admin/audit/", {}), row(FORBIDDEN, auditor=OK)),
     ("export", "GET", lambda w: ("/admin/audit/export.csv", {}), row(FORBIDDEN, auditor=OK)),

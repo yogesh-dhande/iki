@@ -95,6 +95,7 @@ SHARED_SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 CODES: dict[str, Code] = {
+    "amendment_exists": Code(409, "This released version already has an amendment."),
     # --- Any request -------------------------------------------------------------------------
     "bad_request": Code(400, "The request couldn't be read."),
     "invalid_json": Code(400, "The request body isn't valid JSON."),
@@ -344,6 +345,11 @@ CODES: dict[str, Code] = {
         ("candidates",),
     ),
     "scan_unavailable": Code(409, "The scan can't be used here, as `detail` says."),
+    "roster_plan_changed": Code(
+        409,
+        "What the roster change does to the person's access changed since it was previewed, "
+        "and nothing changed: preview it again, then confirm.",
+    ),
     "moves_plan_changed": Code(
         409,
         "What the moves do changed since they were previewed: review `moves`, then confirm.",

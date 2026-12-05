@@ -1392,6 +1392,11 @@ def standing(signatures: Sequence[Signature]) -> dict[Any, State]:
         )
     }
     entry_revisions = _entry_revisions(entities.values())
+    inactive = set(
+        User.objects.filter(pk__in={s.signer_id for s in signatures}, is_active=False).values_list(
+            "pk", flat=True
+        )
+    )
     out: dict[Any, State] = {}
     for s in signatures:
         entity = entities[s.entity_id]
@@ -1411,6 +1416,8 @@ def standing(signatures: Sequence[Signature]) -> dict[Any, State]:
                 "lapsed",
                 f"{entity.hrid} changed after it was signed, so it counts for nothing now.",
             )
+        elif s.signer_id in inactive:
+            out[s.pk] = State("lapsed", "Its signer's account was deactivated.")
         else:
             out[s.pk] = State("pending", "Setting the state waits for its other signatures.")
     return out

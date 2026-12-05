@@ -3215,6 +3215,13 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/notebook-entries/{ref}/references", notebook("/references"), readers(200)),
     ("GET", "/notebook-references/{record_id}/mentioned-in", notebook_mentions, readers(200)),
     ("GET", "/notebook-entries/{ref}/used-by", notebook("/used-by"), readers(200)),
+    ("GET", "/notebook-entries/{ref}/amendments", notebook("/amendments"), readers(200)),
+    (
+        "POST",
+        "/notebook-entries/{ref}/amendments",
+        notebook("/amendments", {"title": "Addendum", "reason": "Correct the conclusion"}),
+        editors(409),
+    ),
     ("GET", "/notebook-entries/{ref}/draft", notebook("/draft"), readers(200)),
     (
         "PUT",
@@ -3459,6 +3466,12 @@ def comment_notification_reply(w: World) -> tuple[str, Any]:
 CASES += [
     ("GET", "/comment-messages/search", fixed("/comment-messages/search?q=cell"), row(200)),
     ("GET", "/entities/{ref}/comment-audit", entity("/comment-audit"), readers(200)),
+    (
+        "POST",
+        "/notifications/{notification_id}/reply",
+        comment_notification_reply,
+        row(404, viewer=201),
+    ),
     (
         "POST",
         "/notifications/{notification_id}/reply",

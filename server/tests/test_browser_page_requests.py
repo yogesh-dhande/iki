@@ -336,3 +336,43 @@ def lab_record(world: World) -> Any:
         world.users["editor"], "acme/protein.PurityCheck", world.project, {"purity": 97.1}
     )
     return Entity.objects.get(pk=made.entity.pk)
+
+
+def test_requests_on_fresh_team_page_loads(browser: Browser, server: Server, world: World) -> None:
+    """The list of teams reads the teams once, with each one's Team Admins and size: nothing
+    per team. A team's page reads the team, its projects and its roster once each, and
+    previews nothing until someone adds or removes."""
+    from iki_server.org import services as org
+    from iki_server.org.models import TeamRole
+
+    admin = world.users["admin"]
+    org.add_team_member(world.team, admin, by=world.users["org_admin"])
+    org.set_team_role(world.team, admin, TeamRole.ADMIN, by=world.users["org_admin"])
+    cookie = session_cookie(admin)
+    team = f"/teams/{world.team.slug}/"
+    for name, path, budget in (("teams", "/teams/", 7), ("team", team, 10)):
+        with browser.new_context(base_url=server.url) as context:
+            context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+            page = context.new_page()
+            main = page.get_by_role("main")
+            contents = {
+                "teams": main.get_by_role("list", name="Teams").get_by_text("Team Admin: Admin"),
+                "team": main.get_by_role("list", name="Members").get_by_role(
+                    "button", name=f"Remove Team Member from {world.team.name}"
+                ),
+            }
+            project_link = page.get_by_role("navigation", name="Main").get_by_role(
+                "link", name=world.project.name, exact=True
+            )
+            asked = measured(page, path, contents[name], project_link)
+            if name == "team":
+                main.get_by_role("link", name=world.project.name, exact=True).wait_for()
+            sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
+            for request, count in sorted(asked.items()):
+                sys.stdout.write(f"  {count} × {request}\n")
+            assert all(count == 1 for count in asked.values()), (name, asked)
+            assert sum(r.startswith("GET /api/v1/teams") for r in asked) == (
+                1 if name == "teams" else 3
+            ), asked
+            assert not any("/preview" in r for r in asked), asked
+            assert asked.total() <= budget, (name, asked)

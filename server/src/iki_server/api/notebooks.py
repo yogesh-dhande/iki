@@ -20,11 +20,12 @@ from iki_server.api.entities import CreatedOut, NamedOut, _created, _find, _inva
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
+from iki_server.api.schemas import AgentOut, NotebookAmendmentChain, Page, UserOut, agent_out
 from iki_server.api.spreadsheets import FieldTargetOut, field_targets
 from iki_server.entities import (
     access,
     folders,
+    notebook_amendments,
     notebook_capture,
     notebook_files,
     notebook_references,
@@ -521,6 +522,7 @@ class NotebookChildOut(Schema):
 
 
 class NotebookEntrySummaryOut(NotebookChildOut):
+    amendment_chain: NotebookAmendmentChain | None = None
     part_of: UUID | None
     locked: bool
     created_by: UserOut | None = Field(description="Who started the entry.")
@@ -612,6 +614,56 @@ def _entry(request: HttpRequest, ref: str, *, draft: bool = False) -> Entity:
     if draft and (owner is None or not access.readable_projects(user).filter(pk=owner).exists()):
         raise Problem(404, "No such notebook draft.")
     return entity
+
+
+class NotebookAmendmentIn(_Closed):
+    title: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=1, max_length=2000)
+    body: list[NotebookBlock] = Field(default_factory=list, max_length=200)
+    values: dict[str, Any] = Field(default_factory=dict, description="Additional subtype fields.")
+
+
+@router.get(
+    "/notebook-entries/{ref}/amendments",
+    response=NotebookAmendmentChain,
+    summary="Read a notebook entry's amendment links and current released conclusion",
+)
+def get_notebook_amendments(
+    request: HttpRequest, ref: str, response: HttpResponse
+) -> notebook_amendments.Chain:
+    response["Cache-Control"] = "private, no-store"
+    return notebook_amendments.chain(caller(request), _entry(request, ref))
+
+
+@router.post(
+    "/notebook-entries/{ref}/amendments",
+    response={201: CreatedOut},
+    summary="Start a reasoned addendum to a signed notebook entry",
+    openapi_extra=preconditions.changes(status=201),
+)
+def start_notebook_amendment(
+    request: HttpRequest,
+    ref: str,
+    payload: NotebookAmendmentIn,
+    response: HttpResponse,
+    if_match: IfMatch = None,
+) -> Any:  # noqa: ANN401 - _created's status response
+    user = caller(request)
+    source = _entry(request, ref)
+    body = [block.model_dump(mode="json", exclude_none=True) for block in payload.body]
+    try:
+        saved = notebook_amendments.start(
+            user,
+            source,
+            preconditions.expected(if_match),
+            payload.reason,
+            {**payload.values, "title": payload.title, notebooks.BODY: body},
+        )
+    except services.Stale as error:
+        raise preconditions.stale_revision(error.current) from None
+    except Invalid as error:
+        raise _invalid(error) from None
+    return _created(user, saved, response)
 
 
 def _blocks(body: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1610,6 +1662,7 @@ def list_notebook_entries(
         by=("-edited_at", "-pk"),
     )
     entries = result["items"]
+    amendments = notebook_amendments.chains(caller(request), entries)
     # The title and review state are the entry table's own columns: the body isn't read.
     reviews = _reviews(entries, {e.pk: {"review": e.review} for e in entries})
 
@@ -1632,6 +1685,7 @@ def list_notebook_entries(
                 **reviews[entry.pk],
                 "archived": entry.archived_at is not None,
                 "part_of": entry.part_of_id,
+                "amendment_chain": amendments.get(entry.pk),
                 "locked": entry.locked,
                 "created_by": entry.created_by,
                 "created_at": entry.created_at,

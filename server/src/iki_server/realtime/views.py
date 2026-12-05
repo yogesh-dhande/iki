@@ -487,6 +487,12 @@ async def _run(
         )
 
 
+def _amendment_visible(user: User, source: str, amendment: str) -> bool:
+    from iki_server.entities import access
+
+    return access.visible(user).filter(pk__in=[source, amendment]).count() == 2
+
+
 async def _prepare(user: User, item: dict[str, Any]) -> bytes | None:
     """The event as sent, or None if this caller mayn't see it."""
     event, data = item["event"], item.get("data", {})
@@ -495,6 +501,11 @@ async def _prepare(user: User, item: dict[str, Any]) -> bytes | None:
         if not await db(_visible, user, notification_id):
             return None
         return sse(event, {"id": notification_id, "unread": await db(_unread, user)})
+    if event == "notebook_amendment":
+        source, amendment = data.get("source"), data.get("id")
+        if source and amendment and await db(_amendment_visible, user, source, amendment):
+            return sse(event, {"source": source, "id": amendment})
+        return None
     if event == "work":
         # Whose My work changed (ADR 0122): nothing in it, so the page reads its own again.
         return sse(event, {})
