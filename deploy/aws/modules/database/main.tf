@@ -375,7 +375,8 @@ resource "aws_kms_alias" "dr" {
 }
 
 # Snapshots and transaction logs, copied as they're made: the database can be restored
-# in the DR region to any point in the last dr_backup_retention_days, minutes behind.
+# in the DR region to any point in the last dr_backup_retention_days, up to 30 minutes
+# behind (ADR 0097).
 resource "aws_db_instance_automated_backups_replication" "dr" {
   provider               = aws.dr
   source_db_instance_arn = aws_db_instance.this.arn

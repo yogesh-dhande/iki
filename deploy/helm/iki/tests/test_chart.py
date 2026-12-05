@@ -2829,6 +2829,27 @@ def test_locked_copy_requires_a_matched_window_and_provider_identifiers() -> Non
     assert observed["recoveryWindowDays"] == 35
 
 
+def test_the_replica_target_is_left_to_the_provider_unless_a_deployment_sets_one() -> None:
+    """The server knows each provider's documented target for the database's copy in its
+    other region: 30 minutes on AWS, 5 on Google Cloud (ADR 0097, 0107)."""
+
+    def told(values: dict[str, Any]) -> dict[str, Any]:
+        job = named(manifests(values), "CronJob", "iki-backup-health")
+        pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
+        targets: dict[str, Any] = json.loads(env["IKI_BACKUP_HEALTH"])["targets"]
+        return targets
+
+    aws = {"provider": "aws", "database": "iki-test", "region": "eu-west-1"}
+    assert told({"backupHealth": aws}) == {
+        "databaseMinutes": 5,
+        "fileReplicationMinutes": 15,
+        "restoreDrillDays": 90,
+    }
+    chosen = told({"backupHealth": {**aws, "targets": {"replicaMinutes": 20}}})
+    assert chosen["replicaMinutes"] == 20 and chosen["databaseMinutes"] == 5
+
+
 def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() -> None:
     name = "iki-operator-bootstrap"
     assert not any(doc["metadata"]["name"] == name for doc in manifests())
