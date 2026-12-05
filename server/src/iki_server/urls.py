@@ -27,6 +27,11 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("scim/v2/", include("iki_server.scim.urls")),
     # Before the API's own routes: an async streaming view, outside django-ninja.
     path("api/v1/events", realtime.events, name="events"),
+    path(
+        "api/v1/entities/<str:ref>/comment-events",
+        realtime.comment_events,
+        name="comment-events",
+    ),
     path("api/v1/runs/<str:ref>/events", realtime.run_events, name="run-events"),
     path("api/v1/batches/<str:ref>/events", realtime.batch_events, name="batch-events"),
     path(

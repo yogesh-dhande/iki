@@ -63,6 +63,9 @@ class NotificationOut(Schema):
     body: str
     path: str = Field(description="Where it leads in Iki (a path on this site), or empty.")
     project: NotificationProject | None
+    comment_thread: UUID | None = Field(
+        None, description="The pinned thread this mention names, when present."
+    )
     actor: NotificationActor | None = Field(description="Who caused it, if anyone did.")
     agent: NotificationAgent | None = Field(
         description="The agent that caused it for the actor, if one did."
@@ -114,9 +117,7 @@ class KindOut(Schema):
         description="The type that declares it (ADR 0129), or null for one of Iki's own."
     )
     required: bool = Field(description="Its plugin requires it: it can't be turned off in Iki.")
-    can_turn_off: bool = Field(
-        description="Whether it can be off: only a type's notification that isn't required."
-    )
+    can_turn_off: bool = Field(description="Whether the recipient can turn this kind off.")
     per_project: bool = Field(description="Whether it can be chosen for one project.")
     default: DeliveryName = Field(description="How it's told to those who haven't chosen.")
     delivery: DeliveryName = Field(
@@ -202,6 +203,7 @@ def _out(user: Any, notifications: list[Notification]) -> list[dict[str, Any]]: 
                 "body": n.body,
                 "path": n.path,
                 "project": n.project,
+                "comment_thread": n.comment_thread_id,
                 "actor": n.actor,
                 "agent": n.agent,
                 "count": n.count,

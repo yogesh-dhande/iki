@@ -37,8 +37,10 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User, UserSession
 from iki_server.accounts.session_policy import AUTHENTICATED_AT, passive
+from iki_server.api.entities import _find
 from iki_server.api.problems import Problem, response
 from iki_server.api.security import ANONYMOUS_LIMIT, BearerAuth, _limit, limit_session, token_access
+from iki_server.entities import access, comments
 from iki_server.notifications import services as notifications
 from iki_server.org import permissions
 from iki_server.realtime.hub import Hub, Stream, hub
@@ -237,6 +239,47 @@ async def run_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     ready = sse("ready", {"id": run_id})
     return _streaming(
         _run(streams, stream, user, still_valid, ready, partial(_prepare_run, run_id))
+    )
+
+
+def _comment_record(user: User, ref: str) -> UUID:
+    return _find(user, ref).pk
+
+
+def _can_read_comment_record(user: User, record_id: UUID) -> bool:
+    return access.visible(user).filter(pk=record_id).exists()
+
+
+async def _prepare_comments(record_id: UUID, user: User, item: dict[str, Any]) -> bytes | None:
+    event = item["event"]
+    if event in ("comments", "resync") and await db(_can_read_comment_record, user, record_id):
+        return sse(event, {})
+    return None
+
+
+@passive
+async def comment_events(request: HttpRequest, ref: str) -> HttpResponseBase:
+    """Stream invalidations for discussion on one readable record."""
+    try:
+        user, still_valid, streams = await _open(request)
+        record_id = await db(_comment_record, user, ref)
+    except Problem as problem:
+        return response(problem)
+    stream = streams.subscribe(user.pk, comments.topic(record_id))
+    try:
+        await streams.caught_up()
+    except BaseException:
+        streams.unsubscribe(stream)
+        raise
+    return _streaming(
+        _run(
+            streams,
+            stream,
+            user,
+            still_valid,
+            sse("ready", {}),
+            partial(_prepare_comments, record_id),
+        )
     )
 
 

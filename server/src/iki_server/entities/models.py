@@ -1216,3 +1216,20 @@ class CommentVersion(models.Model):
                 fields=["message", "number"], name="iki_comment_version_number"
             ),
         ]
+
+
+class CommentMention(models.Model):
+    """A recipient accepted for this message, kept after its notification expires."""
+
+    message = models.ForeignKey(CommentMessage, on_delete=models.PROTECT, related_name="mentions")
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        db_table = "iki_comment_mention"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["message", "recipient"], name="iki_comment_mention_once"
+            ),
+        ]

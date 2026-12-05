@@ -9,12 +9,13 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from iki_server.accounts.models import User
+from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import access, notebooks, services
 from iki_server.entities.models import (
     CommentAnchor,
+    CommentMention,
     CommentMessage,
     CommentThread,
     CommentVersion,
@@ -22,11 +23,16 @@ from iki_server.entities.models import (
     Revision,
 )
 from iki_server.entities.values import Invalid
+from iki_server.notifications import kinds
+from iki_server.notifications import services as notifications
+from iki_server.notifications.models import Delivery
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
+from iki_server.realtime import events
 
 BODY_LIMIT = 4000
+MENTION_LIMIT = 20
 WRITES_PER_MINUTE = 60
 
 
@@ -74,13 +80,59 @@ def positions(
 
 def _event(thread: CommentThread, user: User, action: str, **data: int | str) -> AuditEvent:
     entity = thread.pin.entity
-    return audit.record(
+    event = audit.record(
         action,
         actor=user,
         target=entity,
         project=entity.owner_project,
         data={"thread": str(thread.pk), "revision": thread.pin.number, **data},
     )
+    events.publish_to(topic(entity.pk), "comments")
+    return event
+
+
+def topic(record_id: UUID) -> str:
+    return f"comments:{record_id}"
+
+
+def mention(message: CommentMessage, actor: User, requested: Sequence[UUID]) -> list[UUID]:
+    """Tell each newly named person who can read the pinned record. Return refused IDs."""
+    if not requested:
+        return []
+    thread = message.thread
+    entity = thread.pin.entity
+    people = User.objects.filter(
+        pk__in=requested, is_active=True, kind=Kind.PERSON, imported_from=""
+    )
+    readable = {
+        person.pk: person
+        for person in people
+        if access.visible(person).filter(pk=entity.pk).exists()
+    }
+    known = set(
+        message.mentions.filter(recipient_id__in=readable).values_list("recipient_id", flat=True)
+    )
+    new = [person for pk, person in readable.items() if pk not in known]
+    CommentMention.objects.bulk_create(
+        CommentMention(message=message, recipient=person) for person in new
+    )
+    kind = kinds.COMMENT_MENTION
+    choices = notifications.deliveries(new, kind, None)
+    for person in new:
+        if person.pk == actor.pk or choices[person.pk] == Delivery.OFF:
+            continue
+        notifications.told(
+            person,
+            kind,
+            choices[person.pk],
+            title="You were mentioned in a comment",
+            path=f"/entities/{entity.pk}?comment_thread={thread.pk}",
+            actor=actor,
+            agent=audit.current_agent(),
+            about=[entity],
+            comment_thread=thread,
+        )
+    return [pk for pk in dict.fromkeys(requested) if pk not in readable]
 
 
 def _snapshot(message: CommentMessage, user: User, action: str) -> None:

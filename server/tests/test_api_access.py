@@ -3443,7 +3443,33 @@ def comment_thread(suffix: str = "", body: Any = None) -> Build:
     return build
 
 
+def comment_notification_reply(w: World) -> tuple[str, Any]:
+    from iki_server.entities.comments import mention, open_thread
+    from iki_server.entities.models import CommentAnchor
+    from iki_server.notifications.kinds import COMMENT_MENTION
+    from iki_server.notifications.models import Notification
+
+    record = _entity(w)
+    thread = open_thread(
+        record.revisions.get(number=record.revision),
+        w.users["editor"],
+        anchor=CommentAnchor.RECORD,
+        block_id=None,
+        row_id=None,
+        body="Mention for review",
+    )
+    mention(thread.messages.get(), w.users["editor"], [w.users["viewer"].pk])
+    note = Notification.objects.get(kind=COMMENT_MENTION.key, comment_thread=thread)
+    return f"/notifications/{note.pk}/reply", {"body": "Reply from inbox"}
+
+
 CASES += [
+    (
+        "POST",
+        "/notifications/{notification_id}/reply",
+        comment_notification_reply,
+        row(404, viewer=201),
+    ),
     (
         "GET",
         "/entities/{ref}/comment-threads",
