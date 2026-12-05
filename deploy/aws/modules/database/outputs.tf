@@ -39,11 +39,46 @@ output "dr_backups_arn" {
 }
 
 output "restored_from" {
-  description = "The automated backups this database was restored from, recovering from a lost region; null for a database made new."
-  value       = one(aws_db_instance.this.restore_to_point_in_time[*].source_db_instance_automated_backups_arn)
+  description = "What this database was restored from, recovering from a lost region: the automated backups' ARN or the promoted replica's identifier; null for a database made new."
+  value       = one([for r in aws_db_instance.this.restore_to_point_in_time : coalesce(r.source_db_instance_automated_backups_arn, r.source_db_instance_identifier)])
 }
 
 output "backup_key_arn" {
-  description = "The key for replicated automated backups in the DR Region."
+  description = "The key in the DR Region for the database's copies there: its replicated automated backups, and its read replica if it has one."
   value       = local.backup_key_arn
+}
+
+output "parameters" {
+  description = "The database's parameters, for its read replica's group (the database-replica module)."
+  value       = local.parameters
+}
+
+output "parameter_family" {
+  description = "Its parameter group's family, such as postgres18: the major version a replica runs."
+  value       = aws_db_parameter_group.this.family
+}
+
+output "instance_class" {
+  description = "Its instance class."
+  value       = aws_db_instance.this.instance_class
+}
+
+output "max_allocated_storage_gib" {
+  description = "How far RDS may grow its storage."
+  value       = var.max_allocated_storage_gib
+}
+
+output "backup_window" {
+  description = "When its daily snapshot is taken, in UTC."
+  value       = var.backup_window
+}
+
+output "maintenance_window" {
+  description = "When RDS may patch it, in UTC."
+  value       = var.maintenance_window
+}
+
+output "monitoring_role_arn" {
+  description = "Enhanced Monitoring's role, which a read replica in another Region can use too: IAM is global."
+  value       = aws_iam_role.monitoring.arn
 }

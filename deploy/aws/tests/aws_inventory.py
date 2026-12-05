@@ -61,6 +61,10 @@ class Settings:
     database_class: str
     cap_hours: float
     workdir: Path
+    #: The DR Region's zones, for the database's read replica's subnets.
+    dr_zones: tuple[str, ...] = ()
+    #: Whether the run turns the regional recovery tier on: a read replica (ADR 0368).
+    database_replica: bool = False
 
     @classmethod
     def from_env(cls, *, new: bool = False) -> "Settings":
@@ -70,18 +74,25 @@ class Settings:
         name = iki_live.run_name("aws", env.get("IKI_AWS_NAME", ""), new=new)
         region = env.get("IKI_AWS_REGION", "us-east-1")
         zones = env.get("IKI_AWS_ZONES", f"{region}a,{region}b")
+        dr_region = env.get("IKI_AWS_DR_REGION", "us-west-2")
+        dr_zones = env.get("IKI_AWS_DR_ZONES", f"{dr_region}a,{dr_region}b")
+        replica = env.get("IKI_AWS_DATABASE_REPLICA", "")
+        if replica not in ("", "0", "1"):
+            raise ValueError("IKI_AWS_DATABASE_REPLICA is 1 to turn the read replica on, or 0.")
         return cls(
             role_arn=env["IKI_AWS_ROLE_ARN"],
             token_command=env["IKI_AWS_TOKEN_COMMAND"],
             name=name,
             region=region,
-            dr_region=env.get("IKI_AWS_DR_REGION", "us-west-2"),
+            dr_region=dr_region,
             zones=tuple(z.strip() for z in zones.split(",") if z.strip()),
             system_type=env.get("IKI_AWS_SYSTEM_TYPE", "m7i-flex.large"),
             runs_type=env.get("IKI_AWS_RUNS_TYPE", "c7i-flex.large"),
             database_class=env.get("IKI_AWS_DATABASE_CLASS", "db.t4g.small"),
             cap_hours=float(env.get("IKI_AWS_CAP_HOURS", "2")),
             workdir=Path(env.get("IKI_AWS_WORKDIR", REPO / "build" / "aws-live" / name)).resolve(),
+            dr_zones=tuple(z.strip() for z in dr_zones.split(",") if z.strip()),
+            database_replica=replica == "1",
         )
 
     @property

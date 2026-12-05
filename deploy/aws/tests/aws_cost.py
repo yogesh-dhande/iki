@@ -85,6 +85,22 @@ PRICES: dict[str, tuple[str, dict[str, str], str]] = {
         },
         r"RDS:Multi-AZ-GP3-Storage",
     ),
+    # The read replica, in one zone unless asked (ADR 0368).
+    "rds-single": (
+        "AmazonRDS",
+        {"databaseEngine": "PostgreSQL", "deploymentOption": "Single-AZ"},
+        r"InstanceUsage:.*",
+    ),
+    "rds-single-gp3": (
+        "AmazonRDS",
+        {
+            "productFamily": "Database Storage",
+            "volumeType": "General Purpose-GP3",
+            "deploymentOption": "Single-AZ",
+            "databaseEngine": "PostgreSQL",
+        },
+        r"RDS:GP3-Storage",
+    ),
     "kms": ("awskms", {}, r"KMS-Keys"),
     "secret": ("AWSSecretsManager", {}, r"AWSSecretsManager-Secrets"),
     "hosted-zone": ("AmazonRoute53", {}, r"HostedZone"),
@@ -290,8 +306,11 @@ def report(
             add(label, "alb", region, hours, 1)
             add(f"{label} LCUs", "alb-lcu", region, hours, 1, note="at least one LCU an hour")
         elif kind == "db instance":
-            add(label, "rds", region, hours, 1, instanceType=item["class"])
-            add(f"{label} storage", "rds-gp3", region, hours, item.get("storage_gib", 0))
+            # The database is Multi-AZ; its read replica, one zone unless asked.
+            multi = item.get("multi_az", True)
+            usage, storage = ("rds", "rds-gp3") if multi else ("rds-single", "rds-single-gp3")
+            add(label, usage, region, hours, 1, instanceType=item["class"])
+            add(f"{label} storage", storage, region, hours, item.get("storage_gib", 0))
         elif kind == "kms key":
             add(label, "kms", region, hours, 1, note="none charged once pending deletion")
         elif kind == "secret":
@@ -385,13 +404,30 @@ def estimate_facts(settings: Any, hours: float) -> dict[str, Any]:
                 "storage_gib": 20,
                 "region": region,
                 "hours": max(0.0, hours - 1 / 3),
-            }
+            },
+            # The read replica, if the run turns the regional recovery tier on: made once
+            # the database is, in about as long again.
+            *(
+                [
+                    {
+                        "id": f"{settings.name}-dr",
+                        "class": settings.database_class,
+                        "storage_gib": 20,
+                        "multi_az": False,
+                        "region": dr,
+                        "hours": max(0.0, hours - 2 / 3),
+                    }
+                ]
+                if getattr(settings, "database_replica", False)
+                else []
+            ),
         ],
         # The bootstrap's, the cluster's two, the network's, the database's three (one in
-        # the DR region), the storage's two and the secrets' two.
+        # the DR region), the storage's two and the secrets' two; and the read replica's
+        # two, for its logs and flow logs, if the run makes one.
         "kms key": [
-            {"id": f"key-{i}", "region": dr if i in (5, 7, 9) else region, "hours": hours}
-            for i in range(11)
+            {"id": f"key-{i}", "region": dr if i in (5, 7, 9, 11, 12) else region, "hours": hours}
+            for i in range(13 if getattr(settings, "database_replica", False) else 11)
         ],
         # Iki's five, the database's three, one optional: each replicated to the DR region.
         "secret": [

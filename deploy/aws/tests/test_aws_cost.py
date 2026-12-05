@@ -51,6 +51,8 @@ PRODUCTS = {
     "AmazonRDS": [
         product("Multi-AZUsage:db.t4g.micro", "Hrs", 0.032),
         product("RDS:Multi-AZ-GP3-Storage", "GB-Mo", 0.23),
+        product("USW2-InstanceUsage:db.t4g.micro", "Hrs", 0.016),
+        product("USW2-RDS:GP3-Storage", "GB-Mo", 0.115),
     ],
     "awskms": [product("us-east-1-KMS-Keys", "Keys", 1.0)],
     "AWSSecretsManager": [product("USE1-AWSSecretsManager-Secrets", "Secrets", 0.4)],
@@ -207,3 +209,9 @@ def test_an_estimate_prices_a_usual_run_and_a_capped_one(tmp_path: Path) -> None
     capped = aws_cost.estimate(FakeAws([]), settings, 2.75, tmp_path)
     assert 0 < usual.total < capped.total
     assert any(line.resource.startswith("eks cluster") for line in usual.lines)
+    assert not any(line.resource.startswith("db instance iki-test-x-dr") for line in usual.lines)
+    tier = aws_cost.estimate(
+        FakeAws([]), SimpleNamespace(**vars(settings), database_replica=True), 1.75, tmp_path
+    )
+    assert tier.total > usual.total
+    assert any(line.resource.startswith("db instance iki-test-x-dr") for line in tier.lines)

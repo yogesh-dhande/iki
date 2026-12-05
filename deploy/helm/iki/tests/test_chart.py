@@ -2850,6 +2850,51 @@ def test_the_replica_target_is_left_to_the_provider_unless_a_deployment_sets_one
     assert chosen["replicaMinutes"] == 20 and chosen["databaseMinutes"] == 5
 
 
+def test_an_aws_read_replica_is_named_to_the_collector_with_its_region() -> None:
+    """With the reference OpenTofu's database_replica, the collector reads the replica's lag
+    in the region its backups are copied to (ADR 0368); the replica needs that region."""
+    aws = {
+        "provider": "aws",
+        "database": "iki-production",
+        "region": "eu-west-1",
+        "replicaInstance": "iki-production-dr",
+    }
+    assert "needs backupHealth.replica" in render({"backupHealth": aws}, ok=False)
+    job = named(
+        manifests({"backupHealth": {**aws, "replica": "eu-central-1"}}),
+        "CronJob",
+        "iki-backup-health",
+    )
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
+    told = json.loads(env["IKI_BACKUP_HEALTH"])
+    assert (told["replica"], told["replicaInstance"]) == ("eu-central-1", "iki-production-dr")
+    assert "replicaMinutes" not in told["targets"]
+    # A target of its own for the replicated backups beside the replica, a whole number.
+    targets = {"databaseMinutes": 5, "backupCopyMinutes": 45}
+    job = named(
+        manifests({"backupHealth": {**aws, "replica": "eu-central-1", "targets": targets}}),
+        "CronJob",
+        "iki-backup-health",
+    )
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
+    assert json.loads(env["IKI_BACKUP_HEALTH"])["targets"]["backupCopyMinutes"] == 45
+    assert "backupCopyMinutes" in render(
+        {"backupHealth": {**aws, "replica": "eu-central-1", "targets": {"backupCopyMinutes": 0}}},
+        ok=False,
+    )
+    # Not an RDS identifier: the schema refuses it.
+    assert "replicaInstance" in render(
+        {"backupHealth": {**aws, "replica": "eu-central-1", "replicaInstance": "Iki_DR"}},
+        ok=False,
+    )
+    google = {"provider": "gcp", "database": "iki-production", "project": "lab-project"}
+    assert "replicaInstance is AWS's" in render(
+        {"backupHealth": {**google, "replicaInstance": "iki-production-dr"}}, ok=False
+    )
+
+
 def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() -> None:
     name = "iki-operator-bootstrap"
     assert not any(doc["metadata"]["name"] == name for doc in manifests())

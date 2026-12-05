@@ -306,3 +306,113 @@ def test_recovery_reads_versions_from_the_adopted_bucket(preflight: Path) -> Non
     )
     assert result.returncode == 1
     assert "bucket selected for recovery" in result.stderr
+
+
+REPLICA = "module.database_replica[0].aws_db_instance.this"
+SOURCE = f"arn:aws:rds:{REGION}:111111111111:db:iki-production"
+
+
+def test_turning_the_read_replica_off_deletes_only_a_copy(preflight: Path) -> None:
+    replica = change("aws_db_instance", ["delete"], {"replicate_source_db": SOURCE}, None)
+    replica["address"] = REPLICA
+    result = run(preflight, plan(replica))
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("actions", "before"),
+    [
+        # Promoted, it names no source: it may be the only copy left.
+        (["delete"], {"replicate_source_db": ""}),
+        # Replacing a replica is a delete too, but not the one turning it off.
+        (["delete", "create"], {"replicate_source_db": SOURCE}),
+    ],
+)
+def test_a_promoted_or_replaced_replica_is_existing_data(
+    preflight: Path, actions: list[str], before: dict[str, Any]
+) -> None:
+    replica = change("aws_db_instance", actions, before, None if actions == ["delete"] else {})
+    replica["address"] = REPLICA
+    result = run(preflight, plan(replica))
+    assert result.returncode == 1
+    assert "existing data" in result.stderr
+
+
+def protection_off(address: str, **also: Any) -> dict[str, Any]:
+    database = change(
+        "aws_db_instance",
+        ["update"],
+        {"deletion_protection": True, "identifier": "iki-production", "multi_az": False},
+        {"deletion_protection": False, "identifier": "iki-production", "multi_az": False, **also},
+    )
+    database["address"] = address
+    return database
+
+
+def test_decommissioning_turns_off_the_database_and_replicas_protection(preflight: Path) -> None:
+    result = run(
+        preflight,
+        plan(protection_off("module.database.aws_db_instance.this"), protection_off(REPLICA)),
+        "--decommission",
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "resource_change",
+    [
+        protection_off(REPLICA, multi_az=True),
+        protection_off("module.other.aws_db_instance.this"),
+    ],
+)
+def test_decommissioning_changes_nothing_else(
+    preflight: Path, resource_change: dict[str, Any]
+) -> None:
+    result = run(preflight, plan(resource_change), "--decommission")
+    assert result.returncode == 1
+    assert "only turn off database deletion protection" in result.stderr
+
+
+def promoted(**instance: Any) -> dict[str, Any]:
+    return {
+        "DBInstances": [
+            {
+                "DBInstanceIdentifier": "old-dr",
+                "KmsKeyId": KEY,
+                "LatestRestorableTime": "2026-12-05T17:40:00+00:00",
+                **instance,
+            }
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("reply", "failure"),
+    [
+        (promoted(), None),
+        (promoted(ReadReplicaSourceDBInstanceIdentifier=SOURCE), "Promote old-dr"),
+        (promoted(KmsKeyId=OLD), "does not use the supplied database key"),
+        (promoted(LatestRestorableTime=None), "no restorable time yet"),
+        ("DBInstanceNotFound", "DBInstanceNotFound"),
+    ],
+)
+def test_recovery_from_the_read_replica_checks_it_was_promoted_with_the_key(
+    preflight: Path, reply: dict[str, Any] | str, failure: str | None
+) -> None:
+    recovery = plan(keys={"database": KEY})
+    recovery["variables"] = {
+        "region": {"value": REGION},
+        "recovery": {"value": {"name": "old", "promoted_replica": True}},
+    }
+    result = run(
+        preflight,
+        recovery,
+        replies={"kms describe-key": metadata(KEY), "rds describe-db-instances": reply},
+    )
+    if failure is None:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode == 1
+        assert failure in result.stderr
+    calls = [json.loads(line) for line in (preflight / "calls.jsonl").read_text().splitlines()]
+    assert calls[1][:4] == ["rds", "describe-db-instances", "--db-instance-identifier", "old-dr"]

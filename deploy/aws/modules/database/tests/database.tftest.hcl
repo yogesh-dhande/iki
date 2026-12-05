@@ -107,6 +107,13 @@ run "connections_need_tls_and_are_logged" {
   }
 }
 
+run "a_read_replica_gets_the_same_parameters" {
+  assert {
+    condition     = toset([for p in output.parameters : "${p.name}=${p.value}"]) == toset([for p in aws_db_parameter_group.this.parameter : "${p.name}=${p.value}"]) && output.parameter_family == "postgres18"
+    error_message = "The parameters handed to the read replica should be exactly the database's."
+  }
+}
+
 run "the_master_password_never_enters_the_state" {
   assert {
     condition     = aws_db_instance.this.manage_master_user_password && aws_db_instance.this.password == null

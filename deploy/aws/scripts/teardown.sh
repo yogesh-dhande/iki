@@ -231,7 +231,12 @@ if [[ -n $state ]]; then
     # Its resource ID first: its retained backups are found by it once it's gone.
     aws rds describe-db-instances --db-instance-identifier "$deployment" \
       --query 'DBInstances[0].DbiResourceId' --output text >"$root/.teardown-database" 2>/dev/null || true
-    apply_production_plan --decommission -target=module.database.aws_db_instance.this
+    targets=(-target=module.database.aws_db_instance.this)
+    # Its read replica in the DR region, if it has one (database_replica).
+    if grep -q '^module\.database_replica\[0\]\.aws_db_instance\.this$' <<<"$state"; then
+      targets+=('-target=module.database_replica[0].aws_db_instance.this')
+    fi
+    apply_production_plan --decommission "${targets[@]}"
   fi
 
   log "The buckets' objects"
@@ -300,7 +305,8 @@ if [[ -n $purge ]]; then
   # database stops), and the run's logs nothing else keeps.
   log "Log groups named for the deployment"
   for where in "$region" "$dr_region"; do
-    for prefix in "/aws/rds/instance/$deployment/" "/aws/eks/$deployment/" "/aws/vpc/$deployment/"; do
+    for prefix in "/aws/rds/instance/$deployment/" "/aws/rds/instance/$deployment-dr/" "/aws/eks/$deployment/" \
+      "/aws/vpc/$deployment/" "/aws/vpc/$deployment-dr/"; do
       for group in $(aws logs describe-log-groups --region "$where" --log-group-name-prefix "$prefix" \
         --query 'logGroups[].logGroupName' --output text); do
         aws logs delete-log-group --region "$where" --log-group-name "$group"

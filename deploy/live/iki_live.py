@@ -996,6 +996,47 @@ def check_aws_dr_recovery_window(database: Mapping[str, Any], backup: Mapping[st
     assert int(backup["BackupRetentionPeriod"]) >= int(database["BackupRetentionPeriod"]), backup
 
 
+#: How far behind a read replica may be, in seconds, and how long to wait for it to be
+#: within that: the first ReplicaLag comes a few minutes after the replica is made
+#: (ADR 0368).
+READ_REPLICA_TARGET_SECONDS = 300
+READ_REPLICA_WAIT_SECONDS = 900
+
+
+def check_aws_read_replica(
+    replica: Mapping[str, Any],
+    database: Mapping[str, Any],
+    backups: Mapping[str, Any],
+    lag: Callable[[], float | None],
+) -> None:
+    """The database's read replica as RDS describes it (ADR 0368): replicating from the
+    database, encrypted with the key its replicated backups in the same Region use,
+    reachable by no one, refusing deletion; within 5 minutes by its ReplicaLag; and the
+    replicated backups still beside it, since recovery falls back to them."""
+    assert replica["ReadReplicaSourceDBInstanceIdentifier"] == database["DBInstanceArn"], replica
+    assert replica["StorageEncrypted"], replica
+    assert replica["KmsKeyId"] == backups["KmsKeyId"], (replica["KmsKeyId"], backups["KmsKeyId"])
+    assert replica["KmsKeyId"].split(":")[3] == replica["DBInstanceArn"].split(":")[3], replica
+    assert not replica["PubliclyAccessible"], replica
+    assert replica["DeletionProtection"], replica
+    assert replica["DBInstanceClass"] == database["DBInstanceClass"], replica
+    assert replica["EngineVersion"] == database["EngineVersion"], replica
+    statuses = {i["StatusType"]: i for i in replica.get("StatusInfos", [])}
+    replication = statuses.get("read replication")
+    assert replication is None or replication["Normal"], replica
+    assert backups["Status"] == "replicating", backups
+
+    def within() -> bool:
+        seconds = lag()
+        return seconds is not None and seconds <= READ_REPLICA_TARGET_SECONDS
+
+    until(
+        f"the read replica within {READ_REPLICA_TARGET_SECONDS} seconds",
+        within,
+        READ_REPLICA_WAIT_SECONDS,
+    )
+
+
 def check_aws_external_keys(expected: Mapping[str, str], observed: Mapping[str, str]) -> None:
     """Compare configured ARNs to the ones reported by the AWS services."""
     for role, arn in expected.items():
@@ -1235,8 +1276,11 @@ def _record(
     )
 
 
-def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = False) -> None:
-    """Read what the deployment actually collected with its own pod identity."""
+def check_backup_health(
+    tools: Tools, provider: str, *, require_lag: bool = False, read_replica: bool = False
+) -> None:
+    """Read what the deployment actually collected with its own pod identity. With
+    read_replica, the AWS deployment has the regional recovery tier on (ADR 0368)."""
 
     def received() -> bool:
         output = tools.shell(
@@ -1255,30 +1299,45 @@ def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = Fals
         replication, replica = lines[-1].split()[-2:]
         if require_lag:
             return replication == "measured" and replica in {"measured", "unavailable"}
-        return replication in {"measured", "unknown", "unavailable"} and replica != "missing"
+        return replication in {"measured", "unknown", "unavailable"} and replica not in {
+            "missing",
+            "broken",
+        }
 
     until(f"{provider} backup telemetry readable with the collector's identity", received, 900)
     if require_lag:
-        check_replica_target(tools, provider)
+        check_replica_target(tools, provider, read_replica=read_replica)
 
 
 #: The documented target for the database's copy in its other region, in minutes: on AWS
 #: it's replicated automated backups, whose restorable time advances every 6 to 12 minutes
-#: (ADR 0097); on Google Cloud it's a replica, seconds behind (ADR 0107).
+#: (ADR 0097), unless the regional recovery tier's read replica is on; on Google Cloud it's
+#: a replica, seconds behind (ADR 0107), as is AWS's (ADR 0368).
 REPLICA_TARGET_MINUTES = {"aws": 30, "gcp": 5}
+READ_REPLICA_TARGET_MINUTES = 5
 
 
-def check_replica_target(tools: Tools, provider: str) -> None:
+def check_replica_target(tools: Tools, provider: str, *, read_replica: bool = False) -> None:
     """The deployment, given the reference root's values, measures its database's copy in the
-    other region against its provider's documented target, and a measured copy is within it."""
+    other region against its provider's documented target, and a measured copy is within it.
+    With AWS's read replica, the replicated backups are a check of their own, against AWS's
+    30 minutes, and measured: recovery falls back to them. Without it, there's no such
+    check."""
     output = tools.shell(
         "from iki_server.core.backup_health import status; "
-        "c = next(c for c in status().checks if c.key == 'database_replica'); "
-        "print(c.target, c.state, c.measured)"
+        "cs = {c.key: c for c in status().checks}; "
+        "c = cs['database_replica']; b = cs.get('database_backup_copy'); "
+        "print(c.target, c.state, c.measured, b and b.target, b and b.state)"
     )
-    target, state, measured = output.strip().splitlines()[-1].split()
-    assert target == str(REPLICA_TARGET_MINUTES[provider] * 60), output
+    target, state, measured, copy_target, copy_state = output.strip().splitlines()[-1].split()
+    minutes = READ_REPLICA_TARGET_MINUTES if read_replica else REPLICA_TARGET_MINUTES[provider]
+    assert target == str(minutes * 60), output
     assert state != "failing", f"The {provider} database copy is {measured} seconds behind"
+    if read_replica:
+        assert copy_target == str(REPLICA_TARGET_MINUTES[provider] * 60), output
+        assert copy_state in ("good", "warning"), f"The replicated backups are {copy_state}"
+    else:
+        assert (copy_target, copy_state) == ("None", "None"), output
 
 
 def check_recovery_copies(tools: Tools, provider: str, window_days: int) -> None:

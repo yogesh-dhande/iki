@@ -35,6 +35,11 @@ Other settings:
   for it, and tagged ``iki-test=true`` and ``iki-deployment=<name>``.
 - IKI_AWS_REGION, IKI_AWS_DR_REGION, IKI_AWS_ZONES (comma separated): us-east-1,
   us-west-2, and the region's a and b zones by default.
+- IKI_AWS_DATABASE_REPLICA=1: turn the regional recovery tier on (ADR 0368), a read
+  replica of the database in the DR region, of its class, in IKI_AWS_DR_ZONES (the DR
+  region's a and b zones by default). It adds the replica's hours, storage and
+  cross-Region transfer to the bill. Off, the run checks there is no replica and that the
+  replicated backups alone are the copy, against 30 minutes.
 - IKI_AWS_SYSTEM_TYPE, IKI_AWS_RUNS_TYPE, IKI_AWS_DATABASE_CLASS: m7i-flex.large,
   c7i-flex.large and db.t4g.small (the database module refuses anything smaller).
 - IKI_AWS_CAP_HOURS: how long a run may go before tearing down starts, 2 by default.
@@ -69,7 +74,7 @@ from iki_live import REPO, Iki, until
 pytestmark = pytest.mark.aws_live
 
 #: Bumped when what the suite checks changes: recorded with each passing run.
-SUITE_VERSION = "4"
+SUITE_VERSION = "5"
 EKS_VERSION = "1.37"
 #: The cluster's controllers, as the runbook installs them: (repository, chart, version).
 LOAD_BALANCER_CONTROLLER = (
@@ -314,26 +319,32 @@ def record_facts(aws: Aws, s: Settings) -> None:
         {"id": b["ResourceARN"], "label": b["ResourceARN"].split("/")[-2], "region": region}
         for b in balancers
     ]
-    found = aws.run(
-        "aws",
-        "rds",
-        "describe-db-instances",
-        "--db-instance-identifier",
-        s.name,
-        "--output",
-        "json",
-        check=False,
-    )
-    if found.returncode == 0:
-        db = json.loads(found.stdout)["DBInstances"][0]
-        resources["db instance"] = [
-            {
-                "id": s.name,
-                "class": db["DBInstanceClass"],
-                "storage_gib": db["AllocatedStorage"],
-                "region": region,
-            }
-        ]
+    resources["db instance"] = []
+    # The database, and its read replica in the DR region if the run made one.
+    for identifier, where in ((s.name, region), (f"{s.name}-dr", s.dr_region)):
+        found = aws.run(
+            "aws",
+            "rds",
+            "describe-db-instances",
+            "--db-instance-identifier",
+            identifier,
+            "--region",
+            where,
+            "--output",
+            "json",
+            check=False,
+        )
+        if found.returncode == 0:
+            db = json.loads(found.stdout)["DBInstances"][0]
+            resources["db instance"].append(
+                {
+                    "id": identifier,
+                    "class": db["DBInstanceClass"],
+                    "storage_gib": db["AllocatedStorage"],
+                    "multi_az": db["MultiAZ"],
+                    "region": where,
+                }
+            )
     resources["kms key"] = []
     resources["secret"] = []
     for where in s.regions:
@@ -538,6 +549,8 @@ def variables(s: Settings, aws: Aws, state_key: str, certificate: str, me: str) 
             "allocated_storage_gib": 20,
             "max_allocated_storage_gib": 40,
         },
+        # The regional recovery tier, when the run asks for it (ADR 0368).
+        **({"database_replica": {"zones": list(s.dr_zones)}} if s.database_replica else {}),
         "secrets_recovery_window_days": 7,
         "state_kms_key_arn": state_key,
         "public_host": s.host,
@@ -1349,7 +1362,86 @@ def test_supplied_keys_are_used_by_the_running_deployment(deployment: Deployment
 
 
 def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment) -> None:
-    iki_live.check_backup_health(deployment.aws, "aws", require_lag=True)
+    iki_live.check_backup_health(
+        deployment.aws, "aws", require_lag=True, read_replica=deployment.settings.database_replica
+    )
+
+
+def test_the_read_replica_is_there_only_when_asked_and_encrypted_in_the_dr_region(
+    deployment: Deployment,
+) -> None:
+    """With the regional recovery tier on (ADR 0368), the database has a read replica in the
+    DR region: replicating from it, encrypted with the DR region's key (the one its
+    replicated backups use), reached by no one, refusing deletion, and within 5 minutes by
+    CloudWatch's ReplicaLag, beside the replicated backups it falls back to. Off, there is
+    none."""
+    aws, s = deployment.aws, deployment.settings
+    found = aws.run(
+        "aws",
+        "rds",
+        "describe-db-instances",
+        "--db-instance-identifier",
+        f"{s.name}-dr",
+        "--region",
+        s.dr_region,
+        "--output",
+        "json",
+        check=False,
+    )
+    if not s.database_replica:
+        assert found.returncode != 0 and "DBInstanceNotFound" in found.stderr, found.stdout
+        assert aws.output_json("database_replica") is None
+        return
+    assert found.returncode == 0, found.stderr
+    (replica,) = json.loads(found.stdout)["DBInstances"]
+    (database,) = aws.aws_json("rds", "describe-db-instances", "--db-instance-identifier", s.name)[
+        "DBInstances"
+    ]
+    (copied,) = (
+        c["DBInstanceAutomatedBackupsArn"]
+        for c in database["DBInstanceAutomatedBackupsReplications"]
+        if c["DBInstanceAutomatedBackupsArn"].split(":")[3] == s.dr_region
+    )
+    (backups,) = aws.aws_json(
+        "rds",
+        "describe-db-instance-automated-backups",
+        "--db-instance-automated-backups-arn",
+        copied,
+        region=s.dr_region,
+    )["DBInstanceAutomatedBackups"]
+    iki_live.check_aws_read_replica(
+        replica, database, backups, lambda: replica_lag(aws, s, f"{s.name}-dr")
+    )
+    assert aws.output_json("database_replica")["arn"] == replica["DBInstanceArn"]
+
+
+def replica_lag(aws: Aws, s: Settings, identifier: str) -> float | None:
+    """CloudWatch's newest ReplicaLag of the replica, in seconds: None if there's none yet,
+    or RDS couldn't tell (-1)."""
+    now = datetime.datetime.now(datetime.UTC)
+    points = aws.aws_json(
+        "cloudwatch",
+        "get-metric-statistics",
+        "--namespace",
+        "AWS/RDS",
+        "--metric-name",
+        "ReplicaLag",
+        "--dimensions",
+        f"Name=DBInstanceIdentifier,Value={identifier}",
+        "--start-time",
+        (now - datetime.timedelta(minutes=15)).isoformat(),
+        "--end-time",
+        now.isoformat(),
+        "--period",
+        "60",
+        "--statistics",
+        "Maximum",
+        region=s.dr_region,
+    )["Datapoints"]
+    if not points:
+        return None
+    newest = max(points, key=lambda p: p["Timestamp"])["Maximum"]
+    return None if newest < 0 else float(newest)
 
 
 def test_recovery_pauses_and_resumes_the_real_task_queue(deployment: Deployment) -> None:

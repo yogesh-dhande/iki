@@ -71,6 +71,18 @@ variable "database" {
   nullable = false
 }
 
+variable "database_replica" {
+  description = "Keep a read replica of the database in dr_region, seconds behind it, so losing region loses about 5 minutes of data rather than up to 30 (ADR 0368). It's a second database running there, of the database's class unless instance_class says otherwise, on a network of its own in zones (dr_region's) that nothing is routed to or from. The replicated automated backups stay, for when the replica can't be used. To turn it off, apply once with deletion_protection = false, then remove it. Null: those backups are the database's only copy there."
+  type = object({
+    zones               = list(string)
+    instance_class      = optional(string)
+    multi_az            = optional(bool, false)
+    cidr                = optional(string, "10.41.0.0/16")
+    deletion_protection = optional(bool, true)
+  })
+  default = null
+}
+
 variable "deletion_protection" {
   description = "Refuse to delete the database and the load balancer. Turn it off only to tear the deployment down: deploy/aws/scripts/teardown.sh does, with -var deletion_protection=false."
   type        = bool
@@ -134,10 +146,11 @@ variable "fsx" {
 }
 
 variable "recovery" {
-  description = "Set only to stand Iki up again here after losing the region it ran in (docs/disaster-recovery.md): the lost deployment's name, and its database's automated backups copied to this region. The database is restored from them, the lost deployment's copy of the files becomes this one's files bucket, and the chart is told its old bucket's objects are there. Keep it set as long as this deployment runs."
+  description = "Set only to stand Iki up again here after losing the region it ran in (docs/disaster-recovery.md): the lost deployment's name, and what its database is restored from: its read replica here, promoted first (promoted_replica), or its automated backups copied here (database_backups_arn). The lost deployment's copy of the files becomes this one's files bucket, and the chart is told its old bucket's objects are there. Keep it set as long as this deployment runs."
   type = object({
     name                     = string
-    database_backups_arn     = string
+    database_backups_arn     = optional(string)
+    promoted_replica         = optional(bool, false)
     restore_time             = optional(string)
     database_key_arn         = optional(string)
     files_key_arn            = optional(string)
@@ -149,16 +162,22 @@ variable "recovery" {
     condition     = var.recovery == null || try(var.recovery.name != var.name, false)
     error_message = "Recover under a new name, such as iki-production-r1: bucket and role names are global, and the lost deployment's still exist."
   }
+  validation {
+    condition     = var.recovery == null || try(var.recovery.promoted_replica != (var.recovery.database_backups_arn != null), false)
+    error_message = "Restore the database from one source: the lost deployment's promoted read replica (promoted_replica = true) or its automated backups copied here (database_backups_arn)."
+  }
 }
 
 variable "deployment_key_arns" {
-  description = "Externally administered KMS keys by purpose. The two replica roles are in dr_region and the other roles are in region."
+  description = "Externally administered KMS keys by purpose. database_backup_replica (also the read replica's storage key), files_replica, database_replica_logs and database_replica_flow_logs are in dr_region; the other roles are in region."
   type = object({
     database                      = optional(string)
     database_performance_insights = optional(string)
     database_master_secret        = optional(string)
     database_logs                 = optional(string)
     database_backup_replica       = optional(string)
+    database_replica_logs         = optional(string)
+    database_replica_flow_logs    = optional(string)
     files                         = optional(string)
     files_replica                 = optional(string)
     flow_logs                     = optional(string)

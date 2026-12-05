@@ -140,16 +140,25 @@ variable "maintenance_window" {
 }
 
 variable "restore_from" {
-  description = "Recovering from a lost region (docs/disaster-recovery.md): the lost database's automated backups, copied here, and the moment to restore to (RFC 3339), or null for the latest they reach. Null: a new, empty database."
+  description = "Recovering from a lost region (docs/disaster-recovery.md): what to restore the database from, and the moment (RFC 3339), or null for the latest it reaches. Either the lost database's automated backups, copied here, or its read replica here, promoted (source_db_instance, its identifier). Null: a new, empty database."
   type = object({
-    automated_backups_arn = string
+    automated_backups_arn = optional(string)
+    source_db_instance    = optional(string)
     restore_time          = optional(string)
   })
   default = null
 
   validation {
-    condition     = var.restore_from == null || can(regex("^arn:[^:]+:rds:[^:]+:[0-9]{12}:auto-backup:ab-", var.restore_from.automated_backups_arn))
+    condition     = var.restore_from == null || try((var.restore_from.automated_backups_arn == null) != (var.restore_from.source_db_instance == null), false)
+    error_message = "restore_from names one source: the automated backups copied here (automated_backups_arn) or the promoted read replica (source_db_instance)."
+  }
+  validation {
+    condition     = try(var.restore_from.automated_backups_arn == null, true) || can(regex("^arn:[^:]+:rds:[^:]+:[0-9]{12}:auto-backup:ab-", var.restore_from.automated_backups_arn))
     error_message = "restore_from.automated_backups_arn should be an automated backup's ARN, arn:aws:rds:<region>:<account>:auto-backup:ab-...: describe-db-instance-automated-backups gives it."
+  }
+  validation {
+    condition     = try(var.restore_from.source_db_instance == null, true) || can(regex("^[a-z][a-z0-9-]{0,61}[a-z0-9]$", var.restore_from.source_db_instance))
+    error_message = "restore_from.source_db_instance should be the promoted replica's identifier, such as iki-production-dr."
   }
   validation {
     condition     = var.restore_from == null || try(var.restore_from.restore_time == null || can(formatdate("YYYY", var.restore_from.restore_time)), false)

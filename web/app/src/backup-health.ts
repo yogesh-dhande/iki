@@ -48,7 +48,9 @@ export function reading(check: BackupCheck): string | null {
 
 /** What its time is: "Restorable to", "Verified". */
 export function atLabel(check: BackupCheck): string {
-  if (check.key === "database" || check.key === "database_replica") return "Restorable to";
+  if (["database", "database_replica", "database_backup_copy"].includes(check.key)) {
+    return "Restorable to";
+  }
   if (check.key === "restore_drill") return "Verified";
   if (check.key === "locked_backup") return "Taken";
   return "At";

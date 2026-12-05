@@ -29,11 +29,18 @@ certificate_arn = "arn:aws:acm:eu-west-1:123456789012:certificate/..."
 #   root_squash_except_nids = ["10.40.1.5@tcp"]
 # }
 
+# The regional recovery tier (ADR 0368): a read replica in dr_region, so losing the
+# region loses about 5 minutes of data rather than up to 30. A second database runs there.
+# database_replica = {
+#   zones = ["eu-central-1a", "eu-central-1b"]
+# }
+
 # Only to recover from losing the region this deployment ran in, under a new name
 # (docs/disaster-recovery.md):
 # recovery = {
 #   name                 = "iki-production"
 #   database_backups_arn = "arn:aws:rds:eu-central-1:123456789012:auto-backup:ab-..."
+#   # promoted_replica   = true  # instead, with the regional recovery tier
 # }
 
 tags = {

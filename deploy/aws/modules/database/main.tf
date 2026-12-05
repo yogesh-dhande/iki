@@ -181,47 +181,37 @@ resource "aws_vpc_security_group_ingress_rule" "clients" {
   to_port                      = 5432
 }
 
+# The database's parameters, which its read replica in the DR region (the database-replica
+# module) is given too, so the two never differ.
+locals {
+  parameters = [
+    # TLS 1.2 or later for every connection.
+    { name = "rds.force_ssl", value = "1", apply_method = "immediate" },
+    { name = "ssl_min_protocol_version", value = "TLSv1.2", apply_method = "immediate" },
+    # Who connected, from where, and for how long.
+    { name = "log_connections", value = local.major == "18" ? "receipt,authentication,authorization" : "1", apply_method = "immediate" },
+    { name = "log_disconnections", value = "1", apply_method = "immediate" },
+    # Every change to the schema or to roles, through pgaudit: the database's own audit
+    # trail, beside Iki's (ADR 0025).
+    { name = "shared_preload_libraries", value = "pg_stat_statements,pgaudit", apply_method = "pending-reboot" },
+    { name = "pgaudit.log", value = "ddl,role", apply_method = "immediate" },
+    { name = "pgaudit.log_parameter", value = "0", apply_method = "immediate" },
+    { name = "log_statement", value = "ddl", apply_method = "immediate" },
+  ]
+}
+
 resource "aws_db_parameter_group" "this" {
   name        = "${var.name}-postgres${local.major}"
   family      = "postgres${local.major}"
   description = "${var.name}: TLS only, connections and DDL logged"
 
-  # TLS 1.2 or later for every connection.
-  parameter {
-    name  = "rds.force_ssl"
-    value = "1"
-  }
-  parameter {
-    name  = "ssl_min_protocol_version"
-    value = "TLSv1.2"
-  }
-  # Who connected, from where, and for how long.
-  parameter {
-    name  = "log_connections"
-    value = local.major == "18" ? "receipt,authentication,authorization" : "1"
-  }
-  parameter {
-    name  = "log_disconnections"
-    value = "1"
-  }
-  # Every change to the schema or to roles, through pgaudit: the database's own audit
-  # trail, beside Iki's (ADR 0025).
-  parameter {
-    name         = "shared_preload_libraries"
-    value        = "pg_stat_statements,pgaudit"
-    apply_method = "pending-reboot"
-  }
-  parameter {
-    name  = "pgaudit.log"
-    value = "ddl,role"
-  }
-  parameter {
-    name  = "pgaudit.log_parameter"
-    value = "0"
-  }
-  parameter {
-    name  = "log_statement"
-    value = "ddl"
+  dynamic "parameter" {
+    for_each = local.parameters
+    content {
+      name         = parameter.value.name
+      value        = parameter.value.value
+      apply_method = parameter.value.apply_method
+    }
   }
 
   tags = local.tags
@@ -305,11 +295,13 @@ resource "aws_db_instance" "this" {
   monitoring_interval                   = 30
   monitoring_role_arn                   = aws_iam_role.monitoring.arn
 
-  # Recovering from a lost region: the lost database, from its backups copied here.
+  # Recovering from a lost region: the lost database, from its backups copied here or from
+  # its read replica here, promoted.
   dynamic "restore_to_point_in_time" {
     for_each = var.restore_from == null ? [] : [var.restore_from]
     content {
       source_db_instance_automated_backups_arn = restore_to_point_in_time.value.automated_backups_arn
+      source_db_instance_identifier            = restore_to_point_in_time.value.source_db_instance
       restore_time                             = restore_to_point_in_time.value.restore_time
       use_latest_restorable_time               = restore_to_point_in_time.value.restore_time == null ? true : null
     }
@@ -355,7 +347,7 @@ moved {
 resource "aws_kms_key" "dr" {
   count                   = var.kms_key_arns.backup_replica == null ? 1 : 0
   provider                = aws.dr
-  description             = "${var.name}: database backups copied from ${local.region}"
+  description             = "${var.name}: the database's copies from ${local.region}"
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.dr_key.json
@@ -376,7 +368,8 @@ resource "aws_kms_alias" "dr" {
 
 # Snapshots and transaction logs, copied as they're made: the database can be restored
 # in the DR region to any point in the last dr_backup_retention_days, up to 30 minutes
-# behind (ADR 0097).
+# behind (ADR 0097). With a read replica there too (the database-replica module), these
+# are what recovery restores from when the replica can't be used (ADR 0368).
 resource "aws_db_instance_automated_backups_replication" "dr" {
   provider               = aws.dr
   source_db_instance_arn = aws_db_instance.this.arn

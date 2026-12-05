@@ -1,6 +1,6 @@
 # 0100. Recovering from a lost region, from the same code
 
-- Status: Accepted
+- Status: Accepted (refined by [0368](0368-aws-can-keep-a-read-replica-in-its-other-region.md): the database may be restored from a promoted read replica)
 - Date: 2026-11-16
 - Refines: [0097](0097-reference-aws-infrastructure-in-opentofu.md), [0099](0099-restores-are-checked-and-tested-automatically.md)
 

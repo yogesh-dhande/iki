@@ -35,13 +35,15 @@ output "helm_values" {
       bucketAliases = local.lost == null ? {} : { (local.lost.files) = module.storage.bucket }
     }
     backupHealth = {
-      provider           = "aws"
-      database           = var.name
-      region             = var.region
-      destination        = module.storage.dr_bucket
-      replicaRegion      = module.storage.dr_region
-      rule               = "everything-to-${module.storage.dr_region}"
-      replica            = module.storage.dr_region
+      provider      = "aws"
+      database      = var.name
+      region        = var.region
+      destination   = module.storage.dr_bucket
+      replicaRegion = module.storage.dr_region
+      rule          = "everything-to-${module.storage.dr_region}"
+      replica       = module.storage.dr_region
+      # With a read replica (database_replica), its lag is the copy's: 5 minutes by default.
+      replicaInstance    = try(module.database_replica[0].identifier, "")
       recoveryWindowDays = try(var.recovery_copies.window_days, 0)
       recoveryCopy = var.recovery_copies == null ? null : {
         bucket          = split(":::", var.recovery_copies.bucket_arn)[1]
@@ -226,6 +228,15 @@ output "external_deployment_keys" {
     local.supplied_keys,
     { for arn in try(var.recovery.historical_file_key_arns, []) : "file_history:${arn}" => arn },
   )
+}
+
+output "database_replica" {
+  description = "The database's read replica in the DR region, which recovery promotes (docs/disaster-recovery.md), or null."
+  value = var.database_replica == null ? null : {
+    identifier = module.database_replica[0].identifier
+    arn        = module.database_replica[0].arn
+    region     = module.database_replica[0].region
+  }
 }
 
 output "regional_recovery_keys" {

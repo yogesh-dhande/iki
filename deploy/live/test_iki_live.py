@@ -30,6 +30,110 @@ def test_the_live_aws_check_rejects_a_short_dr_window() -> None:
         iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 34})
 
 
+#: A read replica in us-west-2 as RDS describes it, of a database in us-east-1.
+SOURCE_ARN = "arn:aws:rds:us-east-1:123456789012:db:iki-test"
+DR_KEY = "arn:aws:kms:us-west-2:123456789012:key/dr"
+REPLICA = {
+    "DBInstanceArn": "arn:aws:rds:us-west-2:123456789012:db:iki-test-dr",
+    "ReadReplicaSourceDBInstanceIdentifier": SOURCE_ARN,
+    "StorageEncrypted": True,
+    "KmsKeyId": DR_KEY,
+    "PubliclyAccessible": False,
+    "DeletionProtection": True,
+    "DBInstanceClass": "db.t4g.small",
+    "EngineVersion": "18.1",
+    "StatusInfos": [{"StatusType": "read replication", "Normal": True, "Status": "replicating"}],
+}
+SOURCE = {"DBInstanceArn": SOURCE_ARN, "DBInstanceClass": "db.t4g.small", "EngineVersion": "18.1"}
+BACKUPS = {"KmsKeyId": DR_KEY, "Status": "replicating"}
+
+
+def test_the_live_aws_check_accepts_a_read_replica_as_adr_0368_promises() -> None:
+    iki_live.check_aws_read_replica(REPLICA, SOURCE, BACKUPS, lambda: 4.0)
+
+
+@pytest.mark.parametrize(
+    ("replica", "backups"),
+    [
+        ({**REPLICA, "ReadReplicaSourceDBInstanceIdentifier": None}, BACKUPS),
+        ({**REPLICA, "StorageEncrypted": False}, BACKUPS),
+        ({**REPLICA, "KmsKeyId": "arn:aws:kms:us-west-2:123456789012:key/other"}, BACKUPS),
+        ({**REPLICA, "PubliclyAccessible": True}, BACKUPS),
+        ({**REPLICA, "DeletionProtection": False}, BACKUPS),
+        ({**REPLICA, "DBInstanceClass": "db.t4g.micro"}, BACKUPS),
+        (
+            {
+                **REPLICA,
+                "StatusInfos": [
+                    {"StatusType": "read replication", "Normal": False, "Status": "error"}
+                ],
+            },
+            BACKUPS,
+        ),
+        # The replicated backups gone: nothing to fall back to.
+        (REPLICA, {**BACKUPS, "Status": "retained"}),
+    ],
+)
+def test_the_live_aws_check_rejects_a_read_replica_short_of_it(
+    replica: dict[str, Any], backups: dict[str, Any]
+) -> None:
+    with pytest.raises(AssertionError):
+        iki_live.check_aws_read_replica(replica, SOURCE, backups, lambda: 4.0)
+
+
+@pytest.mark.parametrize("lag", [None, 301.0])
+def test_the_live_aws_check_waits_for_a_read_replica_within_five_minutes(
+    monkeypatch: pytest.MonkeyPatch, lag: float | None
+) -> None:
+    monkeypatch.setattr(iki_live, "READ_REPLICA_WAIT_SECONDS", 0)
+    with pytest.raises(AssertionError, match="within 300 seconds"):
+        iki_live.check_aws_read_replica(REPLICA, SOURCE, BACKUPS, lambda: lag)
+
+
+class Collected:
+    """A deployment's shell, answering check_replica_target's question with a line."""
+
+    def __init__(self, line: str) -> None:
+        self.line = line
+
+    def shell(self, code: str) -> str:
+        return f"chatter\n{self.line}\n"
+
+
+@pytest.mark.parametrize(
+    ("provider", "read_replica", "line"),
+    [
+        ("aws", False, "1800 good 780 None None"),
+        ("aws", True, "300 good 45 1800 good"),
+        # The replicated backups only warn: the replica still holds the recovery point.
+        ("aws", True, "300 good 45 1800 warning"),
+        ("gcp", False, "300 good 12 None None"),
+    ],
+)
+def test_the_live_check_reads_each_tiers_target(
+    provider: str, read_replica: bool, line: str
+) -> None:
+    iki_live.check_replica_target(Collected(line), provider, read_replica=read_replica)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("read_replica", "line"),
+    [
+        # The tier on, but the deployment measures against the backups' 30 minutes.
+        (True, "1800 good 780 None None"),
+        # The tier off, but the deployment thinks it has a read replica.
+        (False, "300 good 45 1800 good"),
+        (True, "300 failing 400 1800 good"),
+        # The fallback unreadable, or gone.
+        (True, "300 good 45 1800 unknown"),
+        (True, "300 good 45 None None"),
+    ],
+)
+def test_the_live_check_rejects_a_tier_measured_wrong(read_replica: bool, line: str) -> None:
+    with pytest.raises(AssertionError):
+        iki_live.check_replica_target(Collected(line), "aws", read_replica=read_replica)  # type: ignore[arg-type]
+
+
 def test_the_live_check_uses_the_keys_reported_by_aws() -> None:
     configured = {"database_backup_replica": "arn:aws:kms:us-west-2:123456789012:key/backup"}
     iki_live.check_aws_external_keys(configured, configured)
