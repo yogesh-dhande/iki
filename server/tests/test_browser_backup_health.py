@@ -1,6 +1,6 @@
 # ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
 """Admin → Backup health in real browsers (ADR 0366): a production deployment on AWS whose
-database copy in the DR region is 13 minutes behind its 5-minute target. An Org Admin sees
+database copy in the DR region is 34 minutes behind its 30-minute target. An Org Admin sees
 that check failing, since when, beside the database's own recovery point and the last
 restore drill, which pass; in both themes it passes axe, fits a phone's width with targets
 of 24 pixels, and doesn't move when it reads again. Nobody else sees the page or its report.
@@ -33,7 +33,8 @@ from iki_server.core.models import BackupAlert
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
-#: As deploy/aws/production's helm_values gives it, with the chart's default targets.
+#: As deploy/aws/production's helm_values gives it, with the chart's default targets: the
+#: replica's is left to the server, which knows AWS's.
 CONFIG = {
     "provider": "aws",
     "database": "iki-production",
@@ -45,10 +46,10 @@ CONFIG = {
     "bucket": "iki-production-files",
     "recoveryWindowDays": 0,
     "recoveryCopy": None,
-    "targets": dict(backup_health.DEFAULT_TARGETS),
+    "targets": {"databaseMinutes": 5, "fileReplicationMinutes": 15, "restoreDrillDays": 90},
 }
 NO_SIDEWAYS_SCROLL = "document.documentElement.scrollWidth - window.innerWidth <= 1"
-BEHIND = "The database's copy in its other region is over 5 minutes behind."
+BEHIND = "The database's copy in its other region is over 30 minutes behind."
 
 
 @pytest.fixture(scope="module")
@@ -73,9 +74,9 @@ def server(
 @pytest.fixture
 def observed(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The collector's reading a minute ago: the database restorable to two minutes ago,
-    no failed backups, files 40 seconds behind, and the DR copy 13 minutes behind, as a
-    live drill measured it; a drill verified 34 days ago; the replica's lag first seen
-    three hours ago."""
+    no failed backups, files 40 seconds behind, and the DR copy 34 minutes behind, beyond
+    the 7 to 21 minutes a live drill measured; a drill verified 34 days ago; the replica's
+    lag first seen three hours ago."""
     from django.utils import timezone
 
     settings.IKI_BACKUP_HEALTH = CONFIG
@@ -84,7 +85,7 @@ def observed(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         ("enabled", now - timedelta(minutes=2)),
         0,
         40,
-        ("measured", now - timedelta(minutes=13)),
+        ("measured", now - timedelta(minutes=34)),
     )
     monkeypatch.setattr(backup_health, "_aws", Mock(return_value=reading))
     backup_health.collect()
@@ -133,8 +134,8 @@ def test_an_org_admin_sees_the_dr_copy_behind_its_target(
     assert replica[0].startswith("Database copy in the other region"), replica
     assert BEHIND in replica[0] and "First seen 3 hours ago" in replica[0], replica
     assert replica[1:2] == ["Failing"], replica
-    assert replica[2].startswith("13 minutes behind"), replica
-    assert replica[3] == "Within 5 minutes", replica
+    assert replica[2].startswith("34 minutes behind"), replica
+    assert replica[3] == "Within 30 minutes", replica
     database = cells(page, "Database recovery point")
     assert database[1:2] == ["Good"] and database[2].startswith("2 minutes behind"), database
     assert cells(page, "Failed backups")[1:4] == ["Good", "0 failed", "None"]
@@ -156,7 +157,7 @@ def test_an_org_admin_sees_the_dr_copy_behind_its_target(
     # Two columns: the state under the check's name, the target under its reading.
     narrow = cells(page, "Database copy in the other region")
     assert len(narrow) == 2 and "Failing" in narrow[0], narrow
-    assert "Target: Within 5 minutes" in narrow[1], narrow
+    assert "Target: Within 30 minutes" in narrow[1], narrow
     table = page.get_by_role("table", name="Checks").bounding_box()
     assert table is not None and table["x"] + table["width"] <= 390, table
     menu = page.get_by_role("button", name="Menu", exact=True).bounding_box()

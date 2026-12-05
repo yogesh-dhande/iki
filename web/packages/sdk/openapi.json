@@ -17843,6 +17843,169 @@
         ],
         "type": "object"
       },
+      "InspectionDetailOut": {
+        "properties": {
+          "contents": {
+            "description": "Each record revision a ready export holds that you can still read.",
+            "items": {
+              "$ref": "#/components/schemas/InspectionRecordOut"
+            },
+            "title": "Contents",
+            "type": "array"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "frozen_at": {
+            "description": "When the selected revisions were frozen.",
+            "format": "date-time",
+            "title": "Frozen At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "copy",
+              "pack"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "boolean"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "project": {
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InspectionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected": {
+            "description": "The records the request picked that you can still read, at the revisions it froze.",
+            "items": {
+              "$ref": "#/components/schemas/InspectionRecordOut"
+            },
+            "title": "Selected",
+            "type": "array"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "writing",
+              "ready",
+              "failed",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unreadable": {
+            "description": "Revisions it holds of records you can no longer read, without identifiers.",
+            "title": "Unreadable",
+            "type": "integer"
+          },
+          "verify_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InspectionVerifyOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a ready pack: `iki bundle verify FILE --trust DEPLOYMENT=KEY`."
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "kind",
+          "linked",
+          "state",
+          "frozen_at",
+          "finished_at",
+          "expires_at",
+          "file_name",
+          "media_type",
+          "size",
+          "reason",
+          "sha256",
+          "error",
+          "result",
+          "selected",
+          "verify_with",
+          "contents",
+          "unreadable"
+        ],
+        "title": "InspectionDetailOut",
+        "type": "object"
+      },
       "InspectionIn": {
         "additionalProperties": false,
         "properties": {
@@ -17965,6 +18128,14 @@
               }
             ]
           },
+          "selected": {
+            "description": "The records the request picked that you can still read, at the revisions it froze.",
+            "items": {
+              "$ref": "#/components/schemas/InspectionRecordOut"
+            },
+            "title": "Selected",
+            "type": "array"
+          },
           "sha256": {
             "title": "Sha256",
             "type": "string"
@@ -17990,6 +18161,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "verify_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InspectionVerifyOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a ready pack: `iki bundle verify FILE --trust DEPLOYMENT=KEY`."
           }
         },
         "required": [
@@ -18007,7 +18189,9 @@
           "reason",
           "sha256",
           "error",
-          "result"
+          "result",
+          "selected",
+          "verify_with"
         ],
         "title": "InspectionOut",
         "type": "object"
@@ -18042,6 +18226,55 @@
         "title": "InspectionPickIn",
         "type": "object"
       },
+      "InspectionRecordOut": {
+        "properties": {
+          "entry_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its registry entry's frozen revision.",
+            "title": "Entry Revision"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision frozen in the export.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Its title now. The copy shows the frozen revision.",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "type",
+          "revision",
+          "entry_revision"
+        ],
+        "title": "InspectionRecordOut",
+        "type": "object"
+      },
       "InspectionResult": {
         "properties": {
           "copies": {
@@ -18073,6 +18306,26 @@
           "omissions"
         ],
         "title": "InspectionResult",
+        "type": "object"
+      },
+      "InspectionVerifyOut": {
+        "properties": {
+          "deployment": {
+            "description": "The deployment name to pass to `iki bundle verify`.",
+            "title": "Deployment",
+            "type": "string"
+          },
+          "key": {
+            "description": "The public key that signed the pack, to trust it with.",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployment",
+          "key"
+        ],
+        "title": "InspectionVerifyOut",
         "type": "object"
       },
       "InstalledFormatOut": {
@@ -80560,7 +80813,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InspectionOut"
+                  "$ref": "#/components/schemas/InspectionDetailOut"
                 }
               }
             },
@@ -97970,7 +98223,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InspectionOut"
+                  "$ref": "#/components/schemas/InspectionDetailOut"
                 }
               }
             },

@@ -314,46 +314,91 @@ def test_readings_the_provider_cant_give_are_unknown_not_good(
 def test_the_replicas_measured_lag_is_shown_against_the_configured_target(
     settings: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A cross-region copy 13 minutes behind misses the 5-minute default and says so; a
+    """An AWS copy in the DR region 13 minutes behind, as a live drill measured its steady
+    state, is within the 30-minute AWS default; 31 minutes behind misses it and says so. A
     deployment that sets its own target is measured against that one."""
     now = timezone.now()
     config = {"provider": "aws", "database": "iki", "rule": "rule", "replica": "eu-central-1"}
     settings.IKI_BACKUP_HEALTH = config
-    reading = (
-        ("enabled", now - timedelta(minutes=2)),
-        0,
-        30,
-        ("measured", now - timedelta(minutes=13)),
-    )
-    monkeypatch.setattr(backup_health, "_aws", Mock(return_value=reading))
-    backup_health.collect()
-    status = backup_health.status()
-    replica = next(c for c in status.checks if c.key == "database_replica")
-    assert (replica.state, replica.alert, replica.target) == (
-        "failing",
-        "database_replica_lag",
-        300,
-    )
+
+    def behind(minutes: int) -> backup_health.Check:
+        reading = (
+            ("enabled", now - timedelta(minutes=2)),
+            0,
+            30,
+            ("measured", now - timedelta(minutes=minutes)),
+        )
+        monkeypatch.setattr(backup_health, "_aws", Mock(return_value=reading))
+        backup_health.collect()
+        return next(c for c in backup_health.status().checks if c.key == "database_replica")
+
+    replica = behind(13)
+    assert (replica.state, replica.alert, replica.target) == ("good", None, 1800)
     assert replica.measured is not None and 780 <= replica.measured < 800
-    assert replica.note == "The database's copy in its other region is over 5 minutes behind."
+    assert replica.note == "Within its target of 30 minutes."
+    status = backup_health.status()
     assert status.database_replica == "measured"
     assert status.database_replica_lag_seconds == replica.measured
     assert _checks(status)["database"] == ("good", None)
 
-    settings.IKI_BACKUP_HEALTH = {**config, "targets": {"replicaMinutes": 25}}
-    backup_health.collect()
-    replica = next(c for c in backup_health.status().checks if c.key == "database_replica")
-    assert (replica.state, replica.alert, replica.target) == ("good", None, 1500)
-    assert replica.note == "Within its target of 25 minutes."
+    replica = behind(31)
+    assert (replica.state, replica.alert, replica.target) == (
+        "failing",
+        "database_replica_lag",
+        1800,
+    )
+    assert replica.note == "The database's copy in its other region is over 30 minutes behind."
+
+    settings.IKI_BACKUP_HEALTH = {**config, "targets": {"replicaMinutes": 10}}
+    replica = behind(13)
+    assert (replica.state, replica.alert, replica.target) == (
+        "failing",
+        "database_replica_lag",
+        600,
+    )
+    assert replica.note == "The database's copy in its other region is over 10 minutes behind."
 
     monkeypatch.setattr(
-        backup_health, "_aws", Mock(return_value=(reading[0], 0, 30, ("missing", None)))
+        backup_health,
+        "_aws",
+        Mock(return_value=(("enabled", now - timedelta(minutes=2)), 0, 30, ("missing", None))),
     )
     backup_health.collect()
     assert _checks(backup_health.status())["database_replica"] == (
         "failing",
         "database_replica_missing",
     )
+
+
+@pytest.mark.django_db
+def test_a_google_cloud_replica_keeps_the_five_minute_target(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Google Cloud's copy is a replica, seconds behind: 5 minutes is its target, so one 13
+    minutes behind fails (ADR 0107)."""
+    now = timezone.now()
+    settings.IKI_BACKUP_HEALTH = {
+        "provider": "gcp",
+        "project": "iki-test",
+        "database": "iki",
+        "rule": "turbo",
+        "replica": "iki-dr",
+    }
+    reading = (
+        ("enabled", now - timedelta(minutes=2)),
+        0,
+        30,
+        ("measured", now - timedelta(minutes=13)),
+    )
+    monkeypatch.setattr(backup_health, "_google", Mock(return_value=reading))
+    backup_health.collect()
+    replica = next(c for c in backup_health.status().checks if c.key == "database_replica")
+    assert (replica.state, replica.alert, replica.target) == (
+        "failing",
+        "database_replica_lag",
+        300,
+    )
+    assert replica.note == "The database's copy in its other region is over 5 minutes behind."
 
 
 def test_targets_that_arent_positive_whole_numbers_keep_the_defaults() -> None:
@@ -363,6 +408,10 @@ def test_targets_that_arent_positive_whole_numbers_keep_the_defaults() -> None:
     assert goals == backup_health.Targets(
         timedelta(minutes=5), timedelta(minutes=5), timedelta(minutes=15), timedelta(days=90)
     )
+    # On AWS, the replica's default is the provider's: 30 minutes.
+    goals = backup_health.targets({"provider": "aws", "targets": {"replicaMinutes": 0}})
+    assert goals.replica == timedelta(minutes=30) and goals.database == timedelta(minutes=5)
+    assert backup_health.targets({"provider": "gcp"}).replica == timedelta(minutes=5)
     assert backup_health.spoken(timedelta(days=90)) == "90 days"
     assert backup_health.spoken(timedelta(minutes=1)) == "1 minute"
     assert backup_health.spoken(timedelta(minutes=90)) == "90 minutes"
@@ -477,7 +526,7 @@ def test_conditions_that_last_are_told_once_and_their_end_is_told(
         "replica": "r",
     }
     healthy = (("enabled", now), 0, 30, ("measured", now))
-    behind = (("enabled", now), 0, 30, ("measured", now - timedelta(minutes=13)))
+    behind = (("enabled", now), 0, 30, ("measured", now - timedelta(minutes=34)))
     reader = Mock(return_value=behind)
     monkeypatch.setattr(backup_health, "_aws", reader)
     # A verified drill, so only the replica's lag is a condition.
@@ -493,7 +542,7 @@ def test_conditions_that_last_are_told_once_and_their_end_is_told(
     assert backup_health.send_alerts(now + timedelta(minutes=5)) == 1
     assert backup_health.send_alerts(now + timedelta(minutes=6)) == 0
     (notice,) = told.filter(recipient=world.users["org_admin"])
-    assert notice.title == "The database's copy in its other region is over 5 minutes behind."
+    assert notice.title == "The database's copy in its other region is over 30 minutes behind."
     assert notice.path == "/admin/backup-health/"
     assert not told.filter(recipient=world.users["editor"]).exists()
     (alerted,) = AuditEvent.objects.filter(action="backup_health.alerted")
@@ -501,7 +550,7 @@ def test_conditions_that_last_are_told_once_and_their_end_is_told(
         {
             "code": "database_replica_lag",
             "severity": "critical",
-            "message": "The database's copy in its other region is over 5 minutes behind.",
+            "message": "The database's copy in its other region is over 30 minutes behind.",
         }
     ]
     assert EVENTS["backup_health.alerted"].org and not EVENTS["backup_health.alerted"].project

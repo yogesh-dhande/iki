@@ -37,8 +37,8 @@ BACKUP_WINDOW = timedelta(days=1)
 STALE_AFTER = timedelta(minutes=10)
 #: How far back the providers' replication metrics are read.
 METRIC_WINDOW = timedelta(minutes=15)
-#: The targets a deployment's ``backupHealth.targets`` leaves as they are: the recovery
-#: point ADR 0097 documents, for the database and its copy in the other region, the files'
+#: The targets a deployment's ``backupHealth.targets`` leaves as they are: the documented
+#: recovery points for the database and its copy in the other region, the files'
 #: replication and a quarterly restore drill.
 DEFAULT_TARGETS = {
     "databaseMinutes": 5,
@@ -46,6 +46,11 @@ DEFAULT_TARGETS = {
     "fileReplicationMinutes": 15,
     "restoreDrillDays": 90,
 }
+#: Where a provider's documented target differs. AWS copies the database to its other Region
+#: as replicated automated backups, whose restorable time advances every 6 to 12 minutes, so
+#: losing a Region loses up to 30 minutes (ADR 0097). Google Cloud's copy is a replica,
+#: seconds behind, so it keeps 5 (ADR 0107).
+PROVIDER_TARGETS: dict[str, dict[str, int]] = {"aws": {"replicaMinutes": 30}}
 #: How long a condition lasts before Org Admins are told of it, as Prometheus waits.
 TELL_AFTER = {"critical": timedelta(minutes=5), "warning": timedelta(minutes=10)}
 
@@ -192,16 +197,19 @@ def _aware(value: str | datetime) -> datetime:
 
 def targets(config: dict[str, Any] | None = None) -> Targets:
     """The deployment's targets: ``backupHealth.targets``, each positive whole number of its
-    unit, or the default. One that isn't is logged and left at its default."""
+    unit, or its provider's default. One that isn't is logged and left at its default."""
     config = settings.IKI_BACKUP_HEALTH if config is None else config
     given = config.get("targets") or {}
+    defaults = DEFAULT_TARGETS | PROVIDER_TARGETS.get(config.get("provider", "unknown"), {})
 
     def read(key: str) -> int:
-        value = given.get(key, DEFAULT_TARGETS[key])
+        value = given.get(key)
+        if value is None:
+            return defaults[key]
         if isinstance(value, int) and not isinstance(value, bool) and value > 0:
             return value
         logger.warning("backup_target_invalid", target=key, value=value)
-        return DEFAULT_TARGETS[key]
+        return defaults[key]
 
     return Targets(
         database=timedelta(minutes=read("databaseMinutes")),

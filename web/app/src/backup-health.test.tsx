@@ -62,7 +62,7 @@ function health(fields: Partial<BackupHealth>): BackupHealth {
   };
 }
 
-const BEHIND = "The database’s copy in its other region is over 5 minutes behind.";
+const BEHIND = "The database’s copy in its other region is over 30 minutes behind.";
 
 function rows(): string[][] {
   const table = screen.getByRole("table", { name: "Checks" });
@@ -90,8 +90,8 @@ describe("backup health's words", () => {
       duration(7200),
       duration(86400 * 34),
     ]).toEqual(["45 seconds", "1 minute", "13 minutes", "2 hours", "34 days"]);
-    const replica = check({ key: "database_replica", label: "", measured: 780, target: 300 });
-    expect([reading(replica), target(replica)]).toEqual(["13 minutes behind", "Within 5 minutes"]);
+    const replica = check({ key: "database_replica", label: "", measured: 780, target: 1800 });
+    expect([reading(replica), target(replica)]).toEqual(["13 minutes behind", "Within 30 minutes"]);
     const drill = check({
       key: "restore_drill",
       label: "",
@@ -146,9 +146,9 @@ describe("Admin → Backup health", () => {
             label: "Database copy in the other region",
             state: "failing",
             note: BEHIND,
-            at: ago(780),
-            measured: 780,
-            target: 300,
+            at: ago(2040),
+            measured: 2040,
+            target: 1800,
             alert: "database_replica_lag",
           }),
           check({
@@ -186,8 +186,8 @@ describe("Admin → Backup health", () => {
     expect(replica?.[0]).toContain("First seen 3 hours ago");
     expect(replica?.slice(1, 4)).toEqual([
       "Failing",
-      expect.stringMatching(/^13 minutes behind/),
-      "Within 5 minutes",
+      expect.stringMatching(/^34 minutes behind/),
+      "Within 30 minutes",
     ]);
     expect(drill?.slice(1, 4)).toEqual([
       "Good",
