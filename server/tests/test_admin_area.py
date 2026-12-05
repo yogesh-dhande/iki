@@ -64,6 +64,7 @@ def crumbs(html: str) -> list[str]:
                 ("Organization", ORGANIZATION),
                 ("Data", DATA),
                 ("Compute and cost", ["Costs and budgets"]),
+                ("Security", ["Backup health"]),
                 ("Compliance", ["Electronic signatures", "Review procedures", "Legal holds"]),
             ],
         ),
@@ -169,6 +170,7 @@ def test_every_page_of_the_area_is_under_admin() -> None:
     assert app <= routed
     areas = {page.split("/")[2] for page in routed}
     assert areas == {
+        "backup-health",
         "compute",
         "costs",
         "outside-apis",

@@ -9324,11 +9324,77 @@ export interface components {
              * @enum {string}
              */
             severity: "warning" | "critical";
+            /**
+             * Since
+             * @description When a task runner first saw the condition; null until one has.
+             */
+            since: string | null;
+        };
+        /** BackupCheckOut */
+        BackupCheckOut: {
+            /**
+             * Alert
+             * @description The alert it raises, if any.
+             */
+            alert: string | null;
+            /**
+             * At
+             * @description The time the reading is of.
+             */
+            at: string | null;
+            /**
+             * Key
+             * @description database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files.
+             */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Measured
+             * @description The reading, in unit: an age, a lag or a count.
+             */
+            measured: number | null;
+            /**
+             * Note
+             * @description Why it's in this state, in a sentence.
+             */
+            note: string;
+            /**
+             * State
+             * @description unknown: it can't be read.
+             * @enum {string}
+             */
+            state: "good" | "warning" | "failing" | "unknown";
+            /**
+             * Target
+             * @description Its target, in unit.
+             */
+            target: number | null;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "seconds" | "days" | "count";
         };
         /** BackupHealthOut */
         BackupHealthOut: {
             /** Alerts */
             alerts: components["schemas"]["BackupAlertOut"][];
+            /**
+             * Checks
+             * @description What Admin → Backup health shows, in its order, against the targets.
+             */
+            checks: components["schemas"]["BackupCheckOut"][];
+            /**
+             * Database Replica
+             * @description The database's copy in its other region: unavailable when none is set up to be read.
+             * @enum {string}
+             */
+            database_replica: "measured" | "missing" | "unavailable" | "unknown";
+            /** Database Replica Lag Seconds */
+            database_replica_lag_seconds: number | null;
+            /** Database Replica Restorable At */
+            database_replica_restorable_at: string | null;
             /** Expected Recovery Window Days */
             expected_recovery_window_days: number | null;
             /**
@@ -9355,6 +9421,12 @@ export interface components {
             locked_backup_interval_seconds: number | null;
             /** Locked Files Lag Seconds */
             locked_files_lag_seconds: number | null;
+            /**
+             * Observation
+             * @description Whether the provider's readings are current: not_collected for a source Iki doesn't read.
+             * @enum {string}
+             */
+            observation: "current" | "stale" | "never" | "not_collected";
             /** Observed At */
             observed_at: string | null;
             /**
@@ -9369,8 +9441,13 @@ export interface components {
             recovery_window_days: number | null;
             /** Restore Drill Age Seconds */
             restore_drill_age_seconds: number | null;
-            /** Source */
+            /**
+             * Source
+             * @description aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer, whose backups aren't configured yet) or unknown.
+             */
             source: string;
+            /** Stale After Seconds */
+            stale_after_seconds: number;
         };
         /** BatchCan */
         BatchCan: {

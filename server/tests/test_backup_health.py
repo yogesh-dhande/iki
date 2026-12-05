@@ -9,6 +9,8 @@ from django.utils import timezone
 from iki_server.core import backup_health
 from iki_server.core.models import BackupHealth
 
+UNREAD = backup_health.UNKNOWN_REPLICA
+
 
 @pytest.mark.django_db
 def test_collection_freshness_and_independent_alerts(
@@ -16,7 +18,7 @@ def test_collection_freshness_and_independent_alerts(
 ) -> None:
     now = timezone.now()
     settings.IKI_BACKUP_HEALTH = {"provider": "aws", "database": "production", "rule": "rule"}
-    collect = Mock(return_value=(("enabled", now - timedelta(minutes=7)), 2, 902))
+    collect = Mock(return_value=(("enabled", now - timedelta(minutes=7)), 2, 902, UNREAD))
     monkeypatch.setattr(backup_health, "_aws", collect)
     call_command("collect_backup_health")
     status = backup_health.status()
@@ -26,10 +28,12 @@ def test_collection_freshness_and_independent_alerts(
     assert status.file_replication_lag_seconds == 902
     assert {signal.code for signal in status.alerts} == {
         "database_lag",
+        "database_replica_unknown",
         "backup_failed",
         "file_replication_lag",
         "restore_drill_due",
     }
+    assert status.observation == "current"
 
     BackupHealth.objects.update(observed_at=now - timedelta(minutes=11))
     status = backup_health.status()
@@ -40,10 +44,13 @@ def test_collection_freshness_and_independent_alerts(
     assert status.file_replication_lag_seconds is None
     assert {signal.code for signal in status.alerts} == {
         "pitr_unknown",
+        "database_replica_unknown",
         "backups_unknown",
         "file_replication_unknown",
         "restore_drill_due",
     }
+    assert status.observation == "stale"
+    assert {check.state for check in status.checks} == {"unknown", "warning"}
     settings.IKI_BACKUP_HEALTH = {"provider": "aws", "database": "other", "rule": "rule"}
     assert backup_health.status().observed_at is None
 
@@ -58,7 +65,9 @@ def test_locked_copy_lag_and_short_retention_alert_independently_of_pitr(
         "recoveryWindowDays": 35,
         "recoveryCopy": {"intervalSeconds": 3600},
     }
-    monkeypatch.setattr(backup_health, "_aws", Mock(return_value=(("enabled", now), 0, None)))
+    monkeypatch.setattr(
+        backup_health, "_aws", Mock(return_value=(("enabled", now), 0, None, UNREAD))
+    )
     locked = Mock(return_value=backup_health.LockedReading(30, now - timedelta(hours=2), 4))
     monkeypatch.setattr(backup_health, "_aws_locked", locked)
     backup_health.collect()
@@ -112,7 +121,7 @@ def test_aws_telemetry_is_scoped_and_a_failed_read_stays_unknown(
         },
         now,
     )
-    assert found == (("unknown", None), 1, 0)
+    assert found == (("unknown", None), 1, 0, UNREAD)
     assert [c.kwargs["region_name"] for c in client.call_args_list] == ["eu-west-1", "eu-central-1"]
     rds.describe_db_instances.assert_called_once_with(DBInstanceIdentifier="iki")
     assert rds.get_paginator.return_value.paginate.call_args.kwargs["SourceIdentifier"] == "iki"
@@ -223,7 +232,294 @@ def test_google_reads_the_pitr_window_backup_pages_and_bucket_lag(
         {"project": "proj", "database": "iki", "bucket": "files", "rule": "turbo"},
         now,
     )
-    assert found == (("enabled", now), 1, 8)
+    assert found == (("enabled", now), 1, 8, UNREAD)
     assert "/projects/proj/instances/iki/getLatestRecoveryTime" in get.call_args_list[1].args[0]
     assert get.call_args_list[3].kwargs["params"]["pageToken"] == "next"
     assert 'bucket_name="files"' in get.call_args_list[4].kwargs["params"]["filter"]
+
+
+def _checks(status: backup_health.Health) -> dict[str, tuple[str, str | None]]:
+    return {check.key: (check.state, check.alert) for check in status.checks}
+
+
+@pytest.mark.django_db
+def test_a_deployment_whose_protection_isnt_reported_says_each_part_cant_be_read(
+    settings: Any,
+) -> None:
+    settings.IKI_BACKUP_HEALTH = {}
+    status = backup_health.status()
+    assert status.source == "unknown"
+    assert status.observation == "not_collected"
+    assert _checks(status) == {
+        "database": ("unknown", "pitr_unknown"),
+        "database_replica": ("unknown", "database_replica_unknown"),
+        "failed_backups": ("unknown", "backups_unknown"),
+        "file_replication": ("unknown", "file_replication_unknown"),
+        "restore_drill": ("warning", "restore_drill_due"),
+    }
+    assert "pitr_unknown" in {s.code for s in status.alerts if s.severity == "critical"}
+
+
+@pytest.mark.django_db
+def test_a_deployment_without_pitr_fails_rather_than_passing_quietly(settings: Any) -> None:
+    settings.IKI_BACKUP_HEALTH = {"provider": "disabled"}
+    status = backup_health.status()
+    assert status.pitr == "disabled"
+    assert _checks(status) == {
+        "database": ("failing", "pitr_disabled"),
+        "file_replication": ("unknown", "file_replication_unknown"),
+        "restore_drill": ("warning", "restore_drill_due"),
+    }
+    (database, *_) = status.checks
+    assert database.note.startswith("Point-in-time recovery is off")
+
+
+@pytest.mark.django_db
+def test_the_single_machine_installer_says_it_has_no_backups_yet(settings: Any) -> None:
+    settings.IKI_BACKUP_HEALTH = {"provider": "installer"}
+    backup_health.collect()
+    status = backup_health.status()
+    assert status.source == "installer"
+    assert status.observation == "not_collected"
+    assert _checks(status) == {
+        "database": ("failing", "backups_not_configured"),
+        "restore_drill": ("warning", "restore_drill_due"),
+    }
+    assert {s.code: s.severity for s in status.alerts} == {
+        "backups_not_configured": "critical",
+        "restore_drill_due": "warning",
+    }
+
+
+@pytest.mark.django_db
+def test_readings_the_provider_cant_give_are_unknown_not_good(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.IKI_BACKUP_HEALTH = {"provider": "gcp", "rule": "turbo", "replica": "iki-dr"}
+    assert backup_health.status().observation == "never"
+    monkeypatch.setattr(backup_health, "_google", Mock(side_effect=OSError("denied")))
+    backup_health.collect()
+    status = backup_health.status()
+    assert status.observation == "current"
+    assert _checks(status) == {
+        "database": ("unknown", "pitr_unknown"),
+        "database_replica": ("unknown", "database_replica_unknown"),
+        "failed_backups": ("unknown", "backups_unknown"),
+        "file_replication": ("unknown", "file_replication_unknown"),
+        "restore_drill": ("warning", "restore_drill_due"),
+    }
+
+
+@pytest.mark.django_db
+def test_the_replicas_measured_lag_is_shown_against_the_configured_target(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cross-region copy 13 minutes behind misses the 5-minute default and says so; a
+    deployment that sets its own target is measured against that one."""
+    now = timezone.now()
+    config = {"provider": "aws", "database": "iki", "rule": "rule", "replica": "eu-central-1"}
+    settings.IKI_BACKUP_HEALTH = config
+    reading = (
+        ("enabled", now - timedelta(minutes=2)),
+        0,
+        30,
+        ("measured", now - timedelta(minutes=13)),
+    )
+    monkeypatch.setattr(backup_health, "_aws", Mock(return_value=reading))
+    backup_health.collect()
+    status = backup_health.status()
+    replica = next(c for c in status.checks if c.key == "database_replica")
+    assert (replica.state, replica.alert, replica.target) == (
+        "failing",
+        "database_replica_lag",
+        300,
+    )
+    assert replica.measured is not None and 780 <= replica.measured < 800
+    assert replica.note == "The database's copy in its other region is over 5 minutes behind."
+    assert status.database_replica == "measured"
+    assert status.database_replica_lag_seconds == replica.measured
+    assert _checks(status)["database"] == ("good", None)
+
+    settings.IKI_BACKUP_HEALTH = {**config, "targets": {"replicaMinutes": 25}}
+    backup_health.collect()
+    replica = next(c for c in backup_health.status().checks if c.key == "database_replica")
+    assert (replica.state, replica.alert, replica.target) == ("good", None, 1500)
+    assert replica.note == "Within the 25 minutes target."
+
+    monkeypatch.setattr(
+        backup_health, "_aws", Mock(return_value=(reading[0], 0, 30, ("missing", None)))
+    )
+    backup_health.collect()
+    assert _checks(backup_health.status())["database_replica"] == (
+        "failing",
+        "database_replica_missing",
+    )
+
+
+def test_targets_that_arent_positive_whole_numbers_keep_the_defaults() -> None:
+    goals = backup_health.targets(
+        {"targets": {"databaseMinutes": 0, "replicaMinutes": "25", "fileReplicationMinutes": True}}
+    )
+    assert goals == backup_health.Targets(
+        timedelta(minutes=5), timedelta(minutes=5), timedelta(minutes=15), timedelta(days=90)
+    )
+    assert backup_health.spoken(timedelta(days=90)) == "90 days"
+    assert backup_health.spoken(timedelta(minutes=1)) == "1 minute"
+    assert backup_health.spoken(timedelta(minutes=90)) == "90 minutes"
+
+
+def test_aws_reads_the_database_copy_where_its_backups_are_replicated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = timezone.now()
+    arn = "arn:aws:rds:eu-central-1:123456789012:auto-backup:ab-xyz"
+    rds, there = Mock(), Mock()
+    rds.describe_db_instances.return_value = {
+        "DBInstances": [
+            {
+                "BackupRetentionPeriod": 35,
+                "LatestRestorableTime": now,
+                "DBInstanceAutomatedBackupsReplications": [
+                    {"DBInstanceAutomatedBackupsArn": arn.replace("eu-central-1", "us-east-1")},
+                    {"DBInstanceAutomatedBackupsArn": arn},
+                ],
+            }
+        ]
+    }
+    rds.get_paginator.return_value.paginate.return_value = [{"Events": []}]
+    there.describe_db_instance_automated_backups.return_value = {
+        "DBInstanceAutomatedBackups": [
+            {"RestoreWindow": {"LatestTime": now - timedelta(minutes=13)}}
+        ]
+    }
+    client = Mock(side_effect=[rds, there])
+    monkeypatch.setattr("boto3.client", client)
+    config = {"region": "eu-west-1", "database": "iki", "replica": "eu-central-1"}
+    found = backup_health._aws(config, now)
+    assert found == (("enabled", now), 0, None, ("measured", now - timedelta(minutes=13)))
+    assert [c.kwargs["region_name"] for c in client.call_args_list] == [
+        "eu-west-1",
+        "eu-central-1",
+    ]
+    there.describe_db_instance_automated_backups.assert_called_once_with(
+        DBInstanceAutomatedBackupsArn=arn
+    )
+
+    rds.describe_db_instances.return_value["DBInstances"][0][
+        "DBInstanceAutomatedBackupsReplications"
+    ] = []
+    monkeypatch.setattr("boto3.client", Mock(side_effect=[rds]))
+    assert backup_health._aws(config, now)[3] == ("missing", None)
+
+
+def test_google_reads_the_replicas_lag_and_says_when_its_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = timezone.now()
+    end = now - timedelta(seconds=30)
+    responses: list[Any] = []
+
+    def respond(url: str, **kwargs: Any) -> Mock:
+        body, status_code = responses.pop(0)
+        response = Mock(status_code=status_code, json=lambda: body)
+        response.url, response.params = url, kwargs.get("params")
+        seen.append(response)
+        return response
+
+    seen: list[Mock] = []
+    session = Mock()
+    session.get.side_effect = respond
+    transport = Mock()
+    transport.__enter__ = Mock(return_value=session)
+    transport.__exit__ = Mock(return_value=None)
+    monkeypatch.setattr("google.auth.default", lambda **_: (Mock(), "proj"))
+    monkeypatch.setattr(backup_health, "AuthorizedSession", lambda *args, **kwargs: transport)
+    monkeypatch.setattr(backup_health, "restrict_google_session", lambda _: None)
+    window = [
+        ({"settings": {"backupConfiguration": {"pointInTimeRecoveryEnabled": True}}}, 200),
+        ({"latestRecoveryTime": now.isoformat()}, 200),
+        ({"items": []}, 200),
+    ]
+    lag = {"interval": {"endTime": end.isoformat()}, "value": {"doubleValue": 2.5}}
+    older = {
+        "interval": {"endTime": (end - timedelta(minutes=1)).isoformat()},
+        "value": {"doubleValue": 900.0},
+    }
+    responses.extend(
+        [*window, ({"name": "iki-dr"}, 200), ({"timeSeries": [{"points": [lag, older]}]}, 200)]
+    )
+    config = {"project": "proj", "database": "iki", "replica": "iki-dr"}
+    found = backup_health._google(config, now)
+    assert found[3] == ("measured", end - timedelta(seconds=2.5))
+    assert seen[3].url.endswith("/projects/proj/instances/iki-dr")
+    assert 'resource.labels.database_id="proj:iki-dr"' in seen[4].params["filter"]
+
+    responses.extend([*window, ({"error": "not found"}, 404)])
+    assert backup_health._google(config, now)[3] == ("missing", None)
+
+
+@pytest.mark.django_db
+def test_conditions_that_last_are_told_once_and_their_end_is_told(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from org_world import build_world
+
+    from iki_server.audit.models import AuditEvent
+    from iki_server.notifications.models import Notification
+    from iki_server.webhooks.events import EVENTS
+
+    world = build_world()
+    now = timezone.now()
+    settings.IKI_BACKUP_HEALTH = {
+        "provider": "aws",
+        "database": "iki",
+        "rule": "rule",
+        "replica": "r",
+    }
+    healthy = (("enabled", now), 0, 30, ("measured", now))
+    behind = (("enabled", now), 0, 30, ("measured", now - timedelta(minutes=13)))
+    reader = Mock(return_value=behind)
+    monkeypatch.setattr(backup_health, "_aws", reader)
+    # A verified drill, so only the replica's lag is a condition.
+    AuditEvent.objects.create(action="recovery.drill_passed", data={"verified_at": now.isoformat()})
+    told = Notification.objects.filter(kind="backup.health_changed")
+
+    backup_health.collect()
+    assert backup_health.send_alerts(now) == 0
+    (alert,) = backup_health.status().alerts
+    assert (alert.code, alert.since) == ("database_replica_lag", now)
+    # Not yet: a critical condition is told once it has lasted five minutes.
+    assert backup_health.send_alerts(now + timedelta(minutes=4)) == 0
+    assert backup_health.send_alerts(now + timedelta(minutes=5)) == 1
+    assert backup_health.send_alerts(now + timedelta(minutes=6)) == 0
+    (notice,) = told.filter(recipient=world.users["org_admin"])
+    assert notice.title == "The database's copy in its other region is over 5 minutes behind."
+    assert notice.path == "/admin/backup-health/"
+    assert not told.filter(recipient=world.users["editor"]).exists()
+    (alerted,) = AuditEvent.objects.filter(action="backup_health.alerted")
+    assert alerted.data["conditions"] == [
+        {
+            "code": "database_replica_lag",
+            "severity": "critical",
+            "message": "The database's copy in its other region is over 5 minutes behind.",
+        }
+    ]
+    assert EVENTS["backup_health.alerted"].org and not EVENTS["backup_health.alerted"].project
+
+    reader.return_value = healthy
+    backup_health.collect()
+    assert backup_health.send_alerts(now + timedelta(minutes=7)) == 1
+    ended = told.filter(recipient=world.users["org_admin"]).order_by("-created_at").first()
+    assert ended is not None and ended.title == "Backup health is back within its targets"
+    (cleared,) = AuditEvent.objects.filter(action="backup_health.cleared")
+    assert cleared.data["active"] == []
+    assert backup_health.status().alerts == []
+
+    # A condition that ends before it's told is never told, nor its end.
+    reader.return_value = behind
+    backup_health.collect()
+    backup_health.send_alerts(now + timedelta(minutes=8))
+    reader.return_value = healthy
+    backup_health.collect()
+    assert backup_health.send_alerts(now + timedelta(minutes=10)) == 0
+    assert told.filter(recipient=world.users["org_admin"]).count() == 2

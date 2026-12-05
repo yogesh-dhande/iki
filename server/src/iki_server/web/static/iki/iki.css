@@ -5859,6 +5859,25 @@ input[type="file"]::file-selector-button {
   flex: none;
 }
 
+/* --- Backup health (ADR 0366) ----------------------------------------------------------------- */
+
+.backup-checks th[scope="row"] {
+  min-width: 12rem;
+  font-weight: 400;
+}
+
+.backup-check-label {
+  display: block;
+  font-weight: 600;
+}
+
+.backup-check-note {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
 /* --- Quarantine (ADR 0217) -------------------------------------------------------------------- */
 
 /* Each cell's second line beneath its first: a file's size, a finding's signature, who. */

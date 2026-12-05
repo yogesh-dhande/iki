@@ -17,6 +17,7 @@ backupHealth:
   project: iki-test-project
   database: iki-test
   rule: turbo
+  replica: iki-test-dr
   serviceAccountAnnotations:
     iam.gke.io/gcp-service-account: iki-test-backup-health@iki-test-project.iam.gserviceaccount.com
 bundles:

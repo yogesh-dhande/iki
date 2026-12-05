@@ -1,4 +1,11 @@
-"""Collect provider observations separately and expose their freshness and coverage."""
+"""Collect provider observations separately and expose their freshness and coverage.
+
+Org Admins read the result on Admin → Backup health, from ``GET /api/v1/backup-health`` and
+from the ``get_backup_health`` MCP tool: each check is good, a warning, failing or unknown
+(it can't be read), measured against the deployment's targets (``backupHealth.targets``).
+A condition that lasts is told to Org Admins, audited and sent to the organization's
+webhooks: once when it begins, and once when it ends (ADR 0366).
+"""
 
 import json
 from collections.abc import Callable, Iterable
@@ -12,33 +19,60 @@ import google.auth
 import structlog
 from botocore.config import Config
 from django.conf import settings
-from django.db import close_old_connections
+from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 from google.auth.transport.requests import AuthorizedSession
 from opentelemetry import metrics
 from opentelemetry.metrics import CallbackOptions, Observation
 
+from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
 from iki_server.core import recovery
-from iki_server.core.models import BackupHealth
+from iki_server.core.models import BackupAlert, BackupHealth
 from iki_server.core.recovery_files import WATERMARKS
 from iki_server.google_http import credential_request, restrict_google_session
 
 logger = structlog.get_logger("iki.backup")
 BACKUP_WINDOW = timedelta(days=1)
 STALE_AFTER = timedelta(minutes=10)
-DATABASE_TARGET = timedelta(minutes=5)
-FILES_TARGET = timedelta(minutes=15)
-DRILL_TARGET = timedelta(days=90)
+#: How far back the providers' replication metrics are read.
+METRIC_WINDOW = timedelta(minutes=15)
+#: The targets a deployment's ``backupHealth.targets`` leaves as they are: the recovery
+#: point ADR 0097 documents, for the database and its copy in the other region, the files'
+#: replication and a quarterly restore drill.
+DEFAULT_TARGETS = {
+    "databaseMinutes": 5,
+    "replicaMinutes": 5,
+    "fileReplicationMinutes": 15,
+    "restoreDrillDays": 90,
+}
+#: How long a condition lasts before Org Admins are told of it, as Prometheus waits.
+TELL_AFTER = {"critical": timedelta(minutes=5), "warning": timedelta(minutes=10)}
 
 ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
+    "backups_not_configured": (
+        "critical",
+        "No backups are configured for this deployment yet.",
+    ),
     "pitr_disabled": ("critical", "Point-in-time recovery is disabled."),
     "pitr_unknown": ("critical", "The database recovery window is unreadable."),
-    "database_lag": ("critical", "The latest database recovery point is over five minutes old."),
+    "database_lag": ("critical", "The latest database recovery point is over {database} old."),
+    "database_replica_missing": (
+        "critical",
+        "The database's backups aren't copied to its other region.",
+    ),
+    "database_replica_unknown": (
+        "warning",
+        "The database's copy in its other region could not be read.",
+    ),
+    "database_replica_lag": (
+        "critical",
+        "The database's copy in its other region is over {replica} behind.",
+    ),
     "backups_unknown": ("warning", "Backup failures could not be read."),
     "backup_failed": ("warning", "A database backup failed in the last 24 hours."),
     "file_replication_unknown": ("warning", "File replication lag is unavailable."),
-    "file_replication_lag": ("warning", "File replication lag exceeds 15 minutes."),
+    "file_replication_lag": ("warning", "File replication lag exceeds {files}."),
     "restore_drill_due": ("warning", "A verified restore drill is due."),
     "recovery_window_short": ("critical", "The locked recovery window is shorter than configured."),
     "recovery_window_unknown": ("critical", "The locked recovery window could not be verified."),
@@ -48,16 +82,28 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
         "The newest locked database copy is older than its interval.",
     ),
     "locked_files_unknown": ("warning", "Locked file replication could not be verified."),
-    "locked_files_lag": ("critical", "Locked file replication exceeds 15 minutes."),
+    "locked_files_lag": ("critical", "Locked file replication exceeds {files}."),
 }
 
 Pitr = Literal["enabled", "disabled", "unknown"]
 Replication = Literal["measured", "unavailable", "unknown"]
+#: The database's copy in its other region: read, absent, not configured, or unreadable.
+Replica = Literal["measured", "missing", "unavailable", "unknown"]
 Severity = Literal["warning", "critical"]
+#: A check's state: "unknown" is one that can't be read.
+State = Literal["good", "warning", "failing", "unknown"]
+Unit = Literal["seconds", "days", "count"]
+#: Whether the provider's readings are current: none are collected for a deployment whose
+#: provider isn't read (unknown, disabled or the single-machine installer).
+Freshness = Literal["current", "stale", "never", "not_collected"]
 type Window = tuple[Pitr, datetime | None]
-type Reading = tuple[Window, int | None, int | None]
+type ReplicaReading = tuple[Literal["measured", "missing", "unknown"], datetime | None]
+type Reading = tuple[Window, int | None, int | None, ReplicaReading]
 UNKNOWN_WINDOW: Window = ("unknown", None)
-UNKNOWN: Reading = (UNKNOWN_WINDOW, None, None)
+UNKNOWN_REPLICA: ReplicaReading = ("unknown", None)
+UNKNOWN: Reading = (UNKNOWN_WINDOW, None, None, UNKNOWN_REPLICA)
+#: Providers Iki reads, by the collector CronJob.
+READ = ("aws", "gcp")
 
 
 @dataclass(frozen=True)
@@ -65,17 +111,50 @@ class Signal:
     code: str
     severity: Severity
     message: str
+    #: When the condition was first seen by a task runner's sweep; None until then.
+    since: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Check:
+    """One thing Admin → Backup health shows: what it measured, against what target."""
+
+    key: str
+    label: str
+    state: State
+    #: Why it's in this state, in a sentence.
+    note: str
+    #: The time the reading is of, such as the latest restorable time.
+    at: datetime | None = None
+    measured: int | None = None
+    target: int | None = None
+    unit: Unit = "seconds"
+    #: The alert it raises, if any.
+    alert: str | None = None
+
+
+@dataclass(frozen=True)
+class Targets:
+    database: timedelta
+    replica: timedelta
+    files: timedelta
+    drill: timedelta
 
 
 @dataclass(frozen=True)
 class Health:
     source: str
     observed_at: datetime | None
+    observation: Freshness
+    stale_after_seconds: int
     pitr: Pitr
     latest_restorable_at: datetime | None
     failed_backups: int | None
     file_replication: Replication
     file_replication_lag_seconds: int | None
+    database_replica: Replica
+    database_replica_restorable_at: datetime | None
+    database_replica_lag_seconds: int | None
     last_restore_drill_at: datetime | None
     restore_drill_age_seconds: int | None
     recovery_window_days: int | None
@@ -84,6 +163,7 @@ class Health:
     locked_backup_age_seconds: int | None
     locked_backup_interval_seconds: int | None
     locked_files_lag_seconds: int | None
+    checks: list[Check]
     alerts: list[Signal]
 
 
@@ -110,6 +190,37 @@ def _aware(value: str | datetime) -> datetime:
     return value
 
 
+def targets(config: dict[str, Any] | None = None) -> Targets:
+    """The deployment's targets: ``backupHealth.targets``, each positive whole number of its
+    unit, or the default. One that isn't is logged and left at its default."""
+    config = settings.IKI_BACKUP_HEALTH if config is None else config
+    given = config.get("targets") or {}
+
+    def read(key: str) -> int:
+        value = given.get(key, DEFAULT_TARGETS[key])
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return value
+        logger.warning("backup_target_invalid", target=key, value=value)
+        return DEFAULT_TARGETS[key]
+
+    return Targets(
+        database=timedelta(minutes=read("databaseMinutes")),
+        replica=timedelta(minutes=read("replicaMinutes")),
+        files=timedelta(minutes=read("fileReplicationMinutes")),
+        drill=timedelta(days=read("restoreDrillDays")),
+    )
+
+
+def spoken(span: timedelta) -> str:
+    """ "5 minutes", "1 hour", "90 days": a target, as a sentence says it."""
+    seconds = int(span.total_seconds())
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size and seconds % size == 0:
+            count = seconds // size
+            return f"{count} {unit}{'' if count == 1 else 's'}"
+    return f"{seconds} second{'' if seconds == 1 else 's'}"
+
+
 def _replica_lag(
     client: Any,  # noqa: ANN401 - CloudWatch client
     source: str,
@@ -125,7 +236,7 @@ def _replica_lag(
             {"Name": "DestinationBucket", "Value": target},
             {"Name": "RuleId", "Value": rule},
         ],
-        StartTime=now - FILES_TARGET,
+        StartTime=now - METRIC_WINDOW,
         EndTime=now,
         Period=60,
         Statistics=["Maximum"],
@@ -138,12 +249,39 @@ def _aws(config: dict[str, Any], now: datetime) -> Reading:
     rds = boto3.client("rds", region_name=config["region"], config=client_config)
     database = config["database"]
 
-    def window() -> Window:
+    def describe() -> dict[str, Any]:
         [instance] = rds.describe_db_instances(DBInstanceIdentifier=database)["DBInstances"]
+        return cast("dict[str, Any]", instance)
+
+    instance = _read("database", describe, None)
+
+    def window() -> Window:
+        if instance is None:
+            return UNKNOWN_WINDOW
         if not instance["BackupRetentionPeriod"]:
             return "disabled", None
         latest = instance.get("LatestRestorableTime")
         return "enabled", _aware(latest) if latest else None
+
+    def replica() -> ReplicaReading:
+        # RDS copies the automated backups and transaction logs to the other region as
+        # they're made; their restore window there ends at the copy's latest point.
+        region = config["replica"]
+        if instance is None:
+            return UNKNOWN_REPLICA
+        copies = [
+            copy["DBInstanceAutomatedBackupsArn"]
+            for copy in instance.get("DBInstanceAutomatedBackupsReplications", [])
+            if copy["DBInstanceAutomatedBackupsArn"].split(":")[3] == region
+        ]
+        if not copies:
+            return "missing", None
+        there = boto3.client("rds", region_name=region, config=client_config)
+        [backup] = there.describe_db_instance_automated_backups(
+            DBInstanceAutomatedBackupsArn=copies[0]
+        )["DBInstanceAutomatedBackups"]
+        latest = backup.get("RestoreWindow", {}).get("LatestTime")
+        return ("measured", _aware(latest)) if latest else UNKNOWN_REPLICA
 
     def failures() -> int:
         events = rds.get_paginator("describe_events").paginate(
@@ -170,6 +308,9 @@ def _aws(config: dict[str, Any], now: datetime) -> Reading:
         _read("database", window, UNKNOWN_WINDOW),
         _read("failed_backups", failures, None),
         _read("file_replication", lag, None) if config.get("rule") else None,
+        _read("database_replica", replica, UNKNOWN_REPLICA)
+        if config.get("replica")
+        else UNKNOWN_REPLICA,
     )
 
 
@@ -178,15 +319,20 @@ def _google(config: dict[str, Any], now: datetime) -> Reading:
         scopes=["https://www.googleapis.com/auth/cloud-platform"], request=credential_request()
     )
     project = config["project"]
-    base = f"https://sqladmin.googleapis.com/v1/projects/{project}/instances/{config['database']}"
+    instances = f"https://sqladmin.googleapis.com/v1/projects/{project}/instances"
+    base = f"{instances}/{config['database']}"
+    series_url = f"https://monitoring.googleapis.com/v3/projects/{project}/timeSeries"
 
     with AuthorizedSession(  # type: ignore[no-untyped-call]
         credentials, auth_request=credential_request(), refresh_timeout=5
     ) as session:
         restrict_google_session(session)
 
+        def fetch(url: str, params: dict[str, str] | None = None) -> Any:  # noqa: ANN401
+            return session.get(url, params=params, timeout=(3, 5), allow_redirects=False)
+
         def get(url: str, params: dict[str, str] | None = None) -> dict[str, Any]:
-            response = session.get(url, params=params, timeout=(3, 5), allow_redirects=False)
+            response = fetch(url, params)
             response.raise_for_status()
             body: dict[str, Any] = response.json()
             return body
@@ -229,12 +375,12 @@ def _google(config: dict[str, Any], now: datetime) -> Reading:
 
         def lag() -> int | None:
             points = get(
-                f"https://monitoring.googleapis.com/v3/projects/{project}/timeSeries",
+                series_url,
                 {
                     "filter": 'metric.type="storage.googleapis.com/replication/turbo_max_delay" '
                     'AND resource.type="gcs_bucket" '
                     f"AND resource.labels.bucket_name={json.dumps(config['bucket'])}",
-                    "interval.startTime": (now - FILES_TARGET).isoformat(),
+                    "interval.startTime": (now - METRIC_WINDOW).isoformat(),
                     "interval.endTime": now.isoformat(),
                 },
             ).get("timeSeries", [])
@@ -242,10 +388,38 @@ def _google(config: dict[str, Any], now: datetime) -> Reading:
                 return None
             return max(int(series["points"][0]["value"]["int64Value"]) for series in points)
 
+        def replica() -> ReplicaReading:
+            # The cross-region replica: gone is missing; its lag is how far it's behind.
+            name = config["replica"]
+            found = fetch(f"{instances}/{name}")
+            if found.status_code == 404:
+                return "missing", None
+            found.raise_for_status()
+            series = get(
+                series_url,
+                {
+                    "filter": 'metric.type="cloudsql.googleapis.com/database/replication/'
+                    'replica_lag" AND resource.type="cloudsql_database" '
+                    f"AND resource.labels.database_id={json.dumps(f'{project}:{name}')}",
+                    "interval.startTime": (now - METRIC_WINDOW).isoformat(),
+                    "interval.endTime": now.isoformat(),
+                },
+            ).get("timeSeries", [])
+            points = [point for each in series for point in each.get("points", [])]
+            if not points:
+                return UNKNOWN_REPLICA
+            newest = max(points, key=lambda point: _aware(point["interval"]["endTime"]))
+            value = newest["value"]
+            behind = float(value["doubleValue"] if "doubleValue" in value else value["int64Value"])
+            return "measured", _aware(newest["interval"]["endTime"]) - timedelta(seconds=behind)
+
         return (
             _read("database", window, UNKNOWN_WINDOW),
             _read("failed_backups", failures, None),
             _read("file_replication", lag, None) if config.get("rule") else None,
+            _read("database_replica", replica, UNKNOWN_REPLICA)
+            if config.get("replica")
+            else UNKNOWN_REPLICA,
         )
 
 
@@ -420,9 +594,9 @@ def collect() -> BackupHealth:
     reading = UNKNOWN
     if reader is not None:
         reading = _read("provider", lambda: reader(config, now), UNKNOWN)
-    elif provider == "disabled":
-        reading = (("disabled", None), None, None)
-    (pitr, latest), failed, lag = reading
+    elif provider in ("disabled", "installer"):
+        reading = (("disabled", None), None, None, UNKNOWN_REPLICA)
+    (pitr, latest), failed, lag, (replica, replica_at) = reading
     locked = LockedReading()
     if config.get("recoveryCopy"):
         locked_reader = {"aws": _aws_locked, "gcp": _google_locked}.get(provider)
@@ -438,6 +612,8 @@ def collect() -> BackupHealth:
             "latest_restorable_at": latest,
             "failed_backups": failed,
             "file_replication_lag_seconds": lag,
+            "replica": replica,
+            "replica_restorable_at": replica_at,
             "recovery_window_days": locked.days,
             "locked_backup_at": locked.point,
             "locked_files_lag_seconds": locked.file_lag,
@@ -450,15 +626,215 @@ def _age(now: datetime, when: datetime | None) -> int | None:
     return max(0, int((now - when).total_seconds())) if when else None
 
 
+def _message(code: str, goals: Targets) -> str:
+    _, text = ALERTS[code]
+    return text.format(
+        database=spoken(goals.database), replica=spoken(goals.replica), files=spoken(goals.files)
+    )
+
+
+@dataclass(frozen=True)
+class _Readings:
+    """What :func:`status` measures each check from: the collector's, if current."""
+
+    goals: Targets
+    pitr: Pitr
+    latest_age: int | None
+    latest: datetime | None
+    replica: Replica
+    replica_at: datetime | None
+    replica_age: int | None
+    failed: int | None
+    replication: Replication
+    lag: int | None
+
+
+def _check(
+    key: str,
+    label: str,
+    state: State,
+    note: str,
+    alert: str | None = None,
+    **reading: Any,  # noqa: ANN401 - Check's readings
+) -> Check:
+    return Check(key, label, state, note, alert=alert, **reading)
+
+
+def _database(provider: str, r: _Readings) -> Check:
+    label = "Database recovery point"
+    target = int(r.goals.database.total_seconds())
+    if provider == "installer":
+        note = "The single-machine installer doesn't back the database up yet."
+        return _check("database", label, "failing", note, "backups_not_configured", target=target)
+    reading: dict[str, Any] = {"at": r.latest, "measured": r.latest_age, "target": target}
+    if r.pitr == "disabled":
+        note = "Point-in-time recovery is off: the database can't be restored to a moment."
+        return _check("database", label, "failing", note, "pitr_disabled", **reading)
+    if r.latest_age is None:
+        note = "The latest time the database can be restored to can't be read."
+        return _check("database", label, "unknown", note, "pitr_unknown", **reading)
+    if r.latest_age > target:
+        note = _message("database_lag", r.goals)
+        return _check("database", label, "failing", note, "database_lag", **reading)
+    return _check(
+        "database", label, "good", f"Within the {spoken(r.goals.database)} target.", **reading
+    )
+
+
+def _replica(r: _Readings) -> Check:
+    label = "Database copy in the other region"
+    target = int(r.goals.replica.total_seconds())
+    if r.replica == "missing":
+        code = "database_replica_missing"
+        return _check(
+            "database_replica", label, "failing", _message(code, r.goals), code, target=target
+        )
+    if r.replica == "unavailable" or r.replica_age is None:
+        note = (
+            "No copy of the database in another region is set up to be read (backupHealth.replica)."
+            if r.replica == "unavailable"
+            else _message("database_replica_unknown", r.goals)
+        )
+        return _check(
+            "database_replica", label, "unknown", note, "database_replica_unknown", target=target
+        )
+    reading: dict[str, Any] = {"at": r.replica_at, "measured": r.replica_age, "target": target}
+    if r.replica_age > target:
+        code = "database_replica_lag"
+        return _check(
+            "database_replica", label, "failing", _message(code, r.goals), code, **reading
+        )
+    note = f"Within the {spoken(r.goals.replica)} target."
+    return _check("database_replica", label, "good", note, **reading)
+
+
+def _failures(r: _Readings) -> Check:
+    label = "Failed backups in the last 24 hours"
+    if r.failed is None:
+        code = "backups_unknown"
+        return _check(
+            "failed_backups",
+            label,
+            "unknown",
+            _message(code, r.goals),
+            code,
+            target=0,
+            unit="count",
+        )
+    reading: dict[str, Any] = {"measured": r.failed, "target": 0, "unit": "count"}
+    if r.failed:
+        code = "backup_failed"
+        return _check("failed_backups", label, "warning", _message(code, r.goals), code, **reading)
+    return _check("failed_backups", label, "good", "None failed.", **reading)
+
+
+def _files(r: _Readings) -> Check:
+    label = "File replication lag"
+    target = int(r.goals.files.total_seconds())
+    if r.replication != "measured" or r.lag is None:
+        note = (
+            "No replication rule is set up to be read (backupHealth.rule)."
+            if r.replication == "unavailable"
+            else "The provider reported no lag to read."
+        )
+        code = "file_replication_unknown"
+        return _check("file_replication", label, "unknown", note, code, target=target)
+    reading: dict[str, Any] = {"measured": r.lag, "target": target}
+    if r.lag > target:
+        code = "file_replication_lag"
+        return _check(
+            "file_replication", label, "warning", _message(code, r.goals), code, **reading
+        )
+    note = f"Within the {spoken(r.goals.files)} target."
+    return _check("file_replication", label, "good", note, **reading)
+
+
+def _drill(goals: Targets, at: datetime | None, age: int | None) -> Check:
+    label = "Last verified restore drill"
+    target = int(goals.drill.total_seconds())
+    if age is None:
+        note = "No verified restore drill is recorded (iki-server record_restore_drill)."
+        return _check("restore_drill", label, "warning", note, "restore_drill_due", target=target)
+    reading: dict[str, Any] = {"at": at, "measured": age, "target": target}
+    if age > target:
+        note = f"Due: drills are every {spoken(goals.drill)}."
+        return _check("restore_drill", label, "warning", note, "restore_drill_due", **reading)
+    return _check("restore_drill", label, "good", f"Within {spoken(goals.drill)}.", **reading)
+
+
+def _locked(
+    goals: Targets,
+    window: tuple[int | None, int | None],
+    copy: tuple[datetime | None, int | None, int | None],
+    file_lag: int | None,
+) -> list[Check]:
+    """The independent, locked copies' checks (ADR 0349)."""
+    days, expected = window
+    at, age, interval = copy
+    found: list[Check] = []
+    label = "Locked recovery window"
+    reading: dict[str, Any] = {"measured": days, "target": expected, "unit": "days"}
+    if days is None:
+        code = "recovery_window_unknown"
+        found.append(
+            _check("recovery_window", label, "unknown", _message(code, goals), code, **reading)
+        )
+    elif expected and days < expected:
+        code = "recovery_window_short"
+        found.append(
+            _check("recovery_window", label, "failing", _message(code, goals), code, **reading)
+        )
+    else:
+        found.append(_check("recovery_window", label, "good", "As long as configured.", **reading))
+
+    label = "Newest locked database copy"
+    reading = {"at": at, "measured": age, "target": interval}
+    if age is None:
+        code = "locked_backup_unknown"
+        found.append(
+            _check("locked_backup", label, "unknown", _message(code, goals), code, **reading)
+        )
+    elif interval and age > interval:
+        code = "locked_backup_lag"
+        found.append(
+            _check("locked_backup", label, "failing", _message(code, goals), code, **reading)
+        )
+    else:
+        found.append(_check("locked_backup", label, "good", "Within its interval.", **reading))
+
+    label = "Locked file replication lag"
+    target = int(goals.files.total_seconds())
+    reading = {"measured": file_lag, "target": target}
+    if file_lag is None:
+        code = "locked_files_unknown"
+        found.append(
+            _check("locked_files", label, "unknown", _message(code, goals), code, **reading)
+        )
+    elif file_lag > target:
+        code = "locked_files_lag"
+        found.append(
+            _check("locked_files", label, "failing", _message(code, goals), code, **reading)
+        )
+    else:
+        note = f"Within the {spoken(goals.files)} target."
+        found.append(_check("locked_files", label, "good", note, **reading))
+    return found
+
+
 def status() -> Health:
     now = timezone.now()
     config = settings.IKI_BACKUP_HEALTH
     provider = config.get("provider", "unknown")
+    goals = targets(config)
     row = BackupHealth.objects.filter(pk=1, configuration=_revision(config)).first()
     fresh = row is not None and now - row.observed_at <= STALE_AFTER
-    pitr: Pitr = "disabled" if provider == "disabled" else "unknown"
+    freshness: Freshness = "not_collected"
+    if provider in READ:
+        freshness = "current" if fresh else "stale" if row else "never"
+    pitr: Pitr = "disabled" if provider in ("disabled", "installer") else "unknown"
     replication: Replication = "unknown" if config.get("rule") else "unavailable"
-    latest, failed, lag = None, None, None
+    replica: Replica = "unknown" if config.get("replica") else "unavailable"
+    latest, failed, lag, replica_at = None, None, None, None
     locked_at, locked_file_lag, effective_window = None, None, None
     if fresh and row:
         if row.pitr in ("enabled", "disabled"):
@@ -470,6 +846,9 @@ def status() -> Health:
         )
         if lag is not None:
             replication = "measured"
+        if config.get("replica") and row.replica in ("measured", "missing"):
+            replica = cast("Replica", row.replica)
+            replica_at = row.replica_restorable_at
         locked_at = row.locked_backup_at
         locked_file_lag = row.locked_files_lag_seconds
         effective_window = row.recovery_window_days
@@ -477,59 +856,160 @@ def status() -> Health:
     drill = AuditEvent.objects.filter(action=recovery.DRILL).first()
     drill_at = _aware(drill.data["verified_at"]) if drill else None
     drill_age = _age(now, drill_at)
-    active: list[str] = []
-    if pitr == "disabled":
-        active.append("pitr_disabled")
-    elif latest is None:
-        active.append("pitr_unknown")
-    elif now - latest > DATABASE_TARGET:
-        active.append("database_lag")
-    if failed is None and provider != "disabled":
-        active.append("backups_unknown")
-    elif failed:
-        active.append("backup_failed")
-    if replication != "measured":
-        active.append("file_replication_unknown")
-    elif lag is not None and lag > FILES_TARGET.total_seconds():
-        active.append("file_replication_lag")
-    if drill_age is None or drill_age > DRILL_TARGET.total_seconds():
-        active.append("restore_drill_due")
+    readings = _Readings(
+        goals,
+        pitr,
+        _age(now, latest),
+        latest,
+        replica,
+        replica_at,
+        _age(now, replica_at),
+        failed,
+        replication,
+        lag,
+    )
+    # A deployment whose provider isn't read has only what can be said without one.
+    checks = [_database(provider, readings)]
+    if provider in (*READ, "unknown"):
+        checks += [_replica(readings), _failures(readings)]
+    if provider != "installer":
+        checks.append(_files(readings))
+    checks.append(_drill(goals, drill_at, drill_age))
     copy = config.get("recoveryCopy")
     expected_window = config.get("recoveryWindowDays") or None
     locked_age = _age(now, locked_at)
     interval = int(copy["intervalSeconds"]) if copy else None
     if copy:
-        if effective_window is None:
-            active.append("recovery_window_unknown")
-        elif expected_window and effective_window < expected_window:
-            active.append("recovery_window_short")
-        if locked_age is None:
-            active.append("locked_backup_unknown")
-        elif interval and locked_age > interval:
-            active.append("locked_backup_lag")
-        if locked_file_lag is None:
-            active.append("locked_files_unknown")
-        elif locked_file_lag > FILES_TARGET.total_seconds():
-            active.append("locked_files_lag")
-    alerts = [Signal(code, *ALERTS[code]) for code in active]
+        checks += _locked(
+            goals,
+            (effective_window, expected_window),
+            (locked_at, locked_age, interval),
+            locked_file_lag,
+        )
+
+    since = dict(BackupAlert.objects.values_list("code", "raised_at"))
+    alerts = [
+        Signal(c.alert, ALERTS[c.alert][0], _message(c.alert, goals), since.get(c.alert))
+        for c in checks
+        if c.alert
+    ]
     return Health(
-        provider,
-        row.observed_at if row else None,
-        pitr,
-        latest,
-        failed,
-        replication,
-        lag,
-        drill_at,
-        drill_age,
-        effective_window,
-        expected_window,
-        locked_at,
-        locked_age,
-        interval,
-        locked_file_lag,
-        alerts,
+        source=provider,
+        observed_at=row.observed_at if row else None,
+        observation=freshness,
+        stale_after_seconds=int(STALE_AFTER.total_seconds()),
+        pitr=pitr,
+        latest_restorable_at=latest,
+        failed_backups=failed,
+        file_replication=replication,
+        file_replication_lag_seconds=lag,
+        database_replica=replica,
+        database_replica_restorable_at=replica_at,
+        database_replica_lag_seconds=readings.replica_age,
+        last_restore_drill_at=drill_at,
+        restore_drill_age_seconds=drill_age,
+        recovery_window_days=effective_window,
+        expected_recovery_window_days=expected_window,
+        locked_backup_at=locked_at,
+        locked_backup_age_seconds=locked_age,
+        locked_backup_interval_seconds=interval,
+        locked_files_lag_seconds=locked_file_lag,
+        checks=checks,
+        alerts=alerts,
     )
+
+
+def _listed(signals: Iterable[Signal]) -> list[dict[str, str]]:
+    return [{"code": s.code, "severity": s.severity, "message": s.message} for s in signals]
+
+
+def send_alerts(now: datetime | None = None) -> int:
+    """Tells Org Admins of each backup health condition that has lasted (``TELL_AFTER``),
+    once, and once more when the ones they were told of end; each is audited, so the
+    organization's webhooks receive it too. Any task runner may call it: they take turns.
+    Returns how many notices it sent."""
+    from iki_server.notifications import kinds
+    from iki_server.notifications.services import notify, org_admins
+
+    now = now or timezone.now()
+    goals = targets()
+    health = status()
+    active = {signal.code: signal for signal in health.alerts}
+    sent = 0
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended('iki.backup_alerts', 0))")
+        known = {row.code: row for row in BackupAlert.objects.all()}
+        BackupAlert.objects.bulk_create(
+            BackupAlert(code=code, severity=signal.severity, raised_at=now)
+            for code, signal in active.items()
+            if code not in known
+        )
+        ended = [row for code, row in known.items() if code not in active]
+        BackupAlert.objects.filter(code__in=[row.code for row in ended]).delete()
+        due = [
+            active[row.code]
+            for row in known.values()
+            if row.code in active
+            and row.told_at is None
+            and now - row.raised_at >= TELL_AFTER[active[row.code].severity]
+        ]
+        if due:
+            BackupAlert.objects.filter(code__in=[s.code for s in due]).update(told_at=now)
+            audit.record(
+                "backup_health.alerted",
+                data={"conditions": _listed(due), "active": _listed(active.values())},
+            )
+            critical = any(s.severity == "critical" for s in due)
+            title = (
+                due[0].message
+                if len(due) == 1
+                else f"{len(due)} backup health conditions need attention"
+            )
+            notify(
+                org_admins(),
+                kinds.BACKUP_HEALTH,
+                title=title,
+                body=" ".join(
+                    [
+                        *(s.message for s in due if len(due) > 1),
+                        "Recovery after data loss may not reach as far as its targets."
+                        if critical
+                        else "Check it before it puts recovery at risk.",
+                        "Admin → Backup health shows each reading against its target.",
+                    ]
+                ),
+                path="/admin/backup-health/",
+            )
+            sent += 1
+        cleared = [row for row in ended if row.told_at is not None]
+        if cleared:
+            ended_signals = [
+                Signal(row.code, cast("Severity", row.severity), _message(row.code, goals))
+                for row in cleared
+            ]
+            audit.record(
+                "backup_health.cleared",
+                data={"conditions": _listed(ended_signals), "active": _listed(active.values())},
+            )
+            notify(
+                org_admins(),
+                kinds.BACKUP_HEALTH,
+                title="Backup health is back within its targets"
+                if not active
+                else f"{len(cleared)} backup health condition{'s' if len(cleared) > 1 else ''} "
+                "ended",
+                body=" ".join(f"Ended: {s.message}" for s in ended_signals)
+                + (
+                    f" {len(active)} other condition{'s' if len(active) > 1 else ''} "
+                    "still show on Admin → Backup health."
+                    if active
+                    else ""
+                ),
+                path="/admin/backup-health/",
+            )
+            sent += 1
+    return sent
 
 
 def _observations(_options: CallbackOptions) -> Iterable[Observation]:

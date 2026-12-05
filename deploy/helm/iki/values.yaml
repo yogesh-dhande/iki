@@ -469,7 +469,8 @@ operatorBootstrap:
     limits: { memory: 512Mi }
 
 backupHealth:
-  # aws, gcp, disabled (known to have no PITR), or unknown (protection isn't reported).
+  # aws, gcp, disabled (known to have no PITR), installer (the single-machine installer,
+  # whose backups aren't configured yet), or unknown (protection isn't reported).
   provider: unknown
   database: ""
   region: ""
@@ -477,6 +478,17 @@ backupHealth:
   destination: ""
   replicaRegion: ""
   rule: ""
+  # The database's copy in its other region, read for how far behind it is: on AWS the
+  # region its automated backups are replicated to, on Google Cloud the replica instance.
+  # Empty: none is read, and Admin → Backup health says so.
+  replica: ""
+  # What each reading is measured against: Admin → Backup health shows each, and alerts
+  # when one is missed. The defaults are the documented targets (docs/disaster-recovery.md).
+  targets:
+    databaseMinutes: 5
+    replicaMinutes: 5
+    fileReplicationMinutes: 15
+    restoreDrillDays: 90
   recoveryWindowDays: 0
   recoveryCopy: null
   serviceAccountAnnotations: {}

@@ -2291,14 +2291,128 @@
             ],
             "title": "Severity",
             "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a task runner first saw the condition; null until one has.",
+            "title": "Since"
           }
         },
         "required": [
           "code",
           "severity",
-          "message"
+          "message",
+          "since"
         ],
         "title": "BackupAlertOut",
+        "type": "object"
+      },
+      "BackupCheckOut": {
+        "properties": {
+          "alert": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The alert it raises, if any.",
+            "title": "Alert"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time the reading is of.",
+            "title": "At"
+          },
+          "key": {
+            "description": "database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files.",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reading, in unit: an age, a lag or a count.",
+            "title": "Measured"
+          },
+          "note": {
+            "description": "Why it's in this state, in a sentence.",
+            "title": "Note",
+            "type": "string"
+          },
+          "state": {
+            "description": "unknown: it can't be read.",
+            "enum": [
+              "good",
+              "warning",
+              "failing",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its target, in unit.",
+            "title": "Target"
+          },
+          "unit": {
+            "enum": [
+              "seconds",
+              "days",
+              "count"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "state",
+          "note",
+          "at",
+          "measured",
+          "target",
+          "unit",
+          "alert"
+        ],
+        "title": "BackupCheckOut",
         "type": "object"
       },
       "BackupHealthOut": {
@@ -2309,6 +2423,48 @@
             },
             "title": "Alerts",
             "type": "array"
+          },
+          "checks": {
+            "description": "What Admin → Backup health shows, in its order, against the targets.",
+            "items": {
+              "$ref": "#/components/schemas/BackupCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "database_replica": {
+            "description": "The database's copy in its other region: unavailable when none is set up to be read.",
+            "enum": [
+              "measured",
+              "missing",
+              "unavailable",
+              "unknown"
+            ],
+            "title": "Database Replica",
+            "type": "string"
+          },
+          "database_replica_lag_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Replica Lag Seconds"
+          },
+          "database_replica_restorable_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Replica Restorable At"
           },
           "expected_recovery_window_days": {
             "anyOf": [
@@ -2422,6 +2578,17 @@
             ],
             "title": "Locked Files Lag Seconds"
           },
+          "observation": {
+            "description": "Whether the provider's readings are current: not_collected for a source Iki doesn't read.",
+            "enum": [
+              "current",
+              "stale",
+              "never",
+              "not_collected"
+            ],
+            "title": "Observation",
+            "type": "string"
+          },
           "observed_at": {
             "anyOf": [
               {
@@ -2467,18 +2634,28 @@
             "title": "Restore Drill Age Seconds"
           },
           "source": {
+            "description": "aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer, whose backups aren't configured yet) or unknown.",
             "title": "Source",
             "type": "string"
+          },
+          "stale_after_seconds": {
+            "title": "Stale After Seconds",
+            "type": "integer"
           }
         },
         "required": [
           "source",
           "observed_at",
+          "observation",
+          "stale_after_seconds",
           "pitr",
           "latest_restorable_at",
           "failed_backups",
           "file_replication",
           "file_replication_lag_seconds",
+          "database_replica",
+          "database_replica_restorable_at",
+          "database_replica_lag_seconds",
           "last_restore_drill_at",
           "restore_drill_age_seconds",
           "recovery_window_days",
@@ -2487,6 +2664,7 @@
           "locked_backup_age_seconds",
           "locked_backup_interval_seconds",
           "locked_files_lag_seconds",
+          "checks",
           "alerts"
         ],
         "title": "BackupHealthOut",
