@@ -203,7 +203,13 @@ def test_launches_a_run_on_an_entity(world: World) -> None:
     assert run["reason"] == "Fill in weights"
     assert run["requested_by"]["name"] == "Editor"
     assert run["inputs"] == [
-        {"name": "protein", "entity": abl["id"], "hrid": abl["hrid"], "revision": 1}
+        {
+            "name": "protein",
+            "entity": abl["id"],
+            "hrid": abl["hrid"],
+            "revision": 1,
+            "amendment_chain": None,
+        }
     ]
     assert run["attempts"] == 1
     assert run["can"] == {"cancel": True, "reproduce": False, "run_again": False}

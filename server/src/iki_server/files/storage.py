@@ -194,6 +194,8 @@ def _client(endpoint: str, region: str = "") -> S3Client:
         "s3",
         region_name=region or settings.IKI_FILES_REGION,
         endpoint_url=endpoint or None,
+        # A store with an internal CA's certificate names that CA; otherwise the public ones.
+        verify=settings.IKI_FILES_CA_BUNDLE or None,
         config=Config(
             signature_version="s3v4",
             # S3-compatible stores are reached by path; AWS by the bucket's own host name.

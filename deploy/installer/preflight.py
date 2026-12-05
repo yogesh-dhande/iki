@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Never, TypedDict, cast
+from typing import Any, Never, TypedDict, cast
 
 GIB = 1024**3
 MIN_CPUS = 4
@@ -61,9 +61,8 @@ class PreflightParser(argparse.ArgumentParser):
         super().error("Invalid preflight options. See --help for the accepted inputs.")
 
 
-def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = PreflightParser(description=__doc__)
-    parser.add_argument("command", choices=["preflight"])
+def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
+    """The explicit choices that preflight checks and install applies."""
     parser.add_argument("--hostname", required=True, help="Iki's HTTPS DNS name")
     parser.add_argument(
         "--address",
@@ -73,6 +72,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="expected DNS address, repeat for each address",
     )
     parser.add_argument("--data-dir", required=True, type=Path, help="absolute path for Iki data")
+    parser.add_argument(
+        "--access",
+        required=True,
+        choices=["organization", "personal"],
+        help="organization sign-in through OIDC or SAML, or one owner with a passkey",
+    )
     parser.add_argument("--database", required=True, choices=["bundled", "external"])
     parser.add_argument("--object-store", required=True, choices=["bundled", "external"])
     parser.add_argument("--object-hostname", help="HTTPS DNS name for bundled S3 storage")
@@ -81,8 +86,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--private-key", type=Path, help="path to the unencrypted PEM private key")
     parser.add_argument("--ca-file", type=Path, help="trusted institutional CA bundle")
     parser.add_argument("--json", action="store_true", help="report the plan and checks as JSON")
-    args = parser.parse_args(argv)
 
+
+def validate_plan(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     names = [args.hostname]
     if args.object_store == "bundled":
         if not args.object_hostname or args.object_hostname.lower() == args.hostname.lower():
@@ -108,6 +114,14 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         parser.error("A provided certificate needs a certificate and private key.")
     if args.tls == "acme" and (args.certificate or args.private_key or args.ca_file):
         parser.error("Certificate files are for provided TLS.")
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = PreflightParser(description=__doc__)
+    parser.add_argument("command", choices=["preflight"])
+    add_plan_arguments(parser)
+    args = parser.parse_args(argv)
+    validate_plan(parser, args)
     return args
 
 
@@ -286,35 +300,88 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
     return checks
 
 
+ACCESS = {
+    "organization": "Organization sign-in through OIDC or SAML",
+    "personal": "One owner with a passkey",
+}
+
+
+def read_package(package: Path) -> tuple[Release, dict[str, Any]]:
+    release = cast("Release", json.loads((package / "release.json").read_text()))
+    dependencies = json.loads((package / "dependencies.json").read_text())
+    return release, dependencies
+
+
+def build_plan(
+    args: argparse.Namespace,
+    release: Release,
+    dependencies: dict[str, Any],
+    arch: str | None,
+) -> dict[str, Any]:
+    """The proposed installation, as preflight reports it and install records it."""
+    k3s = cast("K3s", dependencies["k3s"])
+    versions: dict[str, str] = {"Helm": dependencies["helm"]["version"]}
+    if args.database == "bundled":
+        versions["CloudNativePG"] = dependencies["cloudnative_pg"]["version"]
+        versions["PostgreSQL"] = dependencies["cloudnative_pg"]["postgresql_version"]
+    if args.object_store == "bundled":
+        versions["SeaweedFS"] = dependencies["seaweedfs"]["version"]
+    if args.tls == "acme":
+        versions["cert-manager"] = dependencies["cert_manager"]["version"]
+    return {
+        "release": release,
+        "component_versions": versions,
+        "k3s": {
+            "version": k3s["version"],
+            "architecture": arch,
+            "binary": k3s["binaries"].get(arch) if arch else None,
+        },
+        "access": ACCESS[args.access],
+        "database": "CloudNativePG PostgreSQL"
+        if args.database == "bundled"
+        else "External PostgreSQL",
+        "object_store": "SeaweedFS S3 gateway"
+        if args.object_store == "bundled"
+        else "External S3 bucket",
+        "origin": f"https://{args.hostname}",
+        "object_origin": f"https://{args.object_hostname}" if args.object_hostname else None,
+        "tls": "Traefik with cert-manager and Let's Encrypt"
+        if args.tls == "acme"
+        else ("Traefik with an institution-supplied certificate"),
+        "data_directory": str(args.data_dir),
+        "ports": {"tcp": TCP_PORTS, "udp": UDP_PORTS},
+    }
+
+
+def print_plan(plan: dict[str, Any], title: str) -> None:
+    release = plan["release"]
+    print(title)
+    print(f"  Iki {release['tag']} from {release['chart']}")
+    print(f"  Server image {release['server_image']}")
+    arch = plan["k3s"]["architecture"] or "unsupported architecture"
+    print(f"  k3s {plan['k3s']['version']} ({arch})")
+    for component, version in plan["component_versions"].items():
+        print(f"  {component} {version}")
+    print(f"  Access: {plan['access']}")
+    print(f"  Database: {plan['database']}")
+    print(f"  Object storage: {plan['object_store']}")
+    print(f"  TLS: {plan['tls']}")
+    print(f"  Origin: {plan['origin']}")
+    if plan["object_origin"]:
+        print(f"  S3 origin: {plan['object_origin']}")
+    print(f"  Data directory: {plan['data_directory']}")
+    print(f"  Ports: TCP {', '.join(map(str, TCP_PORTS))}; UDP {', '.join(map(str, UDP_PORTS))}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     package = Path(__file__).resolve().parent
     try:
-        release = cast("Release", json.loads((package / "release.json").read_text()))
-        k3s = cast("K3s", json.loads((package / "dependencies.json").read_text())["k3s"])
+        release, dependencies = read_package(package)
+        k3s = cast("K3s", dependencies["k3s"])
         arch = ARCHITECTURES.get(platform.machine())
         checks = inspect_host(args, arch, k3s, datetime.now(UTC).date())
-        plan = {
-            "release": release,
-            "k3s": {
-                "version": k3s["version"],
-                "architecture": arch,
-                "binary": k3s["binaries"].get(arch) if arch else None,
-            },
-            "database": "CloudNativePG PostgreSQL"
-            if args.database == "bundled"
-            else "External PostgreSQL",
-            "object_store": "SeaweedFS S3 gateway"
-            if args.object_store == "bundled"
-            else "External S3 bucket",
-            "origin": f"https://{args.hostname}",
-            "object_origin": f"https://{args.object_hostname}" if args.object_hostname else None,
-            "tls": "Traefik with cert-manager and Let's Encrypt"
-            if args.tls == "acme"
-            else ("Traefik with an institution-supplied certificate"),
-            "data_directory": str(args.data_dir),
-            "ports": {"tcp": TCP_PORTS, "udp": UDP_PORTS},
-        }
+        plan = build_plan(args, release, dependencies, arch)
     except (OSError, ValueError, KeyError, TypeError):
         print(
             "Could not read the package metadata. Extract a newly verified installer archive.",
@@ -336,20 +403,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
     else:
-        print("Proposed Iki installation (read-only preflight)")
-        print(f"  Iki {release['tag']} from {release['chart']}")
-        print(f"  Server image {release['server_image']}")
-        print(f"  k3s {k3s['version']} ({arch or 'unsupported architecture'})")
-        print(f"  Database: {plan['database']}")
-        print(f"  Object storage: {plan['object_store']}")
-        print(f"  TLS: {plan['tls']}")
-        print(f"  Origin: {plan['origin']}")
-        if plan["object_origin"]:
-            print(f"  S3 origin: {plan['object_origin']}")
-        print(f"  Data directory: {plan['data_directory']}")
-        print(
-            f"  Ports: TCP {', '.join(map(str, TCP_PORTS))}; UDP {', '.join(map(str, UDP_PORTS))}"
-        )
+        print_plan(plan, "Proposed Iki installation (read-only preflight)")
         for check in checks:
             result = "PASS" if check.passed else "FAIL"
             print(f"{result} {check.id}: {check.detail}")

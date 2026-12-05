@@ -832,6 +832,9 @@ IKI_FILES_PUBLIC_ENDPOINT_URL: str = env.str(
 #: Where workers reach the store, if not where browsers do (signed URLs for them name it).
 #: Empty: the same address as browsers.
 IKI_FILES_WORKER_ENDPOINT_URL: str = env.str("IKI_FILES_WORKER_ENDPOINT_URL", default="")
+#: A CA bundle (PEM) for a store whose HTTPS certificate comes from an internal CA. The
+#: server's own requests to the store trust it instead of the public CAs. Empty: public CAs.
+IKI_FILES_CA_BUNDLE: str = env.str("IKI_FILES_CA_BUNDLE", default="")
 try:
     from iki_spec.model import parse_size as _parse_size
 

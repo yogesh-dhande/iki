@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Cloud-init runs this in the test guest. All certificates and names are fixtures.
+#   installer-vm-guest.sh NAME MIRROR_PORT
 set -euo pipefail
 exec > /dev/console 2>&1
+started=$SECONDS
+step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
 trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
 
 cd /var/tmp/iki-installer-drill
 name=$1
+mirror_port=$2
 mv installer.tar.gz "$name.tar.gz"
 sha256sum --strict --check installer.tar.gz.sha256
 tar --no-same-owner -xzf "$name.tar.gz"
@@ -23,7 +27,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=iki.example.org \
 chown ubuntu:ubuntu ../fixture.key
 chmod 600 ../fixture.key
 install -o ubuntu -g ubuntu -m 600 /dev/null ../preflight.trace
-options=(--hostname iki.example.org --data-dir /var/lib/iki-drill/iki)
+options=(--hostname iki.example.org --data-dir /var/lib/iki-drill/iki --access organization)
 bundled=(--database bundled --object-store bundled --object-hostname files.example.org)
 provided=(--tls provided --certificate ../fixture.crt --private-key ../fixture.key --ca-file ../fixture.crt)
 
@@ -100,3 +104,110 @@ test ! -e /usr/local/bin/k3s
 test ! -e /etc/systemd/system/k3s.service
 test -z "$(find . -name __pycache__ -print -quit)"
 echo "Installer preflight drill passed."
+
+step "Install Iki"
+# The names now resolve to this machine, and an institution's CA signs its certificate.
+address=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+sed -i '/ iki.example.org files.example.org$/d' /etc/hosts
+printf '%s iki.example.org files.example.org\n' "$address" >> /etc/hosts
+install -d -m 700 /root/drill
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Iki drill institutional CA' \
+  -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+  -keyout /root/drill/ca.key -out /root/drill/ca.crt >/dev/null 2>&1
+openssl req -new -newkey rsa:2048 -nodes -subj /CN=iki.example.org \
+  -keyout /root/drill/tls.key -out /root/drill/tls.csr >/dev/null 2>&1
+printf '%s\n' 'subjectAltName=DNS:iki.example.org,DNS:files.example.org' \
+  'extendedKeyUsage=serverAuth' 'basicConstraints=critical,CA:FALSE' > /root/drill/tls.ext
+openssl x509 -req -in /root/drill/tls.csr -CA /root/drill/ca.crt -CAkey /root/drill/ca.key \
+  -CAcreateserial -days 2 -extfile /root/drill/tls.ext -out /root/drill/tls.crt >/dev/null 2>&1
+chmod 600 /root/drill/tls.key
+(umask 077; cat > /root/drill/bootstrap.json <<'JSON'
+{"profile": "personal", "organization_name": "Installer drill lab",
+ "admin_name": "Drill owner", "admin_email": "owner@example.org"}
+JSON
+)
+install_command=(python3 -IB install.py install --hostname iki.example.org --address "$address"
+  --data-dir /var/lib/iki-drill/iki --access personal --database bundled --object-store bundled
+  --object-hostname files.example.org --tls provided --certificate /root/drill/tls.crt
+  --private-key /root/drill/tls.key --ca-file /root/drill/ca.crt
+  --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/invitation.code
+  --registry-mirror "ghcr.io=https://10.0.2.2:$mirror_port" --registry-ca ../mirror-ca.crt)
+kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+
+# Interrupt the first run while Helm installs Iki and its migration Job runs.
+setsid "${install_command[@]}" > ../install-1.log 2>&1 &
+first=$!
+until kubectl -n iki get job iki-migrate >/dev/null 2>&1; do
+  if ! kill -0 "$first" 2>/dev/null; then
+    cat ../install-1.log
+    echo "The first install ended before Helm started the migration."
+    exit 1
+  fi
+  sleep 5
+done
+kill -KILL -- "-$first"
+wait "$first" || true
+cat ../install-1.log
+python3 -IB - <<'PY'
+import json
+from pathlib import Path
+
+state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
+assert "iki" not in state["steps"] and "objects" in state["steps"], state["steps"]
+assert not state["completed_at"]
+print("Interrupted during the Iki release, after", ", ".join(state["steps"]))
+PY
+
+step "Resume the interrupted install"
+"${install_command[@]}" 2>&1 | tee ../install-2.log
+grep -F 'Resuming Iki' ../install-2.log
+grep -F 'Iki is ready at https://iki.example.org' ../install-2.log
+python3 -IB - <<'PY'
+import json
+import stat
+from hashlib import sha256
+from pathlib import Path
+
+state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
+assert state["completed_at"], state
+events = [event["event"] for event in state["events"]]
+assert events[:2] == ["started", "resumed"], events
+assert "iki_release_cleared" in events and "iki_release_deployed" in events, events
+receipt = Path(state["receipt"]["path"])
+assert sha256(receipt.read_bytes()).hexdigest() == state["receipt"]["sha256"]
+assert stat.S_IMODE(receipt.stat().st_mode) == 0o400 and receipt.stat().st_uid == 0
+data = json.loads(receipt.read_text())
+assert data["installation_id"] == state["installation_id"]
+assert data["steps"]["readiness"]["file_path"] == {"signed_upload": "ok", "earlier_version": "ok"}
+assert data["steps"]["bootstrap"]["access"] == "personal"
+assert "secret" not in json.dumps(data["settings"]).lower()
+print("Install receipt", receipt, "records", ", ".join(data["steps"]))
+PY
+test "$(stat -c '%a %U' /root/drill/invitation.code)" = "600 root"
+nft list table inet iki_installer | grep -F 'tcp dport { 6443, 10250, 10256, 30000-32767 } drop'
+test "$(stat -c '%a %U' /var/lib/iki-drill/iki)" = "700 root"
+kubectl -n iki get networkpolicy iki-default-deny iki-objects iki-db-clients >/dev/null
+
+step "Sign in as the owner and write a record"
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+apt-get -qq update
+apt-get -qq install -y --no-install-recommends python3-fido2 >/dev/null
+timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/invitation.code ../session.json
+
+step "Run the install again: nothing changes"
+"${install_command[@]}" 2>&1 | tee ../install-3.log
+grep -F 'is complete' ../install-3.log
+
+step "Restart k3s and read the record back"
+systemctl restart k3s
+until kubectl get node iki >/dev/null 2>&1; do sleep 5; done
+kubectl wait --for=condition=Ready node/iki --timeout=900s
+kubectl -n iki rollout status deploy/iki-web --timeout=1200s
+kubectl -n iki wait --for=condition=Ready pod -l cnpg.io/cluster=iki-db --timeout=1200s
+for _ in {1..120}; do
+  if curl -fsS --cacert /root/drill/ca.crt https://iki.example.org/healthz/ready >/dev/null; then break; fi
+  sleep 10
+done
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+python3 -IB install.py status
+step "Installer drill passed"

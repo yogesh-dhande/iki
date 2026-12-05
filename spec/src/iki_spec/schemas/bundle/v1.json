@@ -198,6 +198,27 @@
       "type": "string",
       "pattern": "^ed25519:[A-Za-z0-9_-]{43}$"
     },
+    "notebookVersion": {
+      "type": "object",
+      "required": ["id", "revision"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "revision": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "notebookAmendmentChain": {
+      "type": "object",
+      "required": ["amends", "amended_by", "pending", "current", "reason"],
+      "properties": {
+        "amends": { "anyOf": [{ "$ref": "#/$defs/notebookVersion" }, { "type": "null" }] },
+        "amended_by": { "anyOf": [{ "$ref": "#/$defs/notebookVersion" }, { "type": "null" }] },
+        "pending": { "anyOf": [{ "$ref": "#/$defs/notebookVersion" }, { "type": "null" }] },
+        "current": { "anyOf": [{ "$ref": "#/$defs/notebookVersion" }, { "type": "null" }] },
+        "reason": { "type": ["string", "null"], "minLength": 1, "maxLength": 2000 }
+      },
+      "additionalProperties": false
+    },
     "inspectionCopy": {
       "description": "A line of inspection.ndjson, identifying a PDF and the evidence it renders.",
       "type": "object",
@@ -210,6 +231,7 @@
         "content": { "type": "object" },
         "audit": { "type": "array" },
         "comments": { "type": "array" },
+        "amendment_chain": { "$ref": "#/$defs/notebookAmendmentChain" },
         "file_statuses": {
           "type": "object",
           "additionalProperties": { "enum": ["held", "external"] }
@@ -574,6 +596,7 @@
           ]
         },
         "has_been_locked": { "type": "boolean" },
+        "amendment_chain": { "$ref": "#/$defs/notebookAmendmentChain" },
         "archived_at": {
           "anyOf": [
             {

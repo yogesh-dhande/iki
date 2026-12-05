@@ -15,7 +15,7 @@ import tarfile
 import tempfile
 import uuid
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
@@ -208,7 +208,10 @@ def _collect(
 ) -> tuple[dict[str, Path], list[Blob], dict[str, Any], set[uuid.UUID], set[uuid.UUID]]:
     """What goes, read and written to the members' files in `work`: their paths, the
     blobs whose contents go, and the manifest."""
+    from iki_server.entities import notebook_amendments
+
     found = _find(project, picked)
+    amendments = notebook_amendments.chains(by, found.entities.values())
     if not found.entities:
         raise ExportError("There's nothing to export: pick at least one entity.")
     members: list[dict[str, Any]] = []
@@ -288,7 +291,14 @@ def _collect(
         "files.ndjson": (_file(f) for f in sorted(files, key=lambda f: f.pk)),
         "entries.ndjson": (_entry(e) for e in sorted(found.entries.values(), key=lambda e: e.pk)),
         "entities.ndjson": (
-            _entity(e, by_entity.get(e.pk, []), found.history[e.pk])
+            {
+                **_entity(e, by_entity.get(e.pk, []), found.history[e.pk]),
+                **(
+                    {"amendment_chain": _json(asdict(amendments[e.pk]))}
+                    if e.pk in amendments
+                    else {}
+                ),
+            }
             for e in sorted(found.entities.values(), key=lambda e: e.pk)
         ),
         "outside.ndjson": (
@@ -347,6 +357,8 @@ def _collect(
 
 
 def _find(project: Project, picked: list[Entity]) -> _Found:
+    from iki_plugin_iki__core.models import NotebookEntry_amendment
+
     found = _Found()
     for entity in picked:
         if entity.owner_project_id != project.pk:
@@ -364,7 +376,11 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             for i in dict.fromkeys(queue)
             if i not in found.entities and i not in found.outside and i not in found.entries
         ]
-        queue = []
+        queue = list(
+            NotebookEntry_amendment.objects.filter(
+                record_id__in=batch, entity__owner_project=project, entity__purged_at__isnull=True
+            ).values_list("entity_id", flat=True)
+        )
         for entity in Entity.objects.filter(pk__in=batch).select_related("entry"):
             if entity.purged_at is not None:
                 found.outside[entity.pk] = "purged"
