@@ -337,7 +337,7 @@ def test_the_palette_opens_on_the_servers_own_pages(
     open_as: Any, world: World, color_scheme: str
 ) -> None:
     made = lysozymes(world)
-    page = open_as("org_admin", "/teams/", color_scheme)
+    page = open_as("org_admin", "/account/notifications/", color_scheme)
     # The org admin reads no project: searching finds the projects they see, and people.
     dialog = open_palette(page)
     dialog.get_by_role("combobox").fill("enzymes")

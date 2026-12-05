@@ -32,8 +32,10 @@ def test_roster_delegation_is_team_scoped(world: World) -> None:
     own = f"{team}/members/{pk(world, 'team_member')}"
     assert org.put(f"{own}/role", {"role": "admin"}).json()["role"] == "admin"
     assert maintainer.get(team).json()["can"] == {
+        "manage": False,
         "manage_roster": True,
         "manage_admins": False,
+        "create_projects": True,
     }
     assert maintainer.get(f"{team}/members").json()["items"][0]["role"] == "admin"
     assert "yourself" in problem(maintainer.put(own), 409, "refused")["detail"]
@@ -108,7 +110,13 @@ def test_identity_provider_controls_roster_and_admins(world: World) -> None:
     ScimGroup.objects.create(display_name="Lab directory", team=world.team)
     detail = org.get(team).json()
     assert detail["linked_groups"] == ["Lab directory"]
-    assert detail["can"] == {"manage_roster": False, "manage_admins": False}
+    # Not on its roster, an Org Admin manages the team but can't start a project in it.
+    assert detail["can"] == {
+        "manage": True,
+        "manage_roster": False,
+        "manage_admins": False,
+        "create_projects": False,
+    }
     for response in (
         org.put(f"{team}/members/{pk(world, 'outsider')}"),
         org.delete(member),
@@ -316,3 +324,72 @@ def test_roster_changes_flag_reviews_that_lose_the_pinned_role(
     assert Notification.objects.filter(
         entity_id=first, recipient=world.users["editor"], kind="review.reassignment_needed"
     ).exists()
+
+
+def test_teams_say_who_keeps_their_rosters(world: World) -> None:
+    """The list says how many are in each team, its Team Admins and the reader's own role,
+    so an Org Admin sees who keeps each roster at a glance; a team's page finds it by its
+    address; and its members say who added them."""
+    org = api_as(world, "org_admin")
+    member = api_as(world, "team_member")
+    team = f"/teams/{world.team.pk}"
+    assert org.put(f"{team}/members/{pk(world, 'outsider')}").status_code == 200
+    role = org.put(f"{team}/members/{pk(world, 'team_member')}/role", {"role": "admin"})
+    assert role.status_code == 200
+    listed = {t["slug"]: t for t in org.get("/teams").json()["items"]}
+    structural = listed[world.team.slug]
+    assert structural["member_count"] == world.team.memberships.count()
+    assert structural["admins"] == [
+        {"id": pk(world, "team_member"), "name": world.users["team_member"].get_full_name()}
+    ]
+    assert structural["my_role"] is None
+    assert listed[world.other_team.slug]["admins"] == []
+    mine = member.get("/teams", slug=world.team.slug).json()["items"]
+    assert [(t["id"], t["my_role"]) for t in mine] == [(str(world.team.pk), "admin")]
+    assert member.get("/teams", slug="no-such-team").json()["items"] == []
+    detail = member.get(team).json()
+    assert detail["admins"] == structural["admins"] and detail["my_role"] == "admin"
+    added = {m["user"]["id"]: m["added_by"] for m in org.get(f"{team}/members").json()["items"]}
+    assert added[pk(world, "outsider")] == {
+        "id": pk(world, "org_admin"),
+        "name": world.users["org_admin"].get_full_name(),
+    }
+
+
+@pytest.mark.parametrize("operation", ["add", "remove"])
+def test_a_roster_change_is_made_only_as_it_was_previewed(world: World, operation: str) -> None:
+    """With the preview's plan, a change is made only if it still does what the preview
+    showed (ADR 0365): a project granted to the team since refuses it, and nothing changes;
+    previewed again, it goes through."""
+    maintainer = api_as(world, "team_member")
+    org = api_as(world, "org_admin")
+    team = f"/teams/{world.team.pk}"
+    role = org.put(f"{team}/members/{pk(world, 'team_member')}/role", {"role": "admin"})
+    assert role.status_code == 200
+    person = f"{team}/members/{pk(world, 'outsider')}"
+    if operation == "remove":
+        assert maintainer.put(person).status_code == 200
+    ProjectMembership.objects.create(
+        project=world.project, team=world.team, role=ProjectRole.VIEWER
+    )
+    shown = maintainer.post(f"{person}/preview", {"operation": operation}).json()
+    assert len(shown["plan"]) == 64
+    assert maintainer.post(f"{person}/preview", {"operation": operation}).json() == shown
+    later = Project.objects.create(team=world.team, name="Thermal shift screens")
+    ProjectMembership.objects.create(project=later, team=world.team, role=ProjectRole.EDITOR)
+
+    change = maintainer.put if operation == "add" else maintainer.delete
+    refused = problem(change(person, plan=shown["plan"]), 409, "roster_plan_changed")
+    assert "Preview it again" in refused["detail"]
+    in_team = TeamMembership.objects.filter(team=world.team, user=world.users["outsider"]).exists()
+    assert in_team == (operation == "remove")
+    again = maintainer.post(f"{person}/preview", {"operation": operation}).json()
+    assert again["plan"] != shown["plan"]
+    assert {p["project"]["name"] for p in again["projects"]} == {
+        world.project.name,
+        later.name,
+    }
+    assert change(person, plan=again["plan"]).status_code in (200, 204)
+    in_team = TeamMembership.objects.filter(team=world.team, user=world.users["outsider"]).exists()
+    assert in_team == (operation == "add")
+    problem(change(person, plan="not-a-plan"), 422, "validation_failed")

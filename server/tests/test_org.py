@@ -52,14 +52,16 @@ def project_id(world: World) -> str:
 
 
 def test_org_admin_to_project_in_a_few_steps(world: World) -> None:
-    admin = world.browser("org_admin")
-    created = post(admin, "/teams/", {"name": "Genomics", "description": "Sequencing"})
-    assert path_of(created) == "/teams/genomics/"
-    assert "Created Genomics. Add its members next." in follow(admin, created)
+    admin = api(world, "org_admin")
+    created = admin.post("/teams", {"name": "Genomics", "description": "Sequencing"})
+    assert created.status_code == 201, created.content
+    assert created.json()["slug"] == "genomics"
+    assert admin.browser.get("/teams/genomics/").status_code == 200
 
     # Email matching ignores case, as the identity provider might send either.
-    added = post(admin, "/teams/genomics/", {"person": "OUTSIDER@example.com"})
-    assert "Added Outsider to Genomics." in follow(admin, added)
+    [outsider] = admin.get("/users", email="OUTSIDER@example.com").json()["items"]
+    added = admin.put(f"/teams/{created.json()['id']}/members/{outsider['id']}")
+    assert added.status_code == 200, added.content
 
     scientist = api(world, "outsider")
     assert scientist.get("/me").json()["can"]["create_projects"] is True
@@ -116,31 +118,34 @@ def test_unknown_and_deactivated_people_cant_be_added(world: World) -> None:
 
 
 @pytest.mark.parametrize("scim", [False, True])
-def test_team_forms_say_how_someone_new_gets_an_account(world: World, scim: bool) -> None:
+def test_forms_say_how_someone_new_gets_an_account(world: World, scim: bool) -> None:
     """With provisioning on, only the identity provider makes accounts (ADR 0026): a
-    first sign-in is refused, so the forms say to provision them, not to sign in."""
+    first sign-in is refused, so the forms say to provision them, not to sign in. The web
+    app's team and project pages say it as these do (teams.test.tsx, app.test.tsx)."""
     from iki_server.scim import tokens
 
     if scim:
         tokens.create(by=world.users["org_admin"])
     admin = world.browser("org_admin")
-    team = admin.get(f"/teams/{world.team.slug}/").content.decode()
-    refused = post(admin, f"/teams/{world.team.slug}/", {"person": "new@example.com"})
+    registrar = Registry.default()
+    refused = post(
+        admin,
+        f"/admin/registries/{registrar.pk}/",
+        {"action": "appoint", "person": "new@example.com"},
+    )
     said = refused.content.decode()
     registry = admin.get(f"/admin/registries/{Registry.default().pk}/").content.decode()
     setup_done = admin.get("/setup/done/").content.decode()
     if scim:
-        assert "People can be added once your identity provider provisions them." in team
         assert (
             "No one with that email address has an Iki account. Your identity provider "
             "provisions them: assign Iki to them there, then add them once it has."
         ) in said
         assert "be appointed once your identity provider provisions them." in registry
         assert "when your identity provider provisions them" in setup_done
-        pages = team + said + registry + setup_done
+        pages = said + registry + setup_done
         assert "signed in" not in pages and "sign in once" not in pages
     else:
-        assert "People can be added once they’ve signed in to Iki for the first time." in team
         assert (
             "No one with that email address has signed in to Iki yet. Ask them to sign in "
             "once, then add them."
@@ -306,8 +311,8 @@ def test_archived_projects_are_read_only_until_restored(world: World) -> None:
 
 
 def test_archived_teams_are_offered_to_no_one_for_new_projects(world: World) -> None:
-    admin = world.browser("org_admin")
-    post(admin, f"/teams/{world.team.slug}/settings/", {"action": "archive"})
+    admin = api(world, "org_admin")
+    assert admin.patch(f"/teams/{world.team.pk}", {"archived": True}).json()["archived"]
     member = api(world, "team_member")
     assert member.get("/me").json()["can"]["create_projects"] is False
     assert member.get("/teams", can_create_projects=True).json()["items"] == []
@@ -329,7 +334,9 @@ def test_people_page_lists_everyone_with_roles(world: World) -> None:
 def test_people_link_only_for_org_admins(world: World) -> None:
     # In the admin area's sidebar, on its pages (ADR 0176).
     assert 'href="/admin/people/"' in text(world.browser("org_admin").get("/admin/sign-in/"))
-    assert 'href="/admin/people/"' not in text(world.browser("admin").get("/teams/"))
+    assert 'href="/admin/people/"' not in text(
+        world.browser("admin").get("/account/notifications/")
+    )
 
 
 def test_org_admins_grant_and_revoke_org_roles(world: World) -> None:

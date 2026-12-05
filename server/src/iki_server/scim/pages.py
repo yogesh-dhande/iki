@@ -17,7 +17,7 @@ from iki_server.accounts.signing_forms import SigningAssuranceForm
 from iki_server.audit import log as audit
 from iki_server.org import permissions
 from iki_server.org import services as org_services
-from iki_server.org.models import Team
+from iki_server.org.models import Team, TeamMembership, TeamRole
 from iki_server.org.permissions import Action
 from iki_server.org.views import _user, page, refusals
 from iki_server.scim import services, tokens
@@ -149,18 +149,31 @@ def group_link(request: HttpRequest, group_id: str) -> HttpResponse:
     elif choice != NEW_TEAM:
         return redirect("identity:sign_in_settings")
     if request.method == "POST" and request.POST.get("action") == "link":
-        if team is None:
-            team = org_services.create_team(group.display_name, "", by=me)
-        services.link_group(group, team, by=me)
-        messages.success(
-            request, f"Linked {group.display_name} to {team.name}. It now decides who is on it."
-        )
-        return redirect("org:team_detail", slug=team.slug)
+        demoted: list[str] = []
+        try:
+            with transaction.atomic():
+                if team is None:
+                    team = org_services.create_team(group.display_name, "", by=me)
+                else:
+                    demoted = _demote_shown_admins(team, request.POST.getlist("demote"), by=me)
+                services.link_group(group, team, by=me)
+        except org_services.Refused as refusal:
+            messages.error(request, str(refusal))
+            return redirect(f"{request.path}?team={choice}")
+        said = f"Linked {group.display_name} to {team.name}. It now decides who is on it."
+        if len(demoted) == 1:
+            said += f" {demoted[0]} is an ordinary member now."
+        elif demoted:
+            said += f" {', '.join(demoted[:-1])} and {demoted[-1]} are ordinary members now."
+        messages.success(request, said)
+        # Back where it started: the team's page is the web app's, which shows no messages.
+        return redirect("identity:sign_in_settings")
     if team is None:
-        joining, leaving = list(group.members.order_by("email")), []
+        joining, leaving, admins = list(group.members.order_by("email")), [], []
     else:
         preview = services.preview_link(group, team)
         joining, leaving = preview.joining, preview.leaving
+        admins = [m.user for m in _admins(team)]
     return render(
         request,
         "scim/group_link.html",
@@ -170,8 +183,35 @@ def group_link(request: HttpRequest, group_id: str) -> HttpResponse:
             "choice": choice,
             "joining": joining,
             "leaving": leaving,
+            "admins": admins,
             "other_groups": list(
                 ScimGroup.objects.filter(team=team).exclude(pk=group.pk) if team else []
             ),
         },
     )
+
+
+def _admins(team: Team) -> list[TeamMembership]:
+    return list(
+        team.memberships.filter(role=TeamRole.ADMIN)
+        .select_related("user")
+        .order_by("user__name", "user__email")
+    )
+
+
+def _demote_shown_admins(team: Team, shown: list[str], *, by: User) -> list[str]:
+    """Makes the Team Admins the page showed ordinary members, as linking needs (ADR 0341),
+    each told and audited, and returns their names. Only those it showed: anyone appointed
+    since is still a Team Admin, so linking is refused and the page shows them for review."""
+    demoted = []
+    for membership in _admins(team):
+        if str(membership.user_id) in shown:
+            org_services.set_team_role(team, membership.user, TeamRole.MEMBER, by=by)
+            demoted.append(membership.user.get_full_name())
+    if appointed := _admins(team):
+        names = ", ".join(m.user.get_full_name() for m in appointed)
+        raise org_services.Refused(
+            f"{names} became a Team Admin of {team.name} after you opened this page, so "
+            "nothing changed. Review the link again."
+        )
+    return demoted

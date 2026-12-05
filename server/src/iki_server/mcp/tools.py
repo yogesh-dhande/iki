@@ -122,6 +122,14 @@ Limit = Annotated[int, Field(ge=1, le=MAX_LIMIT, description="Items per page.")]
 FileId = Annotated[UUID, Field(description="The file's ID from find_files or a file field.")]
 TeamId = Annotated[UUID, Field(description="The team's ID from list_teams.")]
 UserId = Annotated[UUID, Field(description="The person's Iki user ID.")]
+RosterPlan = Annotated[
+    str,
+    Field(
+        pattern="^[0-9a-f]{64}$",
+        description="The plan from preview_team_roster_change that the person confirmed. If "
+        "what the change does has changed since, nothing changes: preview it again.",
+    ),
+]
 Revision = Annotated[
     int,
     Field(
@@ -611,16 +619,27 @@ def build() -> MCPServer:
         )
 
     @server.tool(annotations=CHANGE, title="Add a team member")
-    async def add_team_member(team: TeamId, user: UserId) -> CallToolResult:
+    async def add_team_member(team: TeamId, user: UserId, plan: RosterPlan) -> CallToolResult:
         """Add an existing person to the team, giving them its project roles. Use
-        preview_team_roster_change before asking the person to confirm."""
-        return answer(await call("PUT", path("/teams/{t}/members/{u}", t=str(team), u=str(user))))
+        preview_team_roster_change before asking the person to confirm, and pass its plan."""
+        return answer(
+            await call(
+                "PUT",
+                path("/teams/{t}/members/{u}", t=str(team), u=str(user)),
+                query={"plan": plan},
+            )
+        )
 
     @server.tool(annotations=CHANGE, title="Remove a team member")
-    async def remove_team_member(team: TeamId, user: UserId) -> CallToolResult:
+    async def remove_team_member(team: TeamId, user: UserId, plan: RosterPlan) -> CallToolResult:
         """Remove someone from the team's roster and take away the access it gives them.
-        Use preview_team_roster_change before asking the person to confirm."""
-        await call("DELETE", path("/teams/{t}/members/{u}", t=str(team), u=str(user)))
+        Use preview_team_roster_change before asking the person to confirm, and pass its
+        plan."""
+        await call(
+            "DELETE",
+            path("/teams/{t}/members/{u}", t=str(team), u=str(user)),
+            query={"plan": plan},
+        )
         return answer({"removed": True})
 
     @server.tool(annotations=CHANGE, title="Set a team member's role")

@@ -246,7 +246,7 @@ def test_admin_pages_share_the_main_pages_head_and_its_search(world: World) -> N
     scripts = re.findall(r'<script type="module" src="([^"]+)"', html)
     assert scripts == ["/static/app/assets/search-entry-test.js"]
     assert 'id="react-aria-pressable-style"' in html
-    main = world.browser("org_admin").get("/teams/").content.decode()
+    main = world.browser("org_admin").get("/account/notifications/").content.decode()
     head = re.compile(r'<link rel="icon".*?(?=</head>)', re.S)
     assert head.search(html)[0] == head.search(main)[0]  # type: ignore[index]
 
