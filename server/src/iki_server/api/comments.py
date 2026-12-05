@@ -513,7 +513,7 @@ def list_comment_audit(
     who acted and any agent acting for them, and the message text of the version it wrote."""
     user = caller(request)
     entity = _find(user, ref, params.project)
-    found = comments.audit_events(user).filter(target_id=str(entity.pk))
+    found = comments.audit_events(user, [entity.pk])
     if params.person is not None:
         found = found.filter(actor_id=params.person)
     result = page_by(comments.audit_details(found), params, by=("-occurred_at", "-id"))

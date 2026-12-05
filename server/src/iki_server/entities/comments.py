@@ -1,6 +1,6 @@
 """Revision-pinned discussion, independent of the record's content and review state."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import reduce
@@ -222,8 +222,16 @@ def set_resolved(locked: CommentThread, user: User, *, resolved: bool) -> Commen
     return locked
 
 
-def audit_events(user: User) -> QuerySet[AuditEvent]:
-    targets = access.visible(user).values_list(Cast("pk", CharField()), flat=True)
+def audit_events(user: User, records: Collection[UUID | str]) -> QuerySet[AuditEvent]:
+    """The discussion events on those of ``records`` the user can read now.
+
+    Naming the records keeps the access check to them, not every record the user can read.
+    """
+    targets = (
+        access.visible(user)
+        .filter(pk__in=[UUID(str(record)) for record in records])
+        .values_list(Cast("pk", CharField()), flat=True)
+    )
     return AuditEvent.objects.filter(
         action__startswith="comment.", target_type="entity", target_id__in=targets
     )
@@ -242,7 +250,7 @@ def frozen_event_ids(
         Q(pk__in=[]),
     )
     return list(
-        audit_events(user)
+        audit_events(user, revisions.keys())
         .filter(selected, occurred_at__lte=at)
         .order_by("occurred_at", "pk")
         .values_list("pk", flat=True)[:limit]
