@@ -14,6 +14,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
+import { type VersionName } from "../amendments";
 import { problemOf } from "../api";
 import { personName, typesQuery, type EntityType } from "../entities";
 import { usePageTitle } from "../layout";
@@ -22,6 +23,7 @@ import { type NotebookSearch } from "../notebook-search";
 import { useProject } from "../project";
 import { Badge, Button, Loading, ProblemAlert, RelativeTime, SelectField } from "../ui";
 import { FolderIcon } from "./folder-dialogs";
+import { AmendmentHit } from "./notebook-amendments";
 import { NotebookNav } from "./notebook-nav";
 import { NewEntryDialog, NewEntryMenu } from "./notebook-start";
 
@@ -53,6 +55,8 @@ export function ProjectNotebook() {
   };
   const entries = useInfiniteQuery(entryPagesQuery(project.id, filter));
   const rows = entries.data?.pages.flatMap((p) => p.items) ?? [];
+  // The entries listed, so an amendment chain among them names them without reading them.
+  const listed = new Map(rows.map((r) => [r.id, { hrid: r.hrid, title: r.title }]));
   const [first, setFirst] = useState(false);
   const tableId = useId();
   return (
@@ -185,7 +189,7 @@ export function ProjectNotebook() {
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <EntryRow key={row.id} row={row} types={types} />
+                  <EntryRow key={row.id} row={row} types={types} listed={listed} />
                 ))}
               </tbody>
             </table>
@@ -217,7 +221,15 @@ export function ProjectNotebook() {
   );
 }
 
-function EntryRow({ row, types }: { row: NotebookRow; types: EntityType[] }) {
+function EntryRow({
+  row,
+  types,
+  listed,
+}: {
+  row: NotebookRow;
+  types: EntityType[];
+  listed: ReadonlyMap<string, VersionName>;
+}) {
   const type = types.find((t) => t.name === row.type);
   return (
     <tr>
@@ -231,6 +243,14 @@ function EntryRow({ row, types }: { row: NotebookRow; types: EntityType[] }) {
           {row.entry_kind === "experiment" ? " · Experiment" : ""}
           {row.part_of ? " · part of another entry" : ""}
         </span>
+        {row.amendment_chain ? (
+          <AmendmentHit
+            id={row.id}
+            revision={row.revision}
+            chain={row.amendment_chain}
+            known={listed}
+          />
+        ) : null}
       </td>
       <td>
         {row.review_label ? (

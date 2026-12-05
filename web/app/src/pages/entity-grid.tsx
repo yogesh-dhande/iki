@@ -85,6 +85,7 @@ import {
 import { PluginPlace } from "./plugin-place";
 import { ReassignDialog } from "./reassign";
 import { RecordsFilingDialog } from "./record-folders";
+import { AmendmentPill, amendmentPillText } from "./notebook-amendments";
 import { RecordSheet } from "./record-sheet";
 import { ExportRecords, manyFormats } from "./records-export";
 import { SavedSearches } from "./saved-searches";
@@ -208,17 +209,27 @@ function columnsFor(
     sort: HRID.name,
     csv: "hrid",
     fit: "id",
-    text: (e) => e.hrid,
+    // With room for an amendment's pill beside it, when it has one.
+    text: (e) => `${e.hrid} ${amendmentPillText(e.id, e.amendment_chain)}`.trim(),
     cell: (e) => (
-      // A registry entry's record opens as its project's: other projects have its HRID too.
-      <Link
-        className="grid-id"
-        to="/entities/$ref/"
-        params={{ ref: e.hrid }}
-        search={recordSearch(e)}
-      >
-        {e.hrid}
-      </Link>
+      <>
+        {/* A registry entry's record opens as its project's: other projects have its HRID too. */}
+        <Link
+          className="grid-id"
+          to="/entities/$ref/"
+          params={{ ref: e.hrid }}
+          search={recordSearch(e)}
+        >
+          {e.hrid}
+        </Link>
+        {/* A signed entry a released addendum supersedes says so (ADR 0361). */}
+        {e.amendment_chain ? (
+          <>
+            {" "}
+            <AmendmentPill id={e.id} chain={e.amendment_chain} />
+          </>
+        ) : null}
+      </>
     ),
   };
   const kind: Column = {

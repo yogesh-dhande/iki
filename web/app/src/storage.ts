@@ -56,12 +56,6 @@ export const placesQuery = queryOptions({
     ),
 });
 
-/** A container's page's address: `?at=A1`, the position it opens on. */
-export function validateContainerSearch(search: Record<string, unknown>): { at?: string } {
-  const at = typeof search["at"] === "string" ? search["at"].slice(0, 8) : undefined;
-  return at ? { at } : {};
-}
-
 export function containerQuery(ref: string) {
   return queryOptions({
     queryKey: [...STORAGE, "container", ref.toUpperCase()],

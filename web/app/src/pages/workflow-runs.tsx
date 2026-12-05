@@ -30,6 +30,7 @@ import {
   TextField,
   useMessages,
 } from "../ui";
+import { UsedRevision, UsedVersionNote } from "./notebook-amendments";
 import { StatusBadge, When } from "./run-text";
 import { StepGraph, type GraphStep } from "./step-graph";
 import { useRefreshWhenDone } from "../refreshed-when";
@@ -471,9 +472,26 @@ export function WorkflowRunPage() {
                     <li key={`${i.name}-${String(index)}`}>
                       {i.name}:{" "}
                       {i.hrid ? (
-                        <Link to="/entities/$ref/" params={{ ref: i.hrid }}>
-                          {i.hrid}
-                        </Link>
+                        <>
+                          <Link to="/entities/$ref/" params={{ ref: i.hrid }}>
+                            {i.hrid}
+                          </Link>
+                          {i.revision !== null ? (
+                            <>
+                              {" "}
+                              <span className="muted">
+                                as of <UsedRevision hrid={i.hrid} revision={i.revision} />
+                              </span>
+                            </>
+                          ) : null}
+                          {i.entity && i.revision !== null ? (
+                            <UsedVersionNote
+                              entity={i.entity}
+                              revision={i.revision}
+                              chain={i.amendment_chain}
+                            />
+                          ) : null}
+                        </>
                       ) : (
                         "An entity you can’t read"
                       )}
