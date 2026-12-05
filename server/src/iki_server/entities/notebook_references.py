@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from hashlib import sha256
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 from uuid import UUID
 
 from django.contrib.postgres.expressions import ArraySubquery
-from django.db.models import OuterRef
+from django.db import connection
+from django.db.models import OuterRef, Q
 from django.db.models.functions import JSONObject
 
 from iki_server.entities import access, notebooks, services
@@ -55,6 +56,17 @@ def in_cells(row: Mapping[str, Any]) -> list[UUID]:
     return list(found)
 
 
+def is_document(body: object) -> TypeGuard[list[dict[str, Any]]]:
+    """Whether a saved ``body`` value is a notebook document's blocks."""
+    return (
+        isinstance(body, list)
+        and bool(body)
+        and all(
+            isinstance(block, dict) and "block_id" in block and "kind" in block for block in body
+        )
+    )
+
+
 def references(body: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Each reference in reading order: a mention or record block, and each target a text
     block mentions or a working table's cells name. These carry their block's ID."""
@@ -68,6 +80,67 @@ def references(body: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 for target in mentioned(block) or in_cells(block)
             )
     return found
+
+
+def pins(body: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The revisions a signing checkpoint pinned, in reading order: each record block's,
+    each record a working table names and each record imported from a file block's file."""
+    found: list[Mapping[str, Any]] = []
+    for block in body:
+        if block.get("kind") in KINDS and block.get("record_revision"):
+            found.append(block)
+        elif block.get("kind") == "working_table":
+            for row in (block.get("working_table") or {}).get("rows") or ():
+                found.extend((row.get("pins") or {}).values())
+        elif block.get("kind") == "file":
+            found.extend(block.get("file_records") or ())
+    return [
+        {
+            "record_id": str(pin["record_id"]),
+            "record_revision": pin["record_revision"],
+            "entry_revision": pin.get("entry_revision"),
+        }
+        for pin in found
+    ]
+
+
+def mentioning(ids: Collection[UUID], limit: int | None = None) -> list[tuple[UUID, UUID]]:
+    """Each entry whose latest revision mentions one of ``ids`` in its text, shows it as a
+    mention or record block or names it in a working table's cell, with the target, whoever
+    can read them: the caller checks access to both. With a ``limit``, the rows read from
+    each of the two indexes stop one past it, for the caller to refuse."""
+    from iki_plugin_iki__core.models import NotebookEntry_body
+
+    if not ids or limit == 0:
+        return []
+    text = [str(pk) for pk in ids]
+    wanted = set(text)
+    found: dict[tuple[UUID, UUID], None] = {}
+    # A text block's mentions are found through the prose index (migration 0015).
+    mentions = Q(record_id__in=text)
+    for each in text:
+        mentions |= Q(kind="prose", prose__contains=[{"mention": each}])
+    rows = NotebookEntry_body.objects.filter(mentions).order_by("entity_id", "position")
+    rows = rows if limit is None else rows[: limit + 1]
+    for writer, shown, prose in rows.values_list("entity_id", "record_id", "prose"):
+        if shown in wanted:
+            found[writer, UUID(shown)] = None
+        for span in prose or ():
+            if (named := span.get("mention")) in wanted:
+                found[writer, UUID(named)] = None
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT b.entity_id, c.value->>'record_id' "
+            "FROM iki__core_notebookentry__body b "
+            "CROSS JOIN LATERAL jsonb_array_elements(b.working_table->'rows') r "
+            "CROSS JOIN LATERAL jsonb_each(r->'cells') c "
+            "WHERE b.kind = 'working_table' AND jsonb_typeof(c.value) = 'object' "
+            "AND c.value->>'record_id' = ANY(%s) ORDER BY b.entity_id LIMIT %s",
+            [text, None if limit is None else limit + 1],
+        )
+        for table, cell in cursor.fetchall():
+            found[table, UUID(cell)] = None
+    return list(found)
 
 
 def targets(user: User, ids: set[UUID]) -> dict[UUID, Entity]:

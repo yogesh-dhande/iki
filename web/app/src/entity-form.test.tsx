@@ -772,7 +772,10 @@ describe("editing an entity", () => {
     );
     const { user } = await renderApp("/entities/SMP-000001/");
     expect(screen.queryByRole("link", { name: "Edit" })).not.toBeInTheDocument();
-    expect(await moreActions(user, "SMP-000001")).toEqual(["Download audit trail (CSV)"]);
+    expect(await moreActions(user, "SMP-000001")).toEqual([
+      "Export for inspection…",
+      "Download audit trail (CSV)",
+    ]);
   });
 
   it("isn't offered for an archived entity, which can only be restored", async () => {
@@ -780,6 +783,7 @@ describe("editing an entity", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     expect(screen.queryByRole("link", { name: "Edit" })).not.toBeInTheDocument();
     expect(await moreActions(user, "SMP-000001")).toEqual([
+      "Export for inspection…",
       "Download audit trail (CSV)",
       "Restore…",
     ]);

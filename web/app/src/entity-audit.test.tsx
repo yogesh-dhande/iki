@@ -235,7 +235,7 @@ describe("a record's header", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((m) => m.textContent),
-    ).toEqual(["Download audit trail (CSV)", "Archive…"]);
+    ).toEqual(["Export for inspection…", "Download audit trail (CSV)", "Archive…"]);
     expect(within(menu).getByRole("menuitem", { name: /audit trail/ })).toHaveAttribute(
       "href",
       `/api/v1/entities/${PLS_ID}/revisions.csv`,

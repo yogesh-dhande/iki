@@ -5,7 +5,7 @@ import io
 import json
 import tarfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -373,3 +373,201 @@ def test_discussion_is_frozen_and_hidden_targets_stay_out_of_the_pack(
                 text = _text(raw)
                 assert "Frozen first question" in text and "Resolved a comment thread" in text
                 assert "Reply after freezing" not in text
+
+
+def test_a_lots_linked_pack_holds_the_entries_naming_it_and_the_revisions_they_pinned(
+    world: World, tmp_path: Path
+) -> None:
+    """Notebook mentions aren't graph edges (ADR 0335), but a linked pack follows them both
+    ways: the lot to each entry that mentions it in text, shows it as a record block or
+    names it in a working table, and a signed entry to the revisions its checkpoint pinned."""
+    from test_notebook_entries import AUTHOR, QA, REVIEWER, checkpoint
+    from test_notebook_references import ref, said
+
+    from iki_server.reviews import choices
+
+    author = Api(world.browser("editor"))
+    admin = world.users["admin"]
+    lot = cast(
+        Entity,
+        services.create(admin, "acme/protein.Lot", world.project, {"label": "ABL1 lot 7"}).entity,
+    )
+    plate = make(world, title="Thermal shift plate 3")
+    mentioned = make(
+        world,
+        title="Thaw of ABL1 lot 7",
+        body=[said("Thawed ", {"mention": str(lot.pk)}, " on ice for 30 min.")],
+    )
+    signed_entry = make(
+        world,
+        title="ABL1 thermal shift",
+        body=[ref("record", str(lot.pk)), ref("record", plate["id"])],
+    )
+    url = draft_path(signed_entry)
+    checkpoint(author, url, response(author.get(url + "/draft")), "sign")
+    signed(world, "editor", signed_entry["id"], "signed", field="review")
+    working = make(
+        world,
+        title="ABL1 dilution series",
+        body=[
+            {
+                "kind": "working_table",
+                "working_table": {
+                    "columns": [
+                        {"name": "lot", "label": "Lot"},
+                        {"name": "volume", "label": "Volume", "unit": "uL"},
+                    ],
+                    "rows": [{"id": str(uuid4()), "cells": {"lot": {"record_id": str(lot.pk)}}}],
+                },
+            }
+        ],
+    )
+    unrelated = make(world, title="Buffer prep", body=[said("Made 1 L of PBS.")])
+    # The lot and the plate change after the entry pinned them.
+    lot = cast(
+        Entity,
+        services.update(
+            admin, lot, {"label": "ABL1 lot 7, requalified"}, expected_revision=1
+        ).entity,
+    )
+    response(
+        author.patch(
+            f"/entities/{plate['id']}", {"values": {"title": "Plate 3, re-read"}}, headers=seen(1)
+        )
+    )
+    # An entry the exporter can't read names the lot too: it's another record's backlink.
+    private = Project.objects.create(team=world.team, name="Private assays")
+    private.memberships.create(user=world.users["editor"], role=ProjectRole.ADMIN)
+    choices.choose(
+        world.users["editor"],
+        project=private,
+        type_name="iki/core.NotebookEntry",
+        procedure="iki/core.notebook_review@3",
+        flow="author_signed",
+        binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
+    )
+    hidden = make(
+        world,
+        project=private,
+        title="Private ABL1 notes",
+        body=[said("Compared with ", {"mention": str(lot.pk)}, ".")],
+    )
+
+    # Signing set its state: the signed checkpoint is revision 2, its state revision 3.
+    signed_now = Entity.objects.get(pk=signed_entry["id"]).revision
+    assert signed_now == 3
+    api, url = start(world, [{"record": lot.hrid}], linked=True)
+    data, ready = download(api, url)
+    assert ready["result"]["withheld"] == 0
+    assert [(r["hrid"], r["revision"]) for r in ready["selected"]] == [(lot.hrid, 2)]
+    held = {(r["id"], r["revision"]) for r in ready["contents"]}
+    assert held == {
+        (str(lot.pk), 2),
+        (str(lot.pk), 1),
+        (mentioned["id"], 1),
+        (signed_entry["id"], signed_now),
+        (plate["id"], 1),
+        (plate["id"], 2),
+        (working["id"], 1),
+    }
+    assert unrelated["id"] not in str(ready) and hidden["id"] not in str(ready)
+    assert ready["unreadable"] == 0
+    archive = tmp_path / "lot.iki-bundle.tar.gz"
+    archive.write_bytes(data)
+    bundle = reading.read(archive, TRUSTED, limit=1024**3)
+    assert ready["verify_with"] == {
+        "deployment": bundle.manifest["source"]["deployment"],
+        "key": bundle.manifest["source"]["key"],
+    }
+    copies = {(c["record"], c["revision"]): c for c in bundle.lines("inspection.ndjson")}
+    assert copies.keys() == held
+    with tarfile.open(archive) as tar:
+
+        def text(record: str, revision: int) -> str:
+            stream = tar.extractfile(copies[record, revision]["path"])
+            assert stream is not None
+            return _text(stream.read())
+
+        assert f"Thawed @{lot.hrid} on ice for 30 min." in text(mentioned["id"], 1)
+        pinned = text(signed_entry["id"], signed_now)
+        assert f"Record · {lot.hrid} · pinned at revision 1" in pinned
+        assert f"Record · {plate['hrid']} · pinned at revision 1" in pinned
+        table_text = text(working["id"], 1)
+        assert "Working table" in table_text and "Volume (uL)" in table_text
+        assert lot.hrid in table_text
+        assert "ABL1 lot 7" in text(str(lot.pk), 1)
+        assert "Nothing in this export was withheld or omitted." in text(str(lot.pk), 2)
+
+    # Without links, a pack of the signed entry still holds what its signature pinned.
+    api, url = start(world, [{"record": signed_entry["id"]}])
+    _, ready = download(api, url)
+    assert {(r["id"], r["revision"]) for r in ready["contents"]} == {
+        (signed_entry["id"], signed_now),
+        (str(lot.pk), 1),
+        (plate["id"], 1),
+    }
+
+
+def test_a_copy_names_mentions_its_exporter_can_open_and_says_which_it_cant(
+    world: World,
+) -> None:
+    from test_notebook_references import said
+
+    editor = world.users["editor"]
+    private = Project.objects.create(team=world.team, name="Private materials")
+    private.memberships.create(user=editor, role=ProjectRole.EDITOR)
+    secret = cast(
+        Entity,
+        services.create(editor, "acme/protein.Lot", private, {"label": "Unreleased lot"}).entity,
+    )
+    buffer = cast(
+        Entity, services.create(editor, "acme/protein.Lot", world.project, {"label": "PBS"}).entity
+    )
+    entry = make(
+        world,
+        title="Dialysis",
+        body=[
+            said(
+                "Dialysed ", {"mention": str(secret.pk)}, " into ", {"mention": str(buffer.pk)}, "."
+            )
+        ],
+    )
+    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    content, ready = download(api, url)
+    assert ready["result"]["withheld"] == 0
+    assert ready["result"]["omissions"] == {"mentions_unreadable": 1}
+    text = _text(content)
+    assert f"Dialysed @[not readable by the exporter] into @{buffer.hrid}." in text
+    assert "can't be opened by the exporter" in text
+    assert secret.hrid not in text and "Unreleased lot" not in text
+    assert ready["verify_with"] is None
+
+
+def test_any_record_type_has_a_readable_copy_with_its_selection_and_contents(world: World) -> None:
+    lot = cast(
+        Entity,
+        services.create(
+            world.users["admin"], "acme/protein.Lot", world.project, {"label": "ABL1 lot 9"}
+        ).entity,
+    )
+    api, url = start(world, [{"record": lot.hrid, "revision": 1}], "copy", user="viewer")
+    started = response(api.get(url))
+    assert started["selected"] == [
+        {
+            "id": str(lot.pk),
+            "hrid": lot.hrid,
+            "title": started["selected"][0]["title"],
+            "type": "acme/protein.Lot",
+            "revision": 1,
+            "entry_revision": None,
+        }
+    ]
+    assert started["contents"] == [] and started["verify_with"] is None
+    content, ready = download(api, url)
+    assert [(r["hrid"], r["revision"]) for r in ready["contents"]] == [(lot.hrid, 1)]
+    text = _text(content)
+    assert f"{lot.hrid} · Revision 1" in text and "ABL1 lot 9" in text
+    assert "Nothing in this export was withheld or omitted." in text
+    assert len(PdfReader(io.BytesIO(content)).pages) >= 1
+    listed = api.every(f"/projects/{world.project.pk}/inspection-exports")
+    assert [row["selected"][0]["hrid"] for row in listed] == [lot.hrid]

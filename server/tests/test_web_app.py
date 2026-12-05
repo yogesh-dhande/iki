@@ -72,6 +72,7 @@ SAMPLES = {
     "decisionId": "01a1c452-a14b-7195-acd0-4b6ba266a658",
     "signatureId": "01a1c452-a14b-7195-acd0-4b6ba266a659",
     "ruleId": "01a1c452-a14b-7195-acd0-4b6ba266a65a",
+    "exportId": "01a1c452-a14b-7195-acd0-4b6ba266a65b",
     "number": "2",
     # A splat, `$`, takes the rest of the path: a name with its `/`, as a type's or a
     # component's has (ADR 0113).

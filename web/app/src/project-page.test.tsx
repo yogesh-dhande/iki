@@ -146,6 +146,7 @@ describe("a project's page", () => {
       "Folders",
       "Runs",
       "Files",
+      "Inspection",
       "Automation",
       "Members 3",
       "Settings",

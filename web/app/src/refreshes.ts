@@ -19,6 +19,7 @@ import { COMPUTE } from "./compute";
 import { ENTITIES, NOTEBOOK, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
 import { FOLDERS } from "./folders";
+import { INSPECTIONS } from "./inspection";
 import { INSTRUMENT_COLLECTION } from "./instrument-collection";
 import { LAB_LISTS } from "./lab-lists";
 import { OUTSIDE_APIS } from "./outside-apis";
@@ -201,6 +202,10 @@ export const REFRESHES = {
   ],
   "POST /api/v1/projects/{project_id}/bundles": ({ project_id }) => [
     [...PROJECTS, project_id, "bundles"],
+  ],
+  // An inspection export joins its project's list; its own page reads it as it's written.
+  "POST /api/v1/projects/{project_id}/inspection-exports": ({ project_id }) => [
+    [...INSPECTIONS, "project", project_id],
   ],
   // Turned off or on, a project's records say so where they'd show what it makes.
   "POST /api/v1/projects/{project_id}/calculations/{name}/disable": () => [RUNS, ENTITIES],
