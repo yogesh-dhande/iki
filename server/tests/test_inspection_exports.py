@@ -5,7 +5,7 @@ import io
 import json
 import tarfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -388,7 +388,10 @@ def test_a_lots_linked_pack_holds_the_entries_naming_it_and_the_revisions_they_p
 
     author = Api(world.browser("editor"))
     admin = world.users["admin"]
-    lot = services.create(admin, "acme/protein.Lot", world.project, {"label": "ABL1 lot 7"}).entity
+    lot = cast(
+        Entity,
+        services.create(admin, "acme/protein.Lot", world.project, {"label": "ABL1 lot 7"}).entity,
+    )
     plate = make(world, title="Thermal shift plate 3")
     mentioned = make(
         world,
@@ -421,9 +424,12 @@ def test_a_lots_linked_pack_holds_the_entries_naming_it_and_the_revisions_they_p
     )
     unrelated = make(world, title="Buffer prep", body=[said("Made 1 L of PBS.")])
     # The lot and the plate change after the entry pinned them.
-    lot = services.update(
-        admin, lot, {"label": "ABL1 lot 7, requalified"}, expected_revision=1
-    ).entity
+    lot = cast(
+        Entity,
+        services.update(
+            admin, lot, {"label": "ABL1 lot 7, requalified"}, expected_revision=1
+        ).entity,
+    )
     response(
         author.patch(
             f"/entities/{plate['id']}", {"values": {"title": "Plate 3, re-read"}}, headers=seen(1)
@@ -510,10 +516,13 @@ def test_a_copy_names_mentions_its_exporter_can_open_and_says_which_it_cant(
     editor = world.users["editor"]
     private = Project.objects.create(team=world.team, name="Private materials")
     private.memberships.create(user=editor, role=ProjectRole.EDITOR)
-    secret = services.create(
-        editor, "acme/protein.Lot", private, {"label": "Unreleased lot"}
-    ).entity
-    buffer = services.create(editor, "acme/protein.Lot", world.project, {"label": "PBS"}).entity
+    secret = cast(
+        Entity,
+        services.create(editor, "acme/protein.Lot", private, {"label": "Unreleased lot"}).entity,
+    )
+    buffer = cast(
+        Entity, services.create(editor, "acme/protein.Lot", world.project, {"label": "PBS"}).entity
+    )
     entry = make(
         world,
         title="Dialysis",
@@ -535,9 +544,12 @@ def test_a_copy_names_mentions_its_exporter_can_open_and_says_which_it_cant(
 
 
 def test_any_record_type_has_a_readable_copy_with_its_selection_and_contents(world: World) -> None:
-    lot = services.create(
-        world.users["admin"], "acme/protein.Lot", world.project, {"label": "ABL1 lot 9"}
-    ).entity
+    lot = cast(
+        Entity,
+        services.create(
+            world.users["admin"], "acme/protein.Lot", world.project, {"label": "ABL1 lot 9"}
+        ).entity,
+    )
     api, url = start(world, [{"record": lot.hrid, "revision": 1}], "copy", user="viewer")
     started = response(api.get(url))
     assert started["selected"] == [

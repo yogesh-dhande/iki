@@ -7,7 +7,7 @@ axe in light and dark, keeps its targets 24 pixels or more and fits a phone's wi
 
 import hashlib
 import re
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from org_world import World
@@ -28,6 +28,7 @@ from test_browser_notebook import entry, fits_a_phone, notebook
 
 from iki_server.bundles.models import BundleExport
 from iki_server.entities import services as entities
+from iki_server.entities.models import Entity
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
@@ -48,9 +49,12 @@ def big_enough(page: Page, *names: str) -> None:
 def test_a_reader_exports_a_readable_copy_and_checks_the_download(
     open_as: Any, world: World, tasks: Any, color_scheme: str
 ) -> None:
-    lot = entities.create(
-        world.users["admin"], LOT, world.project, {"label": "ABL1 lot 7, released"}
-    ).entity
+    lot = cast(
+        Entity,
+        entities.create(
+            world.users["admin"], LOT, world.project, {"label": "ABL1 lot 7, released"}
+        ).entity,
+    )
     page: Page = open_as("viewer", f"/entities/{lot.hrid}/", color_scheme)
     page.get_by_role("button", name=f"More actions for {lot.hrid}").click()
     page.get_by_role("menuitem", name="Export for inspection…").click()
@@ -114,7 +118,10 @@ def test_a_reader_exports_a_readable_copy_and_checks_the_download(
 def test_an_admin_packs_a_lot_with_the_entries_that_mention_it(
     open_as: Any, world: World, tasks: Any
 ) -> None:
-    lot = entities.create(world.users["admin"], LOT, world.project, {"label": "ABL1 lot 7"}).entity
+    lot = cast(
+        Entity,
+        entities.create(world.users["admin"], LOT, world.project, {"label": "ABL1 lot 7"}).entity,
+    )
     notebook(world)
     thaw = entry(
         world,
