@@ -21,11 +21,13 @@ INSTALLER = Path(install.__file__).resolve().parent
 ROOT = INSTALLER.parents[1]
 CHART = ROOT / "deploy" / "helm" / "iki"
 DIGEST = "sha256:" + "b" * 64
+OWNER_PLACEHOLDER = "example"
+SERVER_IMAGE = f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server@{DIGEST}"
 RELEASE: preflight.Release = {
     "tag": "v0.1.0",
     "chart": "iki-0.1.0.tgz",
     "chart_sha256": "a" * 64,
-    "server_image": f"ghcr.io/example/iki-server@{DIGEST}",
+    "server_image": SERVER_IMAGE,
 }
 
 
@@ -166,7 +168,7 @@ def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path
     web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
     container = web["spec"]["template"]["spec"]["containers"][0]
     env = {e["name"]: e.get("value") for e in container["env"]}
-    assert container["image"] == f"ghcr.io/example/iki-server@{DIGEST}"
+    assert container["image"] == SERVER_IMAGE
     assert env["IKI_FILES_ENDPOINT_URL"] == "https://files.lab.example.org"
     assert env["IKI_FILES_PUBLIC_ENDPOINT_URL"] == "https://files.lab.example.org"
     assert env["IKI_FILES_CA_BUNDLE"] == "/etc/iki/files-ca/ca.crt"
@@ -321,7 +323,7 @@ def test_traefik_keeps_access_logs_off_and_waits_for_large_parts() -> None:
 
 
 def test_the_stock_lock_matches_the_published_manifest_tool(tmp_path: Path) -> None:
-    image = f"ghcr.io/example/iki-server@{DIGEST}"
+    image = SERVER_IMAGE
     revision = "c" * 40
     package = tmp_path / "package"
     (package / "stock-plugins").mkdir(parents=True)
