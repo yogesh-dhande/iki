@@ -8,7 +8,7 @@ import { ApiError, unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki, projectQuery, queryClient } from "./api";
-import { searchWords, validateFilters, type Filter } from "./filters";
+import { searchWords, validateFilters, type Filter } from "./filter-words";
 import { objectList, objectListText } from "./object-lists";
 import { fetchPageRead } from "./page-reads";
 
