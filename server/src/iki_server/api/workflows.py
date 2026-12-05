@@ -29,9 +29,17 @@ from iki_server.api.runs import (
     invalid_problem,
     outside_problem,
     pin_access,
+    pin_chains,
     pin_out,
 )
-from iki_server.api.schemas import AgentOut, Page, PersonRef, StatusWording, agent_out
+from iki_server.api.schemas import (
+    AgentOut,
+    NotebookAmendmentChain,
+    Page,
+    PersonRef,
+    StatusWording,
+    agent_out,
+)
 from iki_server.entities import schema
 from iki_server.entities.values import Invalid
 from iki_server.org import permissions
@@ -258,6 +266,9 @@ class WorkflowInputOut(Schema):
     entity: UUID | None = Field(description="The record ID when you can read it.")
     hrid: str | None
     revision: int | None = Field(description="The starting revision, shown with its record.")
+    amendment_chain: NotebookAmendmentChain | None = Field(
+        None, description="Today's readable notebook amendment links alongside the run's pin."
+    )
 
 
 class StepErrorOut(Schema):
@@ -417,9 +428,14 @@ def _runs_out(me: User, found: list[WorkflowRun]) -> list[dict[str, Any]]:
     readable, available = pin_access(me, {p.entity_id for p in pins}, set(projects_by_run.values()))
     unavailable = set()
     private_inputs = {p.workflow_id for p in pins if p.entity_id not in readable}
+    chains = pin_chains(me, [p.entity for p in pins], readable)
     for each in pins:
         inputs.setdefault(each.workflow_id, []).append(
-            {"name": each.name, **pin_out(each.entity, each.revision, readable)}
+            {
+                "name": each.name,
+                **pin_out(each.entity, each.revision, readable),
+                "amendment_chain": chains.get(each.entity_id),
+            }
         )
         if (each.entity_id, projects_by_run[each.workflow_id]) not in available:
             unavailable.add(each.workflow_id)
