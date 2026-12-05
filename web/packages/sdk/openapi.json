@@ -9220,7 +9220,7 @@
                 "type": "null"
               }
             ],
-            "description": "Entities whose HRID, or a text field in their title, contains this.",
+            "description": "Text in the entity’s HRID, title or numbered notebook document.",
             "title": "Q"
           },
           "run": {
@@ -9664,6 +9664,276 @@
           "linked_at"
         ],
         "title": "EntityProjectOut",
+        "type": "object"
+      },
+      "EntitySearchOut": {
+        "properties": {
+          "amendment_chain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookAmendmentChain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AmountOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded."
+          },
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "breaches": {
+            "description": "Rules it breaks that it was saved before (ADR 0127).",
+            "items": {
+              "$ref": "#/components/schemas/BreachOut"
+            },
+            "title": "Breaches",
+            "type": "array"
+          },
+          "can": {
+            "$ref": "#/components/schemas/EntityCan"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draw_refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The first draw guard refusing each purpose, including on a record without a balance, then those of what its material came from (its lot, ADR 0180). A state holding its amount, or its source's, also refuses all withdrawals.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/DrawPurpose"
+            },
+            "title": "Draw Refusals",
+            "type": "object"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a record of a type with an identity, its registry entry (ADR 0115): the values marked `registry` are the entry's."
+          },
+          "files": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FileRef"
+            },
+            "description": "The files its values refer to that you can read, by ID.",
+            "title": "Files",
+            "type": "object"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
+          },
+          "holds": {
+            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "items": {
+              "$ref": "#/components/schemas/HoldOut"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lapses": {
+            "description": "States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.",
+            "items": {
+              "$ref": "#/components/schemas/LapseOut"
+            },
+            "title": "Lapses",
+            "type": "array"
+          },
+          "locked": {
+            "description": "A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).",
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "locked_by": {
+            "description": "The state fields whose states lock it, in its type's order.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Locked By",
+            "type": "array"
+          },
+          "needs_reassigning": {
+            "description": "Who its assignment fields counting in its state name that can't be named there any more (ADR 0122): for those who can read its project, who reassign it.",
+            "items": {
+              "$ref": "#/components/schemas/ReassignOut"
+            },
+            "title": "Needs Reassigning",
+            "type": "array"
+          },
+          "needs_recalculation": {
+            "description": "Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.",
+            "items": {
+              "$ref": "#/components/schemas/RecalculationOut"
+            },
+            "title": "Needs Recalculation",
+            "type": "array"
+          },
+          "notebook_matches": {
+            "description": "Matching blocks in the readable numbered document.",
+            "items": {
+              "$ref": "#/components/schemas/NotebookSearchMatchOut"
+            },
+            "title": "Notebook Matches",
+            "type": "array"
+          },
+          "owner_project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project that owns it, and decides its changes. Null if you can't see it."
+          },
+          "people": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PersonOut"
+            },
+            "description": "The people its values name, by ID (ADR 0122).",
+            "title": "People",
+            "type": "object"
+          },
+          "pinned": {
+            "description": "The records its lists of rows pin at a revision (ADR 0189) that you can read, each as it was at that revision. A pin is a row with `record_id` and `record_revision` (and `entry_revision`, for a registered record), such as an experiment's captured result. On a record's own read; a page of records leaves it out.",
+            "items": {
+              "$ref": "#/components/schemas/PinnedOut"
+            },
+            "title": "Pinned",
+            "type": "array"
+          },
+          "projects": {
+            "description": "The projects it belongs to that you can read (ADR 0176): its owner project first, then those it's linked into, by name. Projects you can't read aren't named.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectRef"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "refs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefOut"
+            },
+            "description": "The entities its values refer to that you can read, by ID.",
+            "title": "Refs",
+            "type": "object"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestSidesOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a request between projects (ADR 0132): the project that asks and the service it's sent to, and whose each field is. Null for a record of another type."
+          },
+          "revision": {
+            "description": "Its latest revision. Send it back as If-Match to change it.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "description": "What it's called: its type's display title, or its HRID.",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "Its fields' values, as its type's schema says. A reference to an entity you can't read is the string `unreadable` instead of an ID.",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "type",
+          "revision",
+          "owner_project",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "archived",
+          "archived_at",
+          "locked",
+          "locked_by",
+          "values",
+          "refs",
+          "files",
+          "can"
+        ],
+        "title": "EntitySearchOut",
         "type": "object"
       },
       "EntityTypeOut": {
@@ -21377,7 +21647,7 @@
           },
           "q": {
             "default": "",
-            "description": "Entries whose HRID or title contains it.",
+            "description": "Text in the entry’s HRID, title or numbered document.",
             "maxLength": 200,
             "title": "Q",
             "type": "string"
@@ -21461,6 +21731,14 @@
           "locked": {
             "title": "Locked",
             "type": "boolean"
+          },
+          "notebook_matches": {
+            "description": "Matching blocks in the readable numbered document.",
+            "items": {
+              "$ref": "#/components/schemas/NotebookSearchMatchOut"
+            },
+            "title": "Notebook Matches",
+            "type": "array"
           },
           "part_of": {
             "anyOf": [
@@ -22608,6 +22886,61 @@
           "body"
         ],
         "title": "NotebookSavedEditOut",
+        "type": "object"
+      },
+      "NotebookSearchExcerptOut": {
+        "description": "Plain text around a matched phrase. Render every part as text.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "match": {
+            "title": "Match",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "match",
+          "after"
+        ],
+        "title": "NotebookSearchExcerptOut",
+        "type": "object"
+      },
+      "NotebookSearchMatchOut": {
+        "properties": {
+          "block_id": {
+            "description": "Focus this block in the numbered revision.",
+            "format": "uuid",
+            "title": "Block Id",
+            "type": "string"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookSearchExcerptOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "description": "Open this numbered revision of the result's notebook entry.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "block_id"
+        ],
+        "title": "NotebookSearchMatchOut",
         "type": "object"
       },
       "NotebookSharing": {
@@ -26635,6 +26968,35 @@
           "next_cursor"
         ],
         "title": "Page[EntityProjectOut]",
+        "type": "object"
+      },
+      "Page_EntitySearchOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EntitySearchOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[EntitySearchOut]",
         "type": "object"
       },
       "Page_EntityTypeOut_": {
@@ -43251,7 +43613,7 @@
                 "type": "null"
               }
             ],
-            "description": "Text in their HRID, or a text field in their title.",
+            "description": "Text in their HRID, title or numbered notebook document.",
             "title": "Q"
           },
           "run": {
@@ -43549,7 +43911,7 @@
                 "type": "null"
               }
             ],
-            "description": "Text in their HRID, or a text field in their title.",
+            "description": "Text in their HRID, title or numbered notebook document.",
             "title": "Q"
           },
           "run": {
@@ -43618,7 +43980,7 @@
             "type": "string"
           },
           "href": {
-            "description": "Where it opens.",
+            "description": "Where the result opens without a section match.",
             "title": "Href",
             "type": "string"
           },
@@ -43651,6 +44013,14 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "notebook_matches": {
+            "description": "Matching blocks in the readable numbered document.",
+            "items": {
+              "$ref": "#/components/schemas/NotebookSearchMatchOut"
+            },
+            "title": "Notebook Matches",
+            "type": "array"
           },
           "projects": {
             "description": "The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them.",
@@ -64430,7 +64800,7 @@
             }
           },
           {
-            "description": "Entities whose HRID, or a text field in their title, contains this.",
+            "description": "Text in the entity’s HRID, title or numbered notebook document.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -64444,7 +64814,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Entities whose HRID, or a text field in their title, contains this.",
+              "description": "Text in the entity’s HRID, title or numbered notebook document.",
               "title": "Q"
             }
           },
@@ -64492,7 +64862,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_EntityOut_"
+                  "$ref": "#/components/schemas/Page_EntitySearchOut_"
                 }
               }
             },
@@ -65136,7 +65506,7 @@
     },
     "/api/v1/entities/search": {
       "post": {
-        "description": "Entities you can read that match every filter given: a type (with its subtypes), a\nproject, archived or not, text in their HRID or title (``q``), membership of a\n``collection``, and ``where``, conditions on the type's fields. Sorted by ``sort``,\nthen by each of ``then`` (ADR 0232), then by ID; oldest first without one. Requests\nalso sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.\n\nEach kind of field takes its own operators, and every field takes ``is_set``:\n\n- string: ``eq``, ``ne``, ``in``, ``contains``, ``starts_with`` (any case); a sequence\n  (a ``dna_sequence``, ``rna_sequence`` or ``protein_sequence``, its field's ``format``)\n  also ``motif`` (ADR 0175): its bases or residues in IUPAC codes, as ``GAATTY``, each\n  matching a residue it certainly is (Y matches C, T and Y; a record's N only N), found\n  on a duplex's other strand as its reverse complement, and across a circle's origin, as\n  the record's strands and topology say\n- text: ``contains``, ``matches`` (its words: ``\"kinase -fragment\"``, ``\"\"active site\"\"``)\n- enum, reference: ``eq``, ``ne``, ``in`` (references by ID or HRID)\n- int, float, quantity, date, datetime: ``eq``, ``ne``, ``in``, ``lt``, ``lte``, ``gt``,\n  ``gte`` (quantities in the field's unit, or in another by its UCUM code, as\n  ``{\"value\": 50, \"unit\": \"ku\"}`` for 50 kDa)\n- bool: ``eq``; file: ``eq``, ``ne``; list: ``has``\n\n``ne`` matches entities without a value too. Every entity also has ``hrid``, ``type``,\n``owner_project``, ``created_by``, ``created_at``, ``updated_at`` and ``archived_at``,\nand ``made``, how it was made (ADR 0106): ``has`` an object of ``software``,\n``version``, ``kind`` (``experimental``, ``computational``) and ``by`` (``iki``, Iki's\nrecord of its run; ``source``, an imported record's word), all matching one making,\nas ``{\"software\": \"AlphaFold\", \"by\": \"iki\"}``; ``is_set``, made in any way it records.\nA state field (ADR 0125) is searched as an enum of its states, by name.\n``upstream`` and ``downstream`` (ADR 0123) take ``of``: what an entity (by ID or\nHRID) was derived from, or what was derived from it, through references and runs, as\n``{\"field\": \"downstream\", \"op\": \"of\", \"value\": \"TUB-000001\"}``, or with a ``depth``\nand ``edges``: ``{\"entity\": \"TUB-000001\", \"depth\": 5, \"edges\": [\"reference\"]}``; and\n``is_set``, whether anything you can read is that way.\n``held`` and ``breaks`` (ADR 0127) find what plugins' rules caught: records a rule holds\nfor review now, and records that break a rule they were saved before (one its plugin\nadded or changed since, or one a bundle brought). They take a rule's name with ``eq``,\n``ne`` and ``in``, as ``{\"field\": \"held\", \"op\": \"eq\", \"value\": \"mass_within_tolerance\"}``,\nand ``is_set``, held or breaking any rule. Each result's ``holds`` and ``breaches``\nsay which, and why.\nA search may run for 15 seconds: conditions on indexed fields keep it fast.",
+        "description": "Entities you can read that match every filter given: a type (with its subtypes), a\nproject, archived or not, text in their HRID, title or numbered notebook document\n(``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.\nSorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests\nalso sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.\n\nEach kind of field takes its own operators, and every field takes ``is_set``:\n\n- string: ``eq``, ``ne``, ``in``, ``contains``, ``starts_with`` (any case); a sequence\n  (a ``dna_sequence``, ``rna_sequence`` or ``protein_sequence``, its field's ``format``)\n  also ``motif`` (ADR 0175): its bases or residues in IUPAC codes, as ``GAATTY``, each\n  matching a residue it certainly is (Y matches C, T and Y; a record's N only N), found\n  on a duplex's other strand as its reverse complement, and across a circle's origin, as\n  the record's strands and topology say\n- text: ``contains``, ``matches`` (its words: ``\"kinase -fragment\"``, ``\"\"active site\"\"``)\n- enum, reference: ``eq``, ``ne``, ``in`` (references by ID or HRID)\n- int, float, quantity, date, datetime: ``eq``, ``ne``, ``in``, ``lt``, ``lte``, ``gt``,\n  ``gte`` (quantities in the field's unit, or in another by its UCUM code, as\n  ``{\"value\": 50, \"unit\": \"ku\"}`` for 50 kDa)\n- bool: ``eq``; file: ``eq``, ``ne``; list: ``has``\n\n``ne`` matches entities without a value too. Every entity also has ``hrid``, ``type``,\n``owner_project``, ``created_by``, ``created_at``, ``updated_at`` and ``archived_at``,\nand ``made``, how it was made (ADR 0106): ``has`` an object of ``software``,\n``version``, ``kind`` (``experimental``, ``computational``) and ``by`` (``iki``, Iki's\nrecord of its run; ``source``, an imported record's word), all matching one making,\nas ``{\"software\": \"AlphaFold\", \"by\": \"iki\"}``; ``is_set``, made in any way it records.\nA state field (ADR 0125) is searched as an enum of its states, by name.\n``upstream`` and ``downstream`` (ADR 0123) take ``of``: what an entity (by ID or\nHRID) was derived from, or what was derived from it, through references and runs, as\n``{\"field\": \"downstream\", \"op\": \"of\", \"value\": \"TUB-000001\"}``, or with a ``depth``\nand ``edges``: ``{\"entity\": \"TUB-000001\", \"depth\": 5, \"edges\": [\"reference\"]}``; and\n``is_set``, whether anything you can read is that way.\n``held`` and ``breaks`` (ADR 0127) find what plugins' rules caught: records a rule holds\nfor review now, and records that break a rule they were saved before (one its plugin\nadded or changed since, or one a bundle brought). They take a rule's name with ``eq``,\n``ne`` and ``in``, as ``{\"field\": \"held\", \"op\": \"eq\", \"value\": \"mass_within_tolerance\"}``,\nand ``is_set``, held or breaking any rule. Each result's ``holds`` and ``breaches``\nsay which, and why.\nA search may run for 15 seconds: conditions on indexed fields keep it fast.",
         "operationId": "iki_server_api_entities_search_entities",
         "parameters": [],
         "requestBody": {
@@ -65154,7 +65524,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_EntityOut_"
+                  "$ref": "#/components/schemas/Page_EntitySearchOut_"
                 }
               }
             },
@@ -65321,7 +65691,7 @@
             }
           },
           {
-            "description": "Text in their HRID, or a text field in their title.",
+            "description": "Text in their HRID, title or numbered notebook document.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -65335,7 +65705,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text in their HRID, or a text field in their title.",
+              "description": "Text in their HRID, title or numbered notebook document.",
               "title": "Q"
             }
           },
@@ -98105,13 +98475,13 @@
             }
           },
           {
-            "description": "Entries whose HRID or title contains it.",
+            "description": "Text in the entry’s HRID, title or numbered document.",
             "in": "query",
             "name": "q",
             "required": false,
             "schema": {
               "default": "",
-              "description": "Entries whose HRID or title contains it.",
+              "description": "Text in the entry’s HRID, title or numbered document.",
               "maxLength": 200,
               "title": "Q",
               "type": "string"
@@ -110342,7 +110712,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Records, requests, runs, projects, people and saved views matching `q`, across every\nproject you can read, grouped by kind: each kind by its own reading rules, so nothing\nyou couldn't open is found, or counted. Records, requests and runs are found by their\nHRID (or its start), or text in their title or action; the others by name. With no\n`q`, `recent` lists what you changed or ran lately.",
+        "description": "Records, requests, runs, projects, people and saved views matching `q`, across every\nproject you can read, grouped by kind: each kind by its own reading rules, so nothing\nyou couldn't open is found, or counted. Records, requests and runs are found by their\nHRID (or its start), or text in their title, notebook document or action. The other\ngroups match names. With no `q`, `recent` lists what you changed or ran lately.",
         "operationId": "iki_server_api_everything_search_everything",
         "parameters": [
           {

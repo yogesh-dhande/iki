@@ -1197,7 +1197,7 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
     hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
     parts: list[QuerySet[Any]] = [Entity.objects.filter(hrid).values("pk")]
     if any(notebooks.is_entry(name) for name in type_names):
-        parts.append(notebook_search.matching(user, q, project=project).values("entity_id"))
+        parts.append(notebook_search.matching(user, q, project=project).values("pk"))
     for name in sorted(type_names):
         entity_type = registry.types()[name]
         if name == "iki/core.Entity" or entity_type.abstract:
@@ -1419,7 +1419,13 @@ def _decode(cursor: str, key: tuple[Any, ...]) -> tuple[Any, uuid.UUID]:
 
 
 #: What :func:`time_limit` sets, for the rest of its block.
-_LIMITED = ("statement_timeout", "join_collapse_limit", "from_collapse_limit", "enable_mergejoin")
+_LIMITED = (
+    "statement_timeout",
+    "join_collapse_limit",
+    "from_collapse_limit",
+    "enable_mergejoin",
+    "jit",
+)
 
 
 @contextmanager
@@ -1439,7 +1445,14 @@ def time_limit(ms: int = TIME_LIMIT_MS, *, pages: bool = True) -> Iterator[None]
                     "SELECT " + ", ".join(f"current_setting('{name}')" for name in _LIMITED)
                 )
                 before = cursor.fetchone()
-                cursor.execute("SELECT set_config('statement_timeout', %s, true)", [f"{ms}ms"])
+                # Compiling a one-page query can take longer than the search timeout.
+                # The estimate for notebook passage and permission joins can trigger JIT
+                # even when the indexed query reads just a few rows.
+                cursor.execute(
+                    "SELECT set_config('statement_timeout', %s, true), "
+                    "set_config('jit', 'off', true)",
+                    [f"{ms}ms"],
+                )
             if pages:
                 with connection.cursor() as cursor:
                     # A page is at most a hundred rows, of a join of a type's tables (its own,

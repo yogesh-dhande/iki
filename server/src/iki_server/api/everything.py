@@ -40,9 +40,9 @@ from ninja import Field, Query, Router, Schema
 
 from iki_server.accounts.models import Kind, User
 from iki_server.api.common import caller
-from iki_server.api.schemas import ProjectRef
+from iki_server.api.schemas import NotebookSearchMatchOut, ProjectRef
 from iki_server.core.postgresql.patterns import contains_text
-from iki_server.entities import access, registry, requests, search, services
+from iki_server.entities import access, notebook_search, registry, requests, search, services
 from iki_server.entities.models import Entity, ProjectLink, Revision
 from iki_server.entities.values import shape, to_json
 from iki_server.org import permissions
@@ -109,7 +109,10 @@ class SearchResultOut(Schema):
         description="The projects it's in that you can read, its owner first, up to three. "
         "A person's are the ones you share with them."
     )
-    href: str = Field(description="Where it opens.")
+    href: str = Field(description="Where the result opens without a section match.")
+    notebook_matches: list[NotebookSearchMatchOut] = Field(
+        default_factory=list, description="Matching blocks in the readable numbered document."
+    )
     query: dict[str, Any] | None = Field(
         description="A saved view's search, as `POST /entities/search` takes it."
     )
@@ -155,8 +158,8 @@ def search_everything(
     """Records, requests, runs, projects, people and saved views matching `q`, across every
     project you can read, grouped by kind: each kind by its own reading rules, so nothing
     you couldn't open is found, or counted. Records, requests and runs are found by their
-    HRID (or its start), or text in their title or action; the others by name. With no
-    `q`, `recent` lists what you changed or ran lately."""
+    HRID (or its start), or text in their title, notebook document or action. The other
+    groups match names. With no `q`, `recent` lists what you changed or ran lately."""
     me = caller(request)
     q = " ".join(params.q.split())
     kinds = [params.kind] if params.kind else list(KINDS)
@@ -242,7 +245,12 @@ def _records(me: User, q: str, limit: int, kind: str, names: list[str], path: st
     exact = list(found.filter(hrid=q.upper())[:limit]) if search.looks_like_hrid(q) else []
     rest = list(found.exclude(pk__in=[e.pk for e in exact]).order_by("-pk")[: limit - len(exact)])
     group.total, group.more = _counted(found)
-    group.items = _entities_out(me, [*exact, *rest], "request" if kind == "requests" else "entity")
+    rows = [*exact, *rest]
+    group.items = _entities_out(me, rows, "request" if kind == "requests" else "entity")
+    if kind == "entities":
+        matches = notebook_search.previews(me, q, rows)
+        for item in group.items:
+            item["notebook_matches"] = matches.get(item["id"], [])
     return group
 
 

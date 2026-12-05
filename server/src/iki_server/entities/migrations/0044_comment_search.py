@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     dependencies = [
         ("iki_audit", "0006_via_calculation"),
-        ("iki_entities", "0042_comment_mentions"),
+        ("iki_entities", "0043_notebook_search"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

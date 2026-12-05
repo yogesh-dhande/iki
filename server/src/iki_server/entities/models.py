@@ -1077,6 +1077,13 @@ class NotebookEdit(models.Model):
     class Meta:
         db_table = "iki_notebook_edit"
         db_table_comment = "Every saved notebook document edit and its checkpoint."
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=["entity", "-sequence"],
+                condition=Q(revision__isnull=False),
+                name="iki_notebook_numbered_edit",
+            ),
+        ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
                 condition=Q(sequence__gt=0, base_revision__gt=0),
@@ -1086,6 +1093,46 @@ class NotebookEdit(models.Model):
                 condition=Q(kind="autosave", revision__isnull=True)
                 | Q(kind__in=["checkpoint", "idle", "submit", "sign"], revision__isnull=False),
                 name="iki_notebook_edit_checkpoint",
+            ),
+        ]
+
+
+class NotebookSearchDocument(models.Model):
+    """The numbered document currently indexed for an entry."""
+
+    entity = models.OneToOneField(Entity, primary_key=True, on_delete=models.CASCADE)
+    sequence = models.PositiveIntegerField()
+    revision = models.PositiveIntegerField()
+
+    class Meta:
+        db_table = "iki_notebook_search_document"
+
+
+class NotebookSearchPassage(models.Model):
+    """One independently searchable part of a block, or a reference to an attachment."""
+
+    pk = models.CompositePrimaryKey("document", "block_order", "part")
+    document = models.ForeignKey(NotebookSearchDocument, on_delete=models.CASCADE)
+    block_order = models.PositiveIntegerField()
+    part = models.PositiveIntegerField()
+    block_id = models.UUIDField()
+    passage = models.TextField()
+    # Keep the ID. The file's name is read only through the caller's file access.
+    file_id = models.UUIDField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_search_passage"
+        indexes: ClassVar[list[models.Index]] = [
+            GinIndex(
+                fields=["passage"],
+                opclasses=["gin_trgm_ops"],
+                condition=Q(file_id__isnull=True),
+                name="iki_notebook_passage_trgm",
+            ),
+            models.Index(
+                fields=["file_id"],
+                condition=Q(file_id__isnull=False),
+                name="iki_notebook_passage_file",
             ),
         ]
 
