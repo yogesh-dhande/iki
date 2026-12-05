@@ -58,8 +58,9 @@ def server(
 
 @pytest.fixture
 def with_read_replica(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """With AWS's read replica on (ADR 0368): the replica 45 seconds behind its 5-minute
-    target, and the replicated backups beside it 33 minutes behind their 30."""
+    """With AWS's read replica on (ADR 0368): the replica 2 minutes behind its 5-minute
+    target, and the replicated backups beside it 33 minutes behind their 30: readings in
+    whole minutes, so a slower engine reading them a few seconds later sees the same."""
     from django.utils import timezone
 
     settings.IKI_BACKUP_HEALTH = CONFIG
@@ -68,7 +69,7 @@ def with_read_replica(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         ("enabled", now - timedelta(minutes=2)),
         0,
         40,
-        ("measured", now - timedelta(seconds=45)),
+        ("measured", now - timedelta(minutes=2)),
         ("measured", now - timedelta(minutes=33)),
     )
     monkeypatch.setattr(backup_health, "_aws", Mock(return_value=reading))
@@ -88,7 +89,7 @@ def test_an_org_admin_sees_the_read_replica_and_the_backups_it_falls_back_to(
     summary = page.get_by_role("status", name="Summary")
     expect(summary).to_contain_text("1 warning")
     replica = cells(page, "Database copy in the other region")
-    assert replica[1] == "Good" and replica[2].startswith("45 seconds behind"), replica
+    assert replica[1] == "Good" and replica[2].startswith("2 minutes behind"), replica
     assert replica[3] == "Within 5 minutes", replica
     backups = cells(page, "Database backups in the other region")
     assert "over 30 minutes behind" in backups[0], backups
