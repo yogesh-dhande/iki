@@ -350,6 +350,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comment-messages/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Comments
+         * @description Search current message text on records the caller can read.
+         */
+        get: operations["iki_server_api_comments_search_comments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comment-threads/{thread_id}": {
         parameters: {
             query?: never;
@@ -1562,6 +1582,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/comment-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a record's discussion events
+         * @description Discussion events, newest first, for the record's audit trail. Each carries the person
+         *     who acted and any agent acting for them, and the message text of the version it wrote.
+         */
+        get: operations["iki_server_api_comments_list_comment_audit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/comment-threads": {
         parameters: {
             query?: never;
@@ -2223,6 +2264,8 @@ export interface paths {
          *     them: one made through a project you can't read says what it set, not who, how or when.
          *
          *     Organization events in readable projects follow the revisions with a blank revision number.
+         *     Discussion events follow them, each with the revision its thread is pinned to and, in
+         *     After, the thread, anchor and message text of that version (ADR 0362).
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -10696,6 +10739,85 @@ export interface components {
          * @enum {string}
          */
         CommentAnchor: "record" | "section" | "observation";
+        /** CommentAuditOut */
+        CommentAuditOut: {
+            /**
+             * Action
+             * @description The audit action, such as comment.opened or comment.edited.
+             */
+            action: string;
+            /**
+             * Actor Email
+             * @description The actor's email address when they acted.
+             */
+            actor_email: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** Actor Name */
+            actor_name: string;
+            /** @description The agent that acted for the person, if one did. */
+            agent: components["schemas"]["AgentOut"] | null;
+            anchor: components["schemas"]["CommentAnchor"] | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Block */
+            block: string | null;
+            /**
+             * Body
+             * @description The message text of this version, or null for a tombstone or thread state.
+             */
+            body: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message */
+            message: string | null;
+            /**
+             * Revision
+             * @description The record revision the thread is pinned to.
+             */
+            revision: number;
+            /** Row */
+            row: string | null;
+            /**
+             * Thread
+             * Format: uuid
+             */
+            thread: string;
+            /**
+             * Version
+             * @description The message version this event wrote.
+             */
+            version: number | null;
+            /** Via */
+            via: string;
+        };
+        /** CommentAuditParams */
+        CommentAuditParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Person
+             * @description Only discussion events by this person.
+             */
+            person?: string | null;
+            /** Project */
+            project?: string | null;
+        };
         /** CommentIn */
         CommentIn: {
             /** Body */
@@ -10763,6 +10885,68 @@ export interface components {
              * @description Zero-based index of the observation in the block.
              */
             row_index: number | null;
+        };
+        /** CommentSearchOut */
+        CommentSearchOut: {
+            agent: components["schemas"]["AgentOut"] | null;
+            author: components["schemas"]["PersonRef"];
+            /** Body */
+            body: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deleted At */
+            deleted_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Record
+             * Format: uuid
+             */
+            record: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Thread
+             * Format: uuid
+             */
+            thread: string;
+            /**
+             * Unavailable Mentions
+             * @description On a write, the selected people who could not open the target or be reached.
+             */
+            unavailable_mentions?: string[];
+            /** Version */
+            version: number;
+        };
+        /** CommentSearchParams */
+        CommentSearchParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Project
+             * @description Limit the search to records in this project.
+             */
+            project?: string | null;
+            /**
+             * Q
+             * @description A phrase in current comment text.
+             */
+            q: string;
         };
         /** CommentThreadIn */
         CommentThreadIn: {
@@ -19735,6 +19919,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[CommentAuditOut] */
+        Page_CommentAuditOut_: {
+            /** Items */
+            items: components["schemas"]["CommentAuditOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[CommentMessageOut] */
         Page_CommentMessageOut_: {
             /** Items */
@@ -19749,6 +19943,16 @@ export interface components {
         Page_CommentMessageVersionOut_: {
             /** Items */
             items: components["schemas"]["CommentMessageVersionOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[CommentSearchOut] */
+        Page_CommentSearchOut_: {
+            /** Items */
+            items: components["schemas"]["CommentSearchOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -33297,6 +33501,76 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_comments_search_comments: {
+        parameters: {
+            query: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description A phrase in current comment text. */
+                q: string;
+                /** @description Limit the search to records in this project. */
+                project?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_CommentSearchOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_comments_get_comment_thread: {
         parameters: {
             query?: never;
@@ -38557,6 +38831,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_BundleOriginOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_comments_list_comment_audit: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                project?: string | null;
+                /** @description Only discussion events by this person. */
+                person?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_CommentAuditOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

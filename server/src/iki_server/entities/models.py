@@ -28,10 +28,10 @@ from django.contrib.postgres.fields import (
     DecimalRangeField,
     RangeOperators,
 )
-from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.db import models, transaction
 from django.db.models import Q
-from django.db.models.functions import Coalesce, Now
+from django.db.models.functions import Coalesce, Now, Upper
 
 from iki_server.core.ids import uuid7
 from iki_server.entities import hrids, identity, registry
@@ -1241,6 +1241,11 @@ class CommentMessage(models.Model):
         db_table = "iki_comment_message"
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["thread", "id"], name="iki_comment_thread_messages"),
+            GinIndex(
+                OpClass(Upper("body"), name="gin_trgm_ops"),
+                condition=Q(deleted_at__isnull=True),
+                name="iki_comment_body_trgm",
+            ),
         ]
 
 

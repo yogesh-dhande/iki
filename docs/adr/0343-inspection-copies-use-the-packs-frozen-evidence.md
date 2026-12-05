@@ -43,8 +43,10 @@ belongs to its unreadable source and is invisible, as on other graph walks
 (ADR 0123). A file held by scanning is listed by checksum for readers of its
 metadata, with its original and inline preview omitted. A registered external
 file keeps its recorded location and checksum in the manifest's file index.
-Comment threads are tracked by roadmap row 62aa. Until that source exists the
-copy lists their unavailability.
+Discussion from [ADR 0362](0362-comment-threads-stay-on-the-revision-they-discuss.md)
+is frozen by comment event identity in the same snapshot as the record pins.
+The audit trail, manifest and PDF use those same events. A request made before
+discussion freezing was available lists that gap.
 
 FPDF2 writes deterministic PDF bytes from ordered evidence, with the frozen
 time as creation metadata and an embedded, pinned Noto Sans font. It takes

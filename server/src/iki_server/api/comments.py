@@ -15,12 +15,12 @@ from pydantic import field_validator, model_validator
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, require_scope
-from iki_server.api.entities import _find
-from iki_server.api.pagination import PageParams, page
+from iki_server.api.entities import _find, _searching
+from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
-from iki_server.entities import comments
+from iki_server.entities import access, comments
 from iki_server.entities.models import CommentAnchor, CommentMessage, CommentThread, Revision
 from iki_server.entities.values import Invalid
 from iki_server.notifications import kinds
@@ -425,5 +425,108 @@ def list_comment_message_history(
                 "at": version.event.occurred_at,
             }
             for version in result["items"]
+        ],
+    }
+
+
+class CommentSearchParams(PageParams):
+    q: str = Field(min_length=3, max_length=200, description="A phrase in current comment text.")
+    project: UUID | None = Field(None, description="Limit the search to records in this project.")
+
+
+class CommentSearchOut(CommentMessageOut):
+    record: UUID
+    revision: int
+
+
+class CommentAuditParams(PageParams):
+    project: UUID | None = None
+    person: UUID | None = Field(None, description="Only discussion events by this person.")
+
+
+class CommentAuditOut(Schema):
+    id: UUID
+    at: datetime
+    action: str = Field(description="The audit action, such as comment.opened or comment.edited.")
+    actor_id: UUID | None
+    actor_name: str
+    actor_email: str = Field(description="The actor's email address when they acted.")
+    agent: AgentOut | None = Field(description="The agent that acted for the person, if one did.")
+    via: str
+    revision: int = Field(description="The record revision the thread is pinned to.")
+    thread: UUID
+    message: UUID | None
+    version: int | None = Field(description="The message version this event wrote.")
+    anchor: CommentAnchor | None
+    block: UUID | None
+    row: UUID | None
+    body: str | None = Field(
+        description="The message text of this version, or null for a tombstone or thread state."
+    )
+
+
+@router.get("/comment-messages/search", response=Page[CommentSearchOut])
+def search_comments(request: HttpRequest, params: Query[CommentSearchParams]) -> dict[str, Any]:
+    """Search current message text on records the caller can read."""
+    user = caller(request)
+    threads = comments.visible(user)
+    if params.project is not None:
+        threads = threads.filter(
+            pin__entity__links__project__in=access.readable_projects(user).filter(pk=params.project)
+        )
+    query = params.q.strip()
+    if len(query) < 3:
+        raise Problem(
+            422,
+            "Some fields are invalid.",
+            errors=[{"parameter": "q", "detail": "Search for at least three characters."}],
+        )
+    with _searching():
+        matches = CommentMessage.objects.filter(
+            thread__in=threads,
+            deleted_at__isnull=True,
+            body__icontains=query,
+        ).select_related("thread__pin", "author", "agent")
+        result = page(matches, params, newest_first=True)
+    return {
+        **result,
+        "items": [
+            {
+                **_message_out(message),
+                "record": message.thread.pin.entity_id,
+                "revision": message.thread.pin.number,
+            }
+            for message in result["items"]
+        ],
+    }
+
+
+@router.get(
+    "/entities/{ref}/comment-audit",
+    response=Page[CommentAuditOut],
+    summary="List a record's discussion events",
+)
+def list_comment_audit(
+    request: HttpRequest, ref: str, params: Query[CommentAuditParams]
+) -> dict[str, Any]:
+    """Discussion events, newest first, for the record's audit trail. Each carries the person
+    who acted and any agent acting for them, and the message text of the version it wrote."""
+    user = caller(request)
+    entity = _find(user, ref, params.project)
+    found = comments.audit_events(user, [entity.pk])
+    if params.person is not None:
+        found = found.filter(actor_id=params.person)
+    result = page_by(comments.audit_details(found), params, by=("-occurred_at", "-id"))
+    return {
+        **result,
+        "items": [
+            {
+                **comments.event_out(event),
+                "actor_id": event.actor_id,
+                "actor_name": event.actor.name if event.actor else "",
+                "actor_email": event.actor_label,
+                "agent": agent_out(event.agent, event.oauth_client),
+            }
+            for event in result["items"]
         ],
     }
