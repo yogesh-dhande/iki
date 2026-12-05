@@ -17,11 +17,37 @@ class BackupAlertOut(Schema):
     code: str
     severity: backup_health.Severity
     message: str
+    since: datetime | None = Field(
+        description="When a task runner first saw the condition; null until one has."
+    )
+
+
+class BackupCheckOut(Schema):
+    key: str = Field(
+        description="database, database_replica, failed_backups, file_replication, "
+        "restore_drill, recovery_window, locked_backup or locked_files."
+    )
+    label: str
+    state: backup_health.State = Field(description="unknown: it can't be read.")
+    note: str = Field(description="Why it's in this state, in a sentence.")
+    at: datetime | None = Field(description="The time the reading is of.")
+    measured: int | None = Field(description="The reading, in unit: an age, a lag or a count.")
+    target: int | None = Field(description="Its target, in unit.")
+    unit: backup_health.Unit
+    alert: str | None = Field(description="The alert it raises, if any.")
 
 
 class BackupHealthOut(Schema):
-    source: str
+    source: str = Field(
+        description="aws, gcp, disabled (known to have no point-in-time recovery), installer "
+        "(the single-machine installer, whose backups aren't configured yet) or unknown."
+    )
     observed_at: datetime | None
+    observation: backup_health.Freshness = Field(
+        description="Whether the provider's readings are current: not_collected for a "
+        "source Iki doesn't read."
+    )
+    stale_after_seconds: int
     pitr: backup_health.Pitr
     latest_restorable_at: datetime | None
     failed_backups: int | None = Field(
@@ -29,6 +55,12 @@ class BackupHealthOut(Schema):
     )
     file_replication: backup_health.Replication
     file_replication_lag_seconds: int | None
+    database_replica: backup_health.Replica = Field(
+        description="The database's copy in its other region: unavailable when none is set "
+        "up to be read."
+    )
+    database_replica_restorable_at: datetime | None
+    database_replica_lag_seconds: int | None
     last_restore_drill_at: datetime | None
     restore_drill_age_seconds: int | None
     recovery_window_days: int | None = Field(
@@ -39,6 +71,9 @@ class BackupHealthOut(Schema):
     locked_backup_age_seconds: int | None
     locked_backup_interval_seconds: int | None
     locked_files_lag_seconds: int | None
+    checks: list[BackupCheckOut] = Field(
+        description="What Admin → Backup health shows, in its order, against the targets."
+    )
     alerts: list[BackupAlertOut]
 
 

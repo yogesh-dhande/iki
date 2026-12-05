@@ -2077,6 +2077,8 @@ async def test_backup_health_requires_an_org_admin_with_read_and_admin_scopes(wo
     status = data(await tool(admin, "get_backup_health"))
     assert status["pitr"] == "unknown"
     assert "pitr_unknown" in {alert["code"] for alert in status["alerts"]}
+    (database, *_) = status["checks"]
+    assert (database["key"], database["state"]) == ("database", "unknown")
 
     for principal, scopes in [("org_admin", "read"), ("compute_admin", "read admin")]:
         token = await token_for(world, principal, scope=scopes)
