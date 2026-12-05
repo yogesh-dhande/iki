@@ -3464,6 +3464,8 @@ def comment_notification_reply(w: World) -> tuple[str, Any]:
 
 
 CASES += [
+    ("GET", "/comment-messages/search", fixed("/comment-messages/search?q=cell"), row(200)),
+    ("GET", "/entities/{ref}/comment-audit", entity("/comment-audit"), readers(200)),
     (
         "POST",
         "/notifications/{notification_id}/reply",

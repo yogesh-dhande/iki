@@ -1,13 +1,20 @@
-"""Find and preview authorized passages in numbered notebook documents (ADR 0363)."""
+"""Find and preview authorized passages and captured values in numbered notebook documents
+(ADR 0363)."""
 
 from __future__ import annotations
 
+import contextlib
+import datetime as dt
+import math
 import re
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any
+from decimal import Context, Decimal, InvalidOperation
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
 
 from django.core.exceptions import EmptyResultSet
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Exists, OuterRef, QuerySet, UUIDField
 from django.db.models.expressions import RawSQL
 
@@ -15,31 +22,85 @@ from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.entities import access
 from iki_server.entities.models import (
     Entity,
+    NotebookCaptureRow,
     NotebookEdit,
     NotebookSearchDocument,
     NotebookSearchPassage,
+    NotebookSearchState,
+    NotebookSearchValue,
     ProjectLink,
 )
+from iki_server.entities.values import shape
+from iki_spec import titles, units
+from iki_spec.model import entered_unit_field
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from uuid import UUID
+    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Set as AbstractSet
 
     from iki_server.accounts.models import User
+    from iki_spec.model import Field
 
 MAX_MATCHES = 5
 EXCERPT_CONTEXT = 60
+#: Text a phrase is found within, and scalars found by their canonical value. These are
+#: the record preview's scalar types, with text (ADR 0363).
+TEXTS = frozenset({"enum", "string", "text"})
+SCALARS = frozenset({"bool", "date", "datetime", "decimal", "float", "int", "quantity"})
+#: The longest text kept whole for an exact match: no query is longer (ADR 0037).
+MAX_TERM = 200
+#: Phrases shorter than this have no trigram to search by, so they match whole values.
+MIN_PHRASE = 3
+#: Captured rows read from history at a time.
+READ_BATCH = 500
+#: Captured values sort after a table block's own heading and caption.
+VALUE_PART = 2**31 - 1
+_DIGITS = Context(prec=1000)
+_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d{1,3})?")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_BOOLEANS = {"true": "true", "yes": "true", "false": "false", "no": "false"}
+
+
+#: The projection's layout. A document an older layout built keeps serving searches until
+#: the operator command rebuilds it (``iki-server index_notebook_search``).
+VERSION = 2
 
 
 def index(edit: NotebookEdit) -> None:
     """Replace the projection under the entry's write lock, in the checkpoint transaction."""
     if edit.revision is None:
         raise ValueError("Notebook search indexes numbered edits.")
-    document, _ = NotebookSearchDocument.objects.update_or_create(
-        entity_id=edit.entity_id,
-        defaults={"sequence": edit.sequence, "revision": edit.revision},
+    document = _publish(edit.entity_id, edit.sequence, edit.revision, None)
+    refresh_values(document, edit.body)
+
+
+def _publish(
+    entity_id: UUID, sequence: int, revision: int, values: Sequence[NotebookSearchValue] | None
+) -> NotebookSearchDocument:
+    """Point the entry's projection at a numbered edit: its passages, and ``values`` in
+    place of the captured values it had, or with those kept when None."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO iki_notebook_search_document (entity_id, sequence, revision, version)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (entity_id) DO UPDATE
+            SET sequence = excluded.sequence, revision = excluded.revision,
+                version = excluded.version
+            RETURNING xmax = 0
+            """,
+            [entity_id, sequence, revision, VERSION],
+        )
+        (made,) = cursor.fetchone() or (True,)
+    document = NotebookSearchDocument.from_db(
+        None,
+        ["entity_id", "sequence", "revision", "version"],
+        [entity_id, sequence, revision, VERSION],
     )
-    NotebookSearchPassage.objects.filter(document=document).delete()
+    if not made:
+        NotebookSearchPassage.objects.filter(document=document).delete()
+        if values is not None:
+            NotebookSearchValue.objects.filter(document=document).delete()
     with connection.cursor() as cursor:
         cursor.execute(
             """
@@ -50,8 +111,419 @@ def index(edit: NotebookEdit) -> None:
             CROSS JOIN LATERAL iki_notebook_search_passages(body) AS p
             WHERE entity_id = %s AND sequence = %s
             """,
-            [edit.entity_id, edit.sequence],
+            [entity_id, sequence],
         )
+    NotebookSearchValue.objects.bulk_create(values or (), batch_size=1000)
+    return document
+
+
+def captured(entry: Entity) -> None:
+    """Index rows captured into the already numbered document, in the capture transaction.
+
+    A row captured into a pending draft waits for the checkpoint that numbers it."""
+    document = NotebookSearchDocument.objects.filter(entity_id=entry.pk).first()
+    if document is None:
+        return  # Awaiting backfill, which reads the capture pins too.
+    body = (
+        NotebookEdit.objects.filter(entity_id=entry.pk, sequence=document.sequence)
+        .values_list("body", flat=True)
+        .get()
+    )
+    refresh_values(document, body)
+
+
+class Outcome(StrEnum):
+    """What rebuilding an entry's projection did."""
+
+    INDEXED = "indexed"
+    #: Already built from its latest numbered snapshot, by this layout.
+    CURRENT = "current"
+    #: A checkpoint numbered a later snapshot while this one was read, and indexed it.
+    SUPERSEDED = "superseded"
+    #: Purged, or never numbered: nothing to search.
+    GONE = "gone"
+
+
+def _latest(ids: Sequence[UUID]) -> dict[UUID, tuple[int, int, list[dict[str, Any]]]]:
+    """Each entry's latest numbered edit: its sequence, revision and body."""
+    found = (
+        NotebookEdit.objects.filter(entity_id__in=ids, revision__isnull=False)
+        .order_by("entity_id", "-sequence")
+        .distinct("entity_id")
+        .values_list("entity_id", "sequence", "revision", "body")
+    )
+    return {
+        entity_id: (sequence, cast("int", revision), body)
+        for entity_id, sequence, revision, body in found
+    }
+
+
+def _built(found: Mapping[UUID, tuple[int, int, Any]]) -> set[UUID]:
+    """The entries whose projection was built from this latest snapshot, by this layout."""
+    return {
+        entity_id
+        for entity_id, sequence in NotebookSearchDocument.objects.filter(
+            entity_id__in=list(found), version=VERSION
+        ).values_list("entity_id", "sequence")
+        if found[entity_id][0] == sequence
+    }
+
+
+def rebuild(entity_id: UUID, *, force: bool = False) -> Outcome:
+    """Build an entry's projection from its latest numbered snapshot and capture pins."""
+    return rebuild_many([entity_id], force=force)[entity_id]
+
+
+def rebuild_many(ids: Sequence[UUID], *, force: bool = False) -> dict[UUID, Outcome]:
+    """Build each entry's projection from its latest numbered snapshot and capture pins.
+
+    The pinned values are read first, a batch at a time, without the entries' write locks.
+    Then each entry is locked in turn, and its snapshot checked again before anything is
+    published: a checkpoint since then has indexed its own snapshot as it committed, so
+    this one is dropped. Rows captured meanwhile are read under the lock. Without
+    ``force``, a projection already built from the latest snapshot by this layout is left
+    alone."""
+    found = _latest(ids)
+    outcomes = {entity_id: Outcome.GONE for entity_id in ids if entity_id not in found}
+    if not force:
+        outcomes |= dict.fromkeys(_built(found), Outcome.CURRENT)
+    wanted = {e: (sequence, body) for e, (sequence, _, body) in found.items() if e not in outcomes}
+    read = _read_values_many(wanted)
+    for entity_id, values in read.items():
+        outcomes[entity_id] = _publish_checked(entity_id, found[entity_id], values, force=force)
+    return {entity_id: outcomes[entity_id] for entity_id in ids}
+
+
+def _publish_checked(
+    entity_id: UUID,
+    snapshot: tuple[int, int, list[dict[str, Any]]],
+    values: list[NotebookSearchValue],
+    *,
+    force: bool,
+) -> Outcome:
+    sequence, revision, body = snapshot
+    with transaction.atomic():
+        entry = (
+            Entity.objects.select_for_update(no_key=True)
+            .filter(pk=entity_id)
+            .values_list("pk", "purged_at")
+            .first()
+        )
+        if entry is None or entry[1] is not None:
+            NotebookSearchDocument.objects.filter(entity_id=entity_id).delete()
+            return Outcome.GONE
+        latest = (
+            NotebookEdit.objects.filter(entity_id=entity_id, revision__isnull=False)
+            .order_by("-sequence")
+            .values_list("sequence", flat=True)
+            .first()
+        )
+        if latest != sequence:
+            return Outcome.SUPERSEDED
+        if not force and _built({entity_id: snapshot}):
+            return Outcome.CURRENT
+        _publish(entity_id, sequence, revision, values)
+        # And any row captured into this snapshot since the read.
+        read = {(value.capture_id, value.row_id) for value in values}
+        NotebookSearchValue.objects.bulk_create(
+            _read_values(entity_id, sequence, body, skip=read), batch_size=1000
+        )
+    return Outcome.INDEXED
+
+
+def awaiting(ids: Iterable[UUID]) -> list[UUID]:
+    """Of these entries, those whose projection is missing, behind their latest numbered
+    snapshot, or built by an older layout, in ID order. Purged entries have none to build."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT e.id FROM iki_entity e
+            LEFT JOIN iki_notebook_search_document d ON d.entity_id = e.id
+            WHERE e.id = ANY(%s) AND e.purged_at IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM iki_notebook_edit n
+                  WHERE n.entity_id = e.id AND n.revision IS NOT NULL
+                    AND n.sequence > COALESCE(d.sequence, 0)
+                  UNION ALL
+                  SELECT 1 WHERE d.version < %s
+              )
+            ORDER BY e.id
+            """,
+            [list(ids), VERSION],
+        )
+        return [row[0] for row in cursor]
+
+
+def _value_key(value: NotebookSearchValue) -> tuple[Any, ...]:
+    return tuple(getattr(value, f.attname) for f in NotebookSearchValue._meta.concrete_fields)
+
+
+def verify(entity_id: UUID) -> bool:
+    """Whether the entry's projection is what the rollout fallback and a rebuild would read
+    now: its latest numbered snapshot's passages, and its captured values at their pins."""
+    found = _latest([entity_id]).get(entity_id)
+    document = NotebookSearchDocument.objects.filter(entity_id=entity_id).first()
+    if found is None or document is None:
+        return found is None and document is None
+    sequence, revision, body = found
+    if (document.sequence, document.revision) != (sequence, revision):
+        return False
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH kept AS (
+                SELECT block_order, part, block_id, passage, file_id
+                FROM iki_notebook_search_passage WHERE document_id = %s
+            ), read AS (
+                SELECT p.block_order, p.part, p.block_id, p.passage, p.file_id
+                FROM iki_notebook_edit
+                CROSS JOIN LATERAL iki_notebook_search_passages(body) AS p
+                WHERE entity_id = %s AND sequence = %s
+            )
+            SELECT NOT EXISTS (SELECT * FROM kept EXCEPT ALL SELECT * FROM read)
+               AND NOT EXISTS (SELECT * FROM read EXCEPT ALL SELECT * FROM kept)
+            """,
+            [entity_id, entity_id, sequence],
+        )
+        (same,) = cursor.fetchone() or (False,)
+    kept = sorted(map(_value_key, NotebookSearchValue.objects.filter(document=document)), key=str)
+    read = sorted(map(_value_key, _read_values(entity_id, sequence, body)), key=str)
+    return bool(same) and kept == read
+
+
+def _canonical(number: Decimal) -> str | None:
+    """A number as one exact string: ``1250``, ``0.00125``, never ``1.25E+3`` or ``-0``."""
+    if not number.is_finite():
+        return None
+    if number.is_zero():
+        return "0"
+    number = number.normalize(_DIGITS)
+    _, digits, exponent = number.as_tuple()
+    assert isinstance(exponent, int)  # noqa: S101 - finite
+    if max(len(digits) + exponent, -exponent) > 400:
+        return None
+    return format(number, "f")
+
+
+def _shown_number(value: float | Decimal) -> str:
+    """As the grid and its downloads show a number: ``37``, ``11.981``, ``1e-09``."""
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e16:
+        return str(int(value))
+    return repr(value) if isinstance(value, float) else str(value)
+
+
+def _quantity(f: Field, value: float, values: Mapping[str, Any]) -> tuple[float, str | None]:
+    """A quantity in the unit people read it in: the one it was entered in (ADR 0316), or
+    its type's display unit, at twelve significant digits as the record shows it."""
+    entered = values.get(entered_unit_field(f) or "")
+    shown = entered if isinstance(entered, str) and entered in f.units else f.display_unit
+    if shown is None or shown == f.unit or f.unit is None:
+        return value, f.unit
+    return float(f"{units.convert(float(value), f.unit, shown):.12g}"), shown
+
+
+def render(
+    f: Field,
+    value: Any,  # noqa: ANN401 - a model value
+    values: Mapping[str, Any],
+) -> tuple[bool, str, str | None, str | None] | None:
+    """Whether it's a scalar, its displayed text, its exact match term and displayed unit."""
+    if value is None:
+        return None
+    if f.type in TEXTS:
+        text = titles.value_label(f, value) if f.type == "enum" else value
+        text = " ".join(str(text).split())
+        if not text:
+            return None
+        return False, text, text.casefold() if len(text) <= MAX_TERM else None, None
+    if f.type == "bool":
+        return True, "Yes" if value else "No", "true" if value else "false", None
+    if f.type == "datetime":
+        utc = value.astimezone(dt.UTC).isoformat().replace("+00:00", "Z")
+        return True, utc, utc, None
+    if f.type == "date":
+        return True, value.isoformat(), value.isoformat(), None
+    unit = None
+    if f.type == "quantity":
+        value, unit = _quantity(f, value, values)
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    term = _canonical(Decimal(repr(value)) if isinstance(value, float) else Decimal(value))
+    if term is None:
+        return None
+    return True, _shown_number(value), term, unit
+
+
+def terms(phrase: str) -> list[str]:
+    """The canonical scalar values a phrase can name: a number, a date, a moment, a Boolean."""
+    found = []
+    if _NUMBER.fullmatch(phrase):
+        try:
+            number = _canonical(Decimal(phrase))
+        except InvalidOperation:
+            number = None
+        if number is not None:
+            found.append(number)
+    if boolean := _BOOLEANS.get(phrase.casefold()):
+        found.append(boolean)
+    if _DATE.fullmatch(phrase):
+        with contextlib.suppress(ValueError):
+            found.append(dt.date.fromisoformat(phrase).isoformat())
+    elif _DATE.match(phrase) and len(phrase) > 10 and phrase[10] in "Tt ":
+        try:
+            moment = dt.datetime.fromisoformat(phrase.upper())
+        except ValueError:
+            moment = None
+        if moment is not None:
+            # A time without an offset reads as UTC, as Iki stores and shows times.
+            moment = moment if moment.tzinfo else moment.replace(tzinfo=dt.UTC)
+            found.append(moment.astimezone(dt.UTC).isoformat().replace("+00:00", "Z"))
+    return found
+
+
+def _table_positions(
+    body: Sequence[Mapping[str, Any]],
+) -> tuple[dict[UUID, tuple[int, Mapping[str, Any]]], dict[tuple[UUID, UUID], tuple[int, int]]]:
+    tables: dict[UUID, tuple[int, Mapping[str, Any]]] = {}
+    rows: dict[tuple[UUID, UUID], tuple[int, int]] = {}
+    for block_order, block in enumerate(body, start=1):
+        if block.get("kind") != "table" or not block.get("block_id") or not block.get("table"):
+            continue
+        block_id = UUID(str(block["block_id"]))
+        tables[block_id] = (block_order, block["table"])
+        for row_order, row in enumerate(block["table"].get("rows") or [], start=1):
+            rows[block_id, UUID(str(row["id"]))] = (block_order, row_order)
+    return tables, rows
+
+
+def _indexed_columns(table: Mapping[str, Any]) -> list[tuple[int, str]]:
+    """The mapped columns whose field a search can find, by their position."""
+    fields = shape(table["type"]).fields(removed=True)
+    return [
+        (position, name)
+        for position, column in enumerate(table.get("columns") or [], start=1)
+        if (name := column.get("field")) in fields and fields[name].type in TEXTS | SCALARS
+    ]
+
+
+def refresh_values(document: NotebookSearchDocument, body: Sequence[Mapping[str, Any]]) -> None:
+    """Keep the captured values of ``document``'s numbered body, each read at its pin.
+
+    A row is eligible once its capture committed and this document includes it from its
+    source edit or later. Indexed values keep their pin. Only their order follows the
+    document, and a row the document no longer has drops out."""
+    _, positions = _table_positions(body)
+    kept = NotebookSearchValue.objects.filter(document=document)
+    indexed: set[tuple[UUID, UUID]] = set()
+    for capture, row_id, block_id, block_order, row_order in (
+        kept.values_list("capture_id", "row_id", "block_id", "block_order", "row_order")
+        .order_by()
+        .distinct()
+    ):
+        now = positions.get((block_id, row_id))
+        if now is None:
+            kept.filter(capture_id=capture, row_id=row_id).delete()
+            continue
+        indexed.add((capture, row_id))
+        if now != (block_order, row_order):
+            kept.filter(capture_id=capture, row_id=row_id).update(
+                block_order=now[0], row_order=now[1]
+            )
+    NotebookSearchValue.objects.bulk_create(
+        _read_values(document.entity_id, document.sequence, body, skip=indexed), batch_size=1000
+    )
+
+
+def _read_values(
+    entity_id: UUID,
+    sequence: int,
+    body: Sequence[Mapping[str, Any]],
+    *,
+    skip: AbstractSet[tuple[UUID, UUID]] = frozenset(),
+) -> list[NotebookSearchValue]:
+    """The values of each eligible captured row, but those in ``skip``, read at their pins."""
+    return _read_values_many({entity_id: (sequence, body)}, skip=skip)[entity_id]
+
+
+def _read_values_many(
+    wanted: Mapping[UUID, tuple[int, Sequence[Mapping[str, Any]]]],
+    *,
+    skip: AbstractSet[tuple[UUID, UUID]] = frozenset(),
+) -> dict[UUID, list[NotebookSearchValue]]:
+    """:func:`_read_values` for each entry's (numbered sequence, body) of ``wanted``. Each
+    history table is read once for a few hundred rows, whichever entries they're in."""
+    plans: dict[UUID, tuple[dict[UUID, list[tuple[int, str]]], Any]] = {}
+    for entity_id, (_, body) in wanted.items():
+        tables, positions = _table_positions(body)
+        columns = {block_id: _indexed_columns(table) for block_id, (_, table) in tables.items()}
+        plans[entity_id] = (columns, positions)
+    waiting = []
+    for row in (
+        NotebookCaptureRow.objects.filter(capture__entity_id__in=list(wanted))
+        .select_related("capture", "record")
+        .order_by("capture__entity_id", "capture_id", "row_id")
+    ):
+        entity_id = row.capture.entity_id
+        columns, positions = plans[entity_id]
+        if (
+            row.edit <= wanted[entity_id][0]
+            and (row.capture_id, row.row_id) not in skip
+            and (row.capture.block_id, row.row_id) in positions
+            and columns.get(row.capture.block_id)
+        ):
+            waiting.append(row)
+    found: dict[UUID, list[NotebookSearchValue]] = {entity_id: [] for entity_id in wanted}
+    for start in range(0, len(waiting), READ_BATCH):
+        for value in _values_of(waiting[start : start + READ_BATCH], plans):
+            found[value.document_id].append(value)
+    return found
+
+
+def _values_of(
+    rows: Sequence[NotebookCaptureRow],
+    plans: Mapping[UUID, tuple[Mapping[UUID, list[tuple[int, str]]], Any]],
+) -> list[NotebookSearchValue]:
+    from iki_server.entities import services
+
+    # The same typed history reader as reading a revision, at the row's pinned result and
+    # registry entry revisions.
+    read = services.values_and_entries_at(
+        [(row.record, row.revision, row.entry_revision) for row in rows], removed=True
+    )
+    found = []
+    for row, (values, entry) in zip(rows, read, strict=True):
+        columns, positions = plans[row.capture.entity_id]
+        form = shape(row.record.type)
+        fields = form.fields(removed=True)
+        block_order, row_order = positions[row.capture.block_id, row.row_id]
+        for position, name in columns[row.capture.block_id]:
+            f = fields.get(name)
+            shown = render(f, values.get(name), values) if f is not None else None
+            if shown is None:
+                continue
+            scalar, text, term, unit = shown
+            held = form.part_of(name).entry and row.record.registry_id is None
+            found.append(
+                NotebookSearchValue(
+                    document_id=row.capture.entity_id,
+                    capture_id=row.capture_id,
+                    row_id=row.row_id,
+                    field=name,
+                    block_id=row.capture.block_id,
+                    block_order=block_order,
+                    row_order=row_order,
+                    field_order=position,
+                    record_id=row.record_id,
+                    revision=row.revision,
+                    entry_revision=row.entry_revision,
+                    entry_id=entry[0] if held and entry is not None else None,
+                    scalar=scalar,
+                    value=text,
+                    term=term,
+                    unit=unit,
+                )
+            )
+    return found
 
 
 def _entries(user: User, project: UUID | None, ids: set[UUID] | None) -> QuerySet[NotebookEntry]:
@@ -66,52 +538,11 @@ def _entries(user: User, project: UUID | None, ids: set[UUID] | None) -> QuerySe
     return found
 
 
-def _matches(
-    user: User, phrase: str, project: UUID | None, ids: set[UUID] | None = None
-) -> tuple[str, tuple[Any, ...]]:
-    """The same scoped relation supplies membership, counts and returned excerpts."""
-    entries_sql, entry_params = (
-        _entries(user, project, ids).order_by().values("pk").query.sql_with_params()
-    )
-    files = (
-        access.readable_files(user).filter(name__containing=phrase).order_by().values("pk", "name")
-    )
-    try:
-        files_sql, file_params = files.query.sql_with_params()
-    except EmptyResultSet:
-        files_sql, file_params = "SELECT NULL::uuid, NULL::text WHERE false", ()
-    pattern = f"%{connection.ops.prep_for_like_query(phrase)}%"
-    # Plan access separately from the passage joins. In particular, the many joins in
-    # file access should not be pulled into either branch of the indexed search.
-    sql = f"""
-        WITH readable_entries(entity_id) AS MATERIALIZED ({entries_sql}),
-             filenames(file_id, name) AS MATERIALIZED ({files_sql}),
-             matches AS (
-            SELECT d.entity_id, d.revision, p.block_id, p.block_order, p.part, p.passage AS text
-            FROM iki_notebook_search_passage p
-            JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
-            JOIN readable_entries e ON e.entity_id = d.entity_id
-            WHERE p.file_id IS NULL AND p.passage ILIKE %s
-              AND NOT EXISTS (
-                  SELECT 1 FROM iki_notebook_edit n
-                  WHERE n.entity_id = d.entity_id AND n.revision IS NOT NULL
-                    AND n.sequence > d.sequence
-              )
+_FALLBACK = """
             UNION ALL
-            SELECT d.entity_id, d.revision, p.block_id, p.block_order, p.part, f.name
-            FROM filenames f
-            JOIN iki_notebook_search_passage p ON p.file_id = f.file_id
-            JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
-            JOIN readable_entries e ON e.entity_id = d.entity_id
-            WHERE NOT EXISTS (
-                SELECT 1 FROM iki_notebook_edit n
-                WHERE n.entity_id = d.entity_id AND n.revision IS NOT NULL
-                  AND n.sequence > d.sequence
-            )
-            UNION ALL
-            SELECT e.entity_id, n.revision, p.block_id, p.block_order, p.part,
-                   COALESCE(f.name, p.passage)
-            FROM readable_entries e
+            SELECT e.entity_id, n.revision, p.block_id, p.block_order, p.part, 0, 0,
+                   COALESCE(f.name, p.passage), false, NULL, NULL, NULL, NULL, NULL, NULL
+            FROM scope e
             LEFT JOIN iki_notebook_search_document d ON d.entity_id = e.entity_id
             JOIN LATERAL (
                 SELECT revision, body FROM iki_notebook_edit
@@ -122,19 +553,221 @@ def _matches(
             CROSS JOIN LATERAL iki_notebook_search_passages(n.body) p
             LEFT JOIN filenames f ON f.file_id = p.file_id
             WHERE (p.file_id IS NULL AND p.passage ILIKE %s) OR f.file_id IS NOT NULL
+"""
+
+
+def backfilled() -> bool:
+    """Whether every entry has had its projection built, so no search needs the fallback."""
+    return NotebookSearchState.objects.filter(backfilled_at__isnull=False).exists()
+
+
+def _sql(queryset: QuerySet[Any], empty: str) -> tuple[str, tuple[Any, ...]]:
+    try:
+        return queryset.order_by().query.sql_with_params()
+    except EmptyResultSet:
+        return empty, ()
+
+
+def _values_where(phrase: str) -> tuple[str, tuple[Any, ...]]:
+    """Captured text holding the phrase, and scalars whose canonical value it names."""
+    if len(phrase) >= MIN_PHRASE:
+        text = "NOT v.scalar AND v.value ILIKE %s"
+        text_params: tuple[Any, ...] = (f"%{connection.ops.prep_for_like_query(phrase)}%",)
+    else:
+        text, text_params = "NOT v.scalar AND v.term = %s", (phrase.casefold(),)
+    return (
+        f"""
+            SELECT v.* FROM iki_notebook_search_value v WHERE {text}
+            UNION ALL
+            SELECT v.* FROM iki_notebook_search_value v WHERE v.scalar AND v.term = ANY(%s)
+        """,  # noqa: S608 - one of two fixed predicates, with bound parameters
+        (*text_params, terms(phrase)),
+    )
+
+
+def _matches(
+    user: User,
+    phrase: str,
+    project: UUID | None,
+    ids: set[UUID] | None = None,
+    *,
+    texts: bool = True,
+) -> tuple[str, tuple[Any, ...]]:
+    """The same scoped relation supplies membership, counts and returned excerpts. Without
+    ``texts``, the matched text is left out, for membership and counts."""
+    with access.projects_read_now(user):
+        return _scoped(user, phrase, project, ids, texts=texts)
+
+
+def _scoped(
+    user: User, phrase: str, project: UUID | None, ids: set[UUID] | None, *, texts: bool
+) -> tuple[str, tuple[Any, ...]]:
+    pattern = f"%{connection.ops.prep_for_like_query(phrase)}%"
+    current = """
+        NOT EXISTS (
+            SELECT 1 FROM iki_notebook_edit n
+            WHERE n.entity_id = d.entity_id AND n.revision IS NOT NULL
+              AND n.sequence > d.sequence
         )
+    """
+    # Until the backfill has built every entry's projection, an entry without a current
+    # one is read from its latest numbered snapshot, by the same extractor.
+    rollout = not backfilled()
+    short = len(phrase) < MIN_PHRASE
+    # A project's or a page's search starts from the entries in scope, the reader's own:
+    # a project holds a small share of a deployment's entries. A search of every project
+    # starts from the hits, and checks access only for the entries they name: a phrase in
+    # a few entries doesn't read the thousands the reader can open. A phrase too short for
+    # a trigram reads sections only within a scope; across every project it finds whole
+    # captured values, titles and IDs, as search everything does.
+    scoped = project is not None or ids is not None
+    ctes: list[tuple[str, str, tuple[Any, ...]]] = []
+    if scoped or rollout:
+        scope_sql, scope_params = (
+            _entries(user, project, ids).order_by().values("pk").query.sql_with_params()
+        )
+        ctes.append(("scope(entity_id) AS MATERIALIZED", scope_sql, scope_params))
+    within = "JOIN scope s ON s.entity_id = d.entity_id" if scoped else ""
+    files_sql, file_params = _sql(
+        access.readable_files(user).filter(name__containing=phrase).values("pk", "name"),
+        "SELECT NULL::uuid, NULL::text WHERE false",
+    )
+    ctes.append(("filenames(file_id, name) AS MATERIALIZED", files_sql, file_params))
+    if scoped:
+        passages = """
+            FROM scope s
+            JOIN iki_notebook_search_document d ON d.entity_id = s.entity_id
+            JOIN iki_notebook_search_passage p ON p.document_id = d.entity_id
+            WHERE p.file_id IS NULL AND p.passage ILIKE %s"""
+    elif not short:
+        passages = """
+            FROM iki_notebook_search_passage p
+            JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
+            WHERE p.file_id IS NULL AND p.passage ILIKE %s"""
+    else:
+        passages = """
+            FROM iki_notebook_search_passage p
+            JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
+            WHERE false AND %s IS NOT NULL"""
+    ctes.append(
+        (
+            "passage_hits AS MATERIALIZED",
+            f"""SELECT d.entity_id, d.revision, p.block_id, p.block_order, p.part,
+                   {"p.passage" if texts else "NULL::text AS passage"}
+            {passages} AND {current}""",
+            (pattern,),
+        )
+    )
+    ctes.append(
+        (
+            "file_hits AS MATERIALIZED",
+            f"""SELECT d.entity_id, d.revision, p.block_id, p.block_order, p.part,
+                   {"f.name" if texts else "NULL::text AS name"}
+            FROM filenames f
+            JOIN iki_notebook_search_passage p ON p.file_id = f.file_id
+            JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
+            {within}
+            WHERE {current}""",  # noqa: S608 - fixed joins and predicates
+            (),
+        )
+    )
+    values_sql, value_params = _values_where(phrase)
+    ctes.append(
+        (
+            "value_hits AS MATERIALIZED",
+            f"""SELECT d.entity_id, d.revision, v.block_id, v.block_order, v.row_order,
+                   v.field_order, {"v.value" if texts else "NULL::text AS value"}, v.scalar,
+                   v.row_id, v.field, v.unit, v.record_id,
+                   v.revision AS record_revision, v.entry_revision, v.entry_id
+            FROM ({values_sql}) v
+            JOIN iki_notebook_search_document d ON d.entity_id = v.document_id
+            {within}
+            WHERE {current}""",  # noqa: S608 - fixed joins and predicates, bound parameters
+            value_params,
+        )
+    )
+    # Then what the reader may open: within a scope, its entries; otherwise only the
+    # entries the hits name. Results and registry entries are checked for the hits alone,
+    # with the same read policy as opening them.
+    if scoped:
+        entries_sql, entry_params = "SELECT entity_id FROM scope", ()
+    else:
+        entries_sql, entry_params = (
+            _entries(user, project, ids)
+            .filter(
+                pk__in=RawSQL(
+                    "SELECT entity_id FROM passage_hits UNION ALL "
+                    "SELECT entity_id FROM file_hits UNION ALL SELECT entity_id FROM value_hits",
+                    (),
+                )
+            )
+            .order_by()
+            .values("pk")
+            .query.sql_with_params()
+        )
+    ctes.append(("readable_entries(entity_id) AS MATERIALIZED", entries_sql, entry_params))
+    results_sql, result_params = _sql(
+        access.visible(user)
+        .filter(
+            pk__in=RawSQL(
+                "SELECT h.record_id FROM value_hits h "
+                "JOIN readable_entries e ON e.entity_id = h.entity_id",
+                (),
+            )
+        )
+        .values("pk"),
+        "SELECT NULL::uuid WHERE false",
+    )
+    ctes.append(("readable_results(record_id) AS MATERIALIZED", results_sql, result_params))
+    sources_sql, source_params = _sql(
+        access.readable(user)
+        .filter(pk__in=RawSQL("SELECT entry_id FROM value_hits", ()))
+        .values("pk"),
+        "SELECT NULL::uuid WHERE false",
+    )
+    ctes.append(("readable_sources(entry_id) AS MATERIALIZED", sources_sql, source_params))
+    fallback, fallback_params = (_FALLBACK, (pattern,)) if rollout else ("", ())
+    # Each CTE is planned on its own. In particular, the many joins of file and record
+    # access aren't pulled into the indexed lookups.
+    head = ",\n".join(f"{name} ({body})" for name, body, _ in ctes)
+    sql = f"""
+        WITH {head},
+             matches AS (
+            SELECT h.entity_id, h.revision, h.block_id, h.block_order, h.part,
+                   0 AS row_order, 0 AS field_order, h.passage AS text, false AS scalar,
+                   NULL::uuid AS row_id, NULL::text AS field, NULL::text AS unit,
+                   NULL::uuid AS record_id, NULL::integer AS record_revision,
+                   NULL::integer AS entry_revision
+            FROM passage_hits h
+            JOIN readable_entries e ON e.entity_id = h.entity_id
+            UNION ALL
+            SELECT h.entity_id, h.revision, h.block_id, h.block_order, h.part, 0, 0, h.name,
+                   false, NULL, NULL, NULL, NULL, NULL, NULL
+            FROM file_hits h
+            JOIN readable_entries e ON e.entity_id = h.entity_id
+            UNION ALL
+            SELECT h.entity_id, h.revision, h.block_id, h.block_order, {VALUE_PART},
+                   h.row_order, h.field_order, h.value, h.scalar, h.row_id, h.field, h.unit,
+                   h.record_id, h.record_revision, h.entry_revision
+            FROM value_hits h
+            JOIN readable_entries e ON e.entity_id = h.entity_id
+            JOIN readable_results r ON r.record_id = h.record_id
+            WHERE h.entry_id IS NULL
+               OR EXISTS (SELECT 1 FROM readable_sources s WHERE s.entry_id = h.entry_id)
+{fallback}        )
     """  # noqa: S608 - compiled permission queries and bound phrase parameters
-    return sql, (*entry_params, *file_params, pattern, pattern)
+    params = tuple(p for _, _, cte_params in ctes for p in cte_params)
+    return sql, (*params, *fallback_params)
 
 
 def matching(user: User, query: str, *, project: UUID | None = None) -> QuerySet[Entity]:
-    """Entry IDs with an authorized passage in their latest numbered document."""
+    """Entry IDs with an authorized passage or captured value in their numbered document."""
     phrase = " ".join(query.split())
     entries = Entity.objects.all()
     if not phrase:
         return entries.none()
     try:
-        sql, params = _matches(user, phrase, project)
+        sql, params = _matches(user, phrase, project, texts=False)
     except EmptyResultSet:
         return entries.none()
     ids = RawSQL(sql + "SELECT entity_id FROM matches", params, output_field=UUIDField())  # noqa: S608, S611
@@ -174,18 +807,57 @@ def previews(
         cursor.execute(
             sql  # noqa: S608 - compiled permission queries and bound parameters
             + """
-            SELECT entity_id, revision, block_id, text
+            SELECT m.entity_id, m.revision, m.block_id, m.text, m.scalar, m.row_id, m.field,
+                   m.unit, m.record_id, r.hrid, r.type, m.record_revision, m.entry_revision
             FROM (
-                SELECT *, row_number() OVER (PARTITION BY entity_id ORDER BY block_order, part) AS n
+                SELECT *, row_number() OVER (
+                    PARTITION BY entity_id ORDER BY block_order, part, row_order, field_order
+                ) AS n
                 FROM matches
-            ) ranked
-            WHERE n <= %s ORDER BY entity_id, n
+            ) m
+            LEFT JOIN iki_entity r ON r.id = m.record_id
+            WHERE m.n <= %s ORDER BY m.entity_id, m.n
             """,
             (*params, MAX_MATCHES),
         )
         found: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
-        for entry_id, revision, block, text in cursor:
-            found[entry_id].append(
-                {"revision": revision, "block_id": block, "excerpt": _excerpt(text, pattern)}
-            )
+        for (
+            entry_id,
+            revision,
+            block,
+            text,
+            scalar,
+            row_id,
+            field,
+            unit,
+            record_id,
+            hrid,
+            type_name,
+            record_revision,
+            entry_revision,
+        ) in cursor:
+            match: dict[str, Any] = {
+                "revision": revision,
+                "block_id": block,
+                "excerpt": _value_excerpt(text, unit) if scalar else _excerpt(text, pattern),
+            }
+            if record_id is not None:
+                match |= {
+                    "row_id": row_id,
+                    "field": field,
+                    "unit": unit,
+                    "result": {
+                        "id": record_id,
+                        "hrid": hrid,
+                        "type": type_name,
+                        "revision": record_revision,
+                        "entry_revision": entry_revision,
+                    },
+                }
+            found[entry_id].append(match)
     return dict(found)
+
+
+def _value_excerpt(text: str, unit: str | None) -> dict[str, str]:
+    """A scalar matches whole, followed by the unit it's shown in."""
+    return {"before": "", "match": text, "after": f" {units.symbol(unit)}" if unit else ""}

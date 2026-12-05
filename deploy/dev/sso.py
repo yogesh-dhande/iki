@@ -44,8 +44,11 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 IKI = "http://localhost:8000"
-#: The web workload to exec into and read logs from (``--web``).
+#: The web workload to read logs from (``--web``).
 WEB = {"target": "deploy/iki-web"}
+#: Where management commands run (``--ops``). e2e.sh and journeys.sh give a pod of its own
+#: (deploy/dev/ops-pod.sh), so a second Django process never shares the web pod's memory limit.
+OPS = {"target": "deploy/iki-web"}
 ISSUER = "http://keycloak.iki.localhost:8080/realms/iki"
 SAML_METADATA = f"{ISSUER}/protocol/saml/descriptor"
 SHIBBOLETH = "http://shibboleth.iki.localhost:8081"
@@ -368,12 +371,12 @@ def shibboleth_sign_in(
 
 def setup_link() -> str:
     try:
-        out = kubectl("exec", WEB["target"], "-c", "web", "--", "iki-server", "setup_link")
+        out = kubectl("exec", OPS["target"], "-c", "web", "--", "iki-server", "setup_link")
     except RuntimeError as error:
         if "already set up" not in str(error):
             raise
         out = kubectl(
-            "exec", WEB["target"], "-c", "web", "--", "iki-server", "setup_link", "--recover"
+            "exec", OPS["target"], "-c", "web", "--", "iki-server", "setup_link", "--recover"
         )
     match = re.search(re.escape(f"{IKI}/setup/") + r"#(\S+)", out)
     if not match:
@@ -2203,7 +2206,7 @@ def plugin_export(alice: requests.Session, project: dict[str, Any]) -> None:
         kubectl(
             "exec",
             "-i",
-            WEB["target"],
+            OPS["target"],
             "-c",
             "web",
             "--",
@@ -8229,13 +8232,15 @@ def main() -> None:
     parser.add_argument("--webhook-port", type=int, default=8090)
     parser.add_argument("--lims-port", type=int, default=8091)
     parser.add_argument("--foldcloud-port", type=int, default=8092)
+    parser.add_argument("--web", default=WEB["target"], help="web pod or deployment for logs")
     parser.add_argument(
-        "--web", default=WEB["target"], help="web pod or deployment for exec and logs"
+        "--ops", default=OPS["target"], help="pod or deployment for management commands"
     )
     args = parser.parse_args()
     if args.fixtures and not args.check:
         parser.error("--fixtures requires --check")
     WEB["target"] = args.web
+    OPS["target"] = args.ops
     MAILPIT["url"] = f"http://127.0.0.1:{args.mailpit_port}"
     RECEIVER["url"] = f"http://127.0.0.1:{args.webhook_port}"
     LIMS["url"] = f"http://127.0.0.1:{args.lims_port}"
@@ -8257,7 +8262,7 @@ def main() -> None:
             kubectl(
                 "exec",
                 "-i",
-                WEB["target"],
+                OPS["target"],
                 "-c",
                 "web",
                 "--",

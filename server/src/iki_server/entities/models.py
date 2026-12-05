@@ -28,10 +28,10 @@ from django.contrib.postgres.fields import (
     DecimalRangeField,
     RangeOperators,
 )
-from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.db import models, transaction
 from django.db.models import Q
-from django.db.models.functions import Coalesce, Now
+from django.db.models.functions import Coalesce, Now, Upper
 
 from iki_server.core.ids import uuid7
 from iki_server.entities import hrids, identity, registry
@@ -1103,9 +1103,28 @@ class NotebookSearchDocument(models.Model):
     entity = models.OneToOneField(Entity, primary_key=True, on_delete=models.CASCADE)
     sequence = models.PositiveIntegerField()
     revision = models.PositiveIntegerField()
+    #: The projection's layout that built it (``notebook_search.VERSION``).
+    version = models.PositiveSmallIntegerField(db_default=1)
 
     class Meta:
         db_table = "iki_notebook_search_document"
+
+
+class NotebookSearchState(models.Model):
+    """Where the operator's backfill and rebuild of notebook search stand: one row."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    #: When a pass first left no entry without its projection. Until then, searches read
+    #: entries awaiting backfill through the rollout fallback.
+    backfilled_at = models.DateTimeField(null=True)
+    #: The last entry an unfinished ``--all`` rebuild reached, which it resumes after.
+    rebuild_after = models.UUIDField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_search_state"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=Q(id=1), name="iki_notebook_search_state_one"),
+        ]
 
 
 class NotebookSearchPassage(models.Model):
@@ -1190,6 +1209,58 @@ class NotebookCaptureRow(models.Model):
         ]
 
 
+class NotebookSearchValue(models.Model):
+    """A captured result value in the indexed numbered document, read at its row's pin.
+
+    The value never changes once indexed: a later edit to the result leaves the pin alone.
+    Its block and row order follow the current document. Access to the result, and to the
+    registry entry for a registry field, is checked when a search runs (ADR 0363).
+    """
+
+    pk = models.CompositePrimaryKey("document", "capture", "row_id", "field")
+    document = models.ForeignKey(NotebookSearchDocument, on_delete=models.CASCADE)
+    capture = models.ForeignKey(NotebookCapture, on_delete=models.CASCADE, related_name="+")
+    row_id = models.UUIDField()
+    field = models.CharField(max_length=255)
+    block_id = models.UUIDField()
+    block_order = models.PositiveIntegerField()
+    row_order = models.PositiveIntegerField()
+    field_order = models.PositiveIntegerField()
+    record = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="+")
+    revision = models.PositiveIntegerField()
+    entry_revision = models.PositiveIntegerField(null=True)
+    #: The registry entry that held a registry field's value at the pin; None for a
+    #: record's own field.
+    entry = models.ForeignKey(Entity, null=True, on_delete=models.CASCADE, related_name="+")
+    #: Numbers, dates, times and Booleans match their canonical ``term`` exactly. Text
+    #: matches a phrase within ``value``, or its whole ``term`` for a short phrase.
+    scalar = models.BooleanField()
+    value = models.TextField()
+    term = models.TextField(null=True)
+    #: A quantity's displayed unit, as a UCUM code.
+    unit = models.TextField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_search_value"
+        indexes: ClassVar[list[models.Index]] = [
+            GinIndex(
+                fields=["value"],
+                opclasses=["gin_trgm_ops"],
+                condition=Q(scalar=False),
+                name="iki_notebook_value_trgm",
+            ),
+            models.Index(
+                fields=["scalar", "term"],
+                condition=Q(term__isnull=False),
+                name="iki_notebook_value_term",
+            ),
+            models.Index(fields=["record"], name="iki_notebook_value_record"),
+            models.Index(
+                fields=["entry"], condition=Q(entry__isnull=False), name="iki_notebook_value_entry"
+            ),
+        ]
+
+
 class CommentAnchor(models.TextChoices):
     RECORD = "record", "Record"
     SECTION = "section", "Notebook block"
@@ -1241,6 +1312,11 @@ class CommentMessage(models.Model):
         db_table = "iki_comment_message"
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["thread", "id"], name="iki_comment_thread_messages"),
+            GinIndex(
+                OpClass(Upper("body"), name="gin_trgm_ops"),
+                condition=Q(deleted_at__isnull=True),
+                name="iki_comment_body_trgm",
+            ),
         ]
 
 

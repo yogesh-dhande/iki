@@ -11,7 +11,7 @@
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",
         "iki_core": "0009_backup_alerts",
-        "iki_entities": "0043_notebook_search",
+        "iki_entities": "0046_notebook_search_backfill",
         "iki_files": "0015_registration_recovery",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0003_comment_mentions",

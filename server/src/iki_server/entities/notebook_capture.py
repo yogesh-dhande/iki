@@ -14,7 +14,15 @@ from django.http import Http404
 from django.utils import timezone
 
 from iki_server.audit import log
-from iki_server.entities import access, notebook_library, notebooks, registry, services, unique
+from iki_server.entities import (
+    access,
+    notebook_library,
+    notebook_search,
+    notebooks,
+    registry,
+    services,
+    unique,
+)
 from iki_server.entities.models import Entity, NotebookCapture, NotebookCaptureRow
 from iki_server.entities.values import Invalid, RowProblems, shape
 from iki_server.org import permissions
@@ -469,6 +477,8 @@ def submit(
     if not problems:
         capture.completed_at = timezone.now()
         capture.save(update_fields=["completed_at"])
+    # A row captured into the numbered document is searchable as this commits.
+    notebook_search.captured(locked)
     return _out(user, table, capture, links, problems, checked=True, edit=sequence)
 
 

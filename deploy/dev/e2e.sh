@@ -12,10 +12,13 @@ fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
 secret() { kc get secret "$1" -o "jsonpath={.data.$2}" | base64 -d; }
 
 PIDS=()
+# Management commands run here, not beside the web server (deploy/dev/ops-pod.sh).
+ops="iki-e2e-ops-$(openssl rand -hex 4)"
 cleanup() {
   if (( ${#PIDS[@]} )); then
     for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
   fi
+  kc delete pod "$ops" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -61,6 +64,7 @@ web_pod=$(kc get pods -l app.kubernetes.io/component=web -o json | jq -r '
             | select([.status.containerStatuses[]?.ready] | all and length > 0)]
   | .[0].metadata.name // empty')
 [ -n "$web_pod" ] || fail "no ready web pod"
+"$here/ops-pod.sh" "$ops"
 forward "pod/$web_pod" 18000 8000
 forward svc/keycloak 18080 8080
 forward svc/seaweedfs 18333 8333
@@ -120,7 +124,7 @@ grep -q "^Granted app privileges to " <<<"$migrated" || fail "the migrate Job gr
 pass "the migrate Job migrated, synced the plugins' guards and granted the app role in one transaction"
 
 # The app's role may write rows, but not change the schema or the audit log.
-denied=$(kc exec "pod/$web_pod" -c web -- iki-server shell -c '
+denied=$(kc exec "pod/$ops" -c web -- iki-server shell -c '
 from django.db import connection
 for statement in (
     "UPDATE iki_audit_event SET action = action",
@@ -323,7 +327,7 @@ pass "Keycloak serves the iki realm (issuer $issuer)"
 # --- Sign-in ----------------------------------------------------------------------
 # The setup wizard or bootstrap Job, then Keycloak's real login page.
 uv run --directory "$here/../.." --quiet python -m deploy.dev.sso "${sso_args[@]}" \
-  --iki-port 18000 --keycloak-port 18080 --mailpit-port 18025 --webhook-port 18090 --web "pod/$web_pod"
+  --iki-port 18000 --keycloak-port 18080 --mailpit-port 18025 --webhook-port 18090 --web "pod/$web_pod" --ops "pod/$ops"
 
 # --- Slurm (make dev-slurm) ----------------------------------------------------------
 if [[ "$IKI_DEV_SLURM" == 1 ]]; then
@@ -343,11 +347,11 @@ echo "$buckets" | grep -q "<Name>iki</Name>" || fail "bucket iki missing: $bucke
 pass "S3 rejects anonymous requests and lists bucket iki with signed ones"
 
 # --- Files -----------------------------------------------------------------------
-# A part URL signed by the web pod, for the address browsers use
-# (localhost:8333, Tilt's port-forward), takes bytes from this machine; the
-# pod then assembles the part and reads it back. Nothing is left behind.
+# A part URL signed with the web pod's settings, for the address browsers use
+# (localhost:8333, Tilt's port-forward), takes bytes from this machine; Iki
+# then assembles the part and reads it back. Nothing is left behind.
 e2e_key="e2e/$(date +%s)-$RANDOM"
-signed=$(kc exec "pod/$web_pod" -c web -- python -m iki_server.manage shell -c "
+signed=$(kc exec "pod/$ops" -c web -- python -m iki_server.manage shell -c "
 from iki_server.files import storage
 upload = storage.start_multipart('$e2e_key')
 print(upload, storage.part_url('$e2e_key', upload, 1))" | tail -1)
@@ -357,19 +361,19 @@ case "$url" in http://localhost:8333/*) ;; *) fail "part URL doesn't name the pu
 payload="iki end-to-end $e2e_key"
 curl -fsS -X PUT --data-binary "$payload" "$url" >/dev/null || fail "PUT to the signed part URL failed"
 expected=$(printf '%s' "$payload" | shasum -a 256 | cut -d' ' -f1)
-got=$(kc exec "pod/$web_pod" -c web -- python -m iki_server.manage shell -c "
+got=$(kc exec "pod/$ops" -c web -- python -m iki_server.manage shell -c "
 from iki_server.files import storage
 parts = storage.uploaded_parts('$e2e_key', '$multipart')
 storage.complete_multipart('$e2e_key', '$multipart', {1: parts[1][0][1]})
 print(storage.digest('$e2e_key')[0])
 storage.delete('$e2e_key')" | tail -1)
 [ "$got" = "$expected" ] || fail "the stored bytes hash to $got, not $expected"
-pass "a part sent to a URL the web pod signed is stored intact (SHA-256 $expected)"
+pass "a part sent to a URL signed with the web pod's settings is stored intact (SHA-256 $expected)"
 
-# Registering in place: the web pod pins a version of an object in the lab
-# bucket, which a later write doesn't change, and signs a download of it.
+# Registering in place: with the web pod's settings, Iki pins a version of an object
+# in the lab bucket, which a later write doesn't change, and signs a download of it.
 lab_key="runs/e2e-$(date +%s)-$RANDOM.csv"
-pinned=$(kc exec "pod/$web_pod" -c web -- python -m iki_server.manage shell -c "
+pinned=$(kc exec "pod/$ops" -c web -- python -m iki_server.manage shell -c "
 from iki_server.files import storage
 s3 = storage.client_for('lab-data')
 first = s3.put_object(Bucket='lab-data', Key='$lab_key', Body=b'well,od600\\nA1,0.42\\n')['VersionId']
@@ -384,7 +388,7 @@ fetched=$(curl -fsS "$lab_url" | shasum -a 256 | cut -d' ' -f1)
 want=$(printf 'well,od600\nA1,0.42\n' | shasum -a 256 | cut -d' ' -f1)
 [ "$lab_sha" = "$want" ] && [ "$fetched" = "$want" ] ||
   fail "the pinned version reads as $lab_sha and downloads as $fetched, not $want"
-kc exec "pod/$web_pod" -c web -- python -m iki_server.manage shell -c "
+kc exec "pod/$ops" -c web -- python -m iki_server.manage shell -c "
 from iki_server.files import storage
 s3 = storage.client_for('lab-data')
 for v in s3.list_object_versions(Bucket='lab-data', Prefix='$lab_key').get('Versions', []):

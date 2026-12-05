@@ -75,8 +75,17 @@ def test_bundle_of_the_original_keeps_both_signed_versions(
 def test_inspection_pack_freezes_amendment_status_before_release(
     world: World, tmp_path: Path
 ) -> None:
+    from test_comments import open_thread
+
     source, proof = release(world)
     fixed = addendum(world, source, proof.revision + 1)
+    # Discussion on the released revision travels beside the frozen chain.
+    released = Entity.objects.get(pk=source["id"]).revision
+    _, thread = open_thread(
+        Api(world.browser("viewer")),
+        {"id": source["id"], "revision": released},
+        body="Which lot was the standard curve run with?",
+    )
     api, href = start(world, [{"record": source["id"]}])
     signed(world, "editor", fixed["id"], "signed", field="review")
     pdf_api, pdf_href = start(world, [{"record": source["id"]}], "copy")
@@ -99,6 +108,11 @@ def test_inspection_pack_freezes_amendment_status_before_release(
     assert copies[source["id"]]["amendment_chain"]["pending"]["id"] == fixed["id"]
     assert copies[source["id"]]["amendment_chain"]["amended_by"] is None
     assert fixed["id"] in copies
+    discussed = copies[source["id"]]
+    assert discussed["revision"] == released
+    assert [(c["action"], c["thread"]) for c in discussed["comments"]] == [
+        ("comment.opened", thread["id"])
+    ]
     verification = offline.verify(bundle)
     assert verification and all(result.valid for result in verification)
     with tarfile.open(path) as tar:
@@ -106,6 +120,7 @@ def test_inspection_pack_freezes_amendment_status_before_release(
         assert copy is not None
         shown = _text(copy.read())
     assert "Amendment in review" in shown and "Amended by" not in shown
+    assert "Which lot was the standard curve run with?" in shown
     shown = _text(retained(pdf_api, pdf_href))
     assert "Amended by" in shown and "Current conclusion" in shown
 

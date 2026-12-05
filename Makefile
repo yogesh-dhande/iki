@@ -172,7 +172,7 @@ web-dev: ## Serve the web app with instant reloads at http://localhost:5173 (nee
 	$(PNPM) --filter @ikisci/app dev
 
 .PHONY: check-scale
-check-scale: check-scale-import check-scale-grid check-scale-queue check-scale-files ## Load tests: an import of 10M entities, the grid at 100M rows, the queue, and 1M files
+check-scale: check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search ## Load tests: an import of 10M entities, the grid at 100M rows, the queue, 1M files, and notebook search over 100k entries
 
 .PHONY: check-scale-import
 check-scale-import: test-wasm ## Load test: import 10M entities, interrupted halfway (IKI_SCALE_RECORDS sets how many)
@@ -189,6 +189,10 @@ check-scale-queue: test-wasm ## Load test: 32 workers leasing from 100k queued j
 .PHONY: check-scale-files
 check-scale-files: test-wasm ## Load test: a project's Files at 1M files (IKI_SCALE_FILES sets how many)
 	uv run pytest server/tests/test_scale_files.py --scale -s
+
+.PHONY: check-scale-notebook-search
+check-scale-notebook-search: test-wasm ## Load test: backfill and search 100k notebook entries, with 1M sections and 1.2M captured scalar values (IKI_SCALE_NOTEBOOK_ENTRIES sets how many)
+	uv run pytest server/tests/test_scale_notebook_search.py --scale -s
 
 .PHONY: check-slurm
 check-slurm: ## iki-worker on a Slurm cluster in a container (deploy/dev/slurm) against the real server: builds both (and iki-wasm, for plugins' rules), then runs server/tests/test_slurm_e2e.py

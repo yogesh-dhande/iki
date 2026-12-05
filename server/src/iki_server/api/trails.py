@@ -39,7 +39,7 @@ from iki_server.api.folders import FolderCrumb
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.schemas import Page, ProjectRef, UserOut
 from iki_server.audit import log as audit
-from iki_server.entities import access, folders, registry, services
+from iki_server.entities import access, comments, folders, registry, services
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.entities.search_exports import text
 from iki_server.entities.values import ids_in, shape, to_json
@@ -140,8 +140,10 @@ def list_contributors(
     reading it."""
     me = caller(request)
     record = _find(me, ref, params.project)
-    made = Q(pk__in=Revision.objects.filter(entity=record).values("user_id")) | Q(
-        pk__in=folders.events(me, record).values("actor_id")
+    made = (
+        Q(pk__in=Revision.objects.filter(entity=record).values("user_id"))
+        | Q(pk__in=folders.events(me, record).values("actor_id"))
+        | Q(pk__in=comments.audit_events(me, [record.pk]).values("actor_id"))
     )
     entry, readable, curates = _entry_revisions(me, record)
     if entry is not None:
@@ -220,6 +222,8 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     them: one made through a project you can't read says what it set, not who, how or when.
 
     Organization events in readable projects follow the revisions with a blank revision number.
+    Discussion events follow them, each with the revision its thread is pinned to and, in
+    After, the thread, anchor and message text of that version (ADR 0362).
     Anyone who can read the record may download it, and each download is in the audit
     log (``entity.trail_exported``) before its first row is sent, with the record's
     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -278,6 +282,31 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
                 "Folder",
                 json.dumps(event.data["before"], ensure_ascii=False),
                 json.dumps(event.data["after"], ensure_ascii=False),
+                "",
+                "",
+            ]
+
+        discussion = comments.audit_details(
+            comments.audit_events(me, [record.pk]).filter(occurred_at__lte=exported.occurred_at)
+        )
+        for event in discussion.order_by("occurred_at", "id").iterator(chunk_size=_Trail.BATCH):
+            change = comments.event_out(event)
+            yield [
+                record.hrid,
+                place.name if place is not None else "",
+                "Discussion",
+                change["revision"],
+                _utc(event.occurred_at),
+                audit.ACTIONS[event.action],
+                event.actor.name if event.actor else "",
+                event.actor_label,
+                VIA.get(event.via, event.via),
+                "",
+                event.agent.client_name if event.agent else event.oauth_client,
+                "",
+                "Comment",
+                "",
+                json.dumps(change, ensure_ascii=False),
                 "",
                 "",
             ]

@@ -60,8 +60,11 @@ records withheld and omitted evidence without identifying unreadable records.
 The original signature proofs are in `signatures.ndjson`. Inspection packs
 are for review and cannot be imported.
 
-Copy limitations are stated in the PDF and pack. The current implementation
-reports that the comment thread source is unavailable. Files held by scan
+Copy limitations are stated in the PDF and pack. Each copy lists the
+discussion on its revision as it stood when you asked for the export: who
+opened, replied, edited, deleted, resolved or reopened, any agent acting for
+them, and the text of each version. Later replies stay out, and discussion
+on records you can't read is never included. Files held by scan
 policy retain a checksum entry and their bytes stay out. A registered
 external original remains at its recorded location. Multi-frame inline
 previews show the first frame.

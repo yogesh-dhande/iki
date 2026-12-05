@@ -56,6 +56,17 @@ source edit or later. Raw cells awaiting submission, failed rows and future
 edits contribute no captured values. Changing the result later leaves the
 captured value and its pin intact.
 
+Index the table's mapped columns, the cells a reader can select. Show and
+match a value as the record shows it: an enum by its label, a Boolean as
+Yes or No, which `true`, `false`, `yes` and `no` find, a time in UTC and a
+quantity in the unit it was entered in, else its display unit, at twelve
+significant digits. A query names a number, date or time by its canonical
+form, so `12.50` finds 12.5 and `2026-03-01T01:30-08:00` finds the same
+instant stored in UTC. A phrase is found within captured text; one shorter
+than three characters, which has no trigram, matches a whole value.
+Opening a value's result reads its revision with its registry entry
+revision, so registry fields read as captured.
+
 A document match returns the entry ID, numbered revision and stable block
 ID. A captured value also returns the row ID, field and readable result
 pin. An optional short excerpt comes from the matched passage or scalar,
@@ -121,6 +132,31 @@ text. Rebuild after imports or schema changes that bypass the ordinary
 writer. Search data is derived and can be discarded and rebuilt from the
 restored history.
 
+`iki-server index_notebook_search` is that command
+([operator guide](../notebook-search.md)). Each projection records the
+layout that built it. Without options, the command builds the projections
+that are missing, behind their latest numbered snapshot or built by an older
+layout. `--all` rebuilds every projection and records the last entry it
+reached so that a rerun resumes there. `--verify` compares projections with
+a fresh read and changes nothing. The command reads the pinned values
+without the entry's lock, then locks the entry and publishes only if the
+latest numbered snapshot is still the one it read. A checkpoint in between
+has already indexed its own snapshot. The deployment records when a pass
+first finished without failures. Until then, the fallback serves entries
+without a projection. Afterwards, searches read projections alone. A new
+deployment starts in that state. A failed entry is reported by its ID and
+error class, because an exception message could quote the document.
+
+A search across every project looks up hits first, then checks access only
+for the entries, results and registry entries those hits name. It doesn't
+list every entry the reader can open. A search within a project's notebook,
+or of the entries on a page being previewed, starts from the entries in
+scope instead, because a project holds a small share of the deployment. A
+phrase shorter than three characters has no trigram, so it reads sections
+only within a scope. A search across every project matches such a phrase
+against whole captured values, titles and IDs, as search everything already
+ignores short text. Membership and counts leave the matched text out.
+
 ### Verify at representative sizes
 
 Use a generated corpus with 100,000 entries across at least 100 projects,
@@ -132,6 +168,35 @@ Record plans, read latency, write overhead and backfill throughput. Use the
 one-second page budget from ADR 0103 for selective indexed queries on the
 test VM and record broad cases that require narrowing. Check a small
 version in CI and run the larger corpus on the test VMs.
+
+`server/tests/test_scale_notebook_search.py` builds that corpus
+(`make check-scale-notebook-search`; CI runs 300 entries). Two runs on the
+test VM on 2026-12-05 covered 100,001 entries in 100 projects. They held
+1,000,101 sections over three numbered revisions per entry and 2,000,020
+captured values, 1,200,012 of them scalar, in a 3.3 GB database:
+
+| Case                                                  | Time (ms)   |
+| ----------------------------------------------------- | ----------- |
+| An entry's reference, everywhere or in its project    | 301–406     |
+| A run's phrase in a hundred entries                   | 425–533     |
+| A sample's label, a captured purity or date           | 308–520     |
+| Values held only by samples the reader can't open     | 594–680     |
+| Another project's reference, for a one-project reader | 106–135     |
+| Two letters, in one project or in every project       | 196–725     |
+| A phrase in every entry, one project's list           | 201–281     |
+| A phrase in every entry, first to tenth page and 90 % | 1,286–1,834 |
+| A phrase in every entry, counted to the cap           | 2,483–3,149 |
+| A phrase in every entry, for a one-project reader     | 1,010–1,046 |
+| A checkpoint, with and without indexing               | 135 vs 127  |
+
+Every selective query stays within one second. A phrase in every entry
+across every project is the broad case. It takes 1.3–1.8 seconds a page and
+needs narrowing to a project, where it takes about 0.2 seconds. Indexing adds
+about 6–8 ms to a checkpoint. The backfill built 100,001 entries at 69–87 a
+second while another session checkpointed throughout, and those checkpoints
+took 156–217 ms at the median. Without a projection, the rollout fallback
+reached the 15-second timeout and answered with the narrow-search response.
+That is why the deployment should run the backfill soon after an upgrade.
 
 ## Consequences
 

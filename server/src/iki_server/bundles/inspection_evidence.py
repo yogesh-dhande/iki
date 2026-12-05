@@ -19,7 +19,7 @@ from iki_server.audit.models import AuditEvent
 from iki_server.bundles import export, keys
 from iki_server.bundles.inspection import Pin, signed_pins
 from iki_server.bundles.models import BundleExport
-from iki_server.entities import access
+from iki_server.entities import access, comments
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import ids_in, shape
 from iki_server.files import storage
@@ -179,9 +179,22 @@ def collect(
     withheld: int,
     *,
     locked_records: set[str],
+    comment_ids: Sequence[str] | None,
+    comments_limited: bool,
     amendments: dict[str, dict[str, Any]] | None = None,
 ) -> Evidence:
-    evidence = Evidence(at, withheld, notes={"comment_threads_unavailable": 1})
+    evidence = Evidence(at, withheld)
+    if comment_ids is None:
+        evidence.notes["comment_threads_unavailable"] = 1
+    if comments_limited:
+        evidence.notes["comment_events_limit"] = 1
+    discussion: dict[str, list[dict[str, Any]]] = {}
+    if comment_ids:
+        events = comments.audit_events(user, {pin.record for pin in pins}).filter(
+            pk__in=comment_ids
+        )
+        for event in comments.audit_details(events).order_by("occurred_at", "pk"):
+            discussion.setdefault(event.target_id, []).append(comments.event_out(event))
     by_record: dict[UUID, list[Pin]] = {}
     for pin in pins:
         by_record.setdefault(UUID(pin.record), []).append(pin)
@@ -190,7 +203,9 @@ def collect(
     omitted: set[UUID] = set()
     for pk, revisions in by_record.items():
         entity = readable.get(pk)
-        record = _record(user, entity, revisions, at) if entity else None
+        record = (
+            _record(user, entity, revisions, at, discussion.get(str(pk), [])) if entity else None
+        )
         if record is None:
             omitted.add(pk)
             continue
@@ -268,7 +283,13 @@ def _include_amendments(user: User, evidence: Evidence, frozen: dict[str, dict[s
             copy["amendment_chain"] = shown
 
 
-def _record(user: User, entity: Entity, pins: list[Pin], at: datetime) -> Record | None:
+def _record(
+    user: User,
+    entity: Entity,
+    pins: list[Pin],
+    at: datetime,
+    discussion: list[dict[str, Any]],
+) -> Record | None:
     """Withhold the whole record if any exact source would disclose an unreadable ID.
 
     Rewriting signed history or carrying signed proofs with redacted payloads would
@@ -316,18 +337,34 @@ def _record(user: User, entity: Entity, pins: list[Pin], at: datetime) -> Record
             dependencies["ref"].add(entry["id"])
         _dependencies(dependencies, ids_in(fields, content["values"]))
         dependencies["file"].update(content["files"])
+        exchanges = [event for event in discussion if event["revision"] == pin.revision]
+        trail = [
+            event
+            for event in events
+            if event["revision"] is None or event["revision"] <= pin.revision
+        ]
+        # The audit line has the same fields as any other: the prose stays in "comments".
+        trail.extend(
+            {
+                "id": event["id"],
+                "at": event["at"],
+                "actor": event["actor"],
+                "action": event["action"],
+                "via": event["via"],
+                "project": None,
+                "revision": event["revision"],
+            }
+            for event in exchanges
+        )
+        trail.sort(key=lambda event: (event["at"], event["id"]))
         copies.append(
             {
                 "record": str(entity.pk),
                 "revision": pin.revision,
                 "entry_revision": pin.entry_revision,
                 "content": content,
-                "audit": [
-                    event
-                    for event in events
-                    if event["revision"] is None or event["revision"] <= pin.revision
-                ],
-                "comments": [],
+                "audit": trail,
+                "comments": exchanges,
             }
         )
     # The export's entity line uses the registry entry at the frozen head.
@@ -377,8 +414,12 @@ def _archived_at(revisions: list[Revision]) -> str | None:
 
 def _audit_events(user: User, entity: Entity, at: datetime) -> list[dict[str, Any]]:
     """Include the events a reader can associate with this record, without unrelated payloads."""
-    rows = AuditEvent.objects.filter(target_id=str(entity.pk), occurred_at__lte=at).filter(
-        Q(project_id__in=access.readable_projects(user).values("pk")) | Q(project__isnull=True)
+    rows = (
+        AuditEvent.objects.filter(target_id=str(entity.pk), occurred_at__lte=at)
+        .exclude(action__startswith="comment.")
+        .filter(
+            Q(project_id__in=access.readable_projects(user).values("pk")) | Q(project__isnull=True)
+        )
     )
     return [
         {

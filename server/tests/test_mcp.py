@@ -196,6 +196,18 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "get_registry_entry",
         "get_entity_history",
         "get_entity_revision",
+        "list_comment_threads",
+        "get_comment_thread",
+        "list_comment_messages",
+        "list_comment_message_history",
+        "search_comments",
+        "list_comment_audit",
+        "open_comment_thread",
+        "reply_to_comment_thread",
+        "reply_to_comment_notification",
+        "edit_comment_message",
+        "delete_comment_message",
+        "set_comment_thread_state",
         "list_folder_contents",
         "create_folder",
         "rename_folder",
@@ -318,6 +330,12 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "move_folders",
         "change_folder_placements",
         "delete_folder",
+        "open_comment_thread",
+        "reply_to_comment_thread",
+        "reply_to_comment_notification",
+        "edit_comment_message",
+        "delete_comment_message",
+        "set_comment_thread_state",
         "save_notebook_draft",
         "start_notebook_amendment",
         "attach_notebook_file",
@@ -363,6 +381,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     hints = {t["name"]: t["annotations"].get("destructiveHint") for t in listed}
     assert (hints["create_entity"], hints["update_entity"]) == (False, True)
     assert (hints["run_action"], hints["cancel_run"]) == (False, True)
+    assert (hints["open_comment_thread"], hints["delete_comment_message"]) == (False, True)
     search = next(t for t in listed if t["name"] == "search_entities")
     assert set(search["inputSchema"]["properties"]) >= {"type", "project", "q", "where", "sort"}
 
@@ -2102,6 +2121,116 @@ async def test_usage_tool_requires_the_deployment_scope(world: World) -> None:
     assert page["records"] == []
     viewer = await token_for(world, "viewer", scope="usage:read")
     assert (await tool(viewer, "get_usage")).get("isError") is True
+
+
+async def test_comment_tools_use_rest_and_keep_agent_and_person_attribution(world: World) -> None:
+    from test_api_access import _entity
+    from test_oauth import bearer
+
+    from iki_server.audit.models import AuditEvent
+
+    record = await sync_to_async(_entity)(world)
+    ref = str(record.pk)
+    token = await token_for(world)
+    payload = {"revision": record.revision, "body": "Discuss this exact result."}
+    thread = data(await tool(token, "open_comment_thread", ref=ref, comment=payload))
+    thread_id = thread["id"]
+    assert thread["revision"] == record.revision
+    rest = await sync_to_async(bearer)(token, "GET", f"/comment-threads/{thread_id}")
+    assert rest.status_code == 200 and rest.json() == thread
+    assert data(await tool(token, "get_comment_thread", thread_id=thread_id)) == thread
+
+    listed = data(await tool(token, "list_comment_messages", thread_id=thread_id))
+    (first,) = listed["items"]
+    assert first["body"] == payload["body"]
+    assert first["author"]["id"] == str(world.users["editor"].pk)
+    assert first["agent"]["client_id"]
+    event = await AuditEvent.objects.select_related("agent").aget(
+        action="comment.opened", target_id=ref
+    )
+    assert event.via == "mcp" and event.actor_id == world.users["editor"].pk
+    assert event.agent is not None and event.agent.client_id == first["agent"]["client_id"]
+    (audited,) = data(await tool(token, "list_comment_audit", ref=ref))["items"]
+    assert audited["id"] == str(event.pk) and audited["action"] == "comment.opened"
+    assert audited["actor_id"] == str(world.users["editor"].pk) and audited["via"] == "mcp"
+    assert audited["agent"]["client_id"] == first["agent"]["client_id"]
+
+    reply = data(
+        await tool(token, "reply_to_comment_thread", thread_id=thread_id, comment={"body": "Reply"})
+    )
+    edited = data(
+        await tool(
+            token,
+            "edit_comment_message",
+            thread_id=thread_id,
+            message_id=reply["id"],
+            version=reply["version"],
+            comment={"body": "Revised reply"},
+        )
+    )
+    assert edited["version"] == 2
+    stale = await tool(
+        token, "delete_comment_message", thread_id=thread_id, message_id=reply["id"], version=1
+    )
+    assert "(412, stale)" in error(stale)
+    deleted = data(
+        await tool(
+            token, "delete_comment_message", thread_id=thread_id, message_id=reply["id"], version=2
+        )
+    )
+    assert deleted["body"] is None
+    history = data(
+        await tool(
+            token, "list_comment_message_history", thread_id=thread_id, message_id=reply["id"]
+        )
+    )
+    assert [entry["body"] for entry in history["items"]] == ["Reply", "Revised reply", None]
+    resolved = data(
+        await tool(token, "set_comment_thread_state", thread_id=thread_id, version=1, resolved=True)
+    )
+    assert resolved["resolved_at"]
+    assert error(
+        await tool(
+            token, "reply_to_comment_thread", thread_id=thread_id, comment={"body": "Too late"}
+        )
+    ).endswith("(409, refused)")
+    assert not data(
+        await tool(
+            token, "set_comment_thread_state", thread_id=thread_id, version=2, resolved=False
+        )
+    )["resolved_at"]
+
+
+async def test_comment_tool_visibility_search_and_read_only_scope(world: World) -> None:
+    from test_api_access import _entity
+
+    record = await sync_to_async(_entity)(world)
+    ref = str(record.pk)
+    editor = await token_for(world)
+    viewer = await token_for(world, "viewer", scope="read")
+    outsider = await token_for(world, "outsider")
+    other = await Project.objects.acreate(team=world.team, name="Other discussion project")
+    await ProjectMembership.objects.acreate(
+        project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    scoped_elsewhere = await token_for(world, "editor", projects=[other], scope="read")
+    comment = {"revision": record.revision, "body": "A private observation."}
+    thread = data(await tool(editor, "open_comment_thread", ref=ref, comment=comment))
+    for token in (outsider, scoped_elsewhere):
+        assert data(await tool(token, "search_comments", q="private observation"))["items"] == []
+        assert "(404, not_found)" in error(await tool(token, "list_comment_threads", ref=ref))
+        assert "(404, not_found)" in error(
+            await tool(token, "list_comment_messages", thread_id=thread["id"])
+        )
+        assert "(404, not_found)" in error(await tool(token, "list_comment_audit", ref=ref))
+    (found,) = data(await tool(viewer, "search_comments", q="private observation"))["items"]
+    assert found["body"] == comment["body"] and found["thread"] == thread["id"]
+    refused = error(
+        await tool(
+            viewer, "reply_to_comment_thread", thread_id=thread["id"], comment={"body": "Hi"}
+        )
+    )
+    assert "(403, insufficient_scope)" in refused
 
 
 async def test_agents_find_readable_numbered_notebook_sections(world: World) -> None:
