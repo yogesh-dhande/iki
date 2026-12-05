@@ -189,8 +189,9 @@ test "$(stat -c '%a %U' /var/lib/iki-drill/iki)" = "700 root"
 kubectl -n iki get networkpolicy iki-default-deny iki-objects iki-db-clients >/dev/null
 
 step "Sign in as the owner and write a record"
-DEBIAN_FRONTEND=noninteractive apt-get -qq update
-DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends python3-fido2 >/dev/null
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+apt-get -qq update
+apt-get -qq install -y --no-install-recommends python3-fido2 >/dev/null
 timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/invitation.code ../session.json
 
 step "Run the install again: nothing changes"

@@ -540,7 +540,7 @@ class State:
         return cls(**data)
 
     def save(self, path: Path) -> None:
-        write_private(path, json.dumps(asdict(self), indent=2, sort_keys=True).encode() + b"\n")
+        write_private(path, json.dumps(asdict(self), indent=2).encode() + b"\n")
 
     def event(self, kind: str, **detail: Any) -> None:  # noqa: ANN401 - JSON values
         self.events.append({"at": stamp(), "event": kind, **detail})
@@ -1759,9 +1759,11 @@ class Installer:
             str(path),
             *([] if hooks else ["--no-hooks"]),
             "--wait",
+            # The first migration and image pulls on a slow machine; an install that still
+            # times out resumes from here.
             "--timeout",
-            "30m",
-            timeout=2000,
+            "60m",
+            timeout=3700,
         )
         self.state.event("iki_release_deployed", hooks=hooks)
         self.save()
@@ -1998,7 +2000,7 @@ class Installer:
             "files": self.state.files,
             "events": self.state.events,
         }
-        payload = json.dumps(receipt, indent=2, sort_keys=True).encode() + b"\n"
+        payload = json.dumps(receipt, indent=2).encode() + b"\n"
         path = self.paths.receipts / f"install-{completed.replace(':', '')}.json"
         write_private(path, payload, 0o400)
         self.state.receipt = {"path": str(path), "sha256": sha256_bytes(payload)}
@@ -2051,7 +2053,7 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
         print("No Iki installation on this machine.", file=out)
         return 1
     if as_json:
-        print(json.dumps(asdict(state), indent=2, sort_keys=True), file=out)
+        print(json.dumps(asdict(state), indent=2), file=out)
         return 0
     print(f"Iki installation {state.installation_id}", file=out)
     print(f"  Started {state.created_at}", file=out)

@@ -422,6 +422,9 @@ def test_a_resumed_install_skips_completed_steps_and_a_finished_one_changes_noth
     assert install.sha256_file(receipt) == resumed.receipt["sha256"]  # type: ignore[index]
     data = json.loads(receipt.read_text())
     assert data["release"] == RELEASE and data["installation_id"] == resumed.installation_id
+    # The record and the receipt list the steps in the order they ran.
+    assert list(data["steps"])[:3] == ["machine", "firewall", "k3s"]
+    assert list(data["steps"])[-1] == "bootstrap"
 
     # The owner's invitation is still there: a finished install doesn't stage another.
     (tmp_path / "invite" / "code").write_text("code")
