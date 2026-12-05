@@ -1,0 +1,217 @@
+"""The operator rebuilds notebook search from numbered snapshots and capture pins (ADR 0363)."""
+
+from io import StringIO
+from typing import Any
+from uuid import UUID
+
+import pytest
+from api_client import Api
+from django.core.management import CommandError, call_command
+from org_world import World
+from test_notebook_entries import checkpoint, draft_path, make, prose, response, save, world
+from test_notebook_search import (
+    cells,
+    rollout,
+    samples,
+    submit_table,
+    value_matches,
+)
+
+from iki_server.entities import notebook_search
+from iki_server.entities.models import (
+    Entity,
+    NotebookEdit,
+    NotebookSearchDocument,
+    NotebookSearchState,
+    NotebookSearchValue,
+)
+
+__all__ = ["world"]
+pytestmark = pytest.mark.django_db
+
+
+def captured(world: World, phrase: str, label: str) -> dict[str, Any]:
+    """An entry with a checkpointed passage and a captured result row."""
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Stability notebook", body=[prose(phrase)])
+    url = draft_path(entry)
+    draft = response(editor.get(url + "/draft"))
+    table = samples(cells(label, 91.5, 400, None, None))
+    draft = response(save(editor, url, draft, [*draft["body"], {"kind": "table", "table": table}]))
+    submit_table(editor, url, draft, draft["body"][1]["block_id"])
+    checkpoint(editor, url, response(editor.get(url + "/draft")))
+    return entry
+
+
+def run(*args: str) -> tuple[str, str]:
+    out, err = StringIO(), StringIO()
+    call_command("index_notebook_search", *args, stdout=out, stderr=err)
+    return out.getvalue(), err.getvalue()
+
+
+def found(world: World, term: str) -> list[str]:
+    return [entry for entry, _ in value_matches(Api(world.browser("viewer")), world, term)[1]]
+
+
+def test_backfill_builds_missing_behind_and_older_projections_then_ends_the_fallback(
+    world: World,
+) -> None:
+    missing = captured(world, "Thermal cycling sample notes", "Retain M1")
+    behind = captured(world, "Freeze thaw sample notes", "Retain B2")
+    older = captured(world, "Light exposure sample notes", "Retain O3")
+    built = captured(world, "Humidity chamber sample notes", "Retain C4")
+    rollout()
+    # As before rollout, an import that wrote edits without indexing, and an older layout.
+    NotebookSearchDocument.objects.filter(entity_id=missing["id"]).delete()
+    first = NotebookEdit.objects.filter(entity_id=behind["id"], revision__isnull=False).earliest(
+        "sequence"
+    )
+    NotebookSearchValue.objects.filter(document_id=behind["id"]).delete()
+    NotebookSearchDocument.objects.filter(entity_id=behind["id"]).update(
+        sequence=first.sequence, revision=first.revision
+    )
+    NotebookSearchDocument.objects.filter(entity_id=older["id"]).update(version=1)
+    NotebookSearchValue.objects.filter(document_id=older["id"]).delete()
+    ids = [UUID(e["id"]) for e in (missing, behind, older, built)]
+    assert notebook_search.awaiting(ids) == sorted(ids[:3])
+
+    # The fallback finds the unindexed passage at the same anchor; captured values wait.
+    fallback = value_matches(Api(world.browser("viewer")), world, "Thermal cycling")
+    assert [entry for entry, _ in fallback[1]] == [missing["id"]]
+    assert found(world, "Retain M1") == [] and found(world, "Retain B2") == []
+
+    out, err = run("--batch-size", "2")
+    assert err == ""
+    assert "Batch 1 through entry" in out
+    assert "Notebook search is built: 1 current, 3 indexed." in out
+    for phrase in ("Thermal", "Freeze", "Light", "Retain", "91.5"):
+        assert phrase not in out, phrase
+    for entry, label in ((missing, "Retain M1"), (behind, "Retain B2"), (older, "Retain O3")):
+        assert found(world, label) == [entry["id"]]
+    # Parity: the projection answers as the fallback did.
+    assert value_matches(Api(world.browser("viewer")), world, "Thermal cycling") == fallback
+    assert NotebookSearchState.objects.get().backfilled_at is not None
+    assert notebook_search.awaiting(ids) == []
+    out, _ = run("--verify")
+    assert "Verified 4 entries: 0 differ." in out
+
+    # Once backfilled, searches read projections alone: none is missing but by damage,
+    # which verification finds and a rebuild repairs.
+    NotebookSearchValue.objects.filter(document_id=built["id"]).delete()
+    with pytest.raises(CommandError, match="1 entries differ"):
+        run("--verify")
+    NotebookSearchDocument.objects.filter(entity_id=missing["id"]).delete()
+    assert found(world, "Thermal cycling") == []
+    out, _ = run("--all")
+    assert "Notebook search is built: 4 indexed." in out
+    assert found(world, "Thermal cycling") == [missing["id"]]
+    assert found(world, "Retain C4") == [built["id"]]
+
+
+def test_failures_are_reported_by_id_and_an_interrupted_rebuild_resumes(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries = [captured(world, f"Assay plate {n} notes", f"Plate {n}") for n in range(3)]
+    ids = sorted(UUID(e["id"]) for e in entries)
+    rollout()
+    NotebookSearchDocument.objects.all().delete()
+    actual = notebook_search.rebuild_many
+
+    def broken(wanted: list[UUID], **kw: Any) -> dict[UUID, notebook_search.Outcome]:
+        if ids[1] in wanted:
+            raise ValueError("Assay plate 1 notes cannot be read")
+        return actual(wanted, **kw)
+
+    # The batch fails, then the entry alone, and the others are built one at a time.
+    monkeypatch.setattr(notebook_search, "rebuild_many", broken)
+    said, problems = StringIO(), StringIO()
+    with pytest.raises(CommandError, match="1 entries failed"):
+        call_command("index_notebook_search", stdout=said, stderr=problems)
+    assert f"Entry {ids[1]} failed: ValueError." in problems.getvalue()
+    assert "Assay plate" not in said.getvalue() + problems.getvalue()
+    assert NotebookSearchState.objects.get().backfilled_at is None
+    monkeypatch.setattr(notebook_search, "rebuild_many", actual)
+    out, _ = run()
+    assert "Notebook search is built: 2 current, 1 indexed." in out
+    assert NotebookSearchState.objects.get().backfilled_at is not None
+
+    # A rebuild stopped part way records where it got to, and resumes after it.
+    def stopped(wanted: list[UUID], **kw: Any) -> dict[UUID, notebook_search.Outcome]:
+        if ids[2] in wanted:
+            raise KeyboardInterrupt
+        return actual(wanted, **kw)
+
+    monkeypatch.setattr(notebook_search, "rebuild_many", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        run("--all", "--batch-size", "1")
+    assert NotebookSearchState.objects.get().rebuild_after == ids[1]
+    monkeypatch.setattr(notebook_search, "rebuild_many", actual)
+    out, _ = run("--all", "--batch-size", "1")
+    assert f"Resuming the rebuild after entry {ids[1]}." in out
+    assert "Notebook search is built: 1 indexed." in out
+    assert NotebookSearchState.objects.get().rebuild_after is None
+    out, _ = run("--all", "--restart")
+    assert "Notebook search is built: 3 indexed." in out
+
+
+def test_rebuild_rechecks_the_snapshot_under_the_entry_lock(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = Api(world.browser("editor"))
+    entry = captured(world, "Original stability notes", "Retain R1")
+    url = draft_path(entry)
+    actual = notebook_search._read_values_many
+    landed: list[int] = []
+
+    def checkpoint_meanwhile(*args: Any, **kw: Any) -> dict[UUID, list[Any]]:
+        read = actual(*args, **kw)
+        if not landed:
+            landed.append(0)  # The checkpoint reads values too.
+            # A person checkpoints while the rebuild reads the older snapshot.
+            draft = response(editor.get(url + "/draft"))
+            later = response(save(editor, url, draft, [prose("Revised notes"), *draft["body"]]))
+            landed[0] = checkpoint(editor, url, later)["revision"]
+        return read
+
+    monkeypatch.setattr(notebook_search, "_read_values_many", checkpoint_meanwhile)
+    outcome = notebook_search.rebuild(UUID(entry["id"]), force=True)
+    assert outcome is notebook_search.Outcome.SUPERSEDED
+    document = NotebookSearchDocument.objects.get(entity_id=entry["id"])
+    assert document.revision == landed[0]
+    [(_, matches)] = value_matches(Api(world.browser("viewer")), world, "Revised notes")[1]
+    assert matches[0]["revision"] == landed[0]
+    assert found(world, "Retain R1") == [entry["id"]]
+
+    # A row captured into the numbered document while the rebuild reads is added under
+    # the lock, beside the values read before it.
+    draft = response(editor.get(url + "/draft"))
+    table = samples(cells("Retain R2", 88, 300, None, None))
+    draft = response(save(editor, url, draft, [*draft["body"], {"kind": "table", "table": table}]))
+    checkpoint(editor, url, draft)
+
+    def capture_meanwhile(*args: Any, **kw: Any) -> dict[UUID, list[Any]]:
+        read = actual(*args, **kw)
+        if len(landed) == 1:
+            landed.append(0)  # The capture reads values too.
+            draft = response(editor.get(url + "/draft"))
+            submit_table(editor, url, draft, draft["body"][-1]["block_id"])
+        return read
+
+    monkeypatch.setattr(notebook_search, "_read_values_many", capture_meanwhile)
+    assert notebook_search.rebuild(UUID(entry["id"]), force=True) is (
+        notebook_search.Outcome.INDEXED
+    )
+    assert found(world, "Retain R1") == [entry["id"]]
+    assert found(world, "Retain R2") == [entry["id"]]
+    monkeypatch.setattr(notebook_search, "_read_values_many", actual)
+    assert notebook_search.verify(UUID(entry["id"]))
+
+
+def test_purged_entries_have_nothing_to_build(world: World) -> None:
+    entry = captured(world, "Discarded sample notes", "Retain P1")
+    Entity.objects.filter(pk=entry["id"]).update(purged_at="2026-12-01T00:00:00Z")
+    assert notebook_search.awaiting([UUID(entry["id"])]) == []
+    assert notebook_search.rebuild(UUID(entry["id"]), force=True) is notebook_search.Outcome.GONE
+    assert not NotebookSearchDocument.objects.filter(entity_id=entry["id"]).exists()
+    out, _ = run("--all")
+    assert "no entries" in out

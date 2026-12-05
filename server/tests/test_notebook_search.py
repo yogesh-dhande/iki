@@ -23,7 +23,7 @@ from test_notebook_entries import (
 )
 
 from iki_server.entities import access, notebooks, search
-from iki_server.entities.models import NotebookSearchDocument, ProjectLink
+from iki_server.entities.models import NotebookSearchDocument, NotebookSearchState, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 
 __all__ = ["world"]
@@ -96,7 +96,13 @@ def test_idle_checkpoint_makes_text_searchable_at_commit(world: World) -> None:
     assert reopened["values"]["body"][0]["block_id"] == block_id
 
 
+def rollout() -> None:
+    """As before the backfill has finished: entries without a projection use the fallback."""
+    NotebookSearchState.objects.update_or_create(pk=1, defaults={"backfilled_at": None})
+
+
 def test_unindexed_snapshots_use_the_same_literal_passages_and_anchors(world: World) -> None:
+    rollout()
     api = Api(world.browser("editor"))
     item = make(
         world,
@@ -174,6 +180,7 @@ def test_file_name_requires_read_access_even_with_a_visible_block(
 ) -> None:
     from test_notebook_entries import fixture_file
 
+    rollout()
     file = fixture_file(world, "text/plain", "c")
     api = Api(world.browser("viewer"))
     entry = make(
@@ -367,6 +374,19 @@ def test_short_text_matches_whole_values_and_scalars_match_canonically(world: Wo
         assert [m["row_id"] for m in found["notebook_matches"]] == [first["id"]]
     assert only_match(editor, world, "1.25e-3")["row_id"] == tenth["id"]
     assert only_match(editor, world, "+50.0")["field"] == "purity"
+
+
+def test_short_phrases_read_sections_only_within_a_scope(world: World) -> None:
+    """Two letters have no trigram: a project's search reads its own sections for them,
+    and a search of every project finds whole captured values, titles and IDs instead."""
+    reader = Api(world.browser("viewer"))
+    entry = make(world, title="Buffer prep", body=[prose("Adjusted pH to 7.4 with NaOH")])
+    for results in entry_results(reader, world, "ph")[:3]:
+        [found] = results
+        [match] = found["notebook_matches"]
+        assert (found["id"], match["excerpt"]["match"]) == (entry["id"], "pH")
+    unscoped = response(reader.post("/entities/search", {"q": "ph", "type": notebooks.ENTRY}))
+    assert unscoped["items"] == []
 
 
 def test_scalar_values_render_and_match_by_canonical_value() -> None:

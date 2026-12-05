@@ -1103,9 +1103,28 @@ class NotebookSearchDocument(models.Model):
     entity = models.OneToOneField(Entity, primary_key=True, on_delete=models.CASCADE)
     sequence = models.PositiveIntegerField()
     revision = models.PositiveIntegerField()
+    #: The projection's layout that built it (``notebook_search.VERSION``).
+    version = models.PositiveSmallIntegerField(db_default=1)
 
     class Meta:
         db_table = "iki_notebook_search_document"
+
+
+class NotebookSearchState(models.Model):
+    """Where the operator's backfill and rebuild of notebook search stand: one row."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    #: When a pass first left no entry without its projection. Until then, searches read
+    #: entries awaiting backfill through the rollout fallback.
+    backfilled_at = models.DateTimeField(null=True)
+    #: The last entry an unfinished ``--all`` rebuild reached, which it resumes after.
+    rebuild_after = models.UUIDField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_search_state"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=Q(id=1), name="iki_notebook_search_state_one"),
+        ]
 
 
 class NotebookSearchPassage(models.Model):
