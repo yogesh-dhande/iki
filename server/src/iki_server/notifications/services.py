@@ -36,7 +36,7 @@ from iki_server.realtime import events
 
 if TYPE_CHECKING:
     from iki_server.audit.models import Agent
-    from iki_server.entities.models import Entity
+    from iki_server.entities.models import CommentThread, Entity
 
 TITLE_LIMIT = 300
 BODY_LIMIT = 4000
@@ -173,6 +173,7 @@ def told(
     about: Sequence[Entity] = (),
     naming: Sequence[Entity] = (),
     fold: Fold | None = None,
+    comment_thread: CommentThread | None = None,
 ) -> Told:
     """:func:`deliver`, saying how. ``naming``: records it names beside those it's about,
     such as the result whose release it tells of: listed with it, and not counted. One
@@ -194,6 +195,7 @@ def told(
             body=body[:BODY_LIMIT],
             path=path,
             project=project,
+            comment_thread=comment_thread,
             entity=about[0] if len(about) == 1 else None,
             count=max(len(about), 1),
             actor=actor,
@@ -290,16 +292,18 @@ def inbox(user: User) -> QuerySet[Notification]:
         | Q(project__in=access.readable_projects(user).values("pk"))
     )
     limits = permissions.token_limits(user)
-    readable = Q(entity__isnull=True) | Q(entity__in=access.visible(user).values("pk"))
+    records = access.visible(user).values("pk")
+    readable = Q(entity__isnull=True) | Q(entity__in=records)
+    mention = Q(kind=kinds.COMMENT_MENTION.key)
+    readable_mention = mention & Q(comment_thread__pin__entity__in=records)
+    mine = mine.filter(~mention | readable_mention)
     if limits is not None:
         if "read" not in limits.scopes:
             return mine.none()
         if limits.projects is not None:
-            return (
-                mine.filter(project__in=limits.projects)
-                .filter(Q(project__in=permissions.visible_projects(user).values("pk")))
-                .filter(readable)
-            )
+            return mine.filter(
+                mention | Q(project__in=permissions.visible_projects(user).values("pk"))
+            ).filter(readable)
     return mine.filter(
         Q(project__isnull=True)
         | Q(kind=kinds.PROJECT_REMOVED.key)

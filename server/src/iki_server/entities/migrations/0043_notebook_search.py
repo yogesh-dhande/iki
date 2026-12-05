@@ -41,7 +41,7 @@ $$;
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_entities", "0041_comment_threads")]
+    dependencies = [("iki_entities", "0042_comment_mentions")]
 
     operations = [
         migrations.CreateModel(

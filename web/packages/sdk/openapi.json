@@ -5689,6 +5689,16 @@
             "minLength": 1,
             "title": "Body",
             "type": "string"
+          },
+          "mentions": {
+            "description": "Explicit IDs of the people mentioned in this message.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Mentions",
+            "type": "array"
           }
         },
         "required": [
@@ -5749,6 +5759,15 @@
             "format": "uuid",
             "title": "Thread",
             "type": "string"
+          },
+          "unavailable_mentions": {
+            "description": "On a write, the selected people who could not open the target or be reached.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unavailable Mentions",
+            "type": "array"
           },
           "version": {
             "title": "Version",
@@ -5869,6 +5888,16 @@
             "title": "Body",
             "type": "string"
           },
+          "mentions": {
+            "description": "Explicit IDs of the people mentioned in this message.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Mentions",
+            "type": "array"
+          },
           "revision": {
             "maximum": 2147483647,
             "minimum": 1,
@@ -5981,6 +6010,15 @@
               }
             ],
             "title": "Row Id"
+          },
+          "unavailable_mentions": {
+            "description": "On a write, the selected people who could not open the target or be reached.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unavailable Mentions",
+            "type": "array"
           },
           "version": {
             "title": "Version",
@@ -17606,7 +17644,7 @@
       "KindOut": {
         "properties": {
           "can_turn_off": {
-            "description": "Whether it can be off: only a type's notification that isn't required.",
+            "description": "Whether the recipient can turn this kind off.",
             "title": "Can Turn Off",
             "type": "boolean"
           },
@@ -24076,6 +24114,19 @@
           "body": {
             "title": "Body",
             "type": "string"
+          },
+          "comment_thread": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pinned thread this mention names, when present.",
+            "title": "Comment Thread"
           },
           "count": {
             "description": "How many records it's about, once several are told of together.",
@@ -89642,6 +89693,154 @@
         "summary": "Mark a notification read or unread",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/{notification_id}/reply": {
+      "post": {
+        "description": "Reply to the pinned thread in one of the caller's visible mention notifications.",
+        "operationId": "iki_server_api_comments_reply_from_comment_notification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Notification Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMessageOut"
+                }
+              }
+            },
+            "description": "Created",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Reply From Comment Notification",
+        "tags": [
+          "comments"
         ]
       }
     },

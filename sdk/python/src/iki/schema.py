@@ -1213,6 +1213,8 @@ CommentAnchor = Literal['record', 'section', 'observation']
 
 class CommentIn(TypedDict):
     body: str
+    #: Explicit IDs of the people mentioned in this message.
+    mentions: NotRequired[list[str]]
 
 
 class CommentMessageOut(TypedDict):
@@ -1223,6 +1225,8 @@ class CommentMessageOut(TypedDict):
     deleted_at: str | None
     id: str
     thread: str
+    #: On a write, the selected people who could not open the target or be reached.
+    unavailable_mentions: NotRequired[list[str]]
     version: int
 
 
@@ -1245,6 +1249,8 @@ class CommentThreadIn(TypedDict):
     anchor: NotRequired[CommentAnchor]
     block_id: NotRequired[str | None]
     body: str
+    #: Explicit IDs of the people mentioned in this message.
+    mentions: NotRequired[list[str]]
     revision: int
     row_id: NotRequired[str | None]
 
@@ -1262,6 +1268,8 @@ class CommentThreadOut(TypedDict):
     resolved_at: str | None
     revision: int
     row_id: str | None
+    #: On a write, the selected people who could not open the target or be reached.
+    unavailable_mentions: NotRequired[list[str]]
     version: int
 
 
@@ -3797,7 +3805,7 @@ JobState = Literal['awaiting_approval', 'queued', 'leased', 'staging', 'pending'
 
 
 class KindOut(TypedDict):
-    #: Whether it can be off: only a type's notification that isn't required.
+    #: Whether the recipient can turn this kind off.
     can_turn_off: bool
     #: How it's told to those who haven't chosen.
     default: Literal['email', 'in_app', 'off']
@@ -5077,6 +5085,8 @@ class NotificationOut(TypedDict):
     #: The agent that caused it for the actor, if one did.
     agent: NotificationAgent | None
     body: str
+    #: The pinned thread this mention names, when present.
+    comment_thread: NotRequired[str | None]
     #: How many records it's about, once several are told of together.
     count: int
     created_at: str
