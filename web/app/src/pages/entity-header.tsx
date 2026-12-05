@@ -35,7 +35,7 @@ import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import { TabStrip } from "../tab-strip";
 import { ExportDialog, exportFormats } from "./entity-export";
 import { HoldBadge, HoldDialog } from "./entity-hold";
-import { InspectionDialog } from "./inspection-request";
+import { InspectionDialog } from "./inspection-dialog";
 import { StateBadges } from "./entity-state";
 import { EntityWatch } from "./entity-watch";
 import { RecordFilingDialog, RecordFolders } from "./record-folders";

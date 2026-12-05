@@ -29,7 +29,7 @@ import { RevisionFacts, revisionTitle } from "./revision-facts";
 import { ChangesTable } from "./revision-changes";
 import { ExportButton } from "./entity-export";
 import { useEntity, useRecordAddress } from "./entity-header";
-import { InspectionDialog } from "./inspection-request";
+import { InspectionDialog } from "./inspection-dialog";
 import { Value } from "./entity-value";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
