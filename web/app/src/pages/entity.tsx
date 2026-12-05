@@ -58,7 +58,6 @@ import { LIBRARY_FIELDS, libraryType } from "../notebook-library";
 import { AppPanel, AppSpec } from "./app";
 import { COLLECTION_FIELDS, CollectionMembers, isCollection } from "./collections";
 import { DetachedNote } from "./detached-note";
-import { RecordDiscussion } from "./record-discussion";
 import { MentionedInCard, UsedByCard } from "./mentioned-in";
 import { SavedViewPanel } from "./view";
 import { EntityHold } from "./entity-hold";
@@ -99,6 +98,11 @@ import {
 import { UtcTime, Via } from "./revision-text";
 import { Button, ConfirmDialog, Loading, ProblemAlert, RelativeTime, TextField, Time } from "../ui";
 import { refreshFor } from "../refreshed-when";
+
+// The record's discussion (ADR 0362), loaded beside its page rather than with it.
+const RecordDiscussion = lazy(() =>
+  import("./record-discussion").then((m) => ({ default: m.RecordDiscussion })),
+);
 
 const EntityGel = lazy(() => import("./entity-gel"));
 const NotebookEntryPanel = lazy(() => import("./notebook-entry"));
@@ -1293,7 +1297,9 @@ export function EntityOverview() {
           {editor.dialog}
           {collection ? <CollectionMembers entity={entity} types={types} /> : null}
           {app ? <AppSpec app={entity} /> : null}
-          <RecordDiscussion entity={entity} type={type} />
+          <Suspense fallback={null}>
+            <RecordDiscussion entity={entity} type={type} />
+          </Suspense>
         </div>
         <aside className="record-rail" aria-label="About this record">
           {map ? (

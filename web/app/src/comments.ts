@@ -373,7 +373,15 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** The last thing asked of a record's Discussion section: each has its own `seq`. */
+/** Done with what was asked: it isn't asked again when the section is next shown. */
+export function settleDiscussionIntent(record: string, seq: number): void {
+  if (intents.get(record)?.seq !== seq) return;
+  intents.delete(record);
+  for (const listener of listeners) listener();
+}
+
+/** What's asked of a record's Discussion section and not yet done: each has its own
+ * `seq`. One asked before the section is loaded is done once it is. */
 export function useDiscussionIntent(record: string): DiscussionIntent | undefined {
   return useSyncExternalStore(
     subscribe,

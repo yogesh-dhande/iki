@@ -22,7 +22,7 @@ import {
 } from "./comments";
 import { entity, field, nth, PROTEIN, PROTEIN_ID, renderApp, withTypes } from "./entity-fixtures";
 import type { ServerBlock } from "./notebook";
-import { commentExcerpt } from "./search-palette";
+import { commentExcerpt } from "./search-palette-body";
 import {
   answer,
   calls,
@@ -587,7 +587,9 @@ describe("a mention's notification", () => {
       name: "Reply: You were mentioned in a comment",
     });
     await user.click(reply);
-    const box = screen.getByRole("textbox", { name: "Reply to: You were mentioned in a comment" });
+    const box = await screen.findByRole("textbox", {
+      name: "Reply to: You were mentioned in a comment",
+    });
     expect(box).toHaveFocus();
     await user.type(box, "On it.");
     await user.click(screen.getByRole("button", { name: "Reply" }));

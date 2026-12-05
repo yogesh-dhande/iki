@@ -38,6 +38,7 @@ import {
   replyTo,
   setResolved,
   threadsQuery,
+  settleDiscussionIntent,
   useDiscussionIntent,
   type Anchor,
   type CommentMessage,
@@ -138,7 +139,10 @@ export function RecordDiscussion({
 
   // A block's button asked: start a thread there, or show its threads.
   const intent = useDiscussionIntent(entity.id);
-  const [seenIntent, setSeenIntent] = useState(intent?.seq ?? 0);
+  const [seenIntent, setSeenIntent] = useState(0);
+  useEffect(() => {
+    if (intent) settleDiscussionIntent(entity.id, intent.seq);
+  }, [intent, entity.id]);
   if (intent && intent.seq !== seenIntent) {
     setSeenIntent(intent.seq);
     if (intent.kind === "start") {
@@ -185,6 +189,14 @@ export function RecordDiscussion({
     if (starting) section.current?.scrollIntoView({ block: "start" });
   }, [starting]);
 
+  // Focus for the resolved threads' toggle, which may not be shown yet.
+  const toggleNext = useRef(false);
+  useEffect(() => {
+    if (!toggleNext.current || !resolvedToggle.current) return;
+    toggleNext.current = false;
+    resolvedToggle.current.focus();
+  });
+
   const resolvedNow = (thread: CommentThread) => {
     // Its conversation folds into the resolved threads: focus goes to the next open one.
     const index = open.findIndex((t) => t.id === thread.id);
@@ -192,7 +204,8 @@ export function RecordDiscussion({
     if (next && next.id !== thread.id) {
       setFocusing(next.id);
     } else {
-      requestAnimationFrame(() => resolvedToggle.current?.focus());
+      // Once the threads are read again, which shows the resolved threads' toggle.
+      toggleNext.current = true;
     }
     setExpanded((was) => {
       const left = new Set(was);
