@@ -108,6 +108,7 @@ def test_copy_paginates_notebook_content_and_embeds_the_checked_image(
     problem(api.get(url + "/content"), 409, "refused")
     content, ready = download(api, url)
     assert ready["media_type"] == "application/pdf"
+    assert "comment_threads_unavailable" not in ready["result"]["omissions"]
     reader = PdfReader(io.BytesIO(content))
     assert len(reader.pages) > 1
     assert sum(len(page.images) for page in reader.pages) == 1
@@ -123,7 +124,7 @@ def test_copy_paginates_notebook_content_and_embeds_the_checked_image(
         "Audit trail",
         "Confirm the run conditions",
         "Required outcome not recorded.",
-        "Comment threads are unavailable",
+        "No comment events are included for this revision.",
     ):
         assert value in text
     assert AuditEvent.objects.filter(action="inspection.downloaded").count() == 1
