@@ -7,7 +7,7 @@
 
 import { unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
@@ -60,7 +60,7 @@ export function InspectionDialog({
   isOpen: boolean;
   onClose: () => void;
 }) {
-  const navigate = useNavigate();
+  const router = useRouter();
   const client = useQueryClient();
   const found = useQuery({ ...projectQuery(slug), enabled: isOpen });
   const project = found.data;
@@ -95,7 +95,7 @@ export function InspectionDialog({
       {
         onSuccess: (made) => {
           client.setQueryData([...INSPECTIONS, made.id], made);
-          void navigate({
+          void router.navigate({
             to: "/projects/$slug/inspection/$exportId/",
             params: { slug: project.slug, exportId: made.id },
           });
