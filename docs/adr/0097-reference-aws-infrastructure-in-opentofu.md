@@ -1,6 +1,6 @@
 # 0097. Reference AWS infrastructure in OpenTofu
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-05: losing a region loses at most 30 minutes of data)
 - Date: 2026-11-16
 - Refines: [0014](0014-kubernetes-only-deployment.md)
 
@@ -126,6 +126,30 @@ production root's test checks the chart's values it writes against a file
 the chart's own tests render the chart with. CI also runs `tofu fmt`,
 `tofu validate`, and Checkov's AWS checks, with each skipped check given a
 reason in the code.
+
+## Amendment of 2026-12-05 — losing a region loses at most 30 minutes of data
+
+Production on AWS recovers from losing a region with at most **30 minutes** of
+data lost (RPO), not 5. It still serves again within 4 hours (RTO). Restoring
+the database within its own region still uses point-in-time recovery, whose
+recovery point stays within 5 minutes.
+
+The 5-minute target assumed the database's copy in the DR region stays a few
+minutes behind. It doesn't. That copy is RDS cross-Region replicated automated
+backups, and its latest restorable time advances every 6 to 12 minutes. A live
+drill on 2026-12-04 read it 30 times in steady state: it was 7 minutes 9 seconds
+to 20 minutes 51 seconds behind, 12 minutes 58 seconds at the median, and never
+under 5 minutes. That's how the service works, not a fault in Iki, and no
+setting of Iki's changes it. Thirty minutes covers the worst lag measured, with
+room for a late copy. Backup Health measures the copy against it (ADR 0366), so
+a copy that falls further behind is seen and Org Admins are told.
+
+Google Cloud keeps 5 minutes: its copy is a replica, seconds behind (ADR 0107).
+
+A deployment that needs less can't choose it yet. A cross-Region RDS read
+replica, promoted after losing a region as Google Cloud's is, would bring it to
+about 5 minutes, at the cost of a second database running in the DR region. It's
+planned after M1.
 
 ## Consequences
 

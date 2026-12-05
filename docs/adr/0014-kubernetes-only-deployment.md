@@ -1,6 +1,6 @@
 # 0014. Kubernetes-only deployment with Helm and reference OpenTofu modules
 
-- Status: Accepted (development object store amended by [0022](0022-seaweedfs-for-development-object-storage.md))
+- Status: Accepted (development object store amended by [0022](0022-seaweedfs-for-development-object-storage.md); the RPO after losing an AWS region amended by [0097](0097-reference-aws-infrastructure-in-opentofu.md): 30 minutes)
 - Date: 2026-11-09
 
 ## Context
