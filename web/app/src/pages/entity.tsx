@@ -101,6 +101,7 @@ import { refreshFor } from "../refreshed-when";
 
 const EntityGel = lazy(() => import("./entity-gel"));
 const NotebookEntryPanel = lazy(() => import("./notebook-entry"));
+const AmendmentStatus = lazy(() => import("./notebook-amendment-status"));
 const LibraryPanel = lazy(() => import("./notebook-library-panel"));
 
 /** What the page after a move shows: the records it changed to refer to the new entry. */
@@ -1158,6 +1159,8 @@ export function EntityOverview() {
     <>
       <div className="record-body">
         <div className="record-main">
+          {/* Whether a signed entry is the current conclusion comes before all else (ADR 0361). */}
+          {notebook ? <AmendmentStatus entity={entity} /> : null}
           {moved?.to === entity.hrid ? <MovedNote moved={moved} entity={entity} /> : null}
           {entry?.superseded ? <Superseded entity={entity} /> : null}
           {entity.archived ? (

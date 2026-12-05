@@ -87,6 +87,8 @@ export const REFRESHES = {
   ],
   "POST /api/v1/notebook-entries/{ref}/checkpoints": () => [ENTITIES],
   "POST /api/v1/notebook-entries/{ref}/revisions/{number}/start-from": () => [ENTITIES, VIEWS],
+  // An addendum to a signed entry (ADR 0361): a new entry, and both versions' links.
+  "POST /api/v1/notebook-entries/{ref}/amendments": () => [ENTITIES],
   // A protocol run's outcomes each make a revision of the entry (ADR 0335).
   "PUT /api/v1/notebook-entries/{ref}/protocol-run/steps/{block_id}": () => [ENTITIES],
   "POST /api/v1/notebook-entries/{ref}/protocol-run/finish-steps": () => [ENTITIES],
