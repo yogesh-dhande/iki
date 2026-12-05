@@ -259,7 +259,7 @@ def test_requests_on_a_fresh_backup_health_load(
         sys.stdout.write(f"\nbackup health: {asked.total()} API requests\n")
         for request, count in sorted(asked.items()):
             sys.stdout.write(f"  {count} × {request}\n")
-        assert asked.total() <= 5, asked
+        assert asked.total() <= 3, asked
         assert all(count == 1 for count in asked.values()), asked
         assert asked["GET /api/v1/backup-health"] == 1, asked
 

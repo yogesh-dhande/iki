@@ -139,10 +139,16 @@ function Summary({ health }: { health: BackupHealth }) {
 function CheckRow({ check, since }: { check: BackupCheck; since: string | null | undefined }) {
   const read = reading(check);
   const goal = target(check);
+  const badge = (
+    <span className={`badge ${STATE_TONE[check.state]}`}>{BACKUP_CHECK_STATE[check.state]}</span>
+  );
+  // On a phone the state shows under the check's name and the target under the reading, in
+  // two columns rather than four.
   return (
     <tr>
       <th scope="row">
         <span className="backup-check-label">{check.label}</span>
+        <span className="backup-narrow backup-check-state">{badge}</span>
         <span className="backup-check-note">{check.note}</span>
         {since && check.state !== "good" ? (
           <span className="backup-check-note">
@@ -150,11 +156,7 @@ function CheckRow({ check, since }: { check: BackupCheck; since: string | null |
           </span>
         ) : null}
       </th>
-      <td>
-        <span className={`badge ${STATE_TONE[check.state]}`}>
-          {BACKUP_CHECK_STATE[check.state]}
-        </span>
-      </td>
+      <td className="backup-wide">{badge}</td>
       <td>
         {read ?? <span className="muted">No reading</span>}
         {check.at ? (
@@ -162,8 +164,9 @@ function CheckRow({ check, since }: { check: BackupCheck; since: string | null |
             {atLabel(check)} <When value={check.at} />
           </span>
         ) : null}
+        {goal ? <span className="backup-narrow backup-check-note">Target: {goal}</span> : null}
       </td>
-      <td>{goal ?? <span className="muted">None set</span>}</td>
+      <td className="backup-wide">{goal ?? <span className="muted">None set</span>}</td>
     </tr>
   );
 }
@@ -186,9 +189,13 @@ export function BackupHealthPage() {
             <thead>
               <tr>
                 <th scope="col">Check</th>
-                <th scope="col">State</th>
+                <th scope="col" className="backup-wide">
+                  State
+                </th>
                 <th scope="col">Reading</th>
-                <th scope="col">Target</th>
+                <th scope="col" className="backup-wide">
+                  Target
+                </th>
               </tr>
             </thead>
             <tbody>

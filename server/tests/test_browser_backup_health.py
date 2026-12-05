@@ -102,7 +102,7 @@ def observed(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def cells(page: Page, name: str) -> list[str]:
     row = page.get_by_role("table", name="Checks").get_by_role("row", name=name)
-    return [text.strip() for text in row.locator("th, td").all_inner_texts()]
+    return [text.strip() for text in row.locator("th:visible, td:visible").all_inner_texts()]
 
 
 def boxes(page: Page) -> list[list[float]]:
@@ -144,7 +144,7 @@ def test_an_org_admin_sees_the_dr_copy_behind_its_target(
     ]
     drill = cells(page, "Last verified restore drill")
     assert drill[1] == "Good" and drill[2].startswith("34 days ago") and drill[3] == "Every 90 days"
-    badge = page.get_by_role("table", name="Checks").get_by_text("Failing", exact=True)
+    badge = page.get_by_role("table", name="Checks").locator("td .badge", has_text="Failing")
     expect(badge).to_have_class("badge badge-bad")
     assert_clean(page)
 
@@ -152,7 +152,13 @@ def test_an_org_admin_sees_the_dr_copy_behind_its_target(
     page.set_viewport_size({"width": 390, "height": 844})
     page.evaluate("() => new Promise((done) => requestAnimationFrame(() => done(true)))")
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
-    menu = page.get_by_role("button", name="Menu").bounding_box()
+    # Two columns: the state under the check's name, the target under its reading.
+    narrow = cells(page, "Database copy in the other region")
+    assert len(narrow) == 2 and "Failing" in narrow[0], narrow
+    assert "Target: Within 5 minutes" in narrow[1], narrow
+    table = page.get_by_role("table", name="Checks").bounding_box()
+    assert table is not None and table["x"] + table["width"] <= 390, table
+    menu = page.get_by_role("button", name="Menu", exact=True).bounding_box()
     assert menu is not None and menu["width"] >= 24 and menu["height"] >= 24, menu
     assert_clean(page)
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -182,7 +188,7 @@ def test_an_org_admin_sees_the_dr_copy_behind_its_target(
 def test_nobody_else_sees_backup_health(open_as: Any, world: World) -> None:
     for principal in ("viewer", "compute_admin", "auditor"):
         page = open_as(principal, "/admin/backup-health/")
-        expect(page.get_by_role("heading", level=1).filter(has_text="Not found")).to_be_visible()
+        expect(page.get_by_role("heading", level=1).filter(has_text="Not allowed")).to_be_visible()
         expect(page.get_by_role("link", name="Backup health", exact=True)).to_have_count(0)
         expect(page.get_by_text("Database copy in the other region")).to_have_count(0)
         status = page.evaluate("() => fetch('/api/v1/backup-health').then((r) => r.status)")

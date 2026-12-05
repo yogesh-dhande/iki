@@ -344,7 +344,7 @@ def test_the_replicas_measured_lag_is_shown_against_the_configured_target(
     backup_health.collect()
     replica = next(c for c in backup_health.status().checks if c.key == "database_replica")
     assert (replica.state, replica.alert, replica.target) == ("good", None, 1500)
-    assert replica.note == "Within the 25 minutes target."
+    assert replica.note == "Within its target of 25 minutes."
 
     monkeypatch.setattr(
         backup_health, "_aws", Mock(return_value=(reading[0], 0, 30, ("missing", None)))

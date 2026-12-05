@@ -677,7 +677,7 @@ def _database(provider: str, r: _Readings) -> Check:
         note = _message("database_lag", r.goals)
         return _check("database", label, "failing", note, "database_lag", **reading)
     return _check(
-        "database", label, "good", f"Within the {spoken(r.goals.database)} target.", **reading
+        "database", label, "good", f"Within its target of {spoken(r.goals.database)}.", **reading
     )
 
 
@@ -704,7 +704,7 @@ def _replica(r: _Readings) -> Check:
         return _check(
             "database_replica", label, "failing", _message(code, r.goals), code, **reading
         )
-    note = f"Within the {spoken(r.goals.replica)} target."
+    note = f"Within its target of {spoken(r.goals.replica)}."
     return _check("database_replica", label, "good", note, **reading)
 
 
@@ -745,7 +745,7 @@ def _files(r: _Readings) -> Check:
         return _check(
             "file_replication", label, "warning", _message(code, r.goals), code, **reading
         )
-    note = f"Within the {spoken(r.goals.files)} target."
+    note = f"Within its target of {spoken(r.goals.files)}."
     return _check("file_replication", label, "good", note, **reading)
 
 
@@ -816,7 +816,7 @@ def _locked(
             _check("locked_files", label, "failing", _message(code, goals), code, **reading)
         )
     else:
-        note = f"Within the {spoken(goals.files)} target."
+        note = f"Within its target of {spoken(goals.files)}."
         found.append(_check("locked_files", label, "good", note, **reading))
     return found
 

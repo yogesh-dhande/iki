@@ -69,7 +69,16 @@ function rows(): string[][] {
   return within(table)
     .getAllByRole("row")
     .slice(1)
-    .map((row) => [...row.querySelectorAll("th, td")].map((cell) => cell.textContent));
+    .map((row) =>
+      // As a wide screen shows them: the phone's copies of the state and target left out.
+      [...row.querySelectorAll("th, td")].map((cell) => {
+        const shown = cell.cloneNode(true) as HTMLElement;
+        shown.querySelectorAll(".backup-narrow").forEach((e) => {
+          e.remove();
+        });
+        return shown.textContent;
+      }),
+    );
 }
 
 describe("backup health's words", () => {
@@ -127,7 +136,7 @@ describe("Admin → Backup health", () => {
           check({
             key: "database",
             label: "Database recovery point",
-            note: "Within the 5 minutes target.",
+            note: "Within its target of 5 minutes.",
             at: ago(120),
             measured: 120,
             target: 300,
@@ -185,7 +194,7 @@ describe("Admin → Backup health", () => {
       expect.stringMatching(/^34 days ago/),
       "Every 90 days",
     ]);
-    expect(screen.getByText("Failing")).toHaveClass("badge-bad");
+    for (const badge of screen.getAllByText("Failing")) expect(badge).toHaveClass("badge-bad");
   });
 
   it("says plainly that the single-machine installer has no backups yet", async () => {
@@ -255,7 +264,9 @@ describe("Admin → Backup health", () => {
     );
     signedIn({ can: { ...ME.can, manage_org: true } });
     await renderApp("/admin/backup-health/");
-    expect(await screen.findByText("Can’t be read")).toHaveClass("badge-bad");
+    for (const badge of await screen.findAllByText("Can’t be read")) {
+      expect(badge).toHaveClass("badge-bad");
+    }
     expect(screen.getByRole("status", { name: "Summary" })).toHaveTextContent(
       "Backups need attention now1 can’t be read.",
     );
