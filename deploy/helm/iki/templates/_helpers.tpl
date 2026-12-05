@@ -262,6 +262,10 @@ volumes machines there get (ADR 0075). The rest is the provisioner's alone. */}}
   value: {{ .publicEndpoint | default .endpoint | quote }}
 - name: IKI_FILES_WORKER_ENDPOINT_URL
   value: {{ .workerEndpoint | quote }}
+{{- if .caSecret.name }}
+- name: IKI_FILES_CA_BUNDLE
+  value: /etc/iki/files-ca/{{ .caSecret.key }}
+{{- end }}
 - name: IKI_FILES_MAX_UPLOAD_SIZE
   value: {{ .maxUploadSize | quote }}
 - name: IKI_FILES_SCANNER
@@ -414,6 +418,11 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
   mountPath: /etc/iki/webhook-ca
   readOnly: true
 {{- end }}
+{{- if and .Values.files.bucket .Values.files.caSecret.name }}
+- name: files-ca
+  mountPath: /etc/iki/files-ca
+  readOnly: true
+{{- end }}
 {{- end -}}
 
 {{- define "iki.volumes" -}}
@@ -440,6 +449,14 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
     items:
       - key: {{ .Values.webhooks.caSecret.key }}
         path: {{ .Values.webhooks.caSecret.key }}
+{{- end }}
+{{- if and .Values.files.bucket .Values.files.caSecret.name }}
+- name: files-ca
+  secret:
+    secretName: {{ .Values.files.caSecret.name }}
+    items:
+      - key: {{ .Values.files.caSecret.key }}
+        path: {{ .Values.files.caSecret.key }}
 {{- end }}
 {{- end -}}
 

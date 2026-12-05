@@ -204,3 +204,53 @@ The installer uses the same application and recovery contracts as Iki's
 other deployments. One machine is one failure domain. An administrator
 still needs off-machine backups for recovery from machine loss, and
 moving to another deployment uses the existing bundle trust boundary.
+
+## Implementation of the server install
+
+`install.py install` takes the preflight's options, with `--access` naming
+organization or personal access, and the private inputs for the bootstrap,
+external services, ACME and registry mirrors. It runs the full preflight
+before a new installation and refuses private inputs that other users can
+read. The record in `/var/lib/iki-installer` holds the installation's
+identity and a fingerprint of its choices and release. A rerun with another
+fingerprint is refused, because changing an installation is an upgrade. A
+marker in the data directory identifies the installation, and the
+installer refuses k3s, firewall files or data it did not create. It also
+refuses to replace a file it wrote that was later changed.
+
+k3s runs from the pinned binary and its pinned system image archive, with
+encrypted Secrets, its data under the Iki data directory, and no local-path
+provisioner. Bundled PostgreSQL and object data use retained local
+persistent volumes bound to their claims. An nftables table drops traffic to
+the API server, kubelet, VXLAN and node ports from other machines and
+leaves all other host rules alone. Every image is pinned by digest, so
+registry mirrors only change where layers come from.
+
+Pods reach the bundled S3 gateway at its public HTTPS name, which CoreDNS
+rewrites to the ingress controller, so the host and signature are the same
+for the server and the browser. A store certificate from an internal CA is
+trusted through the chart's `files.caSecret`. The installer runs the chart's
+migration hook. If an install was interrupted after Helm started Iki, the
+installer clears the incomplete release without hooks. The next install
+skips the hooks only when the earlier migration Job succeeded with the same
+image. A failed first migration recreates a never-used bundled database. On
+an external database, the installer stops and the operator restores the
+database to empty.
+
+The operator bootstrap runs with `operator_bootstrap` in the server pod,
+using the documented path from the server, rather than as a Helm hook Job.
+A failed or interrupted bootstrap can then be retried by rerunning the
+install, without another Helm release. Personal access on a server uses the
+passkey invitation file of ADR 0358. Loopback access and the managed laptop
+guest are delivered with personal installations.
+
+Readiness requires every deployment to be available, Iki's readiness
+endpoint over HTTPS with the certificate chain and hostname verified
+through the machine's ingress, Iki's deployment checks, two signed uploads
+returning versions and a read of the earlier version. A completed install
+writes a read-only receipt with the release, file and dependency hashes,
+choices, preflight results, each step's evidence and the files written.
+The fresh-guest drill interrupts the first install during the Helm release,
+resumes it, enrolls the owner's passkey, writes and reads a notebook entry,
+and reads it again after k3s restarts. Backup health in the chart stays off
+until the backup slice.

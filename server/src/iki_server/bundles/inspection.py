@@ -82,7 +82,9 @@ def start(
         raise Refused("Say why you're exporting this evidence.", field="reason")
     with snapshot():
         frozen_at = timezone.now()
-        pins, withheld = _freeze(user, project, records, linked=linked, pack=kind == "pack")
+        pins, withheld, amendments = _freeze(
+            user, project, records, linked=linked, pack=kind == "pack"
+        )
         if not pins:
             raise Problem(404, "No selected record can be read in this project.")
         locked_records = [
@@ -112,6 +114,7 @@ def start(
                 "kind": kind,
                 "linked": linked,
                 "pins": [asdict(p) for p in pins],
+                "amendments": amendments,
                 "locked_records": locked_records,
                 "comment_events": [str(pk) for pk in discussion[:MAX_COMMENT_EVENTS]],
                 "comment_events_limited": len(discussion) > MAX_COMMENT_EVENTS,
@@ -171,7 +174,10 @@ def _picked(user: User, project: Project, ref: str) -> Entity | None:
 
 def _freeze(
     user: User, project: Project, records: Sequence[Pick], *, linked: bool, pack: bool
-) -> tuple[list[Pin], int]:
+) -> tuple[list[Pin], int, dict[str, dict[str, Any]]]:
+    from iki_server.entities import notebook_amendments
+
+    amendments: dict[str, dict[str, Any]] = {}
     pending: list[Pin] = []
     withheld = 0
     for pick in dict.fromkeys(records):
@@ -199,6 +205,9 @@ def _freeze(
             str(entity.pk): entity
             for entity in access.visible(user).filter(pk__in={pin.record for pin in batch})
         }
+        chains = notebook_amendments.chains(user, readable.values())
+        for pk, links in chains.items():
+            amendments[str(pk)] = export._json(asdict(links))
         for pin in batch:
             entity = readable.get(pin.record)
             if entity is None or not 0 < pin.revision <= entity.revision:
@@ -222,6 +231,12 @@ def _freeze(
             pins[Pin(pin.record, pin.revision, entry[1] if entry else None)] = None
             if pack:
                 pending.extend(_pinned_links(entity, pin))
+                if chain := chains.get(entity.pk):
+                    pending.extend(
+                        Pin(str(version.id), version.revision)
+                        for version in (chain.amends, chain.amended_by, chain.pending)
+                        if version is not None
+                    )
         frontier = readable.keys() - expanded
         if linked and frontier:
             expanded.update(frontier)
@@ -231,7 +246,7 @@ def _freeze(
             pending.extend(next_pins)
             missing.update(hidden)
             edges_left -= used
-    return list(pins), withheld + len(missing)
+    return list(pins), withheld + len(missing), amendments
 
 
 def _carried_ids(entity: Entity, number: int) -> list[uuid.UUID]:
@@ -398,6 +413,7 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
                     locked_records=set(plan.get("locked_records", [])),
                     comment_ids=plan.get("comment_events"),
                     comments_limited=plan.get("comment_events_limited", False),
+                    amendments=plan.get("amendments", {}),
                 )
             evidence.write(made, out, media_type(made))
             sha256, size = export._digest(out)
