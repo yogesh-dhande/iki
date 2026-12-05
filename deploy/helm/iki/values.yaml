@@ -202,6 +202,12 @@ files:
     existingSecret: ""
     accessKeyIdKey: access-key-id
     secretAccessKeyKey: secret-access-key
+  # A Secret holding the CA bundle (PEM) that the store's HTTPS certificate chains
+  # to, for a store with a certificate from an internal CA. The server's own
+  # requests to the store trust it instead of the image's public CAs.
+  caSecret:
+    name: ""
+    key: ca.crt
   # The largest file one upload may add, e.g. 100GiB.
   maxUploadSize: 100GiB
   # Every file waits for a scan (ADR 0216). Bundled clamd accepts limits below 2 GiB.
