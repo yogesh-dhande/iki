@@ -676,6 +676,20 @@ const projectImportRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/project-import"), "ImportPage"),
 });
 
+// Its inspection exports (ADR 0343): yours, a pack of chosen records, and each one's page.
+const inspectionPages = () => import("./pages/project-inspection");
+const projectInspectionRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "inspection",
+  component: lazyRouteComponent(inspectionPages, "ProjectInspection"),
+});
+
+const projectInspectionExportRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "inspection/$exportId",
+  component: lazyRouteComponent(inspectionPages, "InspectionPage"),
+});
+
 const projectAppDraftRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "apps/drafts/$draft",
@@ -1094,6 +1108,8 @@ const routeTree = rootRoute.addChildren([
       projectSettingsRoute,
       projectStartersRoute,
       projectImportRoute,
+      projectInspectionRoute,
+      projectInspectionExportRoute,
       projectAppDraftRoute,
     ]),
   ]),

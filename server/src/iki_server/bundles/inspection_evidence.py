@@ -19,7 +19,7 @@ from iki_server.audit.models import AuditEvent
 from iki_server.bundles import export, keys
 from iki_server.bundles.inspection import Pin, signed_pins
 from iki_server.bundles.models import BundleExport
-from iki_server.entities import access, comments
+from iki_server.entities import access, comments, notebook_references
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import ids_in, shape
 from iki_server.files import storage
@@ -44,6 +44,8 @@ class Record:
     references: set[UUID]
     files: set[UUID]
     people: set[UUID]
+    #: What its notebook copies mention, show as record blocks or name in working tables.
+    mentions: set[UUID] = field(default_factory=set)
 
 
 @dataclass
@@ -57,6 +59,11 @@ class Evidence:
     labels: dict[str, str] = field(default_factory=dict)
     included_blobs: set[UUID] = field(default_factory=set)
     notes: dict[str, int] = field(default_factory=dict)
+    #: Files and runs its notebook copies mention, named in them: download checks them too.
+    mentioned_files: set[UUID] = field(default_factory=set)
+    mentioned_runs: set[UUID] = field(default_factory=set)
+    #: The deployment and public key that signed a pack, to verify it with offline.
+    verify_with: dict[str, str] | None = None
 
     def audit_projects(self) -> set[str]:
         return {
@@ -91,6 +98,10 @@ class Evidence:
                 "This deployment has no bundle signing key for inspection packs."
             )
         signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+        self.verify_with = {
+            "deployment": settings.IKI_ENVIRONMENT,
+            "key": keys.public_text(signing),
+        }
         paths: dict[str, Path] = {}
         members: list[dict[str, Any]] = []
         copies = []
@@ -215,6 +226,7 @@ def collect(
         people.update(record.people)
     evidence.withheld += len(omitted)
     _include_amendments(user, evidence, amendments or {})
+    _name_mentions(user, evidence)
     file_ids = set().union(*(r.files for r in evidence.records))
     evidence.files = dict(
         access.readable_files(user)
@@ -226,12 +238,12 @@ def collect(
     evidence.people = {
         str(u.pk): export._person(u) for u in User.objects.filter(pk__in=people).order_by("pk")
     }
-    evidence.labels = {
-        str(pk): hrid
+    evidence.labels.update(
+        (str(pk), hrid)
         for pk, hrid in Entity.objects.filter(pk__in=evidence.references)
         .order_by("pk")
         .values_list("pk", "hrid")
-    }
+    )
     scans = statuses_for_blobs(f.blob_id for f in evidence.files.values())
     for f in evidence.files.values():
         if not scans[f.blob_id].usable:
@@ -252,6 +264,28 @@ def collect(
             if status:
                 copy["file_statuses"] = status
     return evidence
+
+
+def _name_mentions(user: User, evidence: Evidence) -> None:
+    """Name what its notebooks mention as the exporter can open it, as the entry's readers
+    see it: a record by its ID, a file by its name, a run by its ID. One they can't open
+    stays a mention without a name, and the copy says so."""
+    from iki_server.runs.services import visible_runs
+
+    ids = set().union(*(record.mentions for record in evidence.records))
+    if not ids:
+        return
+    records = access.readable_reference_ids(user, ids)
+    evidence.references |= records
+    files = dict(access.readable_files(user).filter(pk__in=ids - records).values_list("pk", "name"))
+    runs = dict(
+        visible_runs(user).filter(pk__in=ids - records - files.keys()).values_list("pk", "hrid")
+    )
+    evidence.mentioned_files = set(files)
+    evidence.mentioned_runs = set(runs)
+    evidence.labels.update((str(pk), name) for pk, name in {**files, **runs}.items())
+    if unnamed := len(ids - records - files.keys() - runs.keys()):
+        evidence.notes["mentions_unreadable"] = unnamed
 
 
 def _include_amendments(user: User, evidence: Evidence, frozen: dict[str, dict[str, Any]]) -> None:
@@ -330,9 +364,16 @@ def _record(
     except proof.Unexplained:
         return None
     copies: list[dict[str, Any]] = []
+    mentions: set[UUID] = set()
     events = _audit_events(user, entity, at)
     for pin in pins:
         content = signatures.content_of(entity, pin.revision, pin.entry_revision)
+        if notebook_references.is_document(body := content["values"].get("body")):
+            mentions.update(
+                UUID(str(reference["record_id"]))
+                for reference in notebook_references.references(body)
+                if reference.get("record_id")
+            )
         if entry := content.get("entry"):
             dependencies["ref"].add(entry["id"])
         _dependencies(dependencies, ids_in(fields, content["values"]))
@@ -395,6 +436,7 @@ def _record(
         references,
         files,
         {UUID(str(pk)) for pk in dependencies["person"]},
+        mentions,
     )
 
 

@@ -11,6 +11,35 @@ start from one record and follow its links. A project reader can request a
 single readable copy. The export freezes its revisions as soon as it is
 requested and runs in the background.
 
+## In the web app
+
+Open the record and choose **Export for inspection** from its ⋯ menu, or press
+**Export for inspection** on one of its revisions. Choose a readable copy or, as a
+project Admin, an inspection pack of the record and everything linked to it. Choose
+the revision: the current one, any revision a signature signed, or the revision
+you're looking at. Say why you need it. Iki freezes the revisions and opens the
+export's page, which follows it until it's ready.
+
+The project's **Inspection** tab lists your exports. Project Admins can also pack a
+chosen set of records there: add each record, then export the pack. With one record,
+the pack can include everything linked to it.
+
+An export's page says what it holds and what it left out. It downloads the PDF or
+the pack. Choose a downloaded file under **Verify a download**: your browser checks
+its SHA-256 against the one Iki recorded, without sending the file. A pack's page
+also gives the `iki bundle verify` command, with the key this deployment signed it
+with.
+
+## What a linked pack follows
+
+A linked pack follows references, aliquots, transfers and material drawn into an
+experiment, both ways. From a notebook entry it follows each record the entry
+mentions, shows as a record block or names in a working table, as the record is now.
+It also takes each revision that a signing checkpoint or a signature pinned. From
+any record it follows each readable entry that names it. For a lot, that means the
+entries that mention it or used it. It also means the results those entries
+captured or pinned.
+
 ## API and SDK
 
 Post to `/api/v1/projects/{project_id}/inspection-exports`. This example
@@ -36,7 +65,10 @@ The POST returns HTTP 202 and the export ID. Poll
 `/api/v1/inspection-exports/{id}` through `queued` and `writing`. When
 `ready`, show `result.records`, `result.copies`, `result.withheld`, and
 `result.omissions` beside the file name. Treat a nonzero withheld count or
-an omission as an incomplete copy. The download endpoint
+an omission as an incomplete copy. `selected` names the records you picked, and a
+ready export's `contents` names each record revision it holds that you can still
+read. A ready pack's `verify_with` gives the deployment name and key for
+`iki bundle verify --trust`. The download endpoint
 `/api/v1/inspection-exports/{id}/content` redirects to the file. Scripts can
 get the expiring URL and checksum from `/content-url` and fetch it without
 their Iki token. Check the download against its SHA-256. A GET to the
