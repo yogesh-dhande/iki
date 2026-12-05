@@ -19,6 +19,7 @@
   "rule": "everything-to-eu-central-1"
   "destination": "iki-test-files-dr-123456789012"
   "replicaRegion": "eu-central-1"
+  "replica": "eu-central-1"
 "bundles":
   "signingKey":
     "existingSecret": "iki-bundle-signing-key"

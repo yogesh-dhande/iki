@@ -400,6 +400,8 @@ class Runner:
         if time.monotonic() - self.last_budgets >= BUDGETS_EVERY:
             self.last_budgets = time.monotonic()
             self._sweep("budget_alerts_sent", runs_budgets.send_alerts)
+            # Backup health conditions that lasted, or ended (ADR 0366).
+            self._sweep("backup_alerts_sent", backup_health.send_alerts)
 
     @staticmethod
     def _sweep(done: str, sweep: Callable[[], int]) -> None:

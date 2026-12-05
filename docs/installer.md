@@ -208,7 +208,8 @@ Backups, upgrades, managed laptop guests and moving work follow the design
 in [ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md). The
 installer does not take backups yet. Until its backup and verified restore
 command is available, do not keep the only copy of records you must retain
-on this machine.
+on this machine. Admin → Backup health says so to Org Admins, and tells them
+in Iki until backups are configured.
 
 ## Verify a maintainer's dry run
 

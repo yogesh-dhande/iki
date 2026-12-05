@@ -1243,17 +1243,19 @@ def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = Fals
             "from iki_server.core.backup_health import status; "
             "h = status(); "
             "print(h.source, h.pitr, h.latest_restorable_at is not None, "
-            "h.failed_backups is not None, h.file_replication)"
+            "h.failed_backups is not None, h.file_replication, h.database_replica)"
         )
         lines = output.strip().splitlines()
         if not lines or not lines[-1].startswith(f"{provider} enabled True True "):
             return False
         # Replication metrics can be absent until there are writes. The deployment must
-        # say they are unknown in that case, rather than presenting a zero.
-        replication = lines[-1].split()[-1]
+        # say they are unknown in that case, rather than presenting a zero. The database's
+        # copy in its other region is never missing; with lag required, it's measured
+        # wherever the deployment has one (ADR 0366).
+        replication, replica = lines[-1].split()[-2:]
         if require_lag:
-            return replication == "measured"
-        return replication in {"measured", "unknown", "unavailable"}
+            return replication == "measured" and replica in {"measured", "unavailable"}
+        return replication in {"measured", "unknown", "unavailable"} and replica != "missing"
 
     until(f"{provider} backup telemetry readable with the collector's identity", received, 900)
 

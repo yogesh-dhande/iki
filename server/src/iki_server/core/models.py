@@ -45,12 +45,31 @@ class BackupHealth(models.Model):
     latest_restorable_at = models.DateTimeField(null=True)
     failed_backups = models.PositiveIntegerField(null=True)
     file_replication_lag_seconds = models.PositiveIntegerField(null=True)
+    #: The database's copy in its other region: measured, missing or unknown.
+    replica = models.CharField(max_length=16, default="unknown")
+    replica_restorable_at = models.DateTimeField(null=True)
     recovery_window_days = models.PositiveIntegerField(null=True)
     locked_backup_at = models.DateTimeField(null=True)
     locked_files_lag_seconds = models.PositiveIntegerField(null=True)
 
     class Meta:
         db_table = "iki_backup_health"
+
+
+class BackupAlert(models.Model):
+    """A backup health condition that's on now (ADR 0366): when a task runner's sweep first
+    saw it, and when Org Admins were told of it. It's deleted when the condition ends."""
+
+    code = models.CharField(max_length=64, primary_key=True)
+    severity = models.CharField(max_length=16)
+    raised_at = models.DateTimeField()
+    told_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_backup_alert"
+
+    def __str__(self) -> str:
+        return self.code
 
 
 class DeploymentMode(models.Model):

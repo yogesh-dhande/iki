@@ -260,8 +260,8 @@ run "only_the_backup_collector_reads_backup_telemetry" {
     error_message = "Only the deployment's RDS instance should be readable."
   }
   assert {
-    condition     = toset(flatten([for s in data.aws_iam_policy_document.backup_health[0].statement : tolist(s.actions)])) == toset(["rds:DescribeDBInstances", "rds:DescribeEvents", "cloudwatch:GetMetricStatistics"])
-    error_message = "The role should have only the three read operations it uses."
+    condition     = toset(flatten([for s in data.aws_iam_policy_document.backup_health[0].statement : tolist(s.actions)])) == toset(["rds:DescribeDBInstances", "rds:DescribeEvents", "cloudwatch:GetMetricStatistics", "rds:DescribeDBInstanceAutomatedBackups"])
+    error_message = "The role should have only the four read operations it uses."
   }
   assert {
     condition     = one([for s in data.aws_iam_policy_document.backup_health[0].statement : [for c in s.condition : "${c.variable}=${join(",", c.values)}"] if s.sid == "ReadRegionalBackupEvents"]) == ["aws:RequestedRegion=eu-west-1"]
@@ -270,6 +270,10 @@ run "only_the_backup_collector_reads_backup_telemetry" {
   assert {
     condition     = one([for s in data.aws_iam_policy_document.backup_health[0].statement : [for c in s.condition : "${c.variable}=${join(",", c.values)}"] if s.sid == "ReadReplicationMetricsInTheReplicaRegion"]) == ["aws:RequestedRegion=eu-central-1"]
     error_message = "CloudWatch reads should be allowed only where S3 publishes the replica's latency."
+  }
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.backup_health[0].statement : [for c in s.condition : "${c.variable}=${join(",", c.values)}"] if s.sid == "ReadReplicatedBackupsInTheReplicaRegion"]) == ["aws:RequestedRegion=eu-central-1"]
+    error_message = "The replicated backups should be readable only in the replica region."
   }
 }
 
