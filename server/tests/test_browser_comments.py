@@ -48,6 +48,16 @@ def at_least_24(*targets: Locator) -> None:
         assert box is not None and box["width"] >= 24 and box["height"] >= 24, (target, box)
 
 
+def dismiss_notices(page: Page) -> None:
+    """The page's confirmations at its foot stay over what scrolls under them until
+    they're dismissed: dismissed, so axe measures the discussion's own targets."""
+    notices = page.locator(".notices").get_by_role("button", name="Dismiss")
+    while shown := notices.count():
+        # They move as one before them goes: pressed where they are.
+        notices.first.dispatch_event("click")
+        expect(notices).to_have_count(shown - 1)
+
+
 def lysozyme(world: World) -> Entity:
     made = entities.create(
         world.users["editor"],
@@ -130,6 +140,7 @@ def test_a_question_is_asked_answered_from_the_inbox_and_resolved(
     page.keyboard.press("Enter")
     resolved = region.get_by_role("list", name="Resolved threads")
     expect(resolved).to_contain_text(f"Resolved by {world.users['editor'].name}")
+    dismiss_notices(page)
     assert_clean(page)
 
     # The audit trail lists the discussion, narrowed by person as the rest is.

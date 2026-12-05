@@ -270,7 +270,8 @@ export function RecordDiscussion({
             say("Comment posted.");
           }}
         />
-      ) : (
+      ) : threads.isPending ? null : (
+        // Once its threads are read, so it doesn't move under a press as they come.
         <div className="discussion-start">
           <button
             ref={startButton}
