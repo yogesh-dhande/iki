@@ -27,6 +27,7 @@ import { StoredBytes, readMessage } from "../previews/source";
 import { PROTOCOL_STEP_STATUS } from "../status-words";
 import { buttonClass, Loading } from "../ui";
 import { mentionText, useReferences } from "../notebook-references";
+import { BlockDiscussion } from "./block-discussion";
 import { MentionChip, RecordBlockView } from "./notebook-mention";
 import { ProseText } from "./notebook-prose";
 import { ResultTableView } from "./notebook-table";
@@ -369,6 +370,7 @@ export function NotebookDocument({
                     outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
                   />
                 </div>
+                <BlockDiscussion blockId={block.block_id} />
               </div>
             ))}
           </div>

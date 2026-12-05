@@ -352,10 +352,10 @@ def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
     # They're the approved version's: nothing in them is written in, moved or removed; a
     # recorded outcome can be changed.
     expect(steps.get_by_role("textbox")).to_have_count(0)
-    expect(steps.get_by_role("button")).to_have_count(2)
-    expect(steps.nth(0).get_by_role("button")).to_have_accessible_name(
-        "Change the outcome: Thaw one vial on ice"
-    )
+    # Its only buttons, besides each step's comment button (ADR 0362), change an outcome.
+    outcomes = steps.get_by_role("button").and_(page.locator(":not(.nb-discuss)"))
+    expect(outcomes).to_have_count(2)
+    expect(outcomes.first).to_have_accessible_name("Change the outcome: Thaw one vial on ice")
     run = page.get_by_role("region", name="Protocol run")
     expect(run).to_contain_text("2 of 2 required steps have an outcome.")
     expect(run.get_by_role("region", name="Differences from the protocol")).to_contain_text(

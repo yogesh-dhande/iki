@@ -87,6 +87,7 @@ import {
   ProtocolStep,
   type Outcome,
 } from "./notebook-document";
+import { BlockDiscussion } from "./block-discussion";
 import { EntryContext } from "./notebook-context";
 import { CorrectionPanel } from "./notebook-correction";
 import { NewTableDialog, ResultTableInput } from "./notebook-table";
@@ -1369,6 +1370,7 @@ function EditableBlock(props: EditableProps) {
       </div>
       {/* After what it acts on, in the grid's narrow column: the block's body has the rest. */}
       {block.kind === "step" || block.kind === "table" ? null : <BlockMenu {...props} />}
+      <BlockDiscussion blockId={block.block_id} />
       {showProblem ? (
         <p className="nb-block-note" id={noteId}>
           {problem} Until then it’s not saved

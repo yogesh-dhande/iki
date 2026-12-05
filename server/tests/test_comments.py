@@ -39,7 +39,11 @@ def test_lifecycle_has_attributed_history_and_atomic_audit(world: World) -> None
     admin = Api(world.browser("admin"))
     entry = make(world, title="Keeping review comments")
     path, thread = open_thread(editor, entry)
-    assert reader.every(f"/entities/{entry['id']}/comment-threads") == [thread]
+    # Only what the caller may do differs: the author resolves it, a reader can't.
+    assert reader.every(f"/entities/{entry['id']}/comment-threads") == [
+        {**thread, "can": {"resolve": False}}
+    ]
+    assert thread["can"] == {"resolve": True}
     messages = path + "/messages"
     first = reader.every(messages)[0]
     assert first["author"]["id"] == str(world.users["editor"].pk)
@@ -260,3 +264,67 @@ def test_discussion_reads_stop_when_access_is_revoked(world: World) -> None:
     assert reader.every("/comment-messages/search", q="drift") == []
     for route in (root + "/comment-audit", root + "/revisions.csv", path, path + "/messages"):
         problem(reader.get(route), 404, "not_found")
+
+
+def test_threads_say_who_resolved_them_how_long_and_what_the_reader_may_do(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    reader = Api(world.browser("viewer"))
+    admin = Api(world.browser("admin"))
+    entry = make(world, title="Western blot of ABL1 lysates")
+    path, thread = open_thread(editor, entry, body="Is lane 4 overexposed?")
+    assert thread["message_count"] == 1 and thread["resolved_by"] is None
+    response(reader.post(path + "/messages", {"body": "Yes: re-image at 30 s."}), 201)
+    threads = f"/entities/{entry['id']}/comment-threads"
+    (listed,) = reader.every(threads)
+    assert listed["message_count"] == 2 and listed["can"] == {"resolve": False}
+    # A project manager resolves anyone's thread; the latest resolution names who.
+    assert response(admin.get(path))["can"] == {"resolve": True}
+    response(editor.patch(path, {"resolved": True}, headers=seen(1)))
+    response(editor.patch(path, {"resolved": False}, headers=seen(2)))
+    resolved = response(admin.patch(path, {"resolved": True}, headers=seen(3)))
+    assert resolved["resolved_by"] == {"id": str(world.users["admin"].pk), "name": "Admin"}
+    (listed,) = reader.every(threads)
+    assert listed["resolved_by"]["name"] == "Admin"
+    reopened = response(admin.patch(path, {"resolved": False}, headers=seen(4)))
+    assert reopened["resolved_by"] is None
+
+
+def test_messages_name_the_people_they_mention(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    reader = Api(world.browser("viewer"))
+    entry = make(world, title="Plasmid prep yields")
+    viewer, outsider = (str(world.users[name].pk) for name in ("viewer", "outsider"))
+    path, _ = open_thread(editor, entry, body="@Viewer can you check the A260/280?")
+    reply = response(
+        reader.post(path + "/messages", {"body": "@Editor @Outsider done", "mentions": [outsider]}),
+        201,
+    )
+    assert reply["mentions"] == [] and reply["unavailable_mentions"] == [outsider]
+    first = reader.every(path + "/messages")[0]
+    edited = response(
+        editor.patch(
+            f"{path}/messages/{first['id']}",
+            {"body": "@Viewer can you check the A260/280 ratio?", "mentions": [viewer]},
+            headers=seen(1),
+        )
+    )
+    assert edited["mentions"] == [{"id": viewer, "name": "Viewer"}]
+    assert [m["mentions"] for m in reader.every(path + "/messages")] == [
+        [{"id": viewer, "name": "Viewer"}],
+        [],
+    ]
+
+
+def test_mentions_suggest_only_people_who_read_the_record_in_projects_you_read(
+    world: World,
+) -> None:
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Kinase panel follow-up")
+    people = f"/entities/{entry['id']}/comment-people"
+    named = {p["name"] for p in editor.every(people)}
+    # Its project's readers, by their own grant or a team's; not the caller, the
+    # deactivated, or anyone outside it.
+    assert named == {"Viewer", "Runner", "Admin", "Mixed", "Via Team"}
+    assert [p["name"] for p in editor.every(people, q="ad")] == ["Admin"]
+    assert [p["name"] for p in editor.every(people, q="example.com")][:2] == ["Admin", "Mixed"]
+    problem(Api(world.browser("outsider")).get(people), 404, "not_found")

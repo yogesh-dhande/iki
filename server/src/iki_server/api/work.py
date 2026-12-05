@@ -8,11 +8,12 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Case, CharField, Q, Value, When
+from django.db.models import Case, CharField, Q, QuerySet, Value, When
 from django.db.models.functions import Coalesce, Collate, Lower, NullIf
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 
+from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
 from iki_server.api.entities import EntityOut, _find, _invalid, _one, _out
@@ -76,8 +77,14 @@ def nameable(
         role = person_role(f)
     if role is not None and role not in lab_roles.declared():
         raise Problem(404, "No such lab role.")
-    candidates = people.nameable(found, role)
-    text = filters.q.strip()
+    return ranked_people(people.nameable(found, role), filters.q, filters)
+
+
+def ranked_people(candidates: QuerySet[User], q: str, params: PageParams) -> dict[str, Any]:
+    """A page of ``candidates`` for a picker: those whose name or email address contains
+    ``q``, best matches first (a name, a word of it, or an email address starting with it),
+    then by name as shown."""
+    text = q.strip()
     # The web app's picker works out this answer from an earlier, wider one while it waits
     # (narrowNameable in web/app/src/people.ts): a change to the match or order goes there too.
     if text:
@@ -98,7 +105,7 @@ def nameable(
             Lower(Coalesce(NullIf("name", Value("")), "email", output_field=CharField())), "C"
         ),
     )
-    paged = page_by(ranked, filters, by=("match_rank", "shown_name", "pk"))
+    paged = page_by(ranked, params, by=("match_rank", "shown_name", "pk"))
     return {
         **paged,
         "items": [

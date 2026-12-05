@@ -15,6 +15,7 @@ import type { QueryKey } from "@tanstack/react-query";
 
 import { NOTIFICATIONS, TEAMS, WEBHOOKS } from "./api";
 import { dashboardKey } from "./apps";
+import { COMMENTS } from "./comments";
 import { COMPUTE } from "./compute";
 import { ENTITIES, NOTEBOOK, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
@@ -321,6 +322,19 @@ export const REFRESHES = {
   "POST /api/v1/compute/setups/{ref}/retire": () => [VOLUMES],
   "POST /api/v1/outside-apis/{name}/approvals": () => [OUTSIDE_APIS],
   "DELETE /api/v1/outside-apis/{name}/approvals/{project_id}": () => [OUTSIDE_APIS],
+
+  // Discussion (ADR 0362): its threads, messages and audit events, and, for a new message,
+  // who the record's trail can be narrowed to.
+  "POST /api/v1/entities/{ref}/comment-threads": () => [COMMENTS, CONTRIBUTORS],
+  "PATCH /api/v1/comment-threads/{thread_id}": () => [COMMENTS],
+  "POST /api/v1/comment-threads/{thread_id}/messages": () => [COMMENTS, CONTRIBUTORS],
+  "PATCH /api/v1/comment-threads/{thread_id}/messages/{message_id}": () => [COMMENTS],
+  "DELETE /api/v1/comment-threads/{thread_id}/messages/{message_id}": () => [COMMENTS],
+  "POST /api/v1/notifications/{notification_id}/reply": () => [
+    COMMENTS,
+    CONTRIBUTORS,
+    NOTIFICATIONS,
+  ],
 
   // Notifications, webhooks, searches
   "PATCH /api/v1/notifications/{notification_id}": () => [NOTIFICATIONS],

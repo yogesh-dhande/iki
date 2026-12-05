@@ -1603,6 +1603,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/comment-people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whom discussion on a record can mention
+         * @description Active people, other than you, who read the record through a project you can read
+         *     too, for mentioning: best matches first, as ``GET /projects/{id}/people`` orders them.
+         *     Nobody is listed from a project you can't read, so the list reveals no one you couldn't
+         *     see on its Members page.
+         */
+        get: operations["iki_server_api_comments_list_comment_people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/comment-threads": {
         parameters: {
             query?: never;
@@ -6800,11 +6823,12 @@ export interface paths {
         };
         /**
          * Search everything you can read
-         * @description Records, requests, runs, projects, people and saved views matching `q`, across every
-         *     project you can read, grouped by kind: each kind by its own reading rules, so nothing
-         *     you couldn't open is found, or counted. Records, requests and runs are found by their
-         *     HRID (or its start), or text in their title, notebook document or action. The other
-         *     groups match names. With no `q`, `recent` lists what you changed or ran lately.
+         * @description Records, requests, runs, files, comments, projects, people and saved views matching
+         *     `q`, across every project you can read, grouped by kind: each kind by its own reading
+         *     rules, so nothing you couldn't open is found, or counted. Records, requests and runs are
+         *     found by their HRID (or its start), or text in their title, notebook document or action;
+         *     comments by their current text, each with the record it's on. The other groups match
+         *     names. With no `q`, `recent` lists what you changed or ran lately.
          */
         get: operations["iki_server_api_everything_search_everything"];
         put?: never;
@@ -10907,6 +10931,38 @@ export interface components {
              */
             mentions?: string[];
         };
+        /**
+         * CommentMatchOut
+         * @description A message found in a record's discussion, as it reads now.
+         */
+        CommentMatchOut: {
+            anchor: components["schemas"]["CommentAnchor"];
+            /**
+             * Author
+             * @description Who wrote it, by name.
+             */
+            author: string;
+            /**
+             * Body
+             * @description Its current text: literal text, never markup.
+             */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Revision
+             * @description The record revision its thread is pinned to.
+             */
+            revision: number;
+            /**
+             * Thread
+             * Format: uuid
+             */
+            thread: string;
+        };
         /** CommentMessageOut */
         CommentMessageOut: {
             agent: components["schemas"]["AgentOut"] | null;
@@ -10925,6 +10981,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Mentions
+             * @description The people it mentions who could open the record when they were named.
+             */
+            mentions?: components["schemas"]["PersonRef"][];
             /**
              * Thread
              * Format: uuid
@@ -10951,6 +11012,28 @@ export interface components {
             body: string | null;
             /** Number */
             number: number;
+        };
+        /** CommentPeopleParams */
+        CommentPeopleParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /** Project */
+            project?: string | null;
+            /**
+             * Q
+             * @description Part of their name or email address.
+             * @default
+             */
+            q: string;
         };
         /** CommentPositionOut */
         CommentPositionOut: {
@@ -10983,6 +11066,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Mentions
+             * @description The people it mentions who could open the record when they were named.
+             */
+            mentions?: components["schemas"]["PersonRef"][];
             /**
              * Record
              * Format: uuid
@@ -11027,6 +11115,14 @@ export interface components {
              */
             q: string;
         };
+        /** CommentThreadCan */
+        CommentThreadCan: {
+            /**
+             * Resolve
+             * @description Resolve or reopen it: its author, or a manager of the record's project.
+             */
+            resolve: boolean;
+        };
         /** CommentThreadIn */
         CommentThreadIn: {
             /** @default record */
@@ -11051,6 +11147,8 @@ export interface components {
             author: components["schemas"]["PersonRef"];
             /** Block Id */
             block_id: string | null;
+            /** @description What the caller may do with it. */
+            can: components["schemas"]["CommentThreadCan"];
             /**
              * Created At
              * Format: date-time
@@ -11064,6 +11162,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Message Count
+             * @description Its messages, tombstones included.
+             */
+            message_count: number;
             original_position: components["schemas"]["CommentPositionOut"] | null;
             /**
              * Record
@@ -11072,6 +11175,8 @@ export interface components {
             record: string;
             /** Resolved At */
             resolved_at: string | null;
+            /** @description Who resolved it, while it's resolved: the person of its last resolution. */
+            resolved_by: components["schemas"]["PersonRef"] | null;
             /** Revision */
             revision: number;
             /** Row Id */
@@ -26917,7 +27022,7 @@ export interface components {
              * Kind
              * @description Only this kind, with more of it.
              */
-            kind?: ("entities" | "requests" | "runs" | "files" | "projects" | "saved_views" | "people") | null;
+            kind?: ("entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
             /**
              * Per Kind
              * @description Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list.
@@ -26941,7 +27046,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entities" | "requests" | "runs" | "files" | "projects" | "saved_views" | "people";
+            kind: "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people";
             /** Label */
             label: string;
             /**
@@ -27016,6 +27121,8 @@ export interface components {
         };
         /** SearchResultOut */
         SearchResultOut: {
+            /** @description For a comment: the message found. The rest names its record. */
+            comment?: components["schemas"]["CommentMatchOut"] | null;
             /**
              * Detail
              * @description What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
@@ -27040,7 +27147,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entity" | "request" | "run" | "file" | "project" | "saved_view" | "person";
+            kind: "entity" | "request" | "run" | "file" | "comment" | "project" | "saved_view" | "person";
             /**
              * Notebook Matches
              * @description Matching blocks in the readable numbered document.
@@ -39033,6 +39140,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_CommentAuditOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_comments_list_comment_people: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Part of their name or email address. */
+                q?: string;
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NameableOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -62884,7 +63071,7 @@ export interface operations {
                 /** @description What to look for. */
                 q?: string;
                 /** @description Only this kind, with more of it. */
-                kind?: ("entities" | "requests" | "runs" | "files" | "projects" | "saved_views" | "people") | null;
+                kind?: ("entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
                 /** @description Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list. */
                 per_kind?: number | null;
             };

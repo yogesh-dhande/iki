@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import type { MouseEvent } from "react";
+import { lazy, Suspense, useRef, useState, type MouseEvent } from "react";
 
 import {
   inboxQuery,
@@ -12,8 +12,14 @@ import {
   type Notification,
   afterRefreshes,
 } from "../api";
+import { replyFromNotification, type Picked, type Written } from "../comments";
 import { usePageTitle } from "../layout";
 import { Button, Loading, PageHeader, ProblemAlert, RelativeTime, useMessages } from "../ui";
+
+// A mention's reply box (ADR 0362), loaded when Reply is pressed.
+const CommentComposer = lazy(() =>
+  import("../comment-composer").then((m) => ({ default: m.CommentComposer })),
+);
 
 export function Notifications() {
   usePageTitle("Notifications");
@@ -134,7 +140,8 @@ function NotificationRow({ notification }: { notification: Notification }) {
 
   const go = () => {
     if (isAppPath(notification.path)) {
-      void navigate({ to: notification.path });
+      // A path can have a query (a mention's thread): an href, which the router parses.
+      void navigate({ href: notification.path });
     } else {
       window.location.assign(notification.path);
     }
@@ -159,6 +166,11 @@ function NotificationRow({ notification }: { notification: Notification }) {
   };
 
   const meta = [notification.project?.name, byline(notification)].filter(Boolean);
+  // A mention: answered here, in its thread, without opening the record (ADR 0362).
+  const replyable = notification.comment_thread ? notification.records[0]?.id : undefined;
+  const [replying, setReplying] = useState(false);
+  const [notTold, setNotTold] = useState<string[]>([]);
+  const replyButton = useRef<HTMLButtonElement>(null);
   // Several records told of together: the ones you can read now, each to open.
   const records = notification.count > 1 ? notification.records : [];
 
@@ -202,6 +214,20 @@ function NotificationRow({ notification }: { notification: Notification }) {
         </div>
       ) : null}
       <div className="row-actions">
+        {replyable ? (
+          <button
+            ref={replyButton}
+            type="button"
+            className="button button-quiet"
+            aria-expanded={replying}
+            aria-label={`Reply: ${notification.title}`}
+            onClick={() => {
+              setReplying(!replying);
+            }}
+          >
+            Reply
+          </button>
+        ) : null}
         <Button
           variant="quiet"
           busy={toggle.isPending}
@@ -213,6 +239,28 @@ function NotificationRow({ notification }: { notification: Notification }) {
           <span className="visually-hidden">: {notification.title}</span>
         </Button>
       </div>
+      {replyable && replying ? (
+        <div className="row-reply">
+          <InboxReply
+            notification={notification}
+            record={replyable}
+            onDone={(sent, names) => {
+              setReplying(false);
+              setNotTold(names);
+              if (sent && unread) toggle.mutate(true);
+              requestAnimationFrame(() => replyButton.current?.focus());
+            }}
+          />
+        </div>
+      ) : null}
+      {notTold.length ? (
+        <div className="row-reply alert alert-warning" role="status">
+          <p>
+            Your reply is posted. Not told: {notTold.join(", ")}. They can’t open the record, so
+            they weren’t notified.
+          </p>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -222,4 +270,56 @@ export function byline(notification: Notification): string | undefined {
   if (!notification.actor) return undefined;
   const agent = notification.agent ? `, through ${notification.agent.name}` : "";
   return `by ${notification.actor.name}${agent}`;
+}
+
+/** A reply to a mention, from the inbox: in the thread the mention names, as any reply. */
+function InboxReply({
+  notification,
+  record,
+  onDone,
+}: {
+  notification: Notification;
+  /** The record the thread is on, whose readers can be mentioned. */
+  record: string;
+  /** Sent or cancelled; sent, with whom it mentioned who weren't told. */
+  onDone: (sent: boolean, notTold: string[]) => void;
+}) {
+  const { say } = useMessages();
+  const reply = useApiMutation(({ written }: { written: Written; named: readonly Picked[] }) =>
+    replyFromNotification(notification.id, written),
+  );
+  const problem = reply.error ? problemOf(reply.error) : undefined;
+  const bodyError = problem?.errors?.find((e) => e.pointer === "#/body")?.detail;
+  return (
+    <>
+      {bodyError ? null : <ProblemAlert problem={problem} />}
+      <Suspense fallback={<Loading label="Opening the reply…" />}>
+        <CommentComposer
+          record={record}
+          label={`Reply to: ${notification.title}`}
+          submitLabel="Reply"
+          busy={reply.isPending}
+          error={bodyError}
+          takeFocus
+          onCancel={() => {
+            onDone(false, []);
+          }}
+          onSubmit={(written, named) => {
+            reply.mutate(
+              { written, named },
+              {
+                onSuccess: (sent) => {
+                  const notTold = (sent.unavailable_mentions ?? []).map(
+                    (id) => named.find((p) => p.id === id)?.name ?? "Someone",
+                  );
+                  say("Reply posted in the thread.");
+                  onDone(true, notTold);
+                },
+              },
+            );
+          }}
+        />
+      </Suspense>
+    </>
+  );
 }
