@@ -11,7 +11,7 @@
  */
 
 import { unwrap, type Schemas } from "@ikisci/sdk";
-import { queryOptions, useQueries, useSuspenseQueries } from "@tanstack/react-query";
+import { queryOptions, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
 import { iki } from "./api";
 import { ENTITIES } from "./entities";
@@ -91,35 +91,36 @@ export interface VersionName {
   title: string;
 }
 
-/** An entry's HRID and title, for naming it in a chain: none for one the reader can no
- * longer open, as its access may have changed since the chain was read. */
-export function versionNameQuery(id: string) {
+/** Names as a page reads them: each linked version's HRID and title, or null for one the
+ * reader can no longer open, as access may have changed since the chain was read. */
+type Names = Readonly<Record<string, VersionName | null>>;
+
+async function nameOf(id: string, signal: AbortSignal): Promise<VersionName | null> {
+  const read = await iki.GET("/api/v1/entities/{ref}", { params: { path: { ref: id } }, signal });
+  if (read.response.status === 404 || read.response.status === 403) return null;
+  const entity = unwrap(read);
+  return { hrid: entity.hrid, title: entity.title };
+}
+
+/** The names of these versions, each read once, side by side. */
+function versionNamesQuery(ids: readonly string[]) {
+  const sorted = [...new Set(ids)].sort();
   return queryOptions({
-    queryKey: [...AMENDMENTS, "name", id],
-    queryFn: async ({ signal }): Promise<VersionName | null> => {
-      const read = await iki.GET("/api/v1/entities/{ref}", {
-        params: { path: { ref: id } },
-        signal,
-      });
-      if (read.response.status === 404 || read.response.status === 403) return null;
-      const entity = unwrap(read);
-      return { hrid: entity.hrid, title: entity.title };
+    queryKey: [...AMENDMENTS, "names", ...sorted],
+    queryFn: async ({ signal }): Promise<Names> => {
+      const read = await Promise.all(sorted.map((id) => nameOf(id, signal)));
+      return Object.fromEntries(sorted.map((id, at) => [id, read[at] ?? null]));
     },
     // An HRID never changes, and a title seldom does.
     staleTime: 5 * 60_000,
+    // Nothing to name: there's nothing to wait for.
+    ...(sorted.length ? {} : { initialData: {} }),
   });
 }
 
-function named(
-  asked: readonly string[],
-  found: readonly { data: VersionName | null | undefined }[],
-  known: ReadonlyMap<string, VersionName>,
-): Map<string, VersionName> {
+function named(found: Names | undefined, known: ReadonlyMap<string, VersionName>) {
   const names = new Map(known);
-  asked.forEach((id, index) => {
-    const data = found[index]?.data;
-    if (data) names.set(id, data);
-  });
+  for (const [id, name] of Object.entries(found ?? {})) if (name) names.set(id, name);
   return names;
 }
 
@@ -133,16 +134,14 @@ export function useVersionNames(
   ids: readonly string[],
   known: ReadonlyMap<string, VersionName> = new Map(),
 ): Map<string, VersionName> {
-  const asked = ids.filter((id) => !known.has(id));
-  const found = useQueries({ queries: asked.map(versionNameQuery) });
-  return named(asked, found, known);
+  const found = useQuery(versionNamesQuery(ids.filter((id) => !known.has(id))));
+  return named(found.data, known);
 }
 
 /** As `useVersionNames`, waiting for every name: for a page that says first of all which
  * version is current, which is drawn once, named, rather than moving as names come. */
 export function useVersionNamesNow(ids: readonly string[]): Map<string, VersionName> {
-  const found = useSuspenseQueries({ queries: ids.map(versionNameQuery) });
-  return named(ids, found, new Map());
+  return named(useSuspenseQuery(versionNamesQuery(ids)).data, new Map());
 }
 
 /** How a version reads in a sentence: "NBK-000012 · Corrected thermal shift". */
