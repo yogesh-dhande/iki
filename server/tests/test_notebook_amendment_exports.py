@@ -99,6 +99,8 @@ def test_inspection_pack_freezes_amendment_status_before_release(
     assert copies[source["id"]]["amendment_chain"]["pending"]["id"] == fixed["id"]
     assert copies[source["id"]]["amendment_chain"]["amended_by"] is None
     assert fixed["id"] in copies
+    verification = offline.verify(bundle)
+    assert verification and all(result.valid for result in verification)
     with tarfile.open(path) as tar:
         copy = tar.extractfile(copies[source["id"]]["path"])
         assert copy is not None
@@ -139,6 +141,10 @@ def test_inspection_pack_omits_an_amendment_after_access_is_lost(
     (copy,) = bundle.lines("inspection.ndjson")
     assert copy["record"] == source["id"]
     assert copy["amendment_chain"]["pending"] is None
+    released = {"id": source["id"], "revision": proof.revision + 1}
+    assert copy["amendment_chain"]["current"] == released
+    verification = offline.verify(bundle)
+    assert verification and all(result.valid for result in verification)
     with tarfile.open(path) as tar:
         pdf = tar.extractfile(copy["path"])
         assert pdf is not None

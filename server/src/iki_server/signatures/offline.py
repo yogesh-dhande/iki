@@ -20,6 +20,9 @@ each of ``signatures.ndjson``'s lines against the bundle itself:
 - if a revision of the record carries it, that revision is the one after it and sets
   the state it signed for.
 
+Before those, each notebook amendment chain the bundle states must be the one its
+history derives (``bundles.amendments``, ADR 0361), or the bundle doesn't check out.
+
 No Django: this module, ``proof`` and ``bundles.reading`` run anywhere ``iki`` does.
 """
 
@@ -59,7 +62,12 @@ def verify(bundle: reading.Bundle, keys: Mapping[str, str] | None = None) -> lis
         for item in bundle.manifest.get("signing_keys", []):
             trusted.setdefault(item["key"], item["deployment"])
     records = {line["id"]: line for line in bundle.lines("entities.ndjson")}
-    amendments.validate(records.values(), partial="inspection" in bundle.manifest)
+    inspection = "inspection" in bundle.manifest
+    amendments.validate(
+        records.values(),
+        partial=inspection,
+        copies=bundle.lines("inspection.ndjson") if inspection else (),
+    )
     files = {line["id"]: line["sha256"] for line in bundle.lines("files.ndjson")}
     lines: dict[str, dict[str, Any]] = {}
     for line in bundle.lines("signatures.ndjson"):
