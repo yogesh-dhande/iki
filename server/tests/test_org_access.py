@@ -195,6 +195,13 @@ CASES: list[Case] = [
         project_url("imports/01a1c452-a14b-7195-acd0-4b6ba266a654/"),
         row(OK),
     ),
+    ("project_inspection", "GET", project_url("inspection/"), row(OK)),
+    (
+        "project_inspection_export",
+        "GET",
+        project_url("inspection/01a1c452-a14b-7195-acd0-4b6ba266a651/"),
+        row(OK),
+    ),
     (
         "project_app_draft",
         "GET",

@@ -68,6 +68,7 @@ if TYPE_CHECKING:
         FileRowOut,
         GraphOut,
         IkiIdConfirmationIn,
+        InspectionDetailOut,
         InspectionOut,
         InspectionPickIn,
         IntakeOut,
@@ -1907,10 +1908,10 @@ class Inspections(_Part):
         *,
         reason: str,
         linked: bool = False,
-    ) -> InspectionOut:
+    ) -> InspectionDetailOut:
         """Queue an inspection export. A copy or linked pack takes one record."""
         return cast(
-            "InspectionOut",
+            "InspectionDetailOut",
             self._client.request(
                 "POST",
                 _path("/projects/{id}/inspection-exports", id=project),
@@ -1924,10 +1925,10 @@ class Inspections(_Part):
             self._client, _path("/projects/{id}/inspection-exports", id=project), limit=limit
         )
 
-    def get(self, export_id: str) -> InspectionOut:
-        """Poll an inspection export you requested."""
+    def get(self, export_id: str) -> InspectionDetailOut:
+        """Poll an inspection export you requested: once ready, with what it holds."""
         return cast(
-            "InspectionOut",
+            "InspectionDetailOut",
             self._client.request("GET", _path("/inspection-exports/{id}", id=export_id)),
         )
 

@@ -11,12 +11,13 @@ from ninja.responses import Status
 from pydantic import ConfigDict
 
 from iki_server.api.common import caller, project, require
-from iki_server.api.files import ContentUrlOut, _invalid, _storage
+from iki_server.api.files import ContentUrlOut, _invalid, _storage, titles_of
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
 from iki_server.bundles import inspection
 from iki_server.bundles.models import BundleExport
+from iki_server.entities import access
 from iki_server.files import storage
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
@@ -49,6 +50,20 @@ class InspectionResult(Schema):
     omissions: dict[str, int] = Field(description="Other limitations, by reason.")
 
 
+class InspectionRecordOut(Schema):
+    id: UUID
+    hrid: str
+    title: str = Field(description="Its title now. The copy shows the frozen revision.")
+    type: str
+    revision: int = Field(description="The revision frozen in the export.")
+    entry_revision: int | None = Field(description="Its registry entry's frozen revision.")
+
+
+class InspectionVerifyOut(Schema):
+    deployment: str = Field(description="The deployment name to pass to `iki bundle verify`.")
+    key: str = Field(description="The public key that signed the pack, to trust it with.")
+
+
 class InspectionOut(Schema):
     id: UUID
     project: UUID = Field(alias="project_id")
@@ -65,6 +80,22 @@ class InspectionOut(Schema):
     sha256: str
     error: str
     result: InspectionResult | None
+    selected: list[InspectionRecordOut] = Field(
+        description="The records the request picked that you can still read, at the revisions "
+        "it froze."
+    )
+    verify_with: InspectionVerifyOut | None = Field(
+        description="For a ready pack: `iki bundle verify FILE --trust DEPLOYMENT=KEY`."
+    )
+
+    @staticmethod
+    def resolve_selected(made: BundleExport) -> list[dict[str, Any]]:
+        return list(made.named.get("selected", []))
+
+    @staticmethod
+    def resolve_verify_with(made: BundleExport) -> dict[str, str] | None:
+        found = made.inspection_plan().get("verify_with")
+        return found if made.state == "ready" else None
 
     @staticmethod
     def resolve_kind(made: BundleExport) -> str:
@@ -91,6 +122,60 @@ class InspectionOut(Schema):
         return inspection.media_type(made)
 
 
+class InspectionDetailOut(InspectionOut):
+    contents: list[InspectionRecordOut] = Field(
+        description="Each record revision a ready export holds that you can still read."
+    )
+    unreadable: int = Field(
+        description="Revisions it holds of records you can no longer read, without identifiers."
+    )
+
+    @staticmethod
+    def resolve_contents(made: BundleExport) -> list[dict[str, Any]]:
+        return list(made.named.get("contents", []))
+
+    @staticmethod
+    def resolve_unreadable(made: BundleExport) -> int:
+        return int(made.named.get("unreadable", 0))
+
+
+def _described(
+    request: HttpRequest, exports: list[BundleExport], *, contents: bool = False
+) -> list[BundleExport]:
+    """Name each export's records as the caller can read them now, in one read for all."""
+    user = caller(request)
+    wanted: set[UUID] = set()
+    for made in exports:
+        plan = made.inspection_plan()
+        lists = [plan.get("selected", [])] + ([plan.get("copies", [])] if contents else [])
+        wanted.update(UUID(pin["record"]) for pins in lists for pin in pins)
+    found = {e.pk: e for e in access.visible(user).filter(pk__in=wanted)} if wanted else {}
+    titles = titles_of(list(found.values()))
+
+    def named(pins: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": entity.pk,
+                "hrid": entity.hrid,
+                "title": titles.get(entity.pk, entity.hrid),
+                "type": entity.type,
+                "revision": pin["revision"],
+                "entry_revision": pin.get("entry_revision"),
+            }
+            for pin in pins
+            if (entity := found.get(UUID(pin["record"]))) is not None
+        ]
+
+    for made in exports:
+        plan = made.inspection_plan()
+        made.named = {"selected": named(plan.get("selected", []))}
+        if contents:
+            held = plan.get("copies", [])
+            made.named["contents"] = named(held)
+            made.named["unreadable"] = len(held) - len(made.named["contents"])
+    return exports
+
+
 def _mine(request: HttpRequest, export_id: UUID) -> BundleExport:
     user = caller(request)
     made = (
@@ -109,7 +194,7 @@ def _mine(request: HttpRequest, export_id: UUID) -> BundleExport:
 
 @router.post(
     "/projects/{project_id}/inspection-exports",
-    response={202: InspectionOut},
+    response={202: InspectionDetailOut},
     summary="Start an inspection export",
 )
 def start_inspection(
@@ -131,7 +216,7 @@ def start_inspection(
         )
     except Refused as error:
         raise _invalid(error) from None
-    return Status(202, made)
+    return Status(202, _described(request, [made], contents=True)[0])
 
 
 @router.get("/projects/{project_id}/inspection-exports", response=Page[InspectionOut])
@@ -146,13 +231,15 @@ def list_inspections(
     ).select_related("project")
     if not can(user, Action.PROJECT_EXPORT, target):
         rows = rows.filter(inspection__kind="copy")
-    return page(rows, params, newest_first=True)
+    found = page(rows, params, newest_first=True)
+    found["items"] = _described(request, list(found["items"]))
+    return found
 
 
-@router.get("/inspection-exports/{export_id}", response=InspectionOut)
+@router.get("/inspection-exports/{export_id}", response=InspectionDetailOut)
 def get_inspection(request: HttpRequest, export_id: UUID) -> BundleExport:
     """Poll an inspection export by its ID as the requester."""
-    return _mine(request, export_id)
+    return _described(request, [_mine(request, export_id)], contents=True)[0]
 
 
 @router.get("/inspection-exports/{export_id}/content", response={302: None})

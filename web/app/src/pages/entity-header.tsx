@@ -35,6 +35,7 @@ import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import { TabStrip } from "../tab-strip";
 import { ExportDialog, exportFormats } from "./entity-export";
 import { HoldBadge, HoldDialog } from "./entity-hold";
+import { InspectionDialog } from "./inspection-dialog";
 import { StateBadges } from "./entity-state";
 import { EntityWatch } from "./entity-watch";
 import { RecordFilingDialog, RecordFolders } from "./record-folders";
@@ -327,7 +328,11 @@ function RecordActions({ page }: { page: Schemas["RecordPageOut"] }) {
   const [archiving, setArchiving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [holding, setHolding] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
   const [filing, setFiling] = useState<"add" | "move" | null>(null);
+  const { search } = useRecordAddress();
+  // Exported from the project it's read in (ADR 0343): the one chosen, else its own.
+  const inspectFrom = search.project ?? entity.owner_project?.slug;
   // Filed in a project's folders by its Editors (ADR 0337), signed and locked ones too.
   const files = folders.projects.length > 0;
   const filed = folders.placements.some((p) => folders.projects.some((q) => q.id === p.project.id));
@@ -373,6 +378,7 @@ function RecordActions({ page }: { page: Schemas["RecordPageOut"] }) {
             aria-label={`More actions for ${entity.hrid}`}
             onAction={(key) => {
               if (key === "export") setExporting(true);
+              if (key === "inspect") setInspecting(true);
               if (key === "archive") setArchiving(true);
               if (key === "hold") setHolding(true);
               if (key === "file-add") setFiling("add");
@@ -382,6 +388,11 @@ function RecordActions({ page }: { page: Schemas["RecordPageOut"] }) {
             {exports ? (
               <MenuItem id="export" className="menu-item">
                 Export…
+              </MenuItem>
+            ) : null}
+            {inspectFrom ? (
+              <MenuItem id="inspect" className="menu-item">
+                Export for inspection…
               </MenuItem>
             ) : null}
             <MenuItem id="trail" className="menu-item" href={trailCsvUrl(entity)} download>
@@ -429,6 +440,17 @@ function RecordActions({ page }: { page: Schemas["RecordPageOut"] }) {
           isOpen={exporting}
           onClose={() => {
             setExporting(false);
+          }}
+        />
+      ) : null}
+      {inspectFrom && inspecting ? (
+        <InspectionDialog
+          entity={entity}
+          project={inspectFrom}
+          signatures={page.signatures.signatures}
+          isOpen
+          onClose={() => {
+            setInspecting(false);
           }}
         />
       ) : null}

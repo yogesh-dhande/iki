@@ -18,11 +18,8 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from django.db import connection
-from django.db.models import Q
-
 from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
-from iki_server.entities import access, notebook_files
+from iki_server.entities import access, notebook_files, notebook_references
 from iki_server.entities.models import Entity, NotebookCaptureRow
 from iki_server.graph.models import Edge
 
@@ -75,7 +72,6 @@ def used_by(user: User, entry: Entity) -> dict[UUID, list[UUID]]:
     for node, on in derived:
         origin[node] |= via[on]
     targets = set(origin)
-    text = [str(pk) for pk in targets]
 
     using: dict[UUID, set[UUID]] = defaultdict(set)
 
@@ -94,29 +90,8 @@ def used_by(user: User, entry: Entity) -> dict[UUID, list[UUID]]:
     ):
         use(maker, result)
     # Its latest revision mentions one, shows it as a block, or names it in a cell.
-    mentions = Q(record_id__in=text)
-    for each in text:
-        mentions |= Q(kind="prose", prose__contains=[{"mention": each}])
-    for writer, shown, prose in NotebookEntry_body.objects.filter(mentions).values_list(
-        "entity_id", "record_id", "prose"
-    ):
-        if shown:
-            use(writer, UUID(shown))
-        for span in prose or ():
-            if (named := span.get("mention")) and UUID(named) in targets:
-                use(writer, UUID(named))
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT b.entity_id, c.value->>'record_id' "
-            "FROM iki__core_notebookentry__body b "
-            "CROSS JOIN LATERAL jsonb_array_elements(b.working_table->'rows') r "
-            "CROSS JOIN LATERAL jsonb_each(r->'cells') c "
-            "WHERE b.kind = 'working_table' AND jsonb_typeof(c.value) = 'object' "
-            "AND c.value->>'record_id' = ANY(%s)",
-            [text],
-        )
-        for table, cell in cursor.fetchall():
-            use(table, UUID(cell))
+    for writer, named in notebook_references.mentioning(targets):
+        use(writer, named)
 
     order = {pk: i for i, pk in enumerate(own)}
     return {
