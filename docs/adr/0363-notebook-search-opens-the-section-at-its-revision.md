@@ -56,6 +56,17 @@ source edit or later. Raw cells awaiting submission, failed rows and future
 edits contribute no captured values. Changing the result later leaves the
 captured value and its pin intact.
 
+Index the table's mapped columns, the cells a reader can select. Show and
+match a value as the record shows it: an enum by its label, a Boolean as
+Yes or No, which `true`, `false`, `yes` and `no` find, a time in UTC and a
+quantity in the unit it was entered in, else its display unit, at twelve
+significant digits. A query names a number, date or time by its canonical
+form, so `12.50` finds 12.5 and `2026-03-01T01:30-08:00` finds the same
+instant stored in UTC. A phrase is found within captured text; one shorter
+than three characters, which has no trigram, matches a whole value.
+Opening a value's result reads its revision with its registry entry
+revision, so registry fields read as captured.
+
 A document match returns the entry ID, numbered revision and stable block
 ID. A captured value also returns the row ID, field and readable result
 pin. An optional short excerpt comes from the matched passage or scalar,

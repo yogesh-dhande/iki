@@ -1978,11 +1978,14 @@ def _history_rows(history: type[Model], wanted: set[tuple[Any, int]]) -> dict[An
     return {(row.entity_id, row.iki_wanted_at): row for row in found}  # type: ignore[attr-defined]
 
 
-def revision_values(entity: Entity, number: int, fields: Mapping[str, Field]) -> dict[str, Any]:
+def revision_values(
+    entity: Entity, number: int, fields: Mapping[str, Field], entry_revision: int | None = None
+) -> dict[str, Any]:
     """Revision ``number``'s values of ``fields``, as reading it back gives them: every field
-    the type has now, and each field since removed that held a value then (ADR 0035)."""
+    the type has now, and each field since removed that held a value then (ADR 0035). A
+    pin's ``entry_revision`` reads its registry fields as that entry revision held them."""
     found = {}
-    for name, value in values_at(entity, number, removed=True).items():
+    for name, value in values_at(entity, number, entry_revision, removed=True).items():
         field = fields.get(name)
         if field is None or (value is None and field.removed):
             continue

@@ -4452,10 +4452,16 @@ def _holds_opened(
     by_alias=True,
 )
 def get_revision(
-    request: HttpRequest, ref: str, number: int, project: UUID | None = None
+    request: HttpRequest,
+    ref: str,
+    number: int,
+    project: UUID | None = None,
+    entry_revision: Annotated[int | None, Query(ge=1, le=2147483647)] = None,
 ) -> dict[str, Any]:
     """``project`` says whose record of a registry entry, as for reading it: a view pins
-    its own project's record (ADR 0115)."""
+    its own project's record (ADR 0115). ``entry_revision`` reads a registered record's
+    registry fields as a pin recorded them, such as a captured notebook result's;
+    otherwise, as its entry was while the revision was the record's latest."""
     me = caller(request)
     entity = _find(me, ref, project)
     revision = (
@@ -4465,9 +4471,20 @@ def get_revision(
     )
     if revision is None:
         raise Problem(404, f"{entity.hrid} has no revision {number}.")
+    if entry_revision is not None:
+        pinned = (
+            services.entries_at([(entity, number, entry_revision)])[0]
+            if entity.registry_id is None
+            else None
+        )
+        if (
+            pinned is None
+            or not Revision.objects.filter(entity_id=pinned[0], number=entry_revision).exists()
+        ):
+            raise Problem(404, f"{entity.hrid} has no registry entry revision {entry_revision}.")
     # Fields since removed are read back too, as history keeps them (ADR 0035).
     fields = shape(entity.type).fields(removed=True)
-    values = services.revision_values(entity, number, fields)
+    values = services.revision_values(entity, number, fields, entry_revision)
     changes = {n: c for n, c in services.changes(entity, revision).items() if n in fields}
     wanted = ids_in(fields, values)
     for name, (before, after) in changes.items():

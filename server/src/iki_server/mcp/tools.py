@@ -1365,14 +1365,28 @@ def build() -> MCPServer:
     async def get_entity_revision(
         ref: Ref,
         number: Annotated[int, Field(ge=1, description="The revision number to read.")],
+        entry_revision: Annotated[
+            int | None,
+            Field(
+                ge=1,
+                le=2147483647,
+                description="A pin's registry entry revision, such as a notebook search "
+                "match's result.entry_revision.",
+            ),
+        ] = None,
     ) -> CallToolResult:
         """The record's values at one numbered revision, with what changed then. Use the
-        record ID and revision from get_request's result_releases to read a released result.
+        record ID and revision from get_request's result_releases to read a released result,
+        or a notebook search match's result, with its entry_revision.
         `title` is what it was called then, and `pinned` what its rows pinned, as they were.
         A lab list's option relabelled since the revision was signed or locked has
         `relabelled.was` in `refs`."""
         return answer(
-            await call("GET", path("/entities/{ref}/revisions/{number}", ref=ref, number=number))
+            await call(
+                "GET",
+                path("/entities/{ref}/revisions/{number}", ref=ref, number=number),
+                query={"entry_revision": entry_revision},
+            )
         )
 
     @server.tool(annotations=READ, title="List revision-pinned comment threads")

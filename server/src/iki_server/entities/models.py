@@ -1190,6 +1190,58 @@ class NotebookCaptureRow(models.Model):
         ]
 
 
+class NotebookSearchValue(models.Model):
+    """A captured result value in the indexed numbered document, read at its row's pin.
+
+    The value never changes once indexed: a later edit to the result leaves the pin alone.
+    Its block and row order follow the current document. Access to the result, and to the
+    registry entry for a registry field, is checked when a search runs (ADR 0363).
+    """
+
+    pk = models.CompositePrimaryKey("document", "capture", "row_id", "field")
+    document = models.ForeignKey(NotebookSearchDocument, on_delete=models.CASCADE)
+    capture = models.ForeignKey(NotebookCapture, on_delete=models.CASCADE, related_name="+")
+    row_id = models.UUIDField()
+    field = models.CharField(max_length=255)
+    block_id = models.UUIDField()
+    block_order = models.PositiveIntegerField()
+    row_order = models.PositiveIntegerField()
+    field_order = models.PositiveIntegerField()
+    record = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="+")
+    revision = models.PositiveIntegerField()
+    entry_revision = models.PositiveIntegerField(null=True)
+    #: The registry entry that held a registry field's value at the pin; None for a
+    #: record's own field.
+    entry = models.ForeignKey(Entity, null=True, on_delete=models.CASCADE, related_name="+")
+    #: Numbers, dates, times and Booleans match their canonical ``term`` exactly. Text
+    #: matches a phrase within ``value``, or its whole ``term`` for a short phrase.
+    scalar = models.BooleanField()
+    value = models.TextField()
+    term = models.TextField(null=True)
+    #: A quantity's displayed unit, as a UCUM code.
+    unit = models.TextField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_search_value"
+        indexes: ClassVar[list[models.Index]] = [
+            GinIndex(
+                fields=["value"],
+                opclasses=["gin_trgm_ops"],
+                condition=Q(scalar=False),
+                name="iki_notebook_value_trgm",
+            ),
+            models.Index(
+                fields=["scalar", "term"],
+                condition=Q(term__isnull=False),
+                name="iki_notebook_value_term",
+            ),
+            models.Index(fields=["record"], name="iki_notebook_value_record"),
+            models.Index(
+                fields=["entry"], condition=Q(entry__isnull=False), name="iki_notebook_value_entry"
+            ),
+        ]
+
+
 class CommentAnchor(models.TextChoices):
     RECORD = "record", "Record"
     SECTION = "section", "Notebook block"

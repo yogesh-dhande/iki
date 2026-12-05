@@ -22930,10 +22930,58 @@
               }
             ]
           },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a captured value, the result's field.",
+            "title": "Field"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookSearchResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a captured value, the readable result revision it was read from."
+          },
           "revision": {
             "description": "Open this numbered revision of the result's notebook entry.",
             "title": "Revision",
             "type": "integer"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a captured value, the table row.",
+            "title": "Row Id"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A captured quantity's displayed unit, as a UCUM code.",
+            "title": "Unit"
           }
         },
         "required": [
@@ -22941,6 +22989,50 @@
           "block_id"
         ],
         "title": "NotebookSearchMatchOut",
+        "type": "object"
+      },
+      "NotebookSearchResultOut": {
+        "description": "The result revision a row captured. Open it at ``/entities/{id}/revisions/{revision}``,\nwith ``entry_revision`` for a registered record.",
+        "properties": {
+          "entry_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its registry entry's revision at capture, for a registered record.",
+            "title": "Entry Revision"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The result's revision that the row captured.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "type",
+          "revision",
+          "entry_revision"
+        ],
+        "title": "NotebookSearchResultOut",
         "type": "object"
       },
       "NotebookSharing": {
@@ -72896,7 +72988,7 @@
     },
     "/api/v1/entities/{ref}/revisions/{number}": {
       "get": {
-        "description": "``project`` says whose record of a registry entry, as for reading it: a view pins\nits own project's record (ADR 0115).",
+        "description": "``project`` says whose record of a registry entry, as for reading it: a view pins\nits own project's record (ADR 0115). ``entry_revision`` reads a registered record's\nregistry fields as a pin recorded them, such as a captured notebook result's;\notherwise, as its entry was while the revision was the record's latest.",
         "operationId": "iki_server_api_entities_get_revision",
         "parameters": [
           {
@@ -72932,6 +73024,24 @@
                 }
               ],
               "title": "Project"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entry_revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entry Revision"
             }
           }
         ],

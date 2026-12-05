@@ -2291,7 +2291,9 @@ export interface paths {
         /**
          * An entity as it was at a revision
          * @description ``project`` says whose record of a registry entry, as for reading it: a view pins
-         *     its own project's record (ADR 0115).
+         *     its own project's record (ADR 0115). ``entry_revision`` reads a registered record's
+         *     registry fields as a pin recorded them, such as a captured notebook result's;
+         *     otherwise, as its entry was while the revision was the record's latest.
          */
         get: operations["iki_server_api_entities_get_revision"];
         put?: never;
@@ -18438,10 +18440,53 @@ export interface components {
             block_id: string;
             excerpt?: components["schemas"]["NotebookSearchExcerptOut"] | null;
             /**
+             * Field
+             * @description For a captured value, the result's field.
+             */
+            field?: string | null;
+            /** @description For a captured value, the readable result revision it was read from. */
+            result?: components["schemas"]["NotebookSearchResultOut"] | null;
+            /**
              * Revision
              * @description Open this numbered revision of the result's notebook entry.
              */
             revision: number;
+            /**
+             * Row Id
+             * @description For a captured value, the table row.
+             */
+            row_id?: string | null;
+            /**
+             * Unit
+             * @description A captured quantity's displayed unit, as a UCUM code.
+             */
+            unit?: string | null;
+        };
+        /**
+         * NotebookSearchResultOut
+         * @description The result revision a row captured. Open it at ``/entities/{id}/revisions/{revision}``,
+         *     with ``entry_revision`` for a registered record.
+         */
+        NotebookSearchResultOut: {
+            /**
+             * Entry Revision
+             * @description Its registry entry's revision at capture, for a registered record.
+             */
+            entry_revision: number | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Revision
+             * @description The result's revision that the row captured.
+             */
+            revision: number;
+            /** Type */
+            type: string;
         };
         /** NotebookSharing */
         NotebookSharing: {
@@ -41762,6 +41807,7 @@ export interface operations {
         parameters: {
             query?: {
                 project?: string | null;
+                entry_revision?: number | null;
             };
             header?: never;
             path: {

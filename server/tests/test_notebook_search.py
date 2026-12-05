@@ -1,10 +1,15 @@
 """Section matches point to numbered notebook evidence and obey the caller's access."""
 
-from typing import Any
+import datetime as dt
+from collections.abc import Iterator
+from typing import Any, cast
+from urllib.parse import urlencode
+from uuid import uuid4
 
 import pytest
-from api_client import Api
+from api_client import Api, seen
 from django.db import connection
+from django.http import StreamingHttpResponse
 from org_world import World
 from test_notebook_entries import (
     checkpoint,
@@ -17,9 +22,9 @@ from test_notebook_entries import (
     world,
 )
 
-from iki_server.entities import access, search
-from iki_server.entities.models import NotebookSearchDocument
-from iki_server.org.models import ProjectMembership
+from iki_server.entities import access, notebooks, search
+from iki_server.entities.models import NotebookSearchDocument, ProjectLink
+from iki_server.org.models import Project, ProjectMembership, ProjectRole
 
 __all__ = ["world"]
 pytestmark = pytest.mark.django_db
@@ -73,6 +78,10 @@ def test_idle_checkpoint_makes_text_searchable_at_commit(world: World) -> None:
         "revision": published["revision"],
         "block_id": block_id,
         "excerpt": {"before": "Before ", "match": "Calibrated detector", "after": " after"},
+        "row_id": None,
+        "field": None,
+        "unit": None,
+        "result": None,
     }
     for results in section_results(reader, world, "CALIBRATED   detector"):
         [found] = results
@@ -199,3 +208,410 @@ def test_bounded_search_restores_jit_after_the_page() -> None:
             assert cursor.fetchone() == ("off",)
         cursor.execute("SHOW jit")
         assert cursor.fetchone() == ("on",)
+
+
+# --- Captured result values (ADR 0363) ------------------------------------------------------
+
+SAMPLE = "acme/protein.Sample"
+LOT = "acme/protein.Lot"
+ANTIBODY = "acme/protein.PrimaryAntibody"
+BATCH = "acme/protein.Batch"
+
+
+def cells(*values: Any) -> dict[str, Any]:
+    return {"id": str(uuid4()), "cells": list(values)}
+
+
+def samples(*rows: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": SAMPLE,
+        "columns": [
+            {"field": "label"},
+            {"field": "purity"},
+            {"field": "concentration", "unit": "ug/mL"},
+            {"field": "notes"},
+            {"field": "due_on"},
+        ],
+        "rows": list(rows),
+    }
+
+
+def submit_table(api: Api, url: str, draft: dict[str, Any], block_id: str) -> dict[str, Any]:
+    return response(
+        api.post(
+            f"{url}/result-tables/{block_id}/submit",
+            {"idempotency_key": str(uuid4()), "edit": draft["edit"]},
+            headers=seen(draft["revision"]),
+        )
+    )
+
+
+def entry_results(api: Api, world: World, term: str) -> list[list[dict[str, Any]]]:
+    """Each consumer's notebook entries for the term, leaving out results found by title."""
+    return [
+        [item for item in results if item.get("type", notebooks.ENTRY) == notebooks.ENTRY]
+        for results in section_results(api, world, term)
+    ]
+
+
+def value_matches(api: Api, world: World, term: str) -> list[list[Any]]:
+    """Each consumer's matches, by entry, for the term."""
+    return [
+        [(item["id"], item["notebook_matches"]) for item in results]
+        for results in entry_results(api, world, term)
+    ]
+
+
+def only_match(api: Api, world: World, term: str) -> dict[str, Any]:
+    found = entry_results(api, world, term)
+    [[first], *_] = found
+    for results in found:
+        assert [r["id"] for r in results] == [first["id"]]
+        assert [r["notebook_matches"] for r in results] == [first["notebook_matches"]]
+    [match] = first["notebook_matches"]
+    return cast("dict[str, Any]", match)
+
+
+def test_captured_values_follow_capture_and_checkpoint_order_at_their_pins(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    reader = Api(world.browser("viewer"))
+    entry = make(world, title="Kinase prep notebook", body=[prose("Purification day")])
+    url = draft_path(entry)
+    initial = response(editor.get(url + "/draft"))
+    good = cells("Calibrant A7", 98.5, 1250, "Buffer  exchanged into PBS overnight", "2026-12-01")
+    failed = cells("Calibrant B2", 120, 10, "Rejected aliquot remark", None)
+    blocks = [*initial["body"], {"kind": "table", "table": samples(good, failed)}]
+    draft = response(save(editor, url, initial, blocks))
+    block_id = draft["body"][1]["block_id"]
+    submitted = submit_table(editor, url, draft, block_id)
+    assert [r["status"] for r in submitted["rows"]] == ["submitted", "invalid"]
+    result = submitted["rows"][0]["record"]
+
+    # The capture committed against an autosave: no numbered document includes it yet.
+    assert value_matches(reader, world, "Calibrant A7") == [[], [], [], []]
+    published = checkpoint(editor, url, response(editor.get(url + "/draft")))
+    pin = {
+        "id": result["id"],
+        "hrid": result["hrid"],
+        "type": SAMPLE,
+        "revision": 1,
+        "entry_revision": None,
+    }
+    anchor = {"revision": published["revision"], "block_id": block_id, "row_id": good["id"]}
+    expected = {
+        "calibrant a7": ("label", {"before": "", "match": "Calibrant A7", "after": ""}, None),
+        "98.50": ("purity", {"before": "", "match": "98.5", "after": ""}, None),
+        "1.25": ("concentration", {"before": "", "match": "1.25", "after": " mg/mL"}, "mg/mL"),
+        "2026-12-01": ("due_on", {"before": "", "match": "2026-12-01", "after": ""}, None),
+        "exchanged into": (
+            "notes",
+            {"before": "Buffer ", "match": "exchanged into", "after": " PBS overnight"},
+            None,
+        ),
+    }
+    for term, (field, excerpt, unit) in expected.items():
+        assert only_match(reader, world, term) == {
+            **anchor,
+            "field": field,
+            "excerpt": excerpt,
+            "unit": unit,
+            "result": pin,
+        }, term
+    # Failed rows and raw cells contribute nothing, even inside the checkpointed table.
+    for term in ("Calibrant B2", "Rejected aliquot", "120"):
+        assert value_matches(reader, world, term) == [[], [], [], []], term
+
+    # Correcting the result later leaves the captured value and its pin alone.
+    response(editor.patch(f"/entities/{result['id']}", {"values": {"purity": 91}}, headers=seen(1)))
+    assert only_match(reader, world, "98.5")["result"]["revision"] == 1
+    assert value_matches(reader, world, "91") == [[], [], [], []]
+    opened = response(reader.get(f"/entities/{result['id']}/revisions/1"))
+    assert opened["values"]["purity"] == 98.5
+
+    # A table captured into an already numbered document is searchable as the capture
+    # commits, without another checkpoint.
+    draft = response(editor.get(url + "/draft"))
+    later = cells("Calibrant C3", 97, 800, None, None)
+    draft = response(
+        save(editor, url, draft, [*draft["body"], {"kind": "table", "table": samples(later)}])
+    )
+    numbered = checkpoint(editor, url, draft)
+    draft = response(editor.get(url + "/draft"))
+    assert not draft["pending"]
+    second = draft["body"][2]["block_id"]
+    assert value_matches(reader, world, "Calibrant C3") == [[], [], [], []]
+    submit_table(editor, url, draft, second)
+    match = only_match(reader, world, "Calibrant C3")
+    assert (match["revision"], match["block_id"], match["row_id"]) == (
+        numbered["revision"],
+        second,
+        later["id"],
+    )
+    # Matches come in document order: the first table's value, then the second's.
+    [[(_, both)], *_] = value_matches(reader, world, "Calibrant")
+    assert [m["row_id"] for m in both] == [good["id"], later["id"]]
+
+
+def test_short_text_matches_whole_values_and_scalars_match_canonically(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Plate map")
+    url = draft_path(entry)
+    draft = response(editor.get(url + "/draft"))
+    first, tenth = cells("A1", 50, 1, None, None), cells("A10", 0.00125, 2, None, None)
+    draft = response(save(editor, url, draft, [{"kind": "table", "table": samples(first, tenth)}]))
+    submit_table(editor, url, draft, draft["body"][0]["block_id"])
+    checkpoint(editor, url, response(editor.get(url + "/draft")))
+    # Search everything starts at three characters; the other searches take short text.
+    for results in entry_results(editor, world, "a1")[:3]:
+        [found] = results
+        assert [m["row_id"] for m in found["notebook_matches"]] == [first["id"]]
+    assert only_match(editor, world, "1.25e-3")["row_id"] == tenth["id"]
+    assert only_match(editor, world, "+50.0")["field"] == "purity"
+
+
+def test_scalar_values_render_and_match_by_canonical_value() -> None:
+    from iki_server.entities.notebook_search import render, terms
+    from iki_server.entities.values import shape
+
+    batch, lot = shape(BATCH).fields(), shape(LOT).fields()
+    assert render(batch["purity"], 12.5, {}) == (True, "12.5", "12.5", None)
+    assert render(batch["purity"], 1e-9, {}) == (True, "1e-09", "0.000000001", None)
+    assert render(batch["shelf_life_days"], 30, {}) == (True, "30", "30", None)
+    assert render(batch["stored"], False, {}) == (True, "No", "false", None)
+    assert render(batch["made_on"], dt.date(2026, 3, 1), {}) == (
+        True,
+        "2026-03-01",
+        "2026-03-01",
+        None,
+    )
+    moment = dt.datetime(2026, 3, 1, 1, 30, tzinfo=dt.timezone(dt.timedelta(hours=-8)))
+    assert render(batch["starts_at"], moment, {}) == (
+        True,
+        "2026-03-01T09:30:00Z",
+        "2026-03-01T09:30:00Z",
+        None,
+    )
+    assert render(batch["result"], "pass", {}) == (False, "Pass", "pass", None)
+    assert render(batch["plate"], "  PL\n 7 ", {}) == (False, "PL 7", "pl 7", None)
+    assert (render(batch["plate"], "x" * 201, {}) or ())[2:3] == (None,)
+    # A quantity reads in the unit it was entered in, as the record shows it (ADR 0316).
+    entered = {"concentration_unit": "ug/mL"}
+    assert render(lot["concentration"], 1.25, entered) == (True, "1250", "1250", "ug/mL")
+    assert render(lot["concentration"], 1.25, {"concentration_unit": "mg/mL"}) == (
+        True,
+        "1.25",
+        "1.25",
+        "mg/mL",
+    )
+
+    assert terms("12.50") == ["12.5"]
+    assert terms("1.25E1") == ["12.5"]
+    assert terms("-0.0") == ["0"]
+    assert terms("YES") == ["true"]
+    assert terms("false") == ["false"]
+    assert terms("2026-03-01") == ["2026-03-01"]
+    assert terms("2026-03-01T01:30:00-08:00") == ["2026-03-01T09:30:00Z"]
+    assert terms("2026-03-01 09:30:00") == ["2026-03-01T09:30:00Z"]
+    assert terms("2026-02-30") == []
+    assert terms("12.5 mg") == []
+    assert terms("nan") == []
+
+
+def shared_capture(world: World) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Shared assay notebook", body=[prose("Plate reader run")])
+    url = draft_path(entry)
+    draft = response(editor.get(url + "/draft"))
+    row = cells("Calibrant K9", 88, 500, "Kept for the stability study", None)
+    draft = response(
+        save(editor, url, draft, [*draft["body"], {"kind": "table", "table": samples(row)}])
+    )
+    captured = submit_table(editor, url, draft, draft["body"][1]["block_id"])
+    checkpoint(editor, url, response(editor.get(url + "/draft")))
+    return entry, row, captured["rows"][0]["record"]
+
+
+def test_result_access_token_scope_and_revocation_govern_value_matches(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_oauth import bearer, signed_in_token
+
+    entry, row, result = shared_capture(world)
+    elsewhere = Project.objects.create(team=world.team, name="Stability")
+    ProjectMembership.objects.create(
+        project=elsewhere, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    ProjectLink.objects.create(entity_id=entry["id"], project=elsewhere)
+
+    def found(token: str, term: str) -> tuple[list[str], int]:
+        searched = bearer(token, "POST", "/entities/search", {"q": term})
+        assert searched.status_code == 200, searched.content
+        everything = bearer(token, "GET", "/search?" + urlencode({"q": term, "kind": "entities"}))
+        [group] = everything.json()["groups"]
+        return [item["id"] for item in searched.json()["items"]], group["total"]
+
+    _, everywhere = signed_in_token(world, scope="read")
+    _, held = signed_in_token(world, scope="read", projects=[elsewhere])
+    assert found(everywhere["access_token"], "stability study") == ([entry["id"]], 1)
+    # Held to the project the entry was shared into, the token reads the entry and its
+    # prose, but not the result, which belongs to the entry's own project.
+    assert found(held["access_token"], "Plate reader run") == ([entry["id"]], 1)
+    assert found(held["access_token"], "stability study") == ([], 0)
+    searched = bearer(held["access_token"], "POST", "/entities/search", {"q": "Plate reader"})
+    assert all(m["result"] is None for m in searched.json()["items"][0]["notebook_matches"])
+    revision = bearer(held["access_token"], "GET", f"/entities/{result['id']}/revisions/1")
+    assert revision.status_code == 404
+
+    # Losing the result loses its values everywhere, with the prose still found.
+    reader = Api(world.browser("viewer"))
+    assert only_match(reader, world, "stability study")["row_id"] == row["id"]
+    actual = access.visible
+    monkeypatch.setattr(access, "visible", lambda user: actual(user).exclude(pk=result["id"]))
+    assert value_matches(reader, world, "stability study") == [[], [], [], []]
+    assert value_matches(reader, world, "88") == [[], [], [], []]
+    [group] = response(reader.get("/search", q="stability study", kind="entities"))["groups"]
+    assert group["total"] == 0
+    assert only_match(reader, world, "Plate reader run")["block_id"]
+    monkeypatch.setattr(access, "visible", actual)
+
+    ProjectMembership.objects.filter(project=world.project, user=world.users["viewer"]).delete()
+    assert response(reader.post("/entities/search", {"q": "stability study"}))["items"] == []
+    [group] = response(reader.get("/search", q="stability study", kind="entities"))["groups"]
+    assert group["total"] == 0
+
+
+def test_saved_views_and_search_downloads_rerun_value_access(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, _, result = shared_capture(world)
+    editor = Api(world.browser("editor"))
+    viewer = Api(world.browser("viewer"))
+    project = str(world.project.pk)
+    saved = response(
+        editor.post(
+            "/saved-searches",
+            {
+                "project": project,
+                "name": "Stability calibrants",
+                "query": {"q": "stability study"},
+                "shared": True,
+            },
+        ),
+        201,
+    )
+    view = response(viewer.get(f"/saved-searches/{saved['id']}"))
+
+    def rerun() -> tuple[list[str], str]:
+        searched = response(viewer.post("/entities/search", {**view["query"], "project": project}))
+        download = viewer.get("/entities/search.csv", q="stability study", project=project)
+        assert download.status_code == 200
+        streamed = cast("StreamingHttpResponse", download)
+        text = b"".join(cast("Iterator[bytes]", streamed.streaming_content)).decode()
+        return [item["id"] for item in searched["items"]], text
+
+    ids, text = rerun()
+    assert ids == [entry["id"]] and entry["hrid"] in text
+    actual = access.visible
+    monkeypatch.setattr(access, "visible", lambda user: actual(user).exclude(pk=result["id"]))
+    ids, text = rerun()
+    assert ids == [] and entry["hrid"] not in text
+
+
+def antibody_capture(world: World) -> tuple[dict[str, Any], dict[str, Any]]:
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Antibody intake")
+    url = draft_path(entry)
+    draft = response(editor.get(url + "/draft"))
+    row = cells("Abcam", "ab1791", "AB_302613", "rabbit", "LIMS-7781")
+    table = {
+        "type": ANTIBODY,
+        "columns": [
+            {"field": "vendor"},
+            {"field": "catalog_number"},
+            {"field": "rrid"},
+            {"field": "host"},
+            {"field": "lims_id"},
+        ],
+        "rows": [row],
+    }
+    draft = response(save(editor, url, draft, [{"kind": "table", "table": table}]))
+    captured = submit_table(editor, url, draft, draft["body"][0]["block_id"])
+    checkpoint(editor, url, response(editor.get(url + "/draft")))
+    return entry, captured["rows"][0]["record"]
+
+
+def test_registry_values_keep_their_entry_pin_and_need_the_entry(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_registries import registrar
+
+    from iki_server.entities.models import Entity
+
+    _, result = antibody_capture(world)
+    reader = Api(world.browser("viewer"))
+    match = only_match(reader, world, "AB_302613")
+    pinned = match["result"]["entry_revision"]
+    assert match["field"] == "rrid" and pinned is not None
+    assert only_match(reader, world, "Rabbit")["field"] == "host"
+
+    # A registrar corrects the registry fact after capture. The value stays at its entry
+    # pin, and opening the pin reads it as captured.
+    record = Entity.objects.get(pk=result["id"])
+    curator = registrar(world)
+    entry_path = f"/entries/{record.entry_id}"
+    read = curator.get(entry_path)
+    changed = curator.patch(
+        entry_path,
+        {"values": {"rrid": "AB_999999"}, "reason": "Vendor corrected the RRID"},
+        headers={"If-Match": read["ETag"]},
+    )
+    assert changed.status_code == 200, changed.content
+    assert only_match(reader, world, "AB_302613")["result"]["entry_revision"] == pinned
+    assert value_matches(reader, world, "AB_999999") == [[], [], [], []]
+    path = f"/entities/{result['id']}/revisions/{result['revision']}"
+    assert response(reader.get(path, entry_revision=pinned))["values"]["rrid"] == "AB_302613"
+    assert reader.get(path, entry_revision=pinned + 99).status_code == 404
+
+    # Without the entry, its registry fields contribute nothing; the record's own still do.
+    actual = access.readable
+    entry_id = record.entry_id
+    assert entry_id is not None
+    monkeypatch.setattr(access, "readable", lambda user: actual(user).exclude(pk=entry_id))
+    assert value_matches(reader, world, "AB_302613") == [[], [], [], []]
+    assert value_matches(reader, world, "Rabbit") == [[], [], [], []]
+    assert only_match(reader, world, "LIMS-7781")["field"] == "lims_id"
+
+
+def test_purged_results_take_their_captured_values_with_them(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.utils import timezone
+
+    from iki_server.entities import registry
+    from iki_server.entities.models import NotebookSearchValue
+    from iki_server.plugins import purge
+    from iki_server.plugins.models import PluginPurge
+
+    _, _, result = shared_capture(world)
+    reader = Api(world.browser("viewer"))
+    assert only_match(reader, world, "Calibrant K9")
+    plugins = ("acme/dna", "acme/protein", "acme/prediction")
+    lockfile = {
+        "plugins": [
+            {
+                "name": name,
+                "state": "detached" if name == "acme/protein" else "active",
+                "version": "1.0.0",
+                "sha": "a" * 40,
+            }
+            for name in plugins
+        ]
+    }
+    monkeypatch.setattr(registry, "installed", lambda: lockfile)
+    scheduled = purge.request(world.users["org_admin"], "acme/protein", "Retired", "acme/protein")
+    PluginPurge.objects.filter(pk=scheduled.pk).update(run_after=timezone.now())
+    while purge.tombstone_due():
+        pass
+    assert not NotebookSearchValue.objects.filter(record_id=result["id"]).exists()
+    assert value_matches(reader, world, "Calibrant K9") == [[], [], [], []]
+    assert only_match(reader, world, "Plate reader run")
