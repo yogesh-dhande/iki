@@ -358,6 +358,8 @@ def test_discussion_is_frozen_and_hidden_targets_stay_out_of_the_pack(
     assert [row["id"] for row in copy["audit"] if row["action"].startswith("comment.")] == [
         row["id"] for row in copy["comments"]
     ]
+    assert all(set(row) == set(copy["audit"][0]) for row in copy["audit"])
+    assert "body" not in copy["audit"][0]
     with tarfile.open(archive) as tar:
         for member in tar:
             stream = tar.extractfile(member)

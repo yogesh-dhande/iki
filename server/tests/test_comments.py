@@ -241,3 +241,22 @@ def test_search_audit_trail_and_export_share_the_target_visibility(world: World)
     assert editor.every("/comment-messages/search", q="updated") == []
     changes = editor.every(root + "/comment-audit")
     assert [change["body"] for change in changes] == [None, "Updated phrase", "Sentinel phrase"]
+
+
+def test_discussion_reads_stop_when_access_is_revoked(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    reader = Api(world.browser("viewer"))
+    entry = make(world, title="Revoked discussion")
+    path, thread = open_thread(editor, entry, body="Calibration drift question")
+    root = f"/entities/{entry['id']}"
+    assert [row["thread"] for row in reader.every("/comment-messages/search", q="drift")] == [
+        thread["id"]
+    ]
+    (event,) = reader.every(root + "/comment-audit")
+    assert event["actor_id"] == str(world.users["editor"].pk)
+    assert event["actor_name"] == world.users["editor"].name and event["agent"] is None
+
+    ProjectMembership.objects.filter(project=world.project, user=world.users["viewer"]).delete()
+    assert reader.every("/comment-messages/search", q="drift") == []
+    for route in (root + "/comment-audit", root + "/revisions.csv", path, path + "/messages"):
+        problem(reader.get(route), 404, "not_found")

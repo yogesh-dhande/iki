@@ -5685,11 +5685,29 @@
       "CommentAuditOut": {
         "properties": {
           "action": {
+            "description": "The audit action, such as comment.opened or comment.edited.",
             "title": "Action",
             "type": "string"
           },
-          "actor": {
-            "title": "Actor",
+          "actor_email": {
+            "description": "The actor's email address when they acted.",
+            "title": "Actor Email",
+            "type": "string"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "actor_name": {
+            "title": "Actor Name",
             "type": "string"
           },
           "agent": {
@@ -5700,7 +5718,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The agent that acted for the person, if one did."
           },
           "anchor": {
             "anyOf": [
@@ -5738,6 +5757,7 @@
                 "type": "null"
               }
             ],
+            "description": "The message text of this version, or null for a tombstone or thread state.",
             "title": "Body"
           },
           "id": {
@@ -5758,6 +5778,7 @@
             "title": "Message"
           },
           "revision": {
+            "description": "The record revision the thread is pinned to.",
             "title": "Revision",
             "type": "integer"
           },
@@ -5787,6 +5808,7 @@
                 "type": "null"
               }
             ],
+            "description": "The message version this event wrote.",
             "title": "Version"
           },
           "via": {
@@ -5797,10 +5819,12 @@
         "required": [
           "id",
           "at",
-          "actor",
+          "action",
+          "actor_id",
+          "actor_name",
+          "actor_email",
           "agent",
           "via",
-          "action",
           "revision",
           "thread",
           "message",
@@ -5845,6 +5869,7 @@
                 "type": "null"
               }
             ],
+            "description": "Only discussion events by this person.",
             "title": "Person"
           },
           "project": {
@@ -67031,7 +67056,7 @@
     },
     "/api/v1/entities/{ref}/comment-audit": {
       "get": {
-        "description": "Read the comment events for the record's audit trail.",
+        "description": "Discussion events, newest first, for the record's audit trail. Each carries the person\nwho acted and any agent acting for them, and the message text of the version it wrote.",
         "operationId": "iki_server_api_comments_list_comment_audit",
         "parameters": [
           {
@@ -67093,6 +67118,7 @@
             }
           },
           {
+            "description": "Only discussion events by this person.",
             "in": "query",
             "name": "person",
             "required": false,
@@ -67106,6 +67132,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Only discussion events by this person.",
               "title": "Person"
             }
           }
@@ -67199,7 +67226,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "List Comment Audit",
+        "summary": "List a record's discussion events",
         "tags": [
           "comments"
         ]
@@ -72343,7 +72370,7 @@
     },
     "/api/v1/entities/{ref}/revisions.csv": {
       "get": {
-        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nOrganization events in readable projects follow the revisions with a blank revision number.\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
+        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nOrganization events in readable projects follow the revisions with a blank revision number.\nDiscussion events follow them, each with the revision its thread is pinned to and, in\nAfter, the thread, anchor and message text of that version (ADR 0362).\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
         "operationId": "iki_server_api_trails_trail_csv",
         "parameters": [
           {

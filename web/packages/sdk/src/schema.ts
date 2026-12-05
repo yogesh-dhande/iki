@@ -1590,8 +1590,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Comment Audit
-         * @description Read the comment events for the record's audit trail.
+         * List a record's discussion events
+         * @description Discussion events, newest first, for the record's audit trail. Each carries the person
+         *     who acted and any agent acting for them, and the message text of the version it wrote.
          */
         get: operations["iki_server_api_comments_list_comment_audit"];
         put?: never;
@@ -2263,6 +2264,8 @@ export interface paths {
          *     them: one made through a project you can't read says what it set, not who, how or when.
          *
          *     Organization events in readable projects follow the revisions with a blank revision number.
+         *     Discussion events follow them, each with the revision its thread is pinned to and, in
+         *     After, the thread, anchor and message text of that version (ADR 0362).
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -10738,10 +10741,21 @@ export interface components {
         CommentAnchor: "record" | "section" | "observation";
         /** CommentAuditOut */
         CommentAuditOut: {
-            /** Action */
+            /**
+             * Action
+             * @description The audit action, such as comment.opened or comment.edited.
+             */
             action: string;
-            /** Actor */
-            actor: string;
+            /**
+             * Actor Email
+             * @description The actor's email address when they acted.
+             */
+            actor_email: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** Actor Name */
+            actor_name: string;
+            /** @description The agent that acted for the person, if one did. */
             agent: components["schemas"]["AgentOut"] | null;
             anchor: components["schemas"]["CommentAnchor"] | null;
             /**
@@ -10751,7 +10765,10 @@ export interface components {
             at: string;
             /** Block */
             block: string | null;
-            /** Body */
+            /**
+             * Body
+             * @description The message text of this version, or null for a tombstone or thread state.
+             */
             body: string | null;
             /**
              * Id
@@ -10760,7 +10777,10 @@ export interface components {
             id: string;
             /** Message */
             message: string | null;
-            /** Revision */
+            /**
+             * Revision
+             * @description The record revision the thread is pinned to.
+             */
             revision: number;
             /** Row */
             row: string | null;
@@ -10769,7 +10789,10 @@ export interface components {
              * Format: uuid
              */
             thread: string;
-            /** Version */
+            /**
+             * Version
+             * @description The message version this event wrote.
+             */
             version: number | null;
             /** Via */
             via: string;
@@ -10787,7 +10810,10 @@ export interface components {
              * @default 50
              */
             limit: number;
-            /** Person */
+            /**
+             * Person
+             * @description Only discussion events by this person.
+             */
             person?: string | null;
             /** Project */
             project?: string | null;
@@ -38680,6 +38706,7 @@ export interface operations {
                 /** @description Items per page. */
                 limit?: number;
                 project?: string | null;
+                /** @description Only discussion events by this person. */
                 person?: string | null;
             };
             header?: never;

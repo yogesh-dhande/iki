@@ -3473,12 +3473,6 @@ CASES += [
         row(404, viewer=201),
     ),
     (
-        "POST",
-        "/notifications/{notification_id}/reply",
-        comment_notification_reply,
-        row(404, viewer=201),
-    ),
-    (
         "GET",
         "/entities/{ref}/comment-threads",
         entity("/comment-threads"),

@@ -1212,18 +1212,26 @@ CommentAnchor = Literal['record', 'section', 'observation']
 
 
 class CommentAuditOut(TypedDict):
+    #: The audit action, such as comment.opened or comment.edited.
     action: str
-    actor: str
+    #: The actor's email address when they acted.
+    actor_email: str
+    actor_id: str | None
+    actor_name: str
+    #: The agent that acted for the person, if one did.
     agent: AgentOut | None
     anchor: CommentAnchor | None
     at: str
     block: str | None
+    #: The message text of this version, or null for a tombstone or thread state.
     body: str | None
     id: str
     message: str | None
+    #: The record revision the thread is pinned to.
     revision: int
     row: str | None
     thread: str
+    #: The message version this event wrote.
     version: int | None
     via: str
 
@@ -1233,6 +1241,7 @@ class CommentAuditParams(TypedDict):
     cursor: NotRequired[str | None]
     #: Items per page.
     limit: NotRequired[int]
+    #: Only discussion events by this person.
     person: NotRequired[str | None]
     project: NotRequired[str | None]
 
