@@ -76,11 +76,32 @@ def enroll(ca: str, invitation: Path, state: Path) -> None:
     )
     print("The owner enrolled a passkey from the installer's invitation and signed in.")
 
+    me = check(api(session, "GET", "/me"), 200, "who signed in")
+    if "org_admin" not in me["org_roles"]:
+        raise SystemExit(f"The owner is not an Org Admin: {me['org_roles']}")
     team = check(api(session, "POST", "/teams", {"name": "Installer drill"}), 201, "team")
+    check(api(session, "PUT", f"/teams/{team['id']}/members/{me['id']}"), 200, "joining the team")
     project = check(
         api(session, "POST", "/projects", {"team": team["id"], "name": "Plasmid preps"}),
         201,
         "project",
+    )
+    # The owner chooses how the project's notebook entries are signed, as a project Admin
+    # does in Project settings: by the author alone, for a lab of one.
+    members = check(api(session, "GET", f"/projects/{project['id']}/members"), 200, "members")
+    mine = [m["id"] for m in members["items"] if (m["user"] or {}).get("id") == me["id"]]
+    starter = "/starters/iki/core.notebook_review"
+    setup = {
+        "version": "1.0.0",
+        "project": project["id"],
+        "flow": "author_signed",
+        "role_assignments": {"iki/core.notebook_author": mine},
+    }
+    plan = check(api(session, "POST", f"{starter}/preview", setup), 200, "starter preview")
+    check(
+        api(session, "POST", f"{starter}/apply", {**setup, "plan": plan["plan"]}),
+        200,
+        "starter",
     )
     entry = check(
         api(

@@ -444,7 +444,8 @@ def run_command(
     try:
         return subprocess.run(  # noqa: S603 - fixed programs; secrets travel on stdin only
             command,
-            input=stdin,
+            # Never the operator's terminal: a command waiting on it would hang the install.
+            input=stdin if stdin is not None else b"",
             capture_output=True,
             check=check,
             timeout=timeout,
@@ -1230,6 +1231,13 @@ class Installer:
                 "other settings or another release. Run the same command that started it; "
                 "changing an installation is an upgrade."
             )
+        if state is not None and state.completed_at:
+            self.say(
+                f"Iki installation {state.installation_id} is complete. "
+                f"Receipt: {(state.receipt or {}).get('path')}"
+            )
+            return 0
+        self._state = state
         self.check_inputs()
         resuming = state is not None
         checks = self.machine_checks(resuming=resuming)
@@ -1245,13 +1253,6 @@ class Installer:
             state.event("started", operator=operator(), checks=checks)
             self.save()
         else:
-            self._state = state
-            if state.completed_at:
-                self.say(
-                    f"Iki installation {state.installation_id} is complete. "
-                    f"Receipt: {(state.receipt or {}).get('path')}"
-                )
-                return 0
             state.event("resumed", operator=operator(), checks=checks)
             self.save()
         self.say(

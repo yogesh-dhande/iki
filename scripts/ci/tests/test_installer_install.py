@@ -423,6 +423,8 @@ def test_a_resumed_install_skips_completed_steps_and_a_finished_one_changes_noth
     data = json.loads(receipt.read_text())
     assert data["release"] == RELEASE and data["installation_id"] == resumed.installation_id
 
+    # The owner's invitation is still there: a finished install doesn't stage another.
+    (tmp_path / "invite" / "code").write_text("code")
     calls.clear()
     third = installer(tmp_path)
     assert third.install() == 0

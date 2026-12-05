@@ -191,7 +191,7 @@ kubectl -n iki get networkpolicy iki-default-deny iki-objects iki-db-clients >/d
 step "Sign in as the owner and write a record"
 DEBIAN_FRONTEND=noninteractive apt-get -qq update
 DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends python3-fido2 >/dev/null
-python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/invitation.code ../session.json
+timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/invitation.code ../session.json
 
 step "Run the install again: nothing changes"
 "${install_command[@]}" 2>&1 | tee ../install-3.log
@@ -207,6 +207,6 @@ for _ in {1..120}; do
   if curl -fsS --cacert /root/drill/ca.crt https://iki.example.org/healthz/ready >/dev/null; then break; fi
   sleep 10
 done
-python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
 python3 -IB install.py status
 step "Installer drill passed"
