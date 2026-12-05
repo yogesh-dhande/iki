@@ -146,10 +146,10 @@ a copy that falls further behind is seen and Org Admins are told.
 
 Google Cloud keeps 5 minutes: its copy is a replica, seconds behind (ADR 0107).
 
-A deployment that needs less can turn on a cross-Region RDS read replica,
-promoted after losing a region as Google Cloud's is. That brings it to about 5
-minutes, at the cost of a second database running in the DR region
-([ADR 0368](0368-aws-can-keep-a-read-replica-in-its-other-region.md)).
+Thirty minutes is AWS's default. A deployment that needs less can turn on a
+cross-Region RDS read replica, promoted after losing a region as Google Cloud's
+is. That brings it to about 5 minutes, at the cost of a second database running
+in the DR region ([ADR 0368](0368-aws-can-keep-a-read-replica-in-its-other-region.md)).
 
 ## Consequences
 
