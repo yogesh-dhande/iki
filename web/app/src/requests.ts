@@ -10,17 +10,12 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
-import {
-  searchEntities,
-  ENTITIES,
-  validateEntitySearch,
-  type Entity,
-  type EntitySearch,
-  type EntityType,
-  type FieldDef,
-} from "./entities";
+import { searchEntities, ENTITIES, type Entity, type EntityType, type FieldDef } from "./entities";
 import { formFields } from "./entity-values";
 import type { Filter } from "./filters";
+
+// Read by the router before the Requests tab loads, so kept apart from the tab's code.
+export { validateRequestsSearch, type RequestsSearch, type Side } from "./requests-search";
 
 export type Intake = Schemas["IntakeOut"];
 export type Service = Schemas["ServiceOut"];
@@ -65,22 +60,6 @@ export function twoSidesQuery(ref: string) {
         await iki.GET("/api/v1/entities/{ref}/request", { params: { path: { ref } }, signal }),
       ),
   });
-}
-
-/** A project's Requests tab: the requests sent to it as a service, or those it sent. */
-export type Side = "received" | "sent";
-
-/** The Requests tab's address: `?side=`, and its grid's search as the Entities tab's,
- * without a collection. */
-export interface RequestsSearch extends EntitySearch {
-  side?: Side | undefined;
-}
-
-export function validateRequestsSearch(search: Record<string, unknown>): RequestsSearch {
-  const found: RequestsSearch = validateEntitySearch(search);
-  delete found.collection;
-  if (search["side"] === "received" || search["side"] === "sent") found.side = search["side"];
-  return found;
 }
 
 /** The condition that finds a service's queue: the requests sent to it. */

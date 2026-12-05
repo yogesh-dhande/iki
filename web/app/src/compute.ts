@@ -11,6 +11,9 @@ import type { Matches } from "./search-picker";
 export type ComputeOverview = Schemas["OverviewOut"];
 export type Tier = "self_hosted" | "backend" | "container" | "vm";
 
+/** Where a worker stands with its Compute admins (ADR 0348). */
+export type Admission = NonNullable<Schemas["WorkerAdmission"]>;
+
 export const COMPUTE = ["compute"] as const;
 
 /** How often the overview is read again while it's open. */
@@ -95,23 +98,6 @@ export const TIER_WORKERS: Record<string, string> = {
   container: "Pods Iki starts for runs, on its compute templates, and Slurm clusters’ login nodes",
   vm: "Machines Iki starts for runs, on its compute templates",
 };
-
-const TIERS: readonly Tier[] = ["self_hosted", "backend", "container", "vm"];
-
-/** Where a worker stands with its Compute admins (ADR 0348). */
-export type Admission = NonNullable<Schemas["WorkerAdmission"]>;
-const ADMISSIONS: readonly Admission[] = ["pending", "approved", "quarantined", "rejected"];
-
-/** Compute → Workers' address: ?tier=backend shows only that tier's workers, and
- * ?state=pending only those waiting for approval. */
-export function validateWorkersSearch(search: Record<string, unknown>): {
-  tier?: Tier;
-  state?: Admission;
-} {
-  const tier = TIERS.find((t) => t === search["tier"]);
-  const state = ADMISSIONS.find((a) => a === search["state"]);
-  return { ...(tier ? { tier } : {}), ...(state ? { state } : {}) };
-}
 
 /** "chromeleon, lab-3" (or spaces) as labels. The server checks and sorts them. */
 export function parseLabels(text: string): string[] {

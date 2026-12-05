@@ -17,8 +17,6 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 
 import { meQuery, projectsQuery, queryClient, rolesQuery } from "./api";
-import { outsideApisQuery } from "./outside-apis";
-import { deploymentStartersQuery } from "./starters";
 import { Frame } from "./admin";
 import { ChooseProject, choicesIn, EntityError, ErrorPage, NotFound } from "./pages/errors";
 import { Home } from "./pages/home";
@@ -36,25 +34,20 @@ import {
   validateNotebookSearch,
   validateTemplateSearch,
 } from "./notebook-search";
-import { validateLineageSearch } from "./lineage";
+import { validateLineageSearch } from "./lineage-search";
 import { validateListSearch } from "./lists";
 import { validateEntrySearch, validateTypePageSearch } from "./lab-lists";
-import { validateRequestsSearch } from "./requests";
+import { validateRequestsSearch } from "./requests-search";
 import { validateWorkSearch } from "./people";
 import { entryQuery } from "./registries";
 
 import { validateCostsSearch } from "./costs-search";
-import { validateWorkersSearch, type WorkerFilter } from "./compute";
+import type { WorkerFilter } from "./compute";
+import { validateWorkersSearch } from "./compute-search";
 import { validateQuarantineSearch } from "./quarantine";
-import { fileQuery, validateFileSearch } from "./files";
+import { validateFileSearch } from "./files-search";
 import { validateFolderSearch } from "./folders";
-import {
-  containerQuery,
-  placesQuery,
-  receiptsQuery,
-  reconciliationQuery,
-  validateContainerSearch,
-} from "./storage";
+import { validateContainerSearch } from "./storage-search";
 import { ProjectTabs } from "./pages/project-header";
 import { validateNewRunSearch } from "./pages/new-run-search";
 import {
@@ -939,16 +932,22 @@ const filesRoute = createRoute({
 const fileRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "files/$id",
-  // The page says why if it can't be read.
-  loader: ({ context, params }) =>
-    context.queryClient.query(fileQuery(params.id)).catch(() => undefined),
+  // The page says why if it can't be read. Its reads come with its code, not the app's start.
+  loader: async ({ context, params }) => {
+    const { fileQuery } = await import("./files");
+    return context.queryClient.query(fileQuery(params.id)).catch(() => undefined);
+  },
   component: FilePage,
 });
 
 const storageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "storage",
-  loader: ({ context }) => context.queryClient.query(placesQuery).catch(() => undefined),
+  // The storage pages' reads come with their code, not the app's start.
+  loader: async ({ context }) => {
+    const { placesQuery } = await import("./storage");
+    return context.queryClient.query(placesQuery).catch(() => undefined);
+  },
   component: StoragePage,
 });
 
@@ -958,24 +957,30 @@ const containerRoute = createRoute({
   // A position to mark: where a scanned tube is.
   validateSearch: validateContainerSearch,
   // The page says why if it can't be read.
-  loader: ({ context, params }) =>
-    context.queryClient.query(containerQuery(params.ref)).catch(() => undefined),
+  loader: async ({ context, params }) => {
+    const { containerQuery } = await import("./storage");
+    return context.queryClient.query(containerQuery(params.ref)).catch(() => undefined);
+  },
   component: ContainerPage,
 });
 
 const receiveRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "storage/receive/$ref",
-  loader: ({ context, params }) =>
-    context.queryClient.query(receiptsQuery(params.ref)).catch(() => undefined),
+  loader: async ({ context, params }) => {
+    const { receiptsQuery } = await import("./storage");
+    return context.queryClient.query(receiptsQuery(params.ref)).catch(() => undefined);
+  },
   component: ReceivePage,
 });
 
 const reconcileRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "storage/reconciliations/$id",
-  loader: ({ context, params }) =>
-    context.queryClient.query(reconciliationQuery(params.id)).catch(() => undefined),
+  loader: async ({ context, params }) => {
+    const { reconciliationQuery } = await import("./storage");
+    return context.queryClient.query(reconciliationQuery(params.id)).catch(() => undefined);
+  },
   component: ReconcilePage,
 });
 
@@ -1025,7 +1030,11 @@ const orgWebhookRoute = createRoute({
 const outsideApisRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "outside-apis",
-  loader: ({ context }) => context.queryClient.query(outsideApisQuery),
+  // Loaded with its page, so the app doesn't start with it.
+  loader: async ({ context }) => {
+    const { outsideApisQuery } = await import("./outside-apis");
+    return context.queryClient.query(outsideApisQuery);
+  },
   component: OutsideApisSettings,
 });
 
@@ -1033,7 +1042,11 @@ const outsideApisRoute = createRoute({
 const reviewDefaultsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "review-procedures",
-  loader: ({ context }) => context.queryClient.query(deploymentStartersQuery),
+  // Loaded with its page, so the app doesn't start with it.
+  loader: async ({ context }) => {
+    const { deploymentStartersQuery } = await import("./starters");
+    return context.queryClient.query(deploymentStartersQuery);
+  },
   component: ReviewDefaults,
 });
 
