@@ -78,10 +78,42 @@ export function ProjectStarters() {
   );
 }
 
+/** The version of review stages composed in the app (ADR 0370) a choice is, if it's one. */
+function composedVersion(procedure: string): string | null {
+  return procedure.startsWith("app/") ? (procedure.split("@").pop() ?? null) : null;
+}
+
+/** Where a project's Admins change the review stages of the type a starter governs, and
+ * its members read them and their versions (ADR 0370). */
+function StagesLink({ starter, project }: { starter: Starter; project: Project }) {
+  const type = starter.types[0];
+  if (!type) return null;
+  return (
+    <p>
+      <Link
+        to="/projects/$slug/settings/review-stages/$/"
+        params={{ slug: project.slug, _splat: type }}
+      >
+        {project.can.manage && !project.archived
+          ? "Change the review stages"
+          : "The review stages and their versions"}
+      </Link>
+    </p>
+  );
+}
+
 /** What's applied, in a badge. */
 function Applied({ starter }: { starter: Starter }) {
   const applied = starter.applied;
   const flowLabel = (flow: string) => starter.flows.find((f) => f.id === flow)?.label ?? flow;
+  const composed = starter.chosen ? composedVersion(starter.chosen.procedure) : null;
+  if (!applied && starter.chosen && composed) {
+    return (
+      <Badge>
+        Changed here: {flowLabel(starter.chosen.flow)}, version {composed}
+      </Badge>
+    );
+  }
   if (!applied && starter.chosen) {
     // Chosen another way: by another starter, or through the API.
     return <Badge>Chosen: {flowLabel(starter.chosen.flow)}</Badge>;
@@ -118,6 +150,7 @@ function StarterCard({ starter, project }: { starter: Starter; project: Project 
           ? "Restore the project to set it up."
           : "Only the project’s Admins set it up. These are its review flows."}
       </p>
+      <StagesLink starter={starter} project={project} />
       {starter.flows.map((flow) => (
         <div className="starter-flow" key={flow.id}>
           <h3 className="starter-flow-title">{flow.label}</h3>
@@ -325,10 +358,13 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
       <p>{starter.description}</p>
       {!applied && starter.chosen ? (
         <p className="muted">
-          New {starter.governs} in {project.name} follow {starter.chosen.procedure}, chosen by{" "}
-          {starter.chosen.chosen_by}. Applying this starter replaces that choice.
+          {composedVersion(starter.chosen.procedure)
+            ? `New ${starter.governs} in ${project.name} follow version ${composedVersion(starter.chosen.procedure) ?? ""} of the review stages changed here, saved by ${starter.chosen.chosen_by}.`
+            : `New ${starter.governs} in ${project.name} follow ${starter.chosen.procedure}, chosen by ${starter.chosen.chosen_by}.`}{" "}
+          Applying this starter replaces that choice.
         </p>
       ) : null}
+      <StagesLink starter={starter} project={project} />
       {!applied && !starter.chosen && starter.default ? (
         <p className="muted">
           Until {project.name} chooses, new {starter.governs} follow the deployment’s default, set

@@ -88,12 +88,20 @@ def variables_of(type_name: str, field: str, pin: Pin | None = None) -> dict[str
     )
 
 
-def _change(revision: Revision, frm: str, to: str) -> dict[str, Any]:
+def _change(
+    revision: Revision, frm: str, to: str, signers: Mapping[UUID, str] | None = None
+) -> dict[str, Any]:
     agent = revision.agent
+    by = str(revision.user_id) if revision.user_id else ""
+    carried = list(revision.signatures or ())
     return {
         "from": frm,
         "to": to,
-        "by": str(revision.user_id) if revision.user_id else "",
+        "by": by,
+        # Who signed it: whoever made it, or each of a parallel stage's signers (ADR 0370).
+        "signers": [signers[s] for s in carried if s in signers]
+        if signers is not None and len(carried) > 1
+        else ([by] if carried and by else []),
         "agent": {"name": agent.client_name, "client_id": agent.client_id} if agent else None,
         "at": revision.created_at.isoformat().replace("+00:00", "Z"),
         "reason": revision.reason,
@@ -119,6 +127,20 @@ def _revisions(ids: Iterable[UUID], *, with_edits: bool) -> dict[UUID, list[Revi
 _EDITS = frozenset({RevisionKind.EDITED, RevisionKind.MIGRATED})
 
 
+def _signers(revisions: Sequence[Revision]) -> dict[UUID, str]:
+    """Who gave each signature a change several people signed carries (ADR 0370): read only
+    for those, as whoever made any other signed change is its one signer."""
+    from iki_server.signatures.models import Signature
+
+    wanted = {s for r in revisions if len(r.signatures or ()) > 1 for s in r.signatures}
+    if not wanted:
+        return {}
+    return {
+        pk: str(signer)
+        for pk, signer in Signature.objects.filter(pk__in=wanted).values_list("pk", "signer_id")
+    }
+
+
 def _history(
     entity: Entity,
     states: Mapping[str, Field],
@@ -136,6 +158,7 @@ def _history(
         revisions = _revisions([entity.pk], with_edits=with_edits).get(entity.pk, [])
     history: dict[str, list[dict[str, Any]]] = {name: [] for name in states}
     edits: list[dict[str, Any]] = []
+    signers = _signers(revisions)
     # An entry points into the one chronological edit list. Re-entry replaces its offset.
     starts: dict[tuple[str, str], int] = {}
     created = None
@@ -145,7 +168,7 @@ def _history(
         if revision.kind == RevisionKind.CREATED:
             created = revision
         elif (name := names.current(revision.state_field, revision.history_seen)) in states:
-            history[name].append(_change(revision, revision.state_from, revision.state_to))
+            history[name].append(_change(revision, revision.state_from, revision.state_to, signers))
             starts[name, revision.state_to] = len(edits)
         if with_edits:
             authors = (notebook_authors or {}).get((entity.pk, revision.number), [])

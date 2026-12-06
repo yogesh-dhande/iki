@@ -32,6 +32,7 @@ import { validateAuditSearch } from "./audit-trail";
 import {
   validateHistorySearch,
   validateNotebookSearch,
+  validateTemplateCompareSearch,
   validateTemplateSearch,
 } from "./notebook-search";
 import { validateLineageSearch } from "./lineage-search";
@@ -166,6 +167,7 @@ const ProtocolPage = lazyRouteComponent(protocolPages, "ProtocolPage");
 const templatePages = () => import("./pages/notebook-templates");
 const TemplateLibrary = lazyRouteComponent(templatePages, "TemplateLibrary");
 const TemplatePage = lazyRouteComponent(templatePages, "TemplatePage");
+const TemplateCompare = lazyRouteComponent(templatePages, "TemplateCompare");
 const EntityLineage = lazyRouteComponent(() => import("./pages/lineage"), "EntityLineage");
 const EntityViewer = lazyRouteComponent(() => import("./pages/entity-viewer"), "EntityViewer");
 const EntityComponent = lazyRouteComponent(
@@ -466,6 +468,14 @@ const projectTemplateRoute = createRoute({
   component: TemplatePage,
 });
 
+// ?from=<HRID>: the earlier edition, compared with $ref; the one before it without.
+const projectTemplateCompareRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "notebook/templates/$ref/compare",
+  validateSearch: validateTemplateCompareSearch,
+  component: TemplateCompare,
+});
+
 const projectFoldersRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "folders",
@@ -661,6 +671,14 @@ const projectStartersRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "settings/starters",
   component: lazyRouteComponent(() => import("./pages/project-starters"), "ProjectStarters"),
+});
+
+// A type's review stages there (ADR 0370): its Admins compose them, as a new version.
+const reviewStagesPages = () => import("./pages/review-stages");
+const projectReviewStagesRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "settings/review-stages/$",
+  component: lazyRouteComponent(reviewStagesPages, "ProjectReviewStages"),
 });
 
 const projectImportRoute = createRoute({
@@ -1050,6 +1068,13 @@ const reviewDefaultsRoute = createRoute({
   component: ReviewDefaults,
 });
 
+// Admin → Review procedures → a type’s default review stages, composed by an Org Admin.
+const reviewDefaultStagesRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "review-procedures/stages/$",
+  component: lazyRouteComponent(reviewStagesPages, "DeploymentReviewStages"),
+});
+
 // Admin → Backup health (ADR 0366): the deployment's backups against their targets.
 const backupHealthRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -1098,6 +1123,7 @@ const routeTree = rootRoute.addChildren([
       projectProtocolRoute,
       projectTemplatesRoute,
       projectTemplateRoute,
+      projectTemplateCompareRoute,
       projectFoldersRoute,
       projectRequestsRoute,
       projectStockRoute,
@@ -1120,6 +1146,7 @@ const routeTree = rootRoute.addChildren([
       ]),
       projectSettingsRoute,
       projectStartersRoute,
+      projectReviewStagesRoute,
       projectImportRoute,
       projectInspectionRoute,
       projectInspectionExportRoute,
@@ -1175,6 +1202,7 @@ const routeTree = rootRoute.addChildren([
     orgWebhooksRoute.addChildren([orgWebhookListRoute, orgWebhookRoute]),
     outsideApisRoute,
     reviewDefaultsRoute,
+    reviewDefaultStagesRoute,
     quarantineRoute.addChildren([quarantineListRoute, quarantinedRoute]),
     backupHealthRoute,
   ]),

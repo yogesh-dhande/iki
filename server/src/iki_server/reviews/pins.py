@@ -53,6 +53,7 @@ __all__ = [
     "installed",
     "misfits",
     "not_ready",
+    "people_kind",
     "pin_of",
     "pin_sent",
     "review_of",
@@ -393,6 +394,12 @@ def chosen_binding(project_id: Any, type_name: str, qualified: str) -> dict[str,
         )
         return dict(rows[0]["binding"])
     return None
+
+
+def people_kind(type_name: str) -> procedures.PeopleKind:
+    """Whether each person path of ``type_name``'s records names a list of people, one, or
+    none, as a compiled flow reads them."""
+    return _people(type_name)
 
 
 def _people(type_name: str) -> procedures.PeopleKind:

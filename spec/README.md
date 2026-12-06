@@ -1056,15 +1056,42 @@ flows:
   from the one before; `moves` adds others, such as a return for correction.
   The last is the flow's final state.
 - A state has `label`, `description`, `set_by`, `locks`, `reason`, `on_edit`
-  and at most one `signature`. A signed state declares exactly one of
+  and at most one `signature` (or `signatures`, below). A signed state declares exactly one of
   `maker: true` (whoever created the record or edited it since it entered
   the flow's first state) and `independent_of` (`creator`, `editors`,
   `{editors: {fields: [...]}}` and `{signers: [states]}`). An authorship
   signature is the maker's. A procedure can't name a type's fields or read
   its records: the type adds those.
+- A state can instead declare `signatures:`, two to five, each with
+  `meaning`, `label`, an optional `statement` and `by`, one of its `set_by`
+  slots: stages signed in parallel, in any order, each by a different person,
+  all on the same revision. The state's `independent_of` applies to each of
+  its signers, and `{signers: [state]}` naming it excludes every one of them.
+  It can't hold an authorship signature or declare `maker`
+  ([ADR 0370](../docs/adr/0370-an-admin-composes-review-stages-as-a-new-procedure-version.md)):
+
+  ```yaml
+  reviewed:
+    label: Independently reviewed
+    set_by: [reviewer]
+    locks: true
+    signatures:
+      - { meaning: review, label: Scientific review, by: reviewer }
+      - { meaning: review, label: Statistical review, by: reviewer }
+    independent_of: [creator, editors, signers: [submitted]]
+  ```
+
+- A regulated flow (`regulated_qc`, or any flow of a procedure annotated
+  `signing_assurance: second_factor`) ends in an approval whose signer is
+  independent of the creator, the editors and every earlier signer.
 - Iki compiles each flow into the guards a state field has: `route`,
-  `maker` and `independent`. The setup page and the flow diagram read the
-  same declarations, so what they say is what the server enforces.
+  `maker`, `independent` and, for parallel stages, `distinct`. The setup
+  page and the flow diagram read the same declarations, so what they say is
+  what the server enforces.
+- A project's Admins, or an Org Admin for the deployment's default, can also
+  compose a type's flow in the app. Saving installs a new procedure version
+  owned by the app (`app/project_<id>.<type>@<n>`), validated as a file's
+  is; a plugin's procedure is copied, never edited.
 
 #### A reviewed type
 
@@ -2327,9 +2354,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0018_notebookentry_history_amendment_and_more`, iki_accounts `0009_service_account_email_constraint`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0010_installer_backup`, iki_entities `0046_notebook_search_backfill`, iki_files `0015_registration_recovery`, iki_graph `0004_used_edges`, iki_notifications `0003_comment_mentions`, iki_oauth `0005_delegations`, iki_org `0009_team_membership_role`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0002_review_assignments`, iki_runs `0067_worker_federation`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0010_passkey_ceremonies`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0018_notebookentry_history_amendment_and_more`, iki_accounts `0009_service_account_email_constraint`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0010_installer_backup`, iki_entities `0046_notebook_search_backfill`, iki_files `0015_registration_recovery`, iki_graph `0004_used_edges`, iki_notifications `0003_comment_mentions`, iki_oauth `0005_delegations`, iki_org `0009_team_membership_role`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0003_review_compositions`, iki_runs `0067_worker_federation`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0010_passkey_ceremonies`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.

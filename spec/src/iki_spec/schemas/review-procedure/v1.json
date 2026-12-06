@@ -124,6 +124,32 @@
             }
           }
         },
+        "signatures": {
+          "description": "A parallel stage: the signatures setting it needs, each given by a different person, in any order, on the same revision (ADRs 0126, 0370). Instead of `signature`. Its `independent_of` applies to each signer.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": ["meaning", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "meaning": {
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/signature/properties/meaning"
+              },
+              "label": {
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/signature/properties/label"
+              },
+              "statement": {
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/signature/properties/statement"
+              },
+              "by": {
+                "description": "The slot whose holder gives it: one of the state's `set_by`.",
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleName"
+              }
+            }
+          }
+        },
         "maker": { "$ref": "#/$defs/maker" },
         "independent_of": { "$ref": "#/$defs/independentOf" }
       }

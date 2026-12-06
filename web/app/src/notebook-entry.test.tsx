@@ -308,6 +308,10 @@ describe("a notebook entry's page", () => {
     const path = `/api/v1/notebook-templates/${TEMPLATE_ID}/revisions/4`;
     answer(`GET ${path}`, {
       id: TEMPLATE_ID,
+      hrid: "NBT-000007",
+      edition: 2,
+      // Retired since, or no longer shared: no edition of it is in use.
+      current: null,
       title: "Controlled assay form",
       revision: 4,
       entry_kind: "experiment",
@@ -318,7 +322,10 @@ describe("a notebook entry's page", () => {
 
     await renderApp("/entities/NBK-000001/");
     const notebook = await screen.findByRole("region", { name: "In the notebook" });
-    expect(await within(notebook).findByText("Controlled assay form, revision 4")).toBeVisible();
+    expect(
+      await within(notebook).findByText("Controlled assay form, edition 2, revision 4"),
+    ).toBeVisible();
+    expect(notebook).toHaveTextContent("No edition of it is in use now.");
     expect(calls("GET", path)[0]?.query.get("project_id")).toBe(KINASE.id);
 
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
@@ -344,11 +351,33 @@ describe("a notebook entry's page", () => {
         },
       },
     });
+    answer(`GET /api/v1/notebook-templates/${TEMPLATE}/revisions/2`, {
+      id: TEMPLATE,
+      hrid: "NBT-000004",
+      edition: 1,
+      // Edition 2 has been published since: new entries start from it, this one keeps its own.
+      current: { id: "00000000-0000-7000-8000-00000000eb08", hrid: "NBT-000009", edition: 2 },
+      title: "Experiment",
+      revision: 2,
+      entry_kind: "experiment",
+      body: [],
+      protocol: null,
+      sharing: null,
+    } satisfies Schemas["NotebookTemplateEdition"]);
     await renderApp("/entities/NBK-000001/");
     const place = await screen.findByRole("region", { name: "In the notebook" });
     expect(
-      within(place).getByRole("link", { name: "NBT-000004 · Experiment, revision 2" }),
+      await within(place).findByRole("link", {
+        name: "NBT-000004 · Experiment, edition 1, revision 2",
+      }),
     ).toHaveAttribute("href", "/entities/NBT-000004/revisions/2/");
+    expect(place).toHaveTextContent(
+      "Edition 2 is in use now: new entries start from NBT-000009. This entry keeps the edition it started from.",
+    );
+    expect(within(place).getByRole("link", { name: "NBT-000009" })).toHaveAttribute(
+      "href",
+      `/projects/${KINASE.slug}/notebook/templates/NBT-000009/`,
+    );
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
       "Started from template",
     );

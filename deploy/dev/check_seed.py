@@ -1,4 +1,5 @@
-"""Check product seed results in the deployed Django shell before CI runs fixture actions."""
+"""Check what the product checks left, in the deployed Django shell: each ran in a project of
+its own (sso.py's `run_scenarios`), and together their projects hold it all."""
 
 import os
 import sys
@@ -10,11 +11,14 @@ from iki_server.org.models import Project
 from iki_server.runs.models import ActionRun, RunStatus
 
 
-def check_seed(atlas: Project) -> None:
+def check_seed(projects: list[Project]) -> None:
     missing = []
-    # The seed supplies the exact project it created, including on repeated runs.
+    # The checks name the projects they made, including on repeated runs; each one's team
+    # holds the other projects it asked or answered (its cores).
+    teams = {p.team_id for p in projects}
+    named = "the checks' projects"
     records = Entity.objects.filter(
-        owner_project__team_id=atlas.team_id, archived_at__isnull=True, purged_at__isnull=True
+        owner_project__team_id__in=teams, archived_at__isnull=True, purged_at__isnull=True
     )
 
     def require(
@@ -25,24 +29,28 @@ def check_seed(atlas: Project) -> None:
         returned_from: str = "",
         returned_to: str = "",
     ) -> None:
-        project = returned_from or atlas.name
+        project = returned_from or named
         rows = records.filter(type=kind)
         if signature:
             rows = rows.filter(signatures__state=signature)
         if returned_from:
             rows = rows.filter(
                 owner_project__name=returned_from,
-                links__project__team_id=atlas.team_id,
-                links__project__name=returned_to or atlas.name,
+                links__project__team_id__in=teams,
                 links__via_request__owner_project=F("links__project"),
             )
+            rows = (
+                rows.filter(links__project__name=returned_to)
+                if returned_to
+                else rows.filter(links__project__in=projects)
+            )
         else:
-            rows = rows.filter(owner_project=atlas)
+            rows = rows.filter(owner_project__in=projects)
         found = rows.distinct().count()
         if found < count:
             details = f" with a {signature!r} signature" if signature else ""
             if returned_from:
-                details += f" returned to {returned_to or atlas.name}"
+                details += f" returned to {returned_to or named}"
             missing.append(f"{project}: expected at least {count} {kind}{details}, found {found}")
 
     # Results of the eleven scenarios previously reached only through the example connector.
@@ -89,10 +97,10 @@ def check_seed(atlas: Project) -> None:
     # hold (ADR 0321).
     for kind in ("iki/oligo.OligoLot", "iki/equipment.Instrument"):
         held = Revision.objects.filter(
-            entity__in=records.filter(owner_project=atlas, type=kind), kind=RevisionKind.HELD
+            entity__in=records.filter(owner_project__in=projects, type=kind), kind=RevisionKind.HELD
         )
         if not held.exists():
-            missing.append(f"{atlas.name}: no {kind} put on hold")
+            missing.append(f"{named}: no {kind} put on hold")
 
     # The original product scenarios still execute, including the protein operations
     # that followed the fake hosted prediction. Several produce a shared core type, so
@@ -123,9 +131,9 @@ def check_seed(atlas: Project) -> None:
         "iki/protein.translate",
         "iki/small_molecule.substructure_search",
     }
-    completed = ActionRun.objects.filter(project=atlas, status=RunStatus.SUCCEEDED)
+    completed = ActionRun.objects.filter(project__in=projects, status=RunStatus.SUCCEEDED)
     missing.extend(
-        f"{atlas.name}: no successful run for {name}"
+        f"{named}: no successful run for {name}"
         for name in sorted(expected_actions.difference(completed.values_list("action", flat=True)))
     )
     # The conjugate and lot scenarios also register oligos. Only this scenario
@@ -135,10 +143,12 @@ def check_seed(atlas: Project) -> None:
         params__name="nusinersen", effects__entity__type="iki/oligo.Oligonucleotide"
     ).values("effects__entity_id")
     if not registrations.filter(effects__kind="reused", effects__entity_id__in=nusinersen).exists():
-        missing.append(f"{atlas.name}: no reused nusinersen oligonucleotide")
+        missing.append(f"{named}: no reused nusinersen oligonucleotide")
     if missing:
         sys.exit("Missing dev seed evidence:\n" + "\n".join(missing))
-    sys.stdout.write(f"Verified the domain seed and signed use cases for {atlas.slug}.\n")
+    sys.stdout.write(
+        f"Verified the domain seed and signed use cases in {len(projects)} projects.\n"
+    )
 
 
-check_seed(Project.objects.get(pk=os.environ["IKI_SEED_PROJECT"]))
+check_seed(list(Project.objects.filter(pk__in=os.environ["IKI_SEED_PROJECTS"].split(","))))

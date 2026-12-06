@@ -21,6 +21,11 @@ urlpatterns: list[URLPattern] = [
     path("projects/<slug:slug>/notebook/protocols/<str:ref>/", app, name="project_protocol"),
     path("projects/<slug:slug>/notebook/templates/", app, name="project_templates"),
     path("projects/<slug:slug>/notebook/templates/<str:ref>/", app, name="project_template"),
+    path(
+        "projects/<slug:slug>/notebook/templates/<str:ref>/compare/",
+        app,
+        name="project_template_compare",
+    ),
     # Importing a spreadsheet (ADR 0178), and an import at its step.
     path("projects/<slug:slug>/entities/import/", app, name="project_sheet_import"),
     path(
@@ -61,6 +66,11 @@ urlpatterns: list[URLPattern] = [
     ),
     path("projects/<slug:slug>/settings/", app, name="project_settings"),
     path("projects/<slug:slug>/settings/starters/", app, name="project_starters"),
+    path(
+        "projects/<slug:slug>/settings/review-stages/<qualified:name>/",
+        app,
+        name="project_review_stages",
+    ),
     path("projects/<slug:slug>/imports/<uuid:import_id>/", app, name="project_import"),
     # Its inspection exports (ADR 0343), and one export's page.
     path("projects/<slug:slug>/inspection/", app, name="project_inspection"),

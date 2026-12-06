@@ -22,6 +22,7 @@ import { entryPagesQuery, NOTEBOOK_ENTRY, entryTypes, type NotebookRow } from ".
 import { type NotebookSearch } from "../notebook-search";
 import { useProject } from "../project";
 import { Badge, Button, Loading, ProblemAlert, RelativeTime, SelectField } from "../ui";
+import { MatchList } from "../notebook-matches";
 import { FolderIcon } from "./folder-dialogs";
 import { AmendmentHit } from "./notebook-amendments";
 import { NotebookNav } from "./notebook-nav";
@@ -243,6 +244,8 @@ function EntryRow({
           {row.entry_kind === "experiment" ? " · Experiment" : ""}
           {row.part_of ? " · part of another entry" : ""}
         </span>
+        {/* Found by what it says: where, each a link to that place (ADR 0363). */}
+        <MatchList entry={row.hrid} matches={row.notebook_matches ?? []} types={types} />
         {row.amendment_chain ? (
           <AmendmentHit
             id={row.id}

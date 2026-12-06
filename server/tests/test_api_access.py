@@ -163,6 +163,62 @@ def review_choice(operation: str, *, project: bool = False) -> Build:
     return build
 
 
+def review_composition(operation: str, *, project: bool = False) -> Build:
+    """A type's review stages composed in the app (ADR 0370): the project's, or the
+    deployment's default, starting from the lab's own two-person SOP."""
+
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.org.services import set_lab_roles
+        from iki_server.reviews import choices
+
+        binding = {"analyst": "acme/protein.analyst", "checker": "acme/protein.qa"}
+        choices.choose(
+            w.users["admin" if project else "org_admin"],
+            project=w.project if project else None,
+            type_name=PURITY,
+            procedure="acme/protein.two_person@1",
+            flow="two_person",
+            binding=binding,
+            reason="SOP-QC-007 covers purity checks",
+        )
+        for who, role in (("editor", "acme/protein.analyst"), ("viewer", "acme/protein.qa")):
+            set_lab_roles(w.project.memberships.get(user=w.users[who]), {role}, by=w.users["admin"])
+        path = f"/review-compositions/{PURITY}" + ("/check" if operation == "check" else "")
+        if project:
+            path += f"?project={w.project.pk}"
+        if operation == "GET":
+            return path, None
+        draft = {
+            "label": "Two-person (SOP-QC-007 rev B)",
+            "steps": [
+                {
+                    "key": "submitted",
+                    "label": "Submitted",
+                    "stages": [
+                        {"label": "Authorship", "role": binding["analyst"], "meaning": "authorship"}
+                    ],
+                },
+                {
+                    "key": "released",
+                    "label": "Released",
+                    "stages": [
+                        {"label": "Approval", "role": binding["checker"], "meaning": "approval"}
+                    ],
+                    "apart_from": ["submitted"],
+                },
+            ],
+        }
+        if operation == "check":
+            return path, {"draft": draft}
+        return path, {
+            "draft": draft,
+            "reason": "SOP-QC-007 revision B renames the flow",
+            "based_on": "acme/protein.two_person@1",
+        }
+
+    return build
+
+
 def review_assignment(suffix: str = "", *, nominate: bool = False) -> Build:
     def build(w: World) -> tuple[Any, ...]:
         from iki_server.entities import services
@@ -1854,6 +1910,29 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         review_choice("clear", project=True),
         visible(403, admin=200),
     ),
+    # Composed review stages (ADR 0370): read like the choices; checked and saved by whoever
+    # makes the choice: an Org Admin for the deployment's default, a project's Admins.
+    ("GET", "/review-compositions/{name}", review_composition("GET"), row(200)),
+    (
+        "GET",
+        "/review-compositions/{name}",
+        review_composition("GET", project=True),
+        visible(200, org_admin=403),
+    ),
+    ("POST", "/review-compositions/{name}/check", review_composition("check"), ORG_ADMIN_ONLY),
+    (
+        "POST",
+        "/review-compositions/{name}/check",
+        review_composition("check", project=True),
+        visible(403, admin=200),
+    ),
+    ("PUT", "/review-compositions/{name}", review_composition("PUT"), ORG_ADMIN_ONLY),
+    (
+        "PUT",
+        "/review-compositions/{name}",
+        review_composition("PUT", project=True),
+        visible(403, admin=200),
+    ),
     ("GET", "/me/review-assignments", fixed("/me/review-assignments"), row(200)),
     ("GET", "/review-assignments", fixed("/review-assignments"), row(200)),
     (
@@ -3400,6 +3479,14 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/notebook-templates/{ref}/editions",
         notebook_template("/editions", {"title": "New outline"}),
         readers(403, editor=201),
+    ),
+    (
+        "GET",
+        "/notebook-templates/{ref}/editions",
+        # Published, so every reader of its project lists it; a draft is its managers'
+        # alone (test_notebook_templates).
+        notebook_template("/editions"),
+        readers(200),
     ),
     (
         "GET",

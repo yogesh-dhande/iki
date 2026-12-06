@@ -13,7 +13,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from iki_server.reviews import pins
 from iki_server.reviews.models import Choice
@@ -39,6 +39,10 @@ class DrawnFlow:
     chosen: bool = False
     default: bool = False
     pinned: bool = False
+    #: The procedure's version number.
+    version: int = 0
+    #: For a version composed in the app (ADR 0370): who saved it, when and why.
+    composed: dict[str, Any] | None = None
 
 
 @dataclass
@@ -92,6 +96,32 @@ def _offered(governing: list[str]) -> Iterator[_Offer]:
             )
 
 
+def _composed(flows: Iterator[DrawnFlow] | Any) -> None:  # noqa: ANN401 - DrawnFlows
+    """Says who composed each app-owned version drawn: one read, and none when every one
+    is a plugin's."""
+    from iki_server.reviews import compose
+    from iki_server.reviews.models import Composition
+
+    flows = list(flows)
+    owned = {f.procedure for f in flows if f.procedure.startswith(compose.APP)}
+    if not owned:
+        return
+    rows = {
+        c.procedure_id: c
+        for c in Composition.objects.filter(procedure_id__in=owned).select_related("composed_by")
+    }
+    for f in flows:
+        row = rows.get(f.procedure)
+        if row is not None:
+            f.composed = {
+                "version": row.version,
+                "project": row.project_id,
+                "by": row.composed_by.name or row.composed_by.email,
+                "at": row.composed_at,
+                "reason": row.reason,
+            }
+
+
 def drawn(type_name: str, project: Project | None, pin: pins.Pin | None = None) -> Drawn | None:
     """``type_name``'s review flows, or None for a type that isn't reviewed."""
     found = pins.review_of(type_name)
@@ -114,6 +144,7 @@ def drawn(type_name: str, project: Project | None, pin: pins.Pin | None = None) 
                 label=installed.flows[flow].label,
                 summary=summary or installed.flows[flow].summary,
                 field=None,
+                version=installed.version,
             )
         return flows[key]
 
@@ -130,6 +161,7 @@ def drawn(type_name: str, project: Project | None, pin: pins.Pin | None = None) 
         add(chosen.procedure_id, chosen.flow).chosen = True
     if pin is not None:
         add(pin.procedure, pin.flow).pinned = True
+    _composed(flows.values())
     for (procedure, flow), made in flows.items():
         if review.opens:
             continue

@@ -32,6 +32,20 @@ interface Changed {
   both: string[];
 }
 
+/** Whether two drafts of a field save the same, to tell whether someone else changed it: a
+ * reference's draft also says what it's called, which the page may read after the form
+ * opened (a list's categories come after its options), and that's no change of theirs. */
+function savesSame(
+  f: FieldDef,
+  type: EntityType,
+  a: Draft | undefined,
+  b: Draft | undefined,
+): boolean {
+  const x = encode(f, a ?? null, type);
+  const y = encode(f, b ?? null, type);
+  return x.ok && y.ok ? same(x.value, y.value) : same(a, b);
+}
+
 export interface FactsFormProps<T extends { revision: number }> {
   /** What it changes, as the page has it now; none, to add one. */
   item: T | undefined;
@@ -103,7 +117,11 @@ export function FactsForm<T extends { revision: number }>({
       const both: string[] = [];
       const next: Drafts = { ...drafts };
       for (const f of fields) {
-        if (same(theirs[f.name], base[f.name])) continue;
+        if (savesSame(f, type, theirs[f.name], base[f.name])) {
+          // The same value, read again: where this person hadn't changed it, as it reads now.
+          if (same(drafts[f.name], base[f.name])) next[f.name] = theirs[f.name] ?? null;
+          continue;
+        }
         if (same(drafts[f.name], base[f.name])) {
           next[f.name] = theirs[f.name] ?? null;
           updated.push(f.label);

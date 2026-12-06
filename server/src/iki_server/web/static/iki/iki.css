@@ -5458,6 +5458,113 @@ input[type="file"]::file-selector-button {
   margin-left: auto;
 }
 
+/* --- Where a search found its words in a notebook entry (notebook-matches.tsx, ADR 0363) -- */
+
+/* What matched, in a passage: always the server's plain text. */
+.search-passage mark {
+  padding: 0 0.1em;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* In the palette, a line under the entry's own. */
+.palette-option:has(.palette-passage) {
+  flex-wrap: wrap;
+  row-gap: calc(2rem / 13);
+  padding-block: calc(6rem / 13);
+}
+
+.palette-passage {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: calc(17rem / 13);
+  color: var(--muted);
+  font-size: calc(12rem / 13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-passage .search-passage {
+  color: var(--text);
+}
+
+/* Under an entry in a project's notebook: one link a match, wrapping as it needs, no wider
+   than a line reads well or a phone's screen shows (the table scrolls sideways beyond it). */
+.search-matches {
+  display: grid;
+  max-width: min(60ch, calc(100vw - 4.5rem));
+  white-space: normal;
+  gap: calc(2rem / 13);
+  margin: calc(4rem / 13) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-match {
+  display: inline-block;
+  min-height: 24px;
+  padding-block: calc(3rem / 13);
+  color: var(--text);
+  font-size: calc(12.5rem / 13);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.search-match:hover .search-match-place {
+  text-decoration: underline;
+}
+
+.search-match-place,
+.search-match-result {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* In a grid's cell, one line, the link cut short as the cell's other text is, with how
+   many more beside it: the link is as wide as what shows of it. */
+.grid-found {
+  display: flex;
+  align-items: baseline;
+  gap: calc(6rem / 13);
+  min-width: 0;
+}
+
+.grid-found > .search-match {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit;
+}
+
+.grid-found > .cell-meta {
+  flex: none;
+}
+
+/* The block a search match opened, on its entry's revision. */
+.nb-block.nb-block-found {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+}
+
+td.nb-cell-found {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+tr.nb-cell-found > td:not(.nb-cell-found) {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+
+td.nb-cell-found:focus-visible,
+.nb-block.nb-block-found:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .palette-note:not(:empty) {
   padding: calc(22rem / 13) calc(16rem / 13);
   text-align: center;
@@ -5519,6 +5626,15 @@ input[type="file"]::file-selector-button {
     padding-left: calc(17rem / 13);
   }
 
+  /* Up to three lines of a passage, so what matched shows on a narrow screen too. */
+  .palette-passage {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    white-space: normal;
+  }
+
   .palette-keys,
   .palette-enter {
     display: none;
@@ -5533,6 +5649,15 @@ input[type="file"]::file-selector-button {
 @media (forced-colors: active) {
   .palette-modal {
     border: 2px solid CanvasText;
+  }
+
+  .search-passage mark {
+    background: Mark;
+    color: MarkText;
+  }
+
+  .nb-block.nb-block-found {
+    border-left-color: Highlight;
   }
 
   .palette-option[aria-selected="true"] {
@@ -8443,6 +8568,93 @@ button.scan-choice:disabled {
   padding-left: 1.25rem;
 }
 
+/* --- A type's review stages, composed in the app (ADR 0370) -------------------- */
+
+/* Each step a card, in order, numbered in its own words: the list's own numbers are off. */
+.stages-steps {
+  list-style: none;
+  margin: calc(12rem / 13) 0;
+  padding: 0;
+  display: grid;
+  gap: calc(12rem / 13);
+  max-width: 46rem;
+}
+
+.stages-step {
+  padding: calc(12rem / 13);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.stages-step-first {
+  background: var(--surface-2);
+}
+
+.stages-step-invalid {
+  border-color: var(--error);
+}
+
+.stages-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(6rem / 13);
+  margin-bottom: calc(8rem / 13);
+}
+
+.stages-step-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.stages-step-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6rem / 13);
+}
+
+/* Each stage of a step, parallel ones one under another, set in from the step's edge. */
+.stages-stage {
+  margin: calc(8rem / 13) 0;
+  padding: calc(8rem / 13) 0 0 calc(12rem / 13);
+  border-left: 2px solid var(--border);
+}
+
+.stages-problems {
+  margin: 0 0 calc(8rem / 13);
+  padding-left: 1.25rem;
+}
+
+.stages-preview {
+  margin: calc(16rem / 13) 0;
+}
+
+.stages-changes-title {
+  margin: calc(12rem / 13) 0 calc(4rem / 13);
+  font-size: var(--text-md);
+}
+
+.stages-changes,
+.stages-read {
+  margin: 0 0 calc(8rem / 13);
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.stages-versions {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: calc(12rem / 13);
+  overflow-wrap: anywhere;
+}
+
+.stages-versions p {
+  margin: 0 0 calc(4rem / 13);
+}
+
 /* A type's records edited as a sheet (ADR 0228): a spreadsheet's grid of cells, each
    changed one marked, each with a problem in red (amber when it reads two ways), and the
    active cell outlined. */
@@ -10136,6 +10348,60 @@ a.amendment-pill {
   background: var(--surface-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+}
+
+/* A template's publishing note: where it's got to, then what follows from it. */
+.nb-publishing p {
+  margin: 0;
+}
+
+.nb-publishing p + p {
+  margin-top: 0.35rem;
+}
+
+/* A template's editions, under its blank form. */
+.nb-editions {
+  margin-top: 1.25rem;
+}
+
+/* Its scrolling box holds its hidden column name, which would otherwise widen the page. */
+.nb-editions .list-table-box {
+  position: relative;
+}
+
+.nb-editions tr[aria-current="page"] {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+
+/* Comparing two editions: which two, side by side while there's room. */
+.nb-compare-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.nb-compare-pick > .field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.nb-compare-facts {
+  margin: 0.5rem 0 1rem;
+}
+
+/* Marked as a document's differences are (.nb-diff). */
+.nb-compare-facts dd ins {
+  background: var(--success-bg);
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--success);
+  text-decoration-thickness: 2px;
+}
+
+.nb-compare-facts dd del {
+  background: var(--error-bg);
+  color: var(--text);
+  text-decoration-color: var(--error);
 }
 
 /* A method or template written block by block, each with its own fields. */

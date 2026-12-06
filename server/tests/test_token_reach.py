@@ -71,6 +71,9 @@ REACHABLE = {
     # The installed review procedures, and a type's deployment default (ADR 0302).
     ("GET", "/review-procedures"),
     ("GET", "/review-choices/{name}"),
+    # A type's review stages: the deployment default's, which anyone reads (ADR 0370). A
+    # project's, for a project beyond the token's, is refused: test_review_compositions.
+    ("GET", "/review-compositions/{name}"),
     ("GET", "/actions"),
     ("GET", "/actions/{name}"),
     ("GET", "/workflows"),
