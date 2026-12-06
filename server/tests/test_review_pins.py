@@ -110,7 +110,7 @@ def test_a_record_isnt_made_until_its_procedure_is_chosen(world: World) -> None:
     body = problem(purity(world), 409, "procedure_not_chosen")
     assert body["detail"] == (
         "Purity check has no review procedure in Kinase Atlas. A project Admin chooses one "
-        "in Project settings → Starters."
+        "in Project settings → Starters, from “Purity checks”."
     )
     assert not Entity.objects.filter(type=PURITY).exists()
 

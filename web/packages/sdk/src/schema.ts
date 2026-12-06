@@ -4120,8 +4120,11 @@ export interface paths {
         get: operations["iki_server_api_protocols_list_notebook_protocols"];
         put?: never;
         /**
-         * Create a protocol
-         * @description Create the method's catalogue record. Add a version to write the method itself.
+         * Create a protocol with its first version
+         * @description Create the method's catalogue record and its first version's draft, together: if
+         *     either is refused, neither is made. The draft follows the project's chosen protocol
+         *     approval; without one, it's refused (409 `procedure_not_chosen`) and a project Admin
+         *     chooses one in its starters.
          */
         post: operations["iki_server_api_protocols_create_notebook_protocol"];
         delete?: never;
@@ -18911,8 +18914,16 @@ export interface components {
             /** Record Revision */
             record_revision: number;
         };
+        /** NotebookProtocolCreatedOut */
+        NotebookProtocolCreatedOut: {
+            /** @description Its first version's draft, which follows the project's protocol approval. */
+            first_version: components["schemas"]["ProtocolVersionSummary"];
+            protocol: components["schemas"]["NotebookProtocolOut"];
+        };
         /** NotebookProtocolIn */
         NotebookProtocolIn: {
+            /** @description The draft of its first version, made with it: its identifier, the date it takes effect and its method, which can be empty and written later. */
+            first_version: components["schemas"]["ProtocolVersionIn"];
             /**
              * Project
              * Format: uuid
@@ -50864,7 +50875,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedOut"];
+                    "application/json": components["schemas"]["NotebookProtocolCreatedOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

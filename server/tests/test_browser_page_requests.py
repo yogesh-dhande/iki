@@ -175,7 +175,8 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
         ("records list", project + "entities/", 8),
         ("run", f"/runs/{run.hrid}/", 7),
         ("notebook", project + "notebook/", 8),
-        ("protocols", project + "notebook/protocols/", 8),
+        # Protocols reads whether the project has chosen how they're approved, to say so.
+        ("protocols", project + "notebook/protocols/", 9),
         ("templates", project + "notebook/templates/", 8),
         ("inspection", project + "inspection/", 8),
         ("inspection export", project + f"inspection/{copy.pk}/", 7),

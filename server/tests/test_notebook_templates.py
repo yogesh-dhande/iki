@@ -8,7 +8,7 @@ from api_client import Api, problem, seen
 from django.core.exceptions import PermissionDenied
 from org_world import World, build_world
 from test_notebook_entries import choose, prose, response, section
-from test_notebook_protocols import approve, date_in, draft, family, publish, run_url, step
+from test_notebook_protocols import approve, date_in, draft, protocol, publish, run_url, step
 from test_plugin_migrations import database as database
 from test_plugin_migrations import migrate, orm
 from test_signatures import begin, ready, second_factor_provider, signed, standing
@@ -210,8 +210,7 @@ def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
         editor=("iki/core.notebook_author", "iki/core.template_manager"),
         admin=("iki/core.protocol_approver", "iki/core.protocol_publisher"),
     )
-    method = family(world)
-    first = draft(world, method, "1", days=-1)
+    method, first = protocol(world, "1", days=-1)
     approve(world, first)
     response(publish(world, first))
     client = Api(world.browser("editor"))
