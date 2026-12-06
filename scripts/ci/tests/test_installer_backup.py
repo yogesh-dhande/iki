@@ -192,19 +192,54 @@ def test_shares_mount_encrypted_and_without_programs_or_devices() -> None:
 
 
 def test_timers_catch_up_after_the_machine_was_off_and_a_failed_backup_runs_again_soon() -> None:
-    timer = backup.timer_unit("Take Iki recovery points", backup.EVERY["1h"][1], "120", "10min")
+    timer = backup.timer_unit("Take Iki recovery points", backup.EVERY["1h"][1], "120")
     assert "OnCalendar=*-*-* *:00:00" in timer and "Persistent=true" in timer
-    # A point a shutdown cut off is taken again soon after the machine starts.
-    assert "OnBootSec=10min" in timer
+    # A point a shutdown cut off is taken again soon after the machine starts, by a timer of
+    # its own: a schedule's timer with OnBootSec= would take one each time it's restarted.
+    assert "OnBootSec" not in timer
+    after_boot = backup.after_boot_timer()
+    assert "OnBootSec=10min" in after_boot and "Unit=iki-backup.service" in after_boot
     service = backup.service_unit(
         "Iki recovery point", "/x/install.py backup run", "6h", "m.mount", retry=True
     )
     assert "RequiresMountsFor=/mnt/iki-backup" in service
     assert "ExecStart=/usr/bin/python3 -IB /x/install.py backup run" in service
-    assert "RestartForceExitStatus=75\nRestartSec=5min\n" in service
+    assert "Restart=on-failure\nRestartPreventExitStatus=1 2\nRestartSec=5min\n" in service
     test = backup.service_unit("Iki restore test", "/x/install.py restore-test", "12h", None)
     assert "Restart" not in test
-    assert "OnBootSec" not in backup.timer_unit("Run Iki's restore test", "Sun 03:30", "1800")
+
+
+@pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="needs systemd-analyze")
+@pytest.mark.parametrize("target", ["/srv/iki-backup", "nfs://nas.lab/volume1/iki",
+                                    "smb://files.lab/Backups/iki"])  # fmt: skip
+def test_systemd_accepts_the_units(tmp_path: Path, target: str) -> None:
+    units = {
+        "iki-backup.service": backup.service_unit(
+            "Iki recovery point", "/usr/bin/true backup run", "6h", "x", retry=True
+        ),
+        "iki-backup.timer": backup.timer_unit("Take Iki recovery points", "hourly", "120"),
+        "iki-restore-test.service": backup.service_unit(
+            "Iki restore test", "/usr/bin/true restore-test", "12h", None
+        ),
+        "iki-restore-test.timer": backup.timer_unit("Run Iki's restore test", "weekly", "1800"),
+        backup.AFTER_BOOT: backup.after_boot_timer(),
+    }
+    parsed = preflight.parse_backup_target(target)
+    if parsed.kind == "share":
+        name = f"{backup.systemd_escape(backup.MOUNTPOINT)}.mount"
+        units[name] = backup.mount_unit(parsed, tmp_path / "credentials")
+    for name, text in units.items():
+        (tmp_path / name).write_text(text)
+    checked = subprocess.run(  # noqa: S603 - a fixed program on files this test wrote
+        ["systemd-analyze", "verify", *(str(tmp_path / name) for name in units)],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    complaints = [
+        line for line in checked.stderr.splitlines() if str(tmp_path) in line or "Refusing" in line
+    ]
+    assert checked.returncode == 0 and not complaints, checked.stderr
 
 
 Reply = Any
@@ -370,7 +405,10 @@ def test_configure_keeps_the_key_private_and_writes_the_kit_once(
     assert "OnCalendar=*-*-* 00/4:00:00" in timer
     service = subject.at("/etc/systemd/system/iki-backup.service").read_text()
     assert f"{subject.copy / 'install.py'} backup run" in service
-    assert host.ran("systemctl", "enable", "iki-backup.timer", "iki-restore-test.timer")
+    assert host.ran("systemctl", "enable", "iki-backup.timer", "iki-restore-test.timer",
+                    backup.AFTER_BOOT)  # fmt: skip
+    # The after-boot timer starts at the next boot: started now, it would elapse at once.
+    assert not host.ran("systemctl", "restart", backup.AFTER_BOOT)
     assert "PASS backup_writable" in output(subject) and "PASS backup_room" in output(subject)
 
     # The same target again keeps the repository and its key; the kit isn't written again

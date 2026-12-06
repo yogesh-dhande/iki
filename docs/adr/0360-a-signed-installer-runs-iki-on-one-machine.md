@@ -332,9 +332,13 @@ marker beside the lock holds back jobs that would start, and
 `install.py restart` uses the same wait. A lock's holder is read from
 `/proc/locks`, because trying a lock to find out would make a job starting at
 that moment find it taken. A failed backup after a good one exits 75, and the
-unit's `RestartForceExitStatus` runs it again five minutes later. A shutdown
-records a failure, and the timer's `OnBootSec` takes a point soon after the
-machine starts. A report Iki couldn't take is queued and sent before the next
+unit runs it again five minutes later (`Restart=on-failure` with
+`RestartPreventExitStatus=1 2`, since a oneshot service can't force a restart
+on one status). The same happens to a run killed by a signal, such as running
+out of memory. A shutdown records the run it stops as a failure. A separate
+timer, `iki-backup-after-boot.timer`, takes a point ten minutes after each
+boot. It is never started by hand, because a timer started after its
+`OnBootSec` has passed elapses at once. A report Iki couldn't take is queued and sent before the next
 one, so Backup health counts every failed run.
 
 The fresh-guest drill uploads a file, configures backups to a directory, takes

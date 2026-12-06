@@ -211,7 +211,7 @@ grep -F 'PASS backup_writable' ../backup-1.log
 grep -F 'Restore test passed' ../backup-1.log
 test "$(stat -c '%a %U' /root/drill/kits/disk.txt)" = "600 root"
 test "$(stat -c '%a %U' /etc/iki/backup/repository.key)" = "400 root"
-systemctl is-enabled iki-backup.timer iki-restore-test.timer
+systemctl is-enabled iki-backup.timer iki-restore-test.timer iki-backup-after-boot.timer
 test ! -e /run/iki-backup/point
 test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
 test -z "$(ls -A /var/lib/iki-drill/iki/restore-test 2>/dev/null)"

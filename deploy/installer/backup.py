@@ -79,12 +79,12 @@ RESTORE_TEST = {
     "monthly": (31, "*-*-01 03:30:00"),
 }
 RETENTION = {"hourly": 48, "daily": 35, "weekly": 26, "monthly": 24}
-UNITS = (
-    "iki-backup.service",
-    "iki-backup.timer",
-    "iki-restore-test.service",
-    "iki-restore-test.timer",
-)
+#: The timers on the schedule; restarting one applies a changed schedule.
+TIMERS = ("iki-backup.timer", "iki-restore-test.timer")
+#: A point soon after the machine starts, in case a shutdown cut the last one off. Never
+#: started by hand: a timer started after its OnBootSec= has passed elapses at once.
+AFTER_BOOT = "iki-backup-after-boot.timer"
+UNITS = ("iki-backup.service", "iki-restore-test.service", *TIMERS, AFTER_BOOT)
 #: Head room on the target beyond the estimated first recovery point.
 ROOM_FACTOR = 1.2
 RUNS_KEPT = 200
@@ -266,8 +266,13 @@ def service_unit(
     description: str, command: str, timeout: str, mount: str | None, retry: bool = False
 ) -> str:
     requires = f"RequiresMountsFor={MOUNTPOINT}\n" if mount else ""
-    # A run that fails after a good one exits RETRY, and systemd runs it again shortly.
-    again = f"RestartForceExitStatus={RETRY}\nRestartSec={RETRY_AFTER}\n" if retry else ""
+    # A run that fails after a good one exits RETRY, or one killed (out of memory, say) ends
+    # on a signal: systemd runs it again shortly. A stop or shutdown never restarts it.
+    again = (
+        f"Restart=on-failure\nRestartPreventExitStatus=1 2\nRestartSec={RETRY_AFTER}\n"
+        if retry
+        else ""
+    )
     return (
         "[Unit]\n"
         f"Description={description}\n"
@@ -288,18 +293,27 @@ def service_unit(
     )
 
 
-def timer_unit(description: str, calendar: str, delay: str, after_boot: str = "") -> str:
-    # A run that a shutdown cut off is taken again soon after the machine starts.
-    boot = f"OnBootSec={after_boot}\n" if after_boot else ""
+def timer_unit(description: str, calendar: str, delay: str) -> str:
     return (
         "[Unit]\n"
         f"Description={description}\n\n"
         "[Timer]\n"
         f"OnCalendar={calendar}\n"
-        f"{boot}"
         # A machine that was off takes its missed point when it starts.
         "Persistent=true\n"
         f"RandomizedDelaySec={delay}\n\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n"
+    )
+
+
+def after_boot_timer() -> str:
+    return (
+        "[Unit]\n"
+        "Description=Take an Iki recovery point after the machine starts\n\n"
+        "[Timer]\n"
+        "OnBootSec=10min\n"
+        "Unit=iki-backup.service\n\n"
         "[Install]\n"
         "WantedBy=timers.target\n"
     )
@@ -826,9 +840,9 @@ class Backups(install.ClusterTools):
         if previous:
             self.run("systemctl", "enable", "--now", previous, check=False, timeout=180)
         if (self.state.backup or {}).get("configuration"):
-            self.run("systemctl", "restart", *UNITS[1::2], check=False)
+            self.run("systemctl", "restart", *TIMERS, check=False)
         else:
-            self.run("systemctl", "disable", "--now", *UNITS[1::2], check=False)
+            self.run("systemctl", "disable", "--now", *TIMERS, AFTER_BOOT, check=False)
 
     def check_credentials(
         self, args: argparse.Namespace, target: preflight.BackupTarget
@@ -1061,7 +1075,7 @@ class Backups(install.ClusterTools):
                 "Iki recovery point", f"{command} backup run", "6h", mount, retry=True
             ),
             "iki-backup.timer": timer_unit(
-                "Take Iki recovery points", EVERY[configuration.every][1], "120", "10min"
+                "Take Iki recovery points", EVERY[configuration.every][1], "120"
             ),
             "iki-restore-test.service": service_unit(
                 "Iki restore test", f"{command} restore-test", "12h", mount
@@ -1069,12 +1083,13 @@ class Backups(install.ClusterTools):
             "iki-restore-test.timer": timer_unit(
                 "Run Iki's restore test", RESTORE_TEST[configuration.restore_test][1], "1800"
             ),
+            AFTER_BOOT: after_boot_timer(),
         }
         for name, text in units.items():
             install.write_private(self.at(f"/etc/systemd/system/{name}"), text.encode(), 0o644)
         self.run("systemctl", "daemon-reload")
-        self.run("systemctl", "enable", "iki-backup.timer", "iki-restore-test.timer")
-        self.run("systemctl", "restart", "iki-backup.timer", "iki-restore-test.timer")
+        self.run("systemctl", "enable", *TIMERS, AFTER_BOOT)
+        self.run("systemctl", "restart", *TIMERS)
 
     # -- a recovery point --
 

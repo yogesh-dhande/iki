@@ -344,7 +344,8 @@ sudo python3 -IB install.py backup status
 
 The status shows where backups go, the schedule, and the latest backup and
 restore test. `backup run` takes a point now. The systemd timers
-`iki-backup.timer` and `iki-restore-test.timer` run both, and
+`iki-backup.timer`, `iki-backup-after-boot.timer` and
+`iki-restore-test.timer` run them, and
 `journalctl -u iki-backup.service` shows their output.
 
 ### Change where backups go
