@@ -94,6 +94,32 @@ def test_working_table_preview_remains_available_in_read_only_mode(world: World)
     assert response(api.get(url + "/draft")) == initial
 
 
+def test_a_named_value_still_being_typed_saves_with_its_value_blank(world: World) -> None:
+    """A named value with its name typed and its value not yet saves as a draft, its value
+    null as the document's schema requires it be given, rather than refusing the save; the
+    value typed next saves over it (QC3-011). A value left out altogether is a plain
+    problem, never the schema's words."""
+    api = Api(world.browser("editor"))
+    url = draft_path(make(world, title="Kinase buffer, 50 mL"))
+    initial = response(api.get(url + "/draft"))
+    named = {"kind": "working_values", "working_values": {"mw": {"value": None}}}
+    half = response(save(api, url, initial, [named]))
+    assert half["body"][0]["working_values"] == {"mw": {"value": None, "unit": None}}
+    whole = response(
+        save(
+            api,
+            url,
+            half,
+            [{**half["body"][0], "working_values": {"mw": {"value": 41551, "unit": "g/mol"}}}],
+        )
+    )
+    assert whole["body"][0]["working_values"] == {"mw": {"value": 41551, "unit": "g/mol"}}
+
+    missing = save(api, url, whole, [{"kind": "working_values", "working_values": {"mw": {}}}])
+    errors = problem(missing, 422, "validation_failed")["errors"]
+    assert errors and all("schema" not in error["detail"] for error in errors)
+
+
 def test_working_values_must_match_and_sign_the_pinned_snapshot(world: World) -> None:
     api = Api(world.browser("editor"))
     protein = proteins(world)["ABL1"]

@@ -443,14 +443,8 @@ export function serialize(block: Block): ServerBlock {
     case "mention":
       return { ...id, kind: "mention", record_id: block.record_id };
     case "record":
-      return {
-        ...id,
-        kind: "record",
-        record_id: block.record_id,
-        ...(block.record_revision != null ? { record_revision: block.record_revision } : {}),
-        ...(block.entry_revision != null ? { entry_revision: block.entry_revision } : {}),
-        ...(block.run_snapshot != null ? { run_snapshot: block.run_snapshot } : {}),
-      };
+      // Its pins are Iki's to set, at a signing checkpoint: never sent back.
+      return { ...id, kind: "record", record_id: block.record_id };
   }
 }
 
@@ -477,7 +471,7 @@ export function savable(
     held.push(block.key);
     const saved = lastSaved.get(block.key);
     if (saved) {
-      body.push(saved);
+      body.push(asSent(saved));
       keys.push(block.key);
     }
   }
@@ -491,6 +485,25 @@ function withoutId(block: ServerBlock): Partial<ServerBlock> {
       : { ...block };
   delete copy.block_id;
   return copy;
+}
+
+/** A block as the editor sends it: without what Iki sets itself on a save or a signing
+ * checkpoint, such as a record block's pins, as `serialize` leaves them out. */
+export function asSent(block: ServerBlock): ServerBlock {
+  if (block.kind === "record") {
+    const id = block.block_id ? { block_id: block.block_id } : {};
+    return { ...id, kind: "record", record_id: block.record_id };
+  }
+  if (block.kind === "working_table") {
+    return { ...block, working_table: withoutDerived(block.working_table) };
+  }
+  return block;
+}
+
+/** Whether the editor's document is the one Iki has, as far as the editor sends it: what
+ * Iki pinned or worked out itself doesn't count as a difference. */
+export function sameSent(mine: readonly ServerBlock[], iki: readonly ServerBlock[]): boolean {
+  return sameBody(mine.map(asSent), iki.map(asSent));
 }
 
 /** Two blocks with the same content, whatever their IDs, and whatever Iki worked out on a

@@ -240,7 +240,11 @@ def prepare(
     pin: bool = False,
     entry: Entity | None = None,
 ) -> None:
-    """Allow kept links to survive lost access, and set pins exclusively on the server."""
+    """Allow kept links to survive lost access, and set pins exclusively on the server: a
+    pin a client sends is ignored, as a copy of what Iki set at some checkpoint that may
+    since have been cleared (an editor's copy kept across a return for correction, say). An
+    ordinary save leaves each record block unpinned; a signing checkpoint (``pin``) pins it
+    to the revision Iki reads now."""
     refs = [(i, row) for i, row in enumerate(body) if row["kind"] in KINDS]
     texts = [(i, found) for i, row in enumerate(body) if (found := mentioned(row))]
     if not refs and not texts:
@@ -261,17 +265,13 @@ def prepare(
         if new:
             written[i] = new
     for i, row in refs:
+        row.update(dict.fromkeys(PIN_FIELDS))
         prior = old.get(row["block_id"], {})
         same_target = (
             prior.get("kind") == row["kind"] and prior.get("record_id") == row["record_id"]
         )
         if not notebooks.is_entry(type_name):
             errors[str(i)] = ["Record references belong to notebook entries."]
-        elif any(
-            row.get(name) is not None and (not same_target or row[name] != prior.get(name))
-            for name in PIN_FIELDS
-        ):
-            errors[str(i)] = ["Iki sets the revision at the signing checkpoint."]
         elif not same_target or (pin and row["kind"] == "record"):
             required[i] = UUID(row["record_id"])
     if errors:
@@ -306,7 +306,6 @@ def prepare(
             if entry is not None and UUID(row["record_id"]) == entry.pk:
                 problems[f"{i}/record_id"] = ["Use a mention to link to this entry from itself."]
                 continue
-            row.update(dict.fromkeys(PIN_FIELDS))
             if pin and target is not None:
                 if target in runs:
                     document = runs[target]
@@ -326,13 +325,26 @@ def prepare(
         raise RowProblems(problems)
 
 
-def needs_checkpoint(body: Sequence[dict[str, Any]]) -> bool:
+def needs_checkpoint(body: Sequence[Mapping[str, Any]]) -> bool:
     return any(
         row["kind"] == "record"
         and row.get("record_revision") is None
         and row.get("run_snapshot") is None
         for row in body
     )
+
+
+def awaiting_signing_checkpoint(
+    entries: Sequence[tuple[Entity, Sequence[Mapping[str, Any]]]],
+) -> set[UUID]:
+    """Which of ``entries``, each with its document as checkpointed, can't be signed or
+    locked before a signing checkpoint: an open one whose record blocks, working tables or
+    files its current revision didn't pin, or any with a record block still unpinned."""
+    open_with_blocks = [entry for entry, body in entries if not entry.locked and has_blocks(body)]
+    current = current_checkpoints(open_with_blocks)
+    return {entry.pk for entry in open_with_blocks if entry.pk not in current} | {
+        entry.pk for entry, body in entries if needs_checkpoint(body)
+    }
 
 
 def current_checkpoints(entities: Sequence[Entity]) -> set[UUID]:

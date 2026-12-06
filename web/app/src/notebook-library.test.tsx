@@ -443,6 +443,7 @@ describe("a project's notebook", () => {
       revision: 3,
       edit: 3,
       pending: false,
+      needs_signing_checkpoint: false,
       body: [],
       correction: null,
     });

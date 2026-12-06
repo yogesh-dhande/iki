@@ -221,21 +221,26 @@ export function EntitySignatures({
 }
 
 /**
- * A notebook entry being written on this page, with writing not in a revision yet (ADR
- * 0335): a signature is on a revision, so it waits for a checkpoint. This says so, and
- * takes the checkpoint here, rather than leaving the reason on each Sign button.
+ * A notebook entry being written on this page, with writing not in a revision yet, or
+ * records it shows not yet pinned (ADR 0335): a signature is on a revision that pins them,
+ * so it waits for a signing checkpoint. This says so, and takes the checkpoint here, rather
+ * than leaving the reason on each Sign button. Iki says when one is needed with nothing new
+ * written, as after the editor's own checkpoint, which doesn't pin.
  */
 function CheckpointFirst({ entity, to }: { entity: Entity; to: string }) {
   const { draft, state } = useLiveDraft(entity.id);
   const { say } = useMessages();
-  if (!draft || (!state.pending && !state.dirty)) return null;
+  if (!draft || (!state.pending && !state.dirty && !state.signingCheckpoint)) return null;
   return (
     <div className="alert alert-info nb-sign-first" role="note">
       <p>
-        {state.dirty
-          ? "Your latest typing isn’t saved yet."
-          : "Your latest writing is autosaved but isn’t in a revision yet."}{" "}
-        A signature is given on a revision, so checkpoint it first, then read the revision you sign.
+        {state.dirty || state.pending
+          ? `${
+              state.dirty
+                ? "Your latest typing isn’t saved yet."
+                : "Your latest writing is autosaved but isn’t in a revision yet."
+            } A signature is given on a revision, so checkpoint it first, then read the revision you sign.`
+          : "A signature covers the exact revisions of the records, tables and files this entry shows. Checkpoint now to pin them, then read the revision you sign."}
       </p>
       <Button
         busy={state.checkpointing}

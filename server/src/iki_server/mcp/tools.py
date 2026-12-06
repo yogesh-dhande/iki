@@ -47,6 +47,7 @@ from iki_server.api.notebooks import (
     NotebookFileAttach,
     NotebookStartFromIn,
     NotebookWorkingPreview,
+    stored,
 )
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.preconditions import etag
@@ -1765,7 +1766,7 @@ def build() -> MCPServer:
                 "POST",
                 path("/notebook-entries/{ref}/amendments", ref=ref),
                 if_match=f'"{revision}"',
-                body=addendum.model_dump(mode="json", exclude_none=True),
+                body=stored(addendum),
             )
         )
 
@@ -1781,7 +1782,7 @@ def build() -> MCPServer:
                 "PUT",
                 path("/notebook-entries/{ref}/draft", ref=ref),
                 if_match=f'"{revision}"',
-                body=draft.model_dump(mode="json", exclude_none=True),
+                body=stored(draft),
             )
         )
 
