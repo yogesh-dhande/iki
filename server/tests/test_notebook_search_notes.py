@@ -3,6 +3,7 @@ protocol step's deviation or skip, an amendment's reason and a review's return r
 shown only to whoever may read what shows it, and opened where it shows. A whole ID typed
 names its record first in every list that finds records by text."""
 
+from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
@@ -26,8 +27,7 @@ from test_notebook_protocols import (
     APPROVER,
     PUBLISHER,
     approve,
-    draft,
-    family,
+    protocol,
     publish,
     run_url,
     start_with,
@@ -85,7 +85,7 @@ def results(api: Api, world: World, term: str) -> list[list[dict[str, Any]]]:
 
 def matches(api: Api, world: World, term: str, entry: dict[str, Any]) -> list[dict[str, Any]]:
     """The entry's matches for `term`: the same in every list."""
-    found = []
+    found: list[list[dict[str, Any]]] = []
     for each in results(api, world, term):
         [hit] = [r for r in each if r["id"] == entry["id"]]
         found.append(hit["notebook_matches"])
@@ -112,7 +112,7 @@ def hidden(api: Api, term: str) -> bool:
 def lysis_run(world: World) -> tuple[dict[str, Any], str, str]:
     """An entry run from a published lysis method: its run's address and the first step's
     published ID."""
-    ref = draft(world, family(world), "3")
+    _, ref = protocol(world, "3")
     approve(world, ref)
     response(publish(world, ref))
     entry = response(start_with(world, ref, title="His6-PRK expression, lysis"), 201)
@@ -366,7 +366,7 @@ def test_a_whole_id_names_its_record_first_on_the_first_page_only(entries_world:
         for n in range(3)
     ]
     project = str(world.project.pk)
-    lists = {
+    lists: dict[str, Callable[[dict[str, str]], Any]] = {
         "records": lambda cursor: api.get(
             "/entities", q=hrid.lower(), project=project, limit=2, **cursor
         ),
