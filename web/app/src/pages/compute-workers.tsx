@@ -23,7 +23,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useState, type SubmitEvent } from "react";
+import { useId, useState, type SubmitEvent } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { iki, meQuery, problemOf, useApiMutation } from "../api";
@@ -657,6 +657,11 @@ function DecideWorker({
   const comparing = decision === "approve" || decision === "release";
   const typed = shown.replace(/\s+/g, "");
   const matches = typed === "" ? undefined : typed === worker.key_fingerprint;
+  // A pasted fingerprint that isn't Iki's: the machine isn't approved until it is, so the
+  // button is unavailable and says why. Iki's API never sees the pasted one: comparing them
+  // is the person's check, which this holds them to.
+  const mismatched = comparing && matches === false;
+  const matchId = useId();
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -730,8 +735,12 @@ function DecideWorker({
                   error={form.errors["shown"]}
                   help="Paste it here, and Iki compares them for you. Or compare them by eye."
                 />
-                <p className="muted" role="status">
-                  {matches === undefined ? "" : matches ? "They match." : "They don’t match."}
+                <p className={mismatched ? "field-error" : "muted"} role="status" id={matchId}>
+                  {matches === undefined
+                    ? ""
+                    : matches
+                      ? "They match."
+                      : `They don’t match, so it can’t be ${decision === "release" ? "released" : "approved"}. Check you pasted all of it, or reject the machine.`}
                 </p>
               </>
             ) : null}
@@ -759,6 +768,8 @@ function DecideWorker({
                 variant={words.variant}
                 busy={decide.isPending}
                 busyText={words.busy}
+                disabled={mismatched}
+                describedBy={mismatched ? matchId : undefined}
               >
                 {words.confirm}
               </Button>

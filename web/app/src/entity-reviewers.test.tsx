@@ -237,7 +237,14 @@ describe("who reviews a record", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Name reviewer: QA released of PUR-000007",
     });
+    // Its due date goes with a reviewer, and says so before it's missed.
+    expect(within(dialog).getByLabelText("Due date")).toHaveAccessibleDescription(
+      "Set with a reviewer. Due by the end of that day, your time.",
+    );
     await choose(user, dialog, "Reviewer", "Raj Patel");
+    expect(within(dialog).getByLabelText("Due date")).toHaveAccessibleDescription(
+      "Needed for the reviewer. Due by the end of that day, your time.",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Name reviewer" }));
     expect(await within(dialog).findByText("Choose when it’s due.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Due date"), {

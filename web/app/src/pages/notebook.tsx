@@ -255,7 +255,7 @@ function EntryRow({
           />
         ) : null}
       </td>
-      <td>
+      <td data-label="Review">
         {row.review_label ? (
           <Badge muted={!row.signed}>{row.review_label}</Badge>
         ) : (
@@ -263,12 +263,12 @@ function EntryRow({
         )}
         {row.locked ? <span className="cell-meta">Locked</span> : null}
       </td>
-      <td>{personName(row.created_by)}</td>
-      <td>
+      <td data-label="Started by">{personName(row.created_by)}</td>
+      <td data-label="Last saved">
         <RelativeTime value={row.edited_at} />
         {row.edited_by ? <span className="cell-meta">by {personName(row.edited_by)}</span> : null}
       </td>
-      <td>
+      <td data-label="Revision">
         {row.pending ? (
           <span className="nb-row-pending">
             <span className="nb-dot" aria-hidden="true" />

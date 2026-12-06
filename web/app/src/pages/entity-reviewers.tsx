@@ -366,7 +366,9 @@ export function StageEditor({
           }}
         />
         <p className="field-help" id={`${id}-due-help`}>
-          Due by the end of that day, your time.
+          {draft.assignee
+            ? "Needed for the reviewer. Due by the end of that day, your time."
+            : "Set with a reviewer. Due by the end of that day, your time."}
         </p>
       </div>
       {changed ? (

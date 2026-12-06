@@ -728,20 +728,29 @@ describe("Approving machines", () => {
     expect(shownInIki.textContent).toBe(FINGERPRINT);
     expect(dialog.getByRole("button", { name: "Copy key fingerprint" })).toBeVisible();
 
-    // What the machine shows, pasted: a different one is refused.
+    // What the machine shows, pasted: with a different one, Approve can't be pressed, and
+    // says why.
     const shown = dialog.getByRole("textbox", { name: /Fingerprint the machine shows/ });
     await user.type(shown, `${FINGERPRINT.slice(0, -1)}x`);
-    expect(dialog.getByText("They don’t match.")).toBeVisible();
+    const mismatch =
+      "They don’t match, so it can’t be approved. Check you pasted all of it, or reject the machine.";
+    expect(dialog.getByText(mismatch)).toBeVisible();
     await user.type(dialog.getByRole("textbox", { name: "Why approve it?" }), "Matched");
-    await user.click(dialog.getByRole("button", { name: "Approve" }));
-    expect(shown).toHaveAccessibleDescription(/This isn’t the fingerprint Iki has/);
+    const approve = dialog.getByRole("button", { name: "Approve" });
+    expect(approve).toHaveAttribute("aria-disabled", "true");
+    expect(approve).toHaveAccessibleDescription(mismatch);
+    await user.click(approve);
+    // Nor does Enter in the fingerprint's box send it.
+    await user.click(shown);
+    await user.keyboard("{Enter}");
     expect(calls("POST", path)).toEqual([]);
 
     // The same one, spaced as it was read out, matches.
     await user.clear(shown);
     await user.type(shown, fingerprintGroups(FINGERPRINT).join(" "));
     expect(dialog.getByText("They match.")).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: "Approve" }));
+    expect(approve).not.toHaveAttribute("aria-disabled");
+    await user.click(approve);
     expect(
       await screen.findByText("Approved plate-reader-12. It can take work now."),
     ).toBeVisible();

@@ -190,7 +190,7 @@ function ProtocolTable({
                   <span className="grid-id">{row.hrid}</span>
                 </span>
               </td>
-              <td>{from(row)}</td>
+              <td data-label="Kept by">{from(row)}</td>
             </tr>
           ))}
         </tbody>
@@ -449,9 +449,9 @@ function ProtocolDetail({ project, protocol }: { project: Project; protocol: Pro
                       <span className="grid-id">{v.hrid}</span>
                     </span>
                   </td>
-                  <td>{formatDate(v.effective_from)}</td>
-                  <td>{reviewLabel(v.review)}</td>
-                  <td>
+                  <td data-label="Takes effect">{formatDate(v.effective_from)}</td>
+                  <td data-label="Review">{reviewLabel(v.review)}</td>
+                  <td data-label="Status">
                     <Badge muted={!v.startable}>{versionStatus(v, todayIs)}</Badge>
                   </td>
                 </tr>

@@ -547,7 +547,8 @@ function AddTeam({ project, roles }: { project: Project; roles: Role[] }) {
   const teams = useQuery(grantableTeamsQuery(project.id)).data ?? [];
   const [chosen, setChosen] = useState("");
   const [role, setRole] = useState<RoleName>("viewer");
-  const team = teams.find((t) => t.id === chosen) ?? teams[0];
+  // No team is chosen for the person: adding one gives everyone in it a role here.
+  const team = teams.find((t) => t.id === chosen);
   const add = useApiMutation(async () =>
     unwrap(
       await iki.PUT("/api/v1/projects/{project_id}/members/teams/{team_id}", {
@@ -562,7 +563,7 @@ function AddTeam({ project, roles }: { project: Project; roles: Role[] }) {
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!team) return;
+    if (!form.validate({ team: !team && "Choose a team." }) || !team) return;
     const name = team.name;
     add.mutate(undefined, {
       onSuccess: () => {
@@ -583,7 +584,11 @@ function AddTeam({ project, roles }: { project: Project; roles: Role[] }) {
           label="Team"
           value={team?.id ?? ""}
           onChange={setChosen}
-          options={teams.map((t) => ({ value: t.id, label: t.name }))}
+          error={form.errors["team"]}
+          options={[
+            { value: "", label: "Choose a team" },
+            ...teams.map((t) => ({ value: t.id, label: t.name })),
+          ]}
         />
         <RadioField
           label="Role"
