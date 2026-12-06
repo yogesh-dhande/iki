@@ -699,3 +699,24 @@ def test_with_the_tier_on_the_replica_output_names_it(tmp_path: Path) -> None:
     named = {"identifier": "iki-test-x-dr", "arn": "arn:aws:rds:us-west-2:0:db:iki-test-x-dr"}
     aws = FakeOutputs(tmp_path, {"database_replica": {"value": named}})
     assert live.replica_output(aws) == named
+
+
+class FakeInit(FakeDeploymentAws):
+    """OpenTofu's init, which needs the production root's variables to be there already."""
+
+    def tofu(self, root: str, *args: str, **_: Any) -> None:
+        self.calls.append(("tofu", root, *args))
+        variables = self.workdir / "deploy/aws/production/terraform.tfvars.json"
+        # The state's encryption reads var.region and var.state_kms_key_arn, even in init.
+        assert variables.exists(), "Failed to request input from user for variable var.region"
+        self.tfvars.append(json.loads(variables.read_text()))
+
+
+def test_the_production_root_is_initialized_with_its_variables_in_place(tmp_path: Path) -> None:
+    (tmp_path / "deploy/aws/production").mkdir(parents=True)
+    aws = FakeInit(tmp_path, {})
+    configuration = {"name": "iki-test-x", "region": "us-east-1", "state_kms_key_arn": "k"}
+    live.init_production(aws, tmp_path, configuration)
+    init = ("tofu", "production", "init", "-input=false", "-lockfile=readonly")
+    assert aws.calls == [(*init, "-backend-config=backend.hcl")]
+    assert aws.tfvars == [configuration]

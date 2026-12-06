@@ -1113,9 +1113,7 @@ def stand_up(d: Deployment) -> None:
     if supplied := os.environ.get("IKI_AWS_LIVE_DEPLOYMENT_KEY_ARNS"):
         configuration["deployment_key_arns"] = json.loads(Path(supplied).read_text())
     d.configuration = configuration
-    aws.tofu(
-        "production", "init", "-input=false", "-lockfile=readonly", "-backend-config=backend.hcl"
-    )
+    init_production(aws, work, configuration)
     for exclusions in [("-exclude=module.cluster",), ()]:
         apply_reviewed(aws, work, configuration, *exclusions)
         early = build_status(aws, build)["buildStatus"]
@@ -1277,11 +1275,26 @@ def stand_up(d: Deployment) -> None:
     iki_live.check_backup_health(aws, "aws")
 
 
+def write_variables(work: Path, configuration: dict[str, Any]) -> None:
+    production = work / "deploy/aws/production"
+    (production / "terraform.tfvars.json").write_text(json.dumps(configuration, indent=1))
+
+
+def init_production(aws: Aws, work: Path, configuration: dict[str, Any]) -> None:
+    """The production root initialized with its variables in place: its state's encryption
+    takes the Region and the state's key from them, even to initialize. They're what
+    teardown.sh reads too, so once it's initialized, it can always be torn down."""
+    write_variables(work, configuration)
+    aws.tofu(
+        "production", "init", "-input=false", "-lockfile=readonly", "-backend-config=backend.hcl"
+    )
+
+
 def apply_reviewed(aws: Aws, work: Path, configuration: dict[str, Any], *args: str) -> None:
     """Applies configuration to the production root as an operator does: a saved plan, which
     check_plan.py reviews first."""
     production = work / "deploy/aws/production"
-    (production / "terraform.tfvars.json").write_text(json.dumps(configuration, indent=1))
+    write_variables(work, configuration)
     with tempfile.TemporaryDirectory(dir=work, prefix="plan-") as directory:
         plan = str(Path(directory) / "reviewed.tfplan")
         aws.tofu("production", "plan", "-input=false", *args, f"-out={plan}")
