@@ -19120,6 +19120,11 @@ export interface components {
         NotebookResultTable: {
             /** Columns */
             columns: components["schemas"]["NotebookResultColumn"][];
+            /**
+             * Decimal
+             * @description The decimal mark typed numbers use: point (1,234.5) or comma (1.234,5). Null until someone says: until then a number that reads both ways, such as 1,234, is an ambiguous problem. Fixed once a row is submitted.
+             */
+            decimal?: ("point" | "comma") | null;
             /** Rows */
             rows: components["schemas"]["NotebookResultRow"][];
             /**
@@ -33068,6 +33073,11 @@ export interface components {
              * @description Name of the planned column to compare with this actual column.
              */
             planned?: string | null;
+            /**
+             * Type
+             * @description text for labels such as a fraction or tube name, which formulas can't use; number (or null) for numbers. Either can hold records chosen by ID, unless the column has a unit, a formula or a planned column.
+             */
+            type?: ("number" | "text") | null;
             /** Unit */
             unit?: string | null;
         };
@@ -33081,9 +33091,12 @@ export interface components {
         };
         /** WorkingRow */
         WorkingRow: {
-            /** Cells */
+            /**
+             * Cells
+             * @description Each column's cell by its name: a number, a record, or text in a text column.
+             */
             cells: {
-                [key: string]: number | components["schemas"]["WorkingRecord"] | null;
+                [key: string]: number | components["schemas"]["WorkingRecord"] | string | null;
             };
             /**
              * Differences

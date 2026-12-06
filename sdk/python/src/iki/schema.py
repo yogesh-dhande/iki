@@ -5179,6 +5179,8 @@ class NotebookResultRow(TypedDict):
 
 class NotebookResultTable(TypedDict):
     columns: list[NotebookResultColumn]
+    #: The decimal mark typed numbers use: point (1,234.5) or comma (1.234,5). Null until someone says: until then a number that reads both ways, such as 1,234, is an ambiguous problem. Fixed once a row is submitted.
+    decimal: NotRequired[Literal['point', 'comma'] | None]
     rows: list[NotebookResultRow]
     #: The stable block ID of an earlier step in this entry's body, if linked.
     step_id: NotRequired[str | None]
@@ -12056,6 +12058,8 @@ class WorkingColumn(TypedDict):
     name: str
     #: Name of the planned column to compare with this actual column.
     planned: NotRequired[str | None]
+    #: text for labels such as a fraction or tube name, which formulas can't use; number (or null) for numbers. Either can hold records chosen by ID, unless the column has a unit, a formula or a planned column.
+    type: NotRequired[Literal['number', 'text'] | None]
     unit: NotRequired[str | None]
 
 
@@ -12064,6 +12068,7 @@ class WorkingRecord(TypedDict):
 
 
 class WorkingRow(TypedDict):
+    #: Each column's cell by its name: a number, a record, or text in a text column.
     cells: dict[str, Any]
     #: Actual minus planned in the actual column's unit.
     differences: NotRequired[dict[str, Any] | None]

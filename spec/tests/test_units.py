@@ -393,6 +393,11 @@ def test_units_print_as_people_write_them(code: str, printed: str) -> None:
         ("{cells}/uL", ("{cells}/uL",)),
         ("1", ("1",)),
         ("[IU]", ("[IU]",)),
+        # Listed apart from areas, which UCUM converts them to as a mole is a number.
+        ("L/(mol.cm)", ("L/(mol.cm)", "L/(mmol.cm)")),
+        ("mL/(mg.cm)", ("mL/(mg.cm)",)),
+        ("[g]", ("[g]",)),
+        ("cm2", ("cm2", "m2", "mm2")),
     ],
 )
 def test_common_alternatives_stay_within_a_kind(code: str, offered: tuple[str, ...]) -> None:
@@ -407,6 +412,35 @@ def test_common_units_convert_within_their_kind() -> None:
 
 def test_daltons_read_as_labs_write_them() -> None:
     assert (units.symbol("u"), units.symbol("ku")) == ("Da", "kDa")
+
+
+def test_extinction_coefficients_and_centrifugal_force_read_as_labs_write_them() -> None:
+    assert units.symbol("L/(mol.cm)") == "L/(mol·cm)"
+    assert units.symbol("L/(mmol.cm)") == "L/(mmol·cm)"
+    assert units.symbol("mL/(mg.cm)") == "mL/(mg·cm)"
+    assert units.symbol("[g]") == "× g"
+
+
+def test_extinction_coefficients_and_centrifugal_force_convert_as_their_sources_define() -> None:
+    # Standard gravity, gₙ, is 9.80665 m/s² exactly: the 3rd CGPM (1901), as the SI
+    # Brochure (BIPM, 9th edition, 2019) and NIST SP 811 (2008), appendix B.8, keep it.
+    # A centrifuge's 13,000 × g is that many times it.
+    assert units.convert(1, "[g]", "m/s2") == 9.80665
+    assert units.convert(13000, "[g]", "m/s2") == pytest.approx(127486.45, rel=1e-12)
+    # NADH absorbs 6.22 mM⁻¹·cm⁻¹ at 340 nm (Horecker and Kornberg, J. Biol. Chem. 175,
+    # 385-390, 1948): 6,220 M⁻¹·cm⁻¹, as assays write it.
+    assert units.convert(6.22, "L/(mmol.cm)", "L/(mol.cm)") == pytest.approx(6220, rel=1e-12)
+    # A mass extinction coefficient in mL/(mg·cm), (mg/mL)⁻¹·cm⁻¹, is one in L/(g·cm):
+    # a 1 mg/mL solution's absorbance over 1 cm. In SI it's 10⁻⁶ m³ / (10⁻⁶ kg × 10⁻² m),
+    # 100 m²/kg.
+    assert units.convert(1, "mL/(mg.cm)", "L/(g.cm)") == pytest.approx(1, rel=1e-12)
+    assert units.convert(1, "mL/(mg.cm)", "m2/kg") == pytest.approx(100, rel=1e-12)
+    # An absorbance (a plain number) over ε times the path length is a concentration:
+    # Beer-Lambert's c = A / (ε·l), in mol/L.
+    epsilon = units.parse("L/(mol.cm)")
+    path = units.parse("cm")
+    molar = units.parse("mol/L")
+    assert (1 / (epsilon.factor * path.factor)) / molar.factor == pytest.approx(1, rel=1e-12)
 
 
 @pytest.mark.parametrize(

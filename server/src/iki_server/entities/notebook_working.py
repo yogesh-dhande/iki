@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from keyword import iskeyword
@@ -26,6 +27,13 @@ if TYPE_CHECKING:
 
 KINDS = frozenset({"working_table", "working_values"})
 NUMERIC_FIELDS = frozenset({"int", "float", "quantity", "decimal"})
+#: What a text cell can't hold: line breaks, tabs and other control characters.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _is_text(column: Mapping[str, Any]) -> bool:
+    """A column of labels, such as a fraction's name: text formulas can't use (ADR 0335)."""
+    return column.get("type") == "text"
 
 
 def _amount(value: Any, code: str | None) -> Quantity:  # noqa: ANN401 - JSON cell
@@ -108,12 +116,30 @@ def prepare(
                     raise CalculationError("Each column needs a label.")
                 if key in names:
                     raise CalculationError(f"Column {key} also names an entry value.")
+                if _is_text(column) and (
+                    column.get("unit") or column.get("formula") or column.get("planned")
+                ):
+                    raise CalculationError(
+                        f"{column['label']} holds text: give it no unit, formula or planned column."
+                    )
                 unit(column.get("unit"))
                 if formula := column.get("formula"):
                     formulas[key] = Formula.parse(formula)
+                    for name in sorted(formulas[key].names()):
+                        if name in columns and _is_text(columns[name]):
+                            raise CalculationError(
+                                f"{columns[name]['label']} holds text, which a formula can't "
+                                f"calculate with. Use a number column in {column['label']}'s "
+                                "formula."
+                            )
                 if planned := column.get("planned"):
                     if planned == key or planned not in columns:
                         raise CalculationError("Choose another column for the planned value.")
+                    if _is_text(columns[planned]):
+                        raise CalculationError(
+                            "Choose a number column for the planned value: "
+                            f"{columns[planned]['label']} holds text."
+                        )
                     _amount(0, column.get("unit")).require_compatible(
                         _amount(0, columns[planned].get("unit"))
                     )
@@ -134,6 +160,13 @@ def prepare(
             for key, value in cells.items():
                 if key not in columns:
                     errors[f"{row_path}/{key}"] = ["No such column."]
+                elif isinstance(value, str):
+                    if not _is_text(columns[key]):
+                        errors[f"{row_path}/{key}"] = ["Enter a number in this column."]
+                    elif not value.strip() or CONTROL.search(value):
+                        errors[f"{row_path}/{key}"] = ["Use one line of text."]
+                elif _is_text(columns[key]) and type(value) in (int, float):
+                    errors[f"{row_path}/{key}"] = ["Enter text in this column."]
                 elif isinstance(value, dict):
                     pk = UUID(value["record_id"])
                     if key in formulas or columns[key].get("unit") or columns[key].get("planned"):
