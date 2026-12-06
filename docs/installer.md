@@ -204,7 +204,8 @@ results, each step's evidence and the files the installer wrote. Keep it with
 your installation records. The installer refuses to replace a file it wrote
 that has since been changed by someone else.
 
-Upgrades, managed laptop guests and moving work follow the design in
+To move to a later release, see [Upgrade Iki](#upgrade-iki). Managed laptop
+guests and moving work follow the design in
 [ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md).
 
 ## Back up and restore test
@@ -377,6 +378,127 @@ With an external PostgreSQL, its backups are its operator's, and the
 installer refuses to configure its own. With the bundled database and an
 external bucket, the installer backs up both, reading the bucket through its
 S3 API.
+
+## Upgrade Iki
+
+An upgrade moves the installation to the next release with one command, from a
+recovery point it has just proved restores. If the upgrade fails, the
+installer rolls Iki back to the release it ran, from that point. Configure
+backups first: the installer refuses to upgrade without them.
+
+Download and verify the next release's archive exactly as for an install
+([Verify the archive](#verify-the-archive)), with `TAG` set to that release.
+Then run the upgrade from its extracted directory:
+
+```bash
+sudo python3 -IB install.py upgrade
+```
+
+Run it in `tmux` or `screen` if your SSH connection might drop. If the
+terminal closes anyway, the upgrade carries on, and its log is in
+`/var/lib/iki-installer/upgrades/<upgrade>/upgrade.log`. People can sign in,
+read, search and export through most of the upgrade. Changes are paused until
+it ends, and Iki is briefly unavailable while the new release starts, and
+while k3s restarts if the release upgrades it. Choose a quiet time.
+
+### What the upgrade does
+
+Before anything changes, the installer checks the package: its chart and
+release manifest match its release, the server image comes from the same
+publisher as the installed one, and the release is later than the installed
+one. Then each step says what it's doing, how long it usually takes, and how
+long it took:
+
+1. **Check that Iki can move to the release in one step** (about 2 minutes).
+   The new release's own build inspects the live database through a
+   read-only connection and plans the migration. It refuses a jump of more
+   than one supported step, naming the release to install first:
+   for example, "Upgrade to Iki 0.4.5 first, with that release's installer,
+   then to v0.5.0." Nothing has changed yet.
+2. **Pause changes** (under a minute). Iki enters
+   [read-only mode](read-only-mode.md), with the upgrade as its reason, and
+   its scheduled maintenance waits. Read-only mode you turned on before the
+   upgrade stays on after it.
+3. **Take a recovery point** (a few minutes, longer with many new files).
+4. **Prove the recovery point restores** (5 to 15 minutes, longer with a
+   large database or many files). This is the [restore test](#run-the-restore-test):
+   the point is restored into an isolated copy and checked by Iki's own build.
+   Its signed result is what allows the migration to start. There is no way
+   to upgrade without it.
+5. **Upgrade k3s and the bundled components** (about 5 minutes), only those
+   the new release pins at a new version: k3s, Helm, cert-manager,
+   CloudNativePG and PostgreSQL's minor version, SeaweedFS or restic. k3s
+   moves at most one minor version per release. A PostgreSQL major version is
+   never upgraded this way.
+6. **Upgrade Iki** (5 to 20 minutes: the database migration, then Iki's
+   restart). The migration checks the step-1 approval and the step-4
+   evidence again before it changes anything.
+7. **Check that the new release is healthy** (a few minutes): every service
+   is ready, Iki answers over HTTPS with its certificate, and a file can be
+   uploaded and read back.
+8. **Record the upgrade and reopen Iki for changes** (under a minute).
+
+Afterwards the installer takes the first recovery point of the new release,
+and the backup timers run the new release's installer. The point from before
+the upgrade stays in the backups like any other.
+
+Iki's audit log records the upgrade (`deployment.upgraded`): who ran it, from
+which release to which, the recovery point it started from, the components
+it changed and how long each step took. The migration itself is recorded as
+well (`deployment.migration_started` and `deployment.migration_finished`).
+The installer writes a read-only receipt under
+`/var/lib/iki-installer/receipts/upgrade-<upgrade>.json`, and
+`install.py status` lists recent upgrades. Keep the receipt with your change
+records.
+
+### If the upgrade fails
+
+If a step fails before step 6, nothing in Iki has changed: the installer puts
+back any component it upgraded, reopens Iki for changes, records the stop in
+the audit log (`deployment.upgrade_stopped`) and says why it stopped.
+
+If the upgrade fails at step 6 or 7, the installer rolls back:
+
+1. It stops Iki's services and keeps the audit events the failed attempt
+   wrote.
+2. If the migration began, it restores the database from the recovery point,
+   into a new database that replaces the failed one only once the restore
+   has finished.
+3. It starts the previous release, checks that it answers and that its data
+   is whole, and records the rollback (`deployment.upgrade_rolled_back`) with
+   the failed attempt's audit events, then reopens Iki for changes.
+
+Nothing is lost: Iki accepted no changes from the start of the upgrade, so the
+point holds everything. k3s and the other components stay on the versions the
+upgrade installed, which the previous release runs on as well.
+
+The message names the step that failed and why. Correct the cause, or send
+the receipt to whoever supports the installation, then run the upgrade again:
+it takes a new recovery point.
+
+If the machine loses power or the installer is stopped midway, Iki stays
+paused. Run `sudo python3 -IB install.py upgrade` again from the same
+directory: it finishes the upgrade if Iki was already healthy on the new
+release, and rolls it back otherwise. If the rollback itself stops, the
+command exits with status 3 and Iki stays paused until a rerun finishes it.
+The recovery point is in the backups throughout, and
+`/var/lib/iki-installer/upgrades/<upgrade>/` holds the upgrade's log, the
+preflight report and the migration's log for support.
+
+To go back to an earlier release after an upgrade succeeded, restore a
+recovery point taken before it. The installer never installs an earlier
+release over a later one.
+
+### Certificates and external services
+
+The upgrade checks Iki's HTTPS certificate against the CA you gave the install
+with `--ca-file`, which the installer keeps in `/etc/iki/ca.pem`. If that file
+isn't there, pass the CA again with `--ca-file`.
+
+An installation with an external PostgreSQL is refused: its recovery points
+belong to the database's operator. Upgrade it with the procedure in
+[Upgrade preflight](upgrade-preflight.md) and
+[Disaster recovery](disaster-recovery.md).
 
 ## Verify a maintainer's dry run
 
