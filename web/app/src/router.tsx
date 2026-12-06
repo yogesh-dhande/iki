@@ -1058,10 +1058,10 @@ const reviewDefaultsRoute = createRoute({
   component: ReviewDefaults,
 });
 
-// Admin → Review procedures → a type's default review stages, composed by an Org Admin.
+// Admin → Review procedures → a type’s default review stages, composed by an Org Admin.
 const reviewDefaultStagesRoute = createRoute({
   getParentRoute: () => adminRoute,
-  path: "review-stages/$",
+  path: "review-procedures/stages/$",
   component: lazyRouteComponent(reviewStagesPages, "DeploymentReviewStages"),
 });
 

@@ -138,7 +138,7 @@ function DefaultCard({ starter }: { starter: Starter }) {
       <p>{starter.description}</p>
       {current && starter.types[0] ? (
         <p>
-          <Link to="/admin/review-stages/$/" params={{ _splat: starter.types[0] }}>
+          <Link to="/admin/review-procedures/stages/$/" params={{ _splat: starter.types[0] }}>
             Change the default’s review stages
           </Link>
         </p>

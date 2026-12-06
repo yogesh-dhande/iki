@@ -405,7 +405,7 @@ def test_requests_on_fresh_review_stages_loads(
     for who, path, shown, budget in (
         ("admin", project, "As Iki will enforce it.", 9),
         ("viewer", project, "Only Kinase Atlas’s Admins change how its records are reviewed.", 9),
-        ("org_admin", f"/admin/review-stages/{PURITY}/", "No review is chosen", 7),
+        ("org_admin", f"/admin/review-procedures/stages/{PURITY}/", "No review is chosen", 7),
     ):
         with browser.new_context(base_url=server.url) as context:
             cookie = session_cookie(world.users[who])

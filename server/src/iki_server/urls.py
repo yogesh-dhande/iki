@@ -64,7 +64,7 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("admin/outside-apis/", web.app, name="outside_api_settings"),
     # Each reviewed type's deployment default (ADR 0302).
     path("admin/review-procedures/", web.app, name="review_defaults"),
-    path("admin/review-stages/<qualified:name>/", web.app, name="review_default_stages"),
+    path("admin/review-procedures/stages/<qualified:name>/", web.app, name="review_default_stages"),
     path("admin/compute/", web.app, name="compute"),
     path("admin/compute/workers/", web.app, name="compute_workers"),
     path("admin/compute/slurm/", web.app, name="compute_slurm"),
