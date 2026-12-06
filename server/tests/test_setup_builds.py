@@ -51,7 +51,7 @@ PREDICT = "acme/prediction.predict_structure"
 WORKER_IMAGE = "ghcr.io/yogesh-dhande/iki-worker:0.1.0@sha256:" + "b" * 64
 GI = 1024**3
 TI = 1024 * GI
-#: What af-db holds when its script succeeds, as the build's worker reads it (ADR 0372).
+#: What af-db holds when its script succeeds, as the build's worker reads it (ADR 0373).
 HELD = {
     "af-db": {
         "files": 48_212,

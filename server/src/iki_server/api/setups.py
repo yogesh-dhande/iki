@@ -153,7 +153,7 @@ class VolumeContentsOut(Schema):
     files: int = Field(description="Regular files and symbolic links in it.")
     bytes: int = Field(description="The regular files' sizes, added up.")
     sha256: str = Field(
-        description="Of its canonical listing (ADR 0372): a rebuilt or restored copy with the "
+        description="Of its canonical listing (ADR 0373): a rebuilt or restored copy with the "
         "same value holds the same files."
     )
 

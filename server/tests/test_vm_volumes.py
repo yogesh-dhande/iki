@@ -44,7 +44,7 @@ from iki_server.runs.models import (
     VolumeState,
 )
 
-#: What af-db holds when its script succeeds, as the build's worker reads it (ADR 0372).
+#: What af-db holds when its script succeeds, as the build's worker reads it (ADR 0373).
 HELD = {
     "af-db": {
         "files": 48_212,

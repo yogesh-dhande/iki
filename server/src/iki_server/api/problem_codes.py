@@ -435,7 +435,7 @@ CODES: dict[str, Code] = {
     ),
     "volume_manifests_missing": Code(
         422,
-        "A setup build succeeds only saying what each volume it fills holds (ADR 0372).",
+        "A setup build succeeds only saying what each volume it fills holds (ADR 0373).",
         {"errors": _ERRORS},
         ("errors",),
         worker=True,

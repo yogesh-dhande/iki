@@ -45,7 +45,7 @@ struct Finish {
     outcome: SetupFinishInOutcome,
     message: String,
     data_version: String,
-    /// What each volume holds, once the script succeeded (ADR 0372).
+    /// What each volume holds, once the script succeeded (ADR 0373).
     volumes: BTreeMap<String, VolumeManifestIn>,
 }
 
@@ -752,7 +752,7 @@ mod tests {
                 outcome: SetupFinishInOutcome::Succeeded,
                 message: String::new(),
                 data_version: "AlphaFold 2026-10".into(),
-                // What the volume holds: params.bin, as ADR 0372's listing records it.
+                // What the volume holds: params.bin, as ADR 0373's listing records it.
                 volumes: BTreeMap::from([(
                     "af-db".to_owned(),
                     VolumeManifestIn {

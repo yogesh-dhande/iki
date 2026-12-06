@@ -1,4 +1,4 @@
-"""What a version of an environment's volume holds, as a short, comparable record (ADR 0372).
+"""What a version of an environment's volume holds, as a short, comparable record (ADR 0373).
 
 A setup build's worker reads each volume it filled once its script has succeeded, and
 reports a manifest of it; a restore check reads a version back the same way
@@ -48,7 +48,7 @@ class Manifest(BaseModel):
     sha256: str = Field(
         pattern=r"^[a-f0-9]{64}$",
         description="Of its canonical listing: each file's path, size and SHA-256, and each "
-        "link's target, sorted by path (ADR 0372).",
+        "link's target, sorted by path (ADR 0373).",
     )
 
     def describe(self) -> str:

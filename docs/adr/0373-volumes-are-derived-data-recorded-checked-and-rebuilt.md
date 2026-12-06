@@ -1,4 +1,4 @@
-# 0372. Volumes are derived data: recorded manifests, checked restores and rebuilds
+# 0373. Volumes are derived data: recorded manifests, checked restores and rebuilds
 
 - Status: Accepted
 - Date: 2026-12-06

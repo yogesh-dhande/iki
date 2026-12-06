@@ -31858,7 +31858,7 @@ export interface components {
             files: number;
             /**
              * Sha256
-             * @description Of its canonical listing (ADR 0372): a rebuilt or restored copy with the same value holds the same files.
+             * @description Of its canonical listing (ADR 0373): a rebuilt or restored copy with the same value holds the same files.
              */
             sha256: string;
         };

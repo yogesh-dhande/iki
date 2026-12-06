@@ -338,7 +338,7 @@ server "$OPS" "$ROLLBACK_DB" check_restore --external --hashes --restored-at "$r
 pass "restored $backup and checked it with 1.0.0's image: deploy record, build, keys, files and hashes"
 
 # The volume versions the restored database names, read back where runs mount them and
-# compared with what each recorded (ADR 0372): with the provisioner's identity, as the
+# compared with what each recorded (ADR 0373): with the provisioner's identity, as the
 # runbook runs it, from its Deployment's template with 1.0.0's image.
 kc get deployment iki-provisioner -o json | jq --arg name "iki-check-volumes-$suffix" \
   --arg image "$v1_ref" --arg db "$ROLLBACK_DB" --arg suffix "$suffix" '{

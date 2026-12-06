@@ -1463,7 +1463,7 @@ pub struct VolumeManifestIn {
     pub bytes: i64,
     /// Regular files and symbolic links in the volume.
     pub files: i64,
-    /// Of the volume's canonical listing (ADR 0372): each file's path, size and SHA-256, and each link's target, sorted by path.
+    /// Of the volume's canonical listing (ADR 0373): each file's path, size and SHA-256, and each link's target, sorted by path.
     pub sha256: String,
 }
 

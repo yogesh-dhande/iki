@@ -11491,7 +11491,7 @@ class VolumeContentsOut(TypedDict):
     bytes: int
     #: Regular files and symbolic links in it.
     files: int
-    #: Of its canonical listing (ADR 0372): a rebuilt or restored copy with the same value holds the same files.
+    #: Of its canonical listing (ADR 0373): a rebuilt or restored copy with the same value holds the same files.
     sha256: str
 
 

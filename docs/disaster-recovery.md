@@ -206,7 +206,7 @@ For a planned move to another database endpoint, follow the [verified database c
 ## Check environment volumes
 
 Environments' volumes (reference databases that setup builds fill) are derived data
-([ADR 0372](adr/0372-volumes-are-derived-data-recorded-checked-and-rebuilt.md)). Each
+([ADR 0373](adr/0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)). Each
 version records what it held when it was built. The restore check above confirms that
 every ready version has that record. Before people launch runs, read each version back
 and compare. Its Job needs the provisioner's Kubernetes identity, so it runs from the

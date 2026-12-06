@@ -1,5 +1,5 @@
 //! What a version of an environment's volume holds, as a short, comparable record (ADR
-//! 0372). A setup build reports one for each volume it filled once its script succeeds,
+//! 0373). A setup build reports one for each volume it filled once its script succeeds,
 //! and `iki-worker manifest <dir>` reads a version back for a restore check.
 //!
 //! The format is defined once, in the server's `iki_server.runs.volume_manifests`, and

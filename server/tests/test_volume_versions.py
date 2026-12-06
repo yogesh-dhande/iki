@@ -1,4 +1,4 @@
-"""What each version of an environment's volume holds (ADR 0372): its build's worker
+"""What each version of an environment's volume holds (ADR 0373): its build's worker
 records it once the script succeeds, a restore check reads each ready version back and
 compares, and a version lost with its account counts as recovered only once the same
 setup, built again, recorded the same contents. Kubernetes is a fake; the dev cluster's

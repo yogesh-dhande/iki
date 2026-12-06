@@ -1,7 +1,7 @@
 """Whether a restored deployment is whole (ADR 0099): its database is at the code's schema,
 its encrypted values read with the keys it has, the files its records name are in
 storage, at their size (and, if asked, their SHA-256), and each ready version of an
-environment's volume records what it holds (and, if asked, still holds it: ADR 0372). Run
+environment's volume records what it holds (and, if asked, still holds it: ADR 0373). Run
 after every restore, and by the automated restore test."""
 
 from __future__ import annotations
@@ -190,7 +190,7 @@ def volumes(
     within: float | None = None,
     cluster: Any = None,  # noqa: ANN401 - a Cluster
 ) -> Check:
-    """Each ready version of an environment's volume (ADR 0372). Its build must have
+    """Each ready version of an environment's volume (ADR 0373). Its build must have
     succeeded and recorded what it held. With `read`, a Job reads each back where runs' pods
     mount it and its contents must match the record. A version whose snapshot or directory
     is gone passes only once a later build of the same setup recorded the same contents:

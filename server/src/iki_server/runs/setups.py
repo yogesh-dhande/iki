@@ -732,7 +732,7 @@ def finish(
     manifests: dict[str, dict[str, Any]] | None = None,
 ) -> SetupBuild:
     """The script ended. When it succeeded, its volumes are snapshotted next, and what each
-    holds is kept (ADR 0372); otherwise the build ends. A cancelled build ends cancelled,
+    holds is kept (ADR 0373); otherwise the build ends. A cancelled build ends cancelled,
     whatever happened."""
     with transaction.atomic():
         build = _holds(worker, build_id, token)

@@ -973,7 +973,7 @@ class VolumeManifestIn(Schema):
     bytes: int = Field(ge=0, description="The regular files' sizes, added up.")
     sha256: str = Field(
         pattern=r"^[a-f0-9]{64}$",
-        description="Of the volume's canonical listing (ADR 0372): each file's path, size and "
+        description="Of the volume's canonical listing (ADR 0373): each file's path, size and "
         "SHA-256, and each link's target, sorted by path.",
     )
 

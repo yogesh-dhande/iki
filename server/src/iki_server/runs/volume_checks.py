@@ -1,5 +1,5 @@
 """Whether each ready version of an environment's volume is still what its build recorded
-(ADR 0372), for a restore check (ADR 0099).
+(ADR 0373), for a restore check (ADR 0099).
 
 Each version a setup build made carries the manifest its worker read once the script
 succeeded. Here, a Job of Iki's worker image mounts the version read-only, as a run's pod
