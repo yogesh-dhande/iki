@@ -21,12 +21,13 @@ import {
   eventWords,
   isChange,
   nobodyEligible,
-  pickedPerson,
   planStage,
+  reviewerPicked,
   stageSummary,
   startingDraft,
   whoCanReview,
   type AssignmentIn,
+  type EligibleReviewer,
   type ReviewAssignments,
   type ReviewStage,
   type StageDraft,
@@ -399,10 +400,10 @@ export function StageEditor({
 /** Those who can review it, as the picker offers them: the first matches, and whether
  * there are more to narrow. */
 function eligiblePicked(found: {
-  items: readonly { id: string; name: string; email: string }[];
+  items: readonly EligibleReviewer[];
   next_cursor: string | null;
 }): Matches<Picked> {
-  return { items: found.items.map(pickedPerson), more: Boolean(found.next_cursor) };
+  return { items: found.items.map(reviewerPicked), more: Boolean(found.next_cursor) };
 }
 
 function personText(picked: Picked): string {

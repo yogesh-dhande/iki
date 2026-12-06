@@ -2131,9 +2131,9 @@
         "on_send": false,
         "flows": [
           {
-            "procedure": "iki/core.notebook_review@3",
+            "procedure": "iki/core.notebook_review@4",
             "procedure_label": "Notebook entry review",
-            "version": 3,
+            "version": 4,
             "composed": null,
             "flow": "author_signed",
             "label": "Author sign-off",
@@ -2220,9 +2220,9 @@
             }
           },
           {
-            "procedure": "iki/core.notebook_review@3",
+            "procedure": "iki/core.notebook_review@4",
             "procedure_label": "Notebook entry review",
-            "version": 3,
+            "version": 4,
             "composed": null,
             "flow": "research",
             "label": "Research",
@@ -2309,13 +2309,13 @@
             }
           },
           {
-            "procedure": "iki/core.notebook_review@3",
+            "procedure": "iki/core.notebook_review@4",
             "procedure_label": "Notebook entry review",
-            "version": 3,
+            "version": 4,
             "composed": null,
             "flow": "regulated_qc",
             "label": "Regulated QC",
-            "summary": "An author records the method and evidence before submitting. An independent reviewer reviews it, and QA releases it.",
+            "summary": "An author records the evidence, and for an experiment its method, before submitting. An independent reviewer reviews it, and QA releases it.",
             "starter": "iki/core.notebook_review",
             "suggested": false,
             "chosen": false,
@@ -2392,7 +2392,7 @@
                     {
                       "name": "regulated_method",
                       "description": null,
-                      "check": "size(record.protocol_version) > 0 || (record.protocol_id != null && record.protocol_revision != null) || (record.no_established_method_reason != null &&\n record.body.exists(block, block.kind in [\"checklist\", \"step\"] ||\n   (block.kind == \"prose\" && block.prose.exists(span, span.text.trim() != \"\")) ||\n   (block.kind == \"prompt\" && block.prompt_answer != null &&\n     block.prompt_answer.trim() != \"\")))",
+                      "check": "record.entry_kind == \"note\" || size(record.protocol_version) > 0 || (record.protocol_id != null && record.protocol_revision != null) || (record.no_established_method_reason != null &&\n record.body.exists(block, block.kind in [\"checklist\", \"step\"] ||\n   (block.kind == \"prose\" && block.prose.exists(span, span.text.trim() != \"\")) ||\n   (block.kind == \"prompt\" && block.prompt_answer != null &&\n     block.prompt_answer.trim() != \"\")))",
                       "when": null,
                       "message": "Cite the protocol and revision, or say why there is no established method and write it in this entry.",
                       "standing": false,

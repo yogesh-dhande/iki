@@ -36,6 +36,7 @@ import {
   MEANINGS,
   moveStep,
   problemsByPlace,
+  regulatedWords,
   removeStep,
   saveComposition,
   splitStage,
@@ -182,12 +183,7 @@ function Current({ composition, where }: { composition: Composition; where: stri
           Saving makes a copy owned by {where}. The plugin’s procedure stays as it is.
         </p>
       ) : null}
-      {composition.regulated ? (
-        <p className="muted">
-          It’s a regulated flow: its last step stays a QA approval by someone other than whoever
-          created, edited or signed the record before.
-        </p>
-      ) : null}
+      {composition.regulated ? <p className="muted">{regulatedWords(composition)}</p> : null}
       <p className="muted">
         Records already made keep the version they started with, and their signatures.
       </p>

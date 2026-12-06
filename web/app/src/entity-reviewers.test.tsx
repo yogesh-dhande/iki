@@ -169,7 +169,7 @@ function onRecord(stages: ReviewStage[] = [REVIEWED, RELEASED]): void {
   answer(`GET /api/v1/entities/${RECORD_ID}/review-assignments/reviewed/eligible`, page([]));
   answer(
     `GET /api/v1/entities/${RECORD_ID}/review-assignments/released/eligible`,
-    page([{ ...RAJ, email: "raj@example.com" }]),
+    page([{ ...RAJ, email: "raj@example.com", signed_in: true }]),
   );
   answer("GET /api/v1/me/signing", {
     can_sign: true,
@@ -264,6 +264,34 @@ describe("who reviews a record", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers someone who hasn't signed in yet by their email, and says so", async () => {
+    onRecord();
+    const priya = { id: "00000000-0000-7000-8000-0000000000a5", email: "priya.raman@example.org" };
+    answer(
+      `GET /api/v1/entities/${RECORD_ID}/review-assignments/released/eligible`,
+      page([
+        { ...RAJ, email: "raj@example.com", signed_in: true },
+        { ...priya, name: priya.email, signed_in: false },
+      ]),
+    );
+    const { user } = await renderApp("/entities/PUR-000007/");
+    const section = await screen.findByRole("region", { name: "Reviewers" });
+    await user.click(within(section).getByRole("button", { name: "Name reviewer: QA released" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Name reviewer: QA released of PUR-000007",
+    });
+    await user.click(within(dialog).getByRole("combobox", { name: /^Reviewer/ }));
+    const priyaOption = await screen.findByRole("option", { name: /priya\.raman@example\.org/ });
+    expect(priyaOption).toHaveTextContent("priya.raman@example.org hasn’t signed in yet");
+    expect(screen.getByRole("option", { name: /Raj Patel/ })).toHaveTextContent(
+      "Raj Patel raj@example.com",
+    );
+    await user.click(priyaOption);
+    expect(within(dialog).getByRole("combobox", { name: /^Reviewer/ })).toHaveValue(
+      "priya.raman@example.org",
+    );
+  });
+
   it("moves a review to someone else only with a reason, and keeps earlier decisions", async () => {
     onRecord([REVIEWED, { ...RELEASED, assignment: assignment({ stage: "released" }) }]);
     answer(
@@ -335,7 +363,7 @@ describe("who reviews a record", () => {
     ]);
     answer(
       `GET /api/v1/entities/${RECORD_ID}/review-assignments/reviewed/eligible`,
-      page([{ ...RAJ, email: "raj@example.com" }]),
+      page([{ ...RAJ, email: "raj@example.com", signed_in: true }]),
     );
     answer(`PUT /api/v1/entities/${RECORD_ID}/review-assignments/reviewed`, () =>
       problem(409, "reviewer_ineligible", "This person is not eligible to sign this review stage."),

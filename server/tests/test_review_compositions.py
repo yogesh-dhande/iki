@@ -238,7 +238,9 @@ def test_errors_name_the_step_they_concern_and_nothing_is_saved(world: World) ->
     weaker = [*steps[:2], {**steps[2], "apart_from": ["submitted"]}]
     found = check(world, {**draft, "steps": weaker}).json()["problems"]
     assert [(p["step"], p["code"]) for p in found] == [(2, "regulated-release")]
-    assert found[0]["message"].startswith("This is a regulated flow, so its last step is a QA")
+    assert found[0]["message"].startswith(
+        "This is a regulated flow, so its last step is an approval"
+    )
     assert check(world, {**draft, "steps": weaker}).json()["field"] is None
 
     # QA's approval moved before the review: the flow no longer ends in an approval.

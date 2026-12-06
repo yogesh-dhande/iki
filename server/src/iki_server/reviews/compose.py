@@ -537,7 +537,7 @@ STEP_WORDS = {
     "someone other than.",
     "return-after-approval": "An approval or release can’t be followed by a return for "
     "correction: the step before this one approves.",
-    "regulated-release": "This is a regulated flow, so its last step is a QA approval whose "
+    "regulated-release": "This is a regulated flow, so its last step is an approval whose "
     "signer is someone other than whoever created or edited the record and everyone who "
     "signed before.",
 }

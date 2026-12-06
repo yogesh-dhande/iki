@@ -182,6 +182,22 @@ export function pickedPerson(person: { id: string; name: string; email?: string 
   return { id: person.id, hrid: person.email ?? person.name, title: person.name };
 }
 
+export interface EligibleReviewer {
+  id: string;
+  name: string;
+  email: string;
+  signed_in: boolean;
+}
+
+/** Someone who can review it, as the picker offers them: by name and email, and saying
+ * so if they haven't signed in yet, when Iki may know only their email. */
+export function reviewerPicked(person: EligibleReviewer): Picked {
+  const picked = pickedPerson(person);
+  if (person.signed_in) return picked;
+  const away = "hasn’t signed in yet";
+  return { ...picked, hrid: person.name === person.email ? away : `${person.email}, ${away}` };
+}
+
 /**
  * Where a stage's editor starts: who's named and when it's due, kept as they were (on a
  * return for correction, say). An assignee who can't review it any more isn't kept: the
