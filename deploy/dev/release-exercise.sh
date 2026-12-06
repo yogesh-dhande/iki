@@ -82,9 +82,18 @@ lab() {
 # Copies a local file into POD, for a command that reads it.
 # shellcheck disable=SC2016 # expanded by the pod's shell
 put() { kc exec -i "pod/$1" -c web -- sh -c 'cat >"$0"' "$2" <"$3"; }
-# The line of a command's output that is its JSON report, whose first key is $1, among the
-# log lines. It reads to the end, so the command never writes to a closed pipe.
-report() { awk -v key="{\"$1\"" 'index($0, key) == 1 && !found { print; found = 1 } END { exit !found }'; }
+# The first line of a command's output that is a JSON object with the key $1: its report,
+# among its log lines. It reads to the end, so the command never writes to a closed pipe,
+# and says what it didn't find.
+report() {
+  local found
+  found=$(jq -R -c --arg key "$1" 'fromjson? | select(type == "object" and has($key))' | awk 'NR == 1')
+  if [[ -z "$found" ]]; then
+    echo "no report with \"$1\" in the command's output" >&2
+    return 1
+  fi
+  printf '%s\n' "$found"
+}
 # The digest of the image the server container runs, in the pod named $1 or, with -l, in a
 # running pod of the web Deployment.
 image_of() {
