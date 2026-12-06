@@ -87,6 +87,7 @@ if TYPE_CHECKING:
         NotebookEditOut,
         NotebookEntrySummaryOut,
         NotebookMentionOut,
+        NotebookProtocolCreatedOut,
         NotebookProtocolIn,
         NotebookProtocolOut,
         NotebookProtocolPatch,
@@ -97,6 +98,7 @@ if TYPE_CHECKING:
         NotebookStartOut,
         NotebookTemplateChanges,
         NotebookTemplateEdition,
+        NotebookTemplateEditionRow,
         NotebookTemplateIn,
         NotebookTemplateOut,
         NotebookTemplatePatch,
@@ -1306,9 +1308,13 @@ class Notebooks(_Part):
             ),
         )
 
-    def create_protocol(self, payload: NotebookProtocolIn) -> CreatedOut:
-        """Create a protocol catalogue record in its owning project."""
-        return cast("CreatedOut", self._client.request("POST", "/notebook-protocols", json=payload))
+    def create_protocol(self, payload: NotebookProtocolIn) -> NotebookProtocolCreatedOut:
+        """Create a protocol in its owning project with its first version's draft, together:
+        if either is refused, neither is made."""
+        return cast(
+            "NotebookProtocolCreatedOut",
+            self._client.request("POST", "/notebook-protocols", json=payload),
+        )
 
     def edit_protocol(
         self, ref: str, payload: NotebookProtocolPatch, *, revision: int
@@ -1432,13 +1438,20 @@ class Notebooks(_Part):
         )
 
     def templates(
-        self, project: str, *, q: str = "", archived: bool = False, limit: int = DEFAULT_LIMIT
+        self,
+        project: str,
+        *,
+        q: str = "",
+        show: Literal["in_use", "retired", "archived"] = "in_use",
+        limit: int = DEFAULT_LIMIT,
     ) -> Results[NotebookTemplateSummary]:
-        """List current editions and drafts the caller can see. Use can_start to select one."""
+        """List the templates in use, as their current editions, and drafts the caller can
+        see; or with show, the retired templates or archived drafts. Use can_start to select
+        one."""
         return _pages(
             self._client,
             "/notebook-templates",
-            {"project_id": project, "q": q, "archived": str(archived).lower()},
+            {"project_id": project, "q": q, "show": show},
             limit=limit,
         )
 
@@ -1485,6 +1498,14 @@ class Notebooks(_Part):
                 json=changes if changes is not None else {},
                 headers=if_match(revision),
             ),
+        )
+
+    def template_editions(
+        self, ref: str, *, limit: int = DEFAULT_LIMIT
+    ) -> Results[NotebookTemplateEditionRow]:
+        """List a template's editions you may read, newest first, with which is current."""
+        return _pages(
+            self._client, _path("/notebook-templates/{ref}/editions", ref=ref), limit=limit
         )
 
     def template_revisions(

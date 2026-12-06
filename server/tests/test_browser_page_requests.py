@@ -164,15 +164,19 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     copy.save()
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
+    # A record's page reads its discussion's threads (ADR 0362), to say how many there are:
+    # one request more than without it. The rest of the discussion, and its stream, wait
+    # until it's opened.
     for name, path, budget in (
-        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 8),
-        ("entry", f"/entities/{written.hrid}/", 13),
-        ("working entry", f"/entities/{working.hrid}/", 18),
+        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 9),
+        ("entry", f"/entities/{written.hrid}/", 14),
+        ("working entry", f"/entities/{working.hrid}/", 19),
         ("project", project, 8),
         ("records list", project + "entities/", 8),
         ("run", f"/runs/{run.hrid}/", 7),
         ("notebook", project + "notebook/", 8),
-        ("protocols", project + "notebook/protocols/", 8),
+        # Protocols reads whether the project has chosen how they're approved, to say so.
+        ("protocols", project + "notebook/protocols/", 9),
         ("templates", project + "notebook/templates/", 8),
         ("inspection", project + "inspection/", 8),
         ("inspection export", project + f"inspection/{copy.pk}/", 7),
@@ -218,12 +222,19 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 page.get_by_role("list", name="In folder", exact=True).get_by_role(
                     "link", name="Assays"
                 ).wait_for()
+            if name in ("record", "entry", "working entry"):
+                # Its discussion, once its threads are read: none yet.
+                main.get_by_role("button", name="Start a discussion").wait_for()
             catch_up = run_catch_up(page, asked, run.hrid) if name == "run" else 0
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
                 sys.stdout.write(f"  {count} × {request}\n")
             assert asked.total() <= budget + catch_up, (name, asked)
             run_page = f"GET /api/v1/runs/{run.hrid}/page"
+            # Its notebook blocks' buttons share the discussion's read of its threads.
+            threads = [r for r in asked if "/comment-threads" in r]
+            assert len(threads) == (name in ("record", "entry", "working entry")), asked
+            assert not any("/comment-events" in r for r in asked), asked
             assert all(
                 count == 1 + (catch_up if request == run_page else 0)
                 for request, count in asked.items()
@@ -241,6 +252,118 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 assert not any("/folders" in request for request in asked), asked
                 assert not any("/revisions" in request for request in asked), asked
                 assert not any("/graph?" in request for request in asked), asked
+
+
+def test_requests_on_fresh_template_edition_loads(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """A template's page reads it and then its editions, once each, and is shown with both;
+    comparing two editions reads the later one, the editions and the earlier one, once each
+    (ADR 0335). Neither reads an edition's revisions."""
+    from test_browser_notebook_template_editions import grant, transfer
+    from test_notebook_templates import MANAGER, choose_template
+    from test_signatures import signed
+
+    from iki_server.entities import notebook_templates
+
+    notebook(world)
+    choose_template(world)
+    grant(world, "admin", MANAGER)
+    first = transfer(world, "admin")
+    signed(world, "admin", str(first.pk), "signed", field="review")
+    first.refresh_from_db()
+    made = notebook_templates.new_draft(
+        world.users["admin"],
+        first,
+        first.revision,
+        {"body": [{"kind": "prompt", "prompt_label": "Blocking buffer and time"}]},
+    )
+    second = Entity.objects.get(pk=made.entity.pk)
+    signed(world, "admin", str(second.pk), "signed", field="review")
+    cookie = session_cookie(world.users["admin"])
+    templates = f"/projects/{world.project.slug}/notebook/templates/"
+    for name, path, budget in (
+        # What every project page reads, then the edition and its editions; comparing
+        # reads the earlier edition too.
+        ("template", f"{templates}{second.hrid}/", 10),
+        ("compare", f"{templates}{second.hrid}/compare/?from={first.hrid}", 11),
+    ):
+        with browser.new_context(base_url=server.url) as context:
+            context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+            page = context.new_page()
+            main = page.get_by_role("main")
+            contents = {
+                "template": main.get_by_role("table", name="Editions").get_by_role(
+                    "link", name="Edition 1", exact=True
+                ),
+                "compare": main.get_by_role("list", name="Differences, block by block"),
+            }
+            tab = page.get_by_role("navigation", name="Notebook").get_by_role(
+                "link", name="Templates"
+            )
+            asked = measured(page, path, contents[name], tab)
+            sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
+            for request, count in sorted(asked.items()):
+                sys.stdout.write(f"  {count} × {request}\n")
+            assert asked.total() <= budget, (name, asked)
+            assert all(count == 1 for count in asked.values()), (name, asked)
+            assert sum("/editions" in request for request in asked) == 1, asked
+            assert not any("/revisions" in request for request in asked), asked
+
+
+def test_requests_on_fresh_retired_template_loads(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """The library's Retired templates read the list once; a retired template's page reads
+    it and then its editions, once each, and says why it was retired with no other read: its
+    retirement comes with it (ADR 0335)."""
+    from test_browser_notebook_template_editions import RETIRED_WHY, grant, kinase_assay
+    from test_notebook_templates import MANAGER, choose_template
+
+    from iki_server.entities import states
+
+    notebook(world)
+    choose_template(world)
+    grant(world, "admin", MANAGER)
+    _, retired = kinase_assay(world, "admin")
+    retired.refresh_from_db()
+    states.set_state(
+        world.users["admin"],
+        retired,
+        "availability",
+        "retired",
+        expected_revision=retired.revision,
+        reason=RETIRED_WHY,
+    )
+    cookie = session_cookie(world.users["admin"])
+    templates = f"/projects/{world.project.slug}/notebook/templates/"
+    for name, path, budget in (
+        # What every project page reads, then the list.
+        ("retired", f"{templates}?show=retired", 9),
+        # What every project page reads, then the edition and its editions.
+        ("template", f"{templates}{retired.hrid}/", 10),
+    ):
+        with browser.new_context(base_url=server.url) as context:
+            context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+            page = context.new_page()
+            main = page.get_by_role("main")
+            contents = {
+                "retired": main.get_by_role("row", name=re.compile("Kinase activity assay")),
+                "template": main.get_by_text(f"Reason: {RETIRED_WHY}"),
+            }
+            tab = page.get_by_role("navigation", name="Notebook").get_by_role(
+                "link", name="Templates"
+            )
+            asked = measured(page, path, contents[name], tab)
+            sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
+            for request, count in sorted(asked.items()):
+                sys.stdout.write(f"  {count} × {request}\n")
+            assert asked.total() <= budget, (name, asked)
+            assert all(count == 1 for count in asked.values()), (name, asked)
+            assert sum("/notebook-templates" in request for request in asked) == (
+                1 if name == "retired" else 2
+            ), asked
+            assert not any("/revisions" in request for request in asked), asked
 
 
 def test_requests_on_a_fresh_compute_workers_load(
@@ -378,6 +501,39 @@ def test_requests_on_fresh_review_list_loads(
             assert sum("review-assignments" in r for r in asked) == 1, asked
             # Nothing read per row: the sidebar's counts are the only records read.
             assert not any("/entities/" in r and "/entities/counts" not in r for r in asked), asked
+            assert asked.total() <= budget, asked
+
+
+def test_requests_on_fresh_review_stages_loads(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """A type's review stages (ADR 0370) read the stages once, the lab roles once, and
+    check the steps as they are once, for the preview, before they're shown; a reader who
+    can't change them reads the flow drawn instead of checking anything. The deployment's
+    default reads the same."""
+    from test_browser_review_assignments import PURITY, lab
+
+    lab(world)
+    project = f"/projects/{world.project.slug}/settings/review-stages/{PURITY}/"
+    for who, path, shown, budget in (
+        ("admin", project, "As Iki will enforce it.", 9),
+        ("viewer", project, "Only Kinase Atlas’s Admins change how its records are reviewed.", 9),
+        ("org_admin", f"/admin/review-procedures/stages/{PURITY}/", "No review is chosen", 7),
+    ):
+        with browser.new_context(base_url=server.url) as context:
+            cookie = session_cookie(world.users[who])
+            context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+            page = context.new_page()
+            contents = page.get_by_role("main").get_by_text(shown, exact=False).first
+            heading = page.get_by_role("heading", level=1)
+            asked = measured(page, path, contents, heading)
+            sys.stdout.write(f"\n{who} {path}: {asked.total()} API requests\n")
+            for request, count in sorted(asked.items()):
+                sys.stdout.write(f"  {count} × {request}\n")
+            assert all(count == 1 for count in asked.values()), asked
+            assert sum("/review-compositions/" in r for r in asked) == (
+                2 if who == "admin" else 1
+            ), asked
             assert asked.total() <= budget, asked
 
 

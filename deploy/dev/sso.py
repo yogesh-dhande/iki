@@ -27,8 +27,12 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -66,13 +70,36 @@ CONTEXT = "kind-iki"
 NAMESPACE = "iki"
 
 
+#: The scenario a thread runs (`run_scenarios`): its name, which its lines start with, its
+#: own people, by the names the checks use (alice, bob, carol), and their address.
+_SCENARIO = threading.local()
+
+
+def _named() -> str:
+    name = getattr(_SCENARIO, "name", "")
+    return f"[{name}] " if name else ""
+
+
 def fail(message: str) -> NoReturn:
-    sys.stderr.write(f"\033[1;31mFAIL\033[0m {message}\n")
+    sys.stderr.write(f"\033[1;31mFAIL\033[0m {_named()}{message}\n")
     sys.exit(1)
 
 
 def ok(message: str) -> None:
-    sys.stdout.write(f"\033[1;32m  ok\033[0m {message}\n")
+    sys.stdout.write(f"\033[1;32m  ok\033[0m {_named()}{message}\n")
+
+
+def persona(user: str) -> str:
+    """Who `user` (alice, bob, carol) is in the scenario this thread runs: its own person,
+    with their own authenticator, so no scenario waits for another's code. Outside one,
+    the dev realm's own."""
+    cast: dict[str, str] = getattr(_SCENARIO, "cast", {})
+    return cast.get(user, user)
+
+
+def address(user: str) -> str:
+    """The email address of `user`, as `persona` names them."""
+    return f"{persona(user)}@iki.test"
 
 
 def kubectl(*args: str, stdin: str | None = None) -> str:
@@ -247,7 +274,15 @@ def browser() -> requests.Session:
         respect_retry_after_header=False,
     )
     session.mount(f"{IKI}/", HTTPAdapter(max_retries=retry))
+    session.headers.update(forwarded())
     return session
+
+
+def forwarded() -> dict[str, str]:
+    """A scenario's people use a computer of their own: Iki, which trusts the port-forward as
+    its proxy (forwardedAllowIps), sees their address, and limits their sign-ins by it."""
+    address = getattr(_SCENARIO, "address", "")
+    return {"X-Forwarded-For": address} if address else {}
 
 
 class Forms(HTMLParser):
@@ -304,22 +339,28 @@ def submit(
 
 #: The 30-second window of each dev user's last code: Keycloak takes a code only once.
 _OTP_WINDOWS: dict[str, int] = {}
+#: The authenticator seeds of the scenarios' own people (`add_people`), by username.
+_SEEDS: dict[str, bytes] = {}
+_OTP_LOCK = threading.Lock()
 
 
 def totp(username: str) -> str:
     """An RFC 6238 code from this dev user's generated authenticator seed. Keycloak takes
     each code once, so a second sign-in within the same 30 seconds waits for the next code,
     as a person at their authenticator app would."""
-    seed = base64.b32decode(secret("keycloak-dev-otp", f"IKI_DEV_OTP_{username.upper()}"))
+    seed = _SEEDS.get(username) or base64.b32decode(
+        secret("keycloak-dev-otp", f"IKI_DEV_OTP_{username.upper()}")
+    )
     while True:
         now = time.time()
         window = int(now) // 30
         remaining = 30 - now % 30
         # Leave time for the browser and Keycloak to receive the code.
-        if window > _OTP_WINDOWS.get(username, -1) and remaining >= 5:
-            break
+        with _OTP_LOCK:
+            if window > _OTP_WINDOWS.get(username, -1) and remaining >= 5:
+                _OTP_WINDOWS[username] = window
+                break
         time.sleep(remaining + 0.05)
-    _OTP_WINDOWS[username] = window
     digest = hmac.digest(seed, window.to_bytes(8, "big"), "sha1")
     offset = digest[-1] & 15
     value = int.from_bytes(digest[offset : offset + 4], "big") & 0x7FFFFFFF
@@ -336,6 +377,7 @@ def keycloak_sign_in(
     """
     if not response.url.startswith(ISSUER):
         fail(f"expected Keycloak's login page, got {response.url}")
+    username = persona(username)
     action, inputs = form(response, "kc-form-login")
     password = secret("keycloak-dev", "IKI_DEV_USER_PASSWORD")
     response = session.post(action, data={**inputs, "username": username, "password": password})
@@ -3087,9 +3129,10 @@ def sign_in_browser(hrid: str, username: str, ports: tuple[int, int]) -> None:
     """Use the sign dialog and complete a real Keycloak step-up in Chromium."""
     from playwright.sync_api import sync_playwright
 
+    username = persona(username)
     with sync_playwright() as playwright:
         chromium = playwright.chromium.launch(args=[browser_hosts(ports)])
-        page = chromium.new_page()
+        page = chromium.new_page(extra_http_headers=forwarded())
         page.goto(f"{IKI}/entities/{hrid}/")
         page.get_by_role("button", name="Continue with Keycloak").click()
         page.locator("#username").fill(username)
@@ -4629,8 +4672,9 @@ POLYLINKER = PUC19[389:455]
 
 
 def give_lab_roles(
-    alice: requests.Session, project: dict[str, Any], *roles: str, email: str = "alice@iki.test"
+    alice: requests.Session, project: dict[str, Any], *roles: str, email: str = ""
 ) -> None:
+    email = email or address("alice")
     members = api_call(alice, "GET", f"/projects/{project['id']}/members?limit=100").json()
     grant = next(m for m in members["items"] if (m["user"] or {}).get("email") == email)
     held = {r["role"] for r in grant["lab_roles"]}
@@ -4647,7 +4691,7 @@ def give_lab_roles(
 #: Core's result review, whose slots the shared lab roles play (ADRs 0301, 0304).
 RESULT_REVIEW = "iki/core.result_review@1"
 NOTEBOOK_ENTRY = "iki/core.NotebookEntry"
-NOTEBOOK_REVIEW = "iki/core.notebook_review@3"
+NOTEBOOK_REVIEW = "iki/core.notebook_review@4"
 #: Which notebook roles bind the review procedure's slots (ADR 0304).
 NOTEBOOK_ROLES = {
     "author": "iki/core.notebook_author",
@@ -6372,7 +6416,7 @@ def lots(alice: requests.Session, project: dict[str, Any]) -> None:
     if drawn.status_code != 200:
         fail(f"drawing from {lot['hrid']} answered HTTP {drawn.status_code}: {drawn.text[:300]}")
     movement = drawn.json()["movement"]
-    if movement["purpose"] != "qa_sampling" or movement["user"]["email"] != "alice@iki.test":
+    if movement["purpose"] != "qa_sampling" or movement["user"]["email"] != address("alice"):
         fail(f"{lot['hrid']}'s ledger did not record who took the QA sample and why")
     left = api_call(alice, "GET", f"/entities/{lot['id']}/amount").json()
     if Decimal(left["value"]) != 495:
@@ -7717,7 +7761,6 @@ def containers(alice: requests.Session, project: dict[str, Any]) -> None:
         f"{action}'s runs say what they cost, and Atlas's costs count them "
         f"({tidied['runs']} runs, {tidied['seconds']:.0f} s of machine time)"
     )
-    budget_warns(project)
     setup_builds(project)
 
 
@@ -7949,6 +7992,8 @@ def budget_warns(project: dict[str, Any]) -> None:
     try:
         if made.status_code != 201:
             fail(f"setting a budget answered HTTP {made.status_code}: {made.text[:300]}")
+        if made.json()["percent"] < 1:
+            fail(f"{project['name']} hasn't spent 1% of a cent's budget to warn of: {made.json()}")
         deadline = time.monotonic() + 120
         while True:
             inbox = api_call(bob, "GET", "/notifications?limit=50").json()["items"]
@@ -7969,36 +8014,6 @@ def budget_warns(project: dict[str, Any]) -> None:
         if made.status_code == 201:
             api_call(bob, "DELETE", f"/compute/budgets/{made.json()['id']}")
         api_call(bob, "PUT", path, {"roles": roles})
-
-
-def product_scenarios(
-    alice: requests.Session, project: dict[str, Any], ports: tuple[int, int]
-) -> None:
-    """Run the scientific checks for the product lock in the newly created Atlas project."""
-    monomer_library(alice, project)
-    dna_actions(alice, project)
-    reads_aligned(alice, project)
-    sequences_aligned(alice, project)
-    sequence_library_annotation(alice, project)
-    proteins(alice, project)
-    compounds(alice, project)
-    oligonucleotides(alice, project)
-    conjugates(alice, project)
-    polymers(alice, project)
-    plasmids(alice, project)
-    lots(alice, project)
-    mouse_stocks(alice, project)
-    bookings(alice, project)
-    signatures(alice, project, ports)
-    stability_study(alice, project)
-    plate_assay(alice, project)
-    reagent_stock(alice, project)
-    dose_response_tutorial(alice, project)
-    qc_release(alice, project)
-    sequencing(alice, project)
-    sequencing_analysis(alice, project)
-    proteomics(alice, project)
-    whole_plasmid(alice, project)
 
 
 def instrument_collection(
@@ -8217,11 +8232,274 @@ def instrument_collection(
         kubectl("delete", "pod", label, "--ignore-not-found", "--wait=false")
 
 
+#: Each scenario's people, by the names the checks use: their Keycloak first and last names.
+CAST = {"alice": ("Alice", "Scientist"), "bob": ("Bob", "Admin"), "carol": ("Carol", "Quality")}
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """A product check that runs in a project of its own, by people of its own (`CAST`).
+
+    `needs` are steps it runs first in its own project, for what it reads there: a primer's
+    HELM refers to the monomer library's records, which a project has once it's registered.
+    `after` names one it follows, in whose project, and by whose people, it runs: it reads
+    what that one made. `alone` keeps it from running beside any other: it changes or
+    watches something the whole deployment shares."""
+
+    name: str
+    run: Callable[[requests.Session, dict[str, Any]], None]
+    after: str = ""
+    alone: bool = False
+    needs: tuple[Callable[[requests.Session, dict[str, Any]], None], ...] = ()
+
+    @property
+    def slug(self) -> str:
+        return self.name.replace("_", "-")
+
+
+@dataclass
+class Stage:
+    """Where a scenario ran: its project, its people's usernames, and how long it took."""
+
+    project: dict[str, Any]
+    cast: dict[str, str]
+    seconds: float = 0.0
+
+
+def add_people(scenarios: list[Scenario], scim: Scim) -> None:
+    """Adds each scenario's people to the dev realm, each with an authenticator seed of their
+    own, as an administrator's import does: Keycloak's admin API takes no authenticator
+    otherwise. Their seeds stay here (`_SEEDS`), each derived from the dev realm's own and
+    the username: the same on every run, so a cluster's next run finds them as it left them
+    and leaves them be. Then the identity provider provisions them,
+    as SCIM is on (`provisioning`): Iki lets in only those it provisioned."""
+    keycloak = ISSUER.removesuffix("/realms/iki")
+    token = requests.post(
+        f"{keycloak}/realms/master/protocol/openid-connect/token",
+        data={
+            "grant_type": "password",
+            "client_id": "admin-cli",
+            "username": secret("keycloak-dev", "KC_BOOTSTRAP_ADMIN_USERNAME"),
+            "password": secret("keycloak-dev", "KC_BOOTSTRAP_ADMIN_PASSWORD"),
+        },
+        timeout=30,
+    )
+    if token.status_code != 200:
+        fail(f"Keycloak's admin token: HTTP {token.status_code} {token.text[:200]}")
+    password = secret("keycloak-dev", "IKI_DEV_USER_PASSWORD")
+    root = base64.b32decode(secret("keycloak-dev-otp", "IKI_DEV_OTP_ALICE"))
+    users: list[Any] = []
+    for scenario in scenarios:
+        if scenario.after:
+            continue
+        for user, (first, last) in CAST.items():
+            username = f"{user}.{scenario.slug}"
+            seed = hmac.digest(root, username.encode(), "sha1")
+            _SEEDS[username] = seed
+            otp = {"subType": "totp", "digits": 6, "counter": 0, "period": 30}
+            users.append(
+                {
+                    "username": username,
+                    "email": f"{username}@iki.test",
+                    "firstName": first,
+                    # Keycloak's profile takes no brackets in a name.
+                    "lastName": f"{last} {scenario.slug}",
+                    "emailVerified": True,
+                    "enabled": True,
+                    "credentials": [
+                        {"type": "password", "value": password, "temporary": False},
+                        {
+                            "type": "otp",
+                            "userLabel": "Iki development authenticator",
+                            "secretData": json.dumps({"value": base64.b32encode(seed).decode()}),
+                            "credentialData": json.dumps(
+                                {**otp, "algorithm": "HmacSHA1", "secretEncoding": "BASE32"}
+                            ),
+                        },
+                    ],
+                }
+            )
+    imported = requests.post(
+        f"{keycloak}/admin/realms/iki/partialImport",
+        json={"ifResourceExists": "SKIP", "users": users},
+        headers={"Authorization": f"Bearer {token.json()['access_token']}"},
+        timeout=60,
+    )
+    if imported.status_code != 200:
+        fail(f"adding the scenarios' people: HTTP {imported.status_code} {imported.text[:300]}")
+    for user in users:
+        scim.user(user["email"])
+
+
+def stage(scenario: Scenario, admin_user: str) -> Stage:
+    """The scenario's people sign in for the first time, bob an Org Admin and Auditor as the
+    dev realm's bob is, and alice makes the scenario's project in a team the Org Admin adds
+    her to, as `teams_and_projects` checks."""
+    admin = sign_in_as(admin_user)
+    cast = {user: f"{user}.{scenario.slug}" for user in CAST}
+    _SCENARIO.cast = cast
+    alice = sign_in_as("alice")
+    for user in ("bob", "carol"):
+        sign_in_as(user)
+    bob = api_call(admin, "GET", f"/users?email={quote(address('bob'))}&kind=person").json()
+    roles = {"roles": ["org_admin", "auditor"]}
+    granted = api_call(admin, "PUT", f"/users/{bob['items'][0]['id']}/org-roles", roles)
+    if granted.status_code != 200:
+        fail(f"making {address('bob')} an Org Admin: HTTP {granted.status_code}: {granted.text}")
+    team = made_team(admin, f"E2E {scenario.slug} {int(time.time())}", [address("alice")])
+    created = api_call(
+        alice, "POST", "/projects", {"team": team["id"], "name": f"Atlas {scenario.slug}"}
+    )
+    if created.status_code != 201:
+        fail(f"creating {scenario.name}'s project: HTTP {created.status_code} {created.text[:200]}")
+    return Stage(created.json(), cast)
+
+
+def run_scenarios(
+    scenarios: list[Scenario], admin_user: str, jobs: int, scim: Scim
+) -> dict[str, Stage]:
+    """Runs each scenario in its project, by its people: those that can, `jobs` at a time,
+    each once what it follows has passed; then, one by one, those that must run alone. The
+    first to fail stops the rest from starting, and fails the whole."""
+    add_people(scenarios, scim)
+    stages: dict[str, Stage] = {}
+    lock = threading.Lock()
+
+    def one(scenario: Scenario) -> None:
+        _SCENARIO.name = scenario.name
+        # Documentation addresses (RFC 5737), one for each scenario.
+        _SCENARIO.address = f"198.51.100.{scenarios.index(scenario) + 1}"
+        started = time.monotonic()
+        try:
+            if scenario.after:
+                with lock:
+                    staged = stages[scenario.after]
+                _SCENARIO.cast = staged.cast
+                here = Stage(staged.project, staged.cast)
+            else:
+                _SCENARIO.cast = {}
+                here = stage(scenario, admin_user)
+            alice = sign_in_as("alice")
+            for need in scenario.needs:
+                need(alice, here.project)
+            scenario.run(alice, here.project)
+            here.seconds = time.monotonic() - started
+            with lock:
+                stages[scenario.name] = here
+            sys.stdout.write(f"  -- {scenario.name} passed in {here.seconds:.0f}s\n")
+        finally:
+            _SCENARIO.name = _SCENARIO.address = ""
+            _SCENARIO.cast = {}
+
+    together = [s for s in scenarios if not s.alone]
+    alone = [s for s in scenarios if s.alone]
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        pending = list(together)
+        running: dict[Future[None], Scenario] = {}
+        failed: list[Scenario] = []
+        while pending or running:
+            ready = [s for s in pending if not s.after or s.after in stages]
+            while ready and len(running) < max(1, jobs) and not failed:
+                scenario = ready.pop(0)
+                pending.remove(scenario)
+                running[pool.submit(one, scenario)] = scenario
+            if not running:
+                break
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in done:
+                scenario = running.pop(future)
+                if future.exception() is not None:
+                    failed.append(scenario)
+                    error = future.exception()
+                    if not isinstance(error, SystemExit):
+                        sys.stderr.write(f"\033[1;31mFAIL\033[0m [{scenario.name}] {error!r}\n")
+            if failed and not running:
+                break
+        if failed or pending:
+            fail(
+                "stopped: "
+                + ", ".join(s.name for s in failed)
+                + (" failed" if failed else "")
+                + (f"; not run: {', '.join(s.name for s in pending)}" if pending else "")
+            )
+    for scenario in alone:
+        if scenario.after and scenario.after not in stages:
+            fail(f"{scenario.name} follows {scenario.after}, which didn't run")
+        one(scenario)
+    width = max(len(s) for s in stages)
+    sys.stdout.write("Scenario times:\n")
+    for name, here in sorted(stages.items(), key=lambda kv: -kv[1].seconds):
+        sys.stdout.write(f"  {name:<{width}} {here.seconds:6.0f}s\n")
+    return stages
+
+
+def product(ports: tuple[int, int], *, fixtures: bool) -> list[Scenario]:
+    """The product checks, each in a project of its own, by people of its own."""
+    scenarios = [
+        Scenario("monomer_library", monomer_library),
+        Scenario("dna_actions", dna_actions, needs=(monomer_library,)),
+        Scenario("reads_aligned", reads_aligned),
+        Scenario("sequences_aligned", sequences_aligned),
+        Scenario("sequence_library_annotation", sequence_library_annotation),
+        Scenario("proteins", proteins),
+        Scenario("compounds", compounds),
+        Scenario("oligonucleotides", oligonucleotides, needs=(monomer_library,)),
+        Scenario("conjugates", conjugates, needs=(monomer_library,)),
+        Scenario("polymers", polymers),
+        Scenario("plasmids", plasmids, needs=(monomer_library,)),
+        Scenario("lots", lots, needs=(monomer_library,)),
+        Scenario("mouse_stocks", mouse_stocks),
+        Scenario("bookings", bookings),
+        Scenario("signatures", lambda alice, project: signatures(alice, project, ports)),
+        Scenario("stability_study", stability_study),
+        Scenario("plate_assay", plate_assay),
+        Scenario("dose_response_tutorial", dose_response_tutorial),
+        Scenario("qc_release", qc_release),
+        Scenario("sequencing", sequencing),
+        Scenario("sequencing_analysis", sequencing_analysis),
+        Scenario("proteomics", proteomics),
+        Scenario("whole_plasmid", whole_plasmid),
+        # The hourly maintenance command it runs acts on every project's records.
+        Scenario("reagent_stock", reagent_stock, alone=True),
+    ]
+    if fixtures:
+        scenarios += [
+            Scenario("lims", lims),
+            Scenario("foldcloud", foldcloud),
+            Scenario("plugin_export", plugin_export),
+            # A budget of a cent warns at 1% of it once the project has spent that: in the
+            # project whose structures and alignments ran on priced container templates.
+            Scenario(
+                "budget_warns", lambda alice, project: budget_warns(project), after="proteins"
+            ),
+            # The warm container pod is the deployment's one, and it watches every run pod.
+            Scenario("containers", containers, alone=True),
+            # The plate it reads is plate_assay's; the collector it starts registers a
+            # worker with the deployment's compute.
+            Scenario(
+                "instrument_collection",
+                lambda alice, project: instrument_collection(alice, sign_in_as("bob"), project),
+                after="plate_assay",
+                alone=True,
+            ),
+        ]
+    return scenarios
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="run the sign-in and product checks")
     parser.add_argument(
         "--fixtures", action="store_true", help="also run checks that require the dev-ci overlay"
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=min(6, len(os.sched_getaffinity(0))),
+        help="product checks run at once, each in its own project (default: the CPUs, at most 6)",
+    )
+    parser.add_argument(
+        "--serial", action="store_true", help="run the product checks one at a time, in order"
     )
     parser.add_argument("--operator-bootstrap", action="store_true")
     parser.add_argument("--admin", default="bob", help="Keycloak user who finishes setup")
@@ -8251,13 +8529,15 @@ def main() -> None:
     else:
         admin = set_up(args.admin)
     if args.check:
-        project = check("alice", admin, (args.iki_port, args.keycloak_port))
+        check("alice", admin, (args.iki_port, args.keycloak_port))
         scim = provisioning(admin)
         rest_api(admin)
         webhooks(admin)
         certify_dev_signatures(admin)
-        alice = sign_in_as("alice")
-        product_scenarios(alice, project, (args.iki_port, args.keycloak_port))
+        ports = (args.iki_port, args.keycloak_port)
+        jobs = 1 if args.serial else args.jobs
+        stages = run_scenarios(product(ports, fixtures=args.fixtures), args.admin, jobs, scim)
+        projects = sorted({stage.project["id"] for stage in stages.values()})
         sys.stdout.write(
             kubectl(
                 "exec",
@@ -8267,18 +8547,12 @@ def main() -> None:
                 "web",
                 "--",
                 "env",
-                f"IKI_SEED_PROJECT={project['id']}",
+                f"IKI_SEED_PROJECTS={','.join(projects)}",
                 "iki-server",
                 "shell",
                 stdin=Path(__file__).with_name("check_seed.py").read_text(),
             )
         )
-        if args.fixtures:
-            lims(alice, project)
-            foldcloud(alice, project)
-            containers(alice, project)
-            plugin_export(alice, project)
-            instrument_collection(alice, admin, project)
         oauth(admin)
         saml()
         if args.fixtures:

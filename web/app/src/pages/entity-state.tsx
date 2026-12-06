@@ -21,7 +21,13 @@ import {
   type EntityType,
   type FieldDef,
 } from "../entities";
-import { pinnedFlow, reviewFlowName, typeFlowQuery, type ReviewFlow, type TypeFlow } from "../flow";
+import {
+  pinnedFlow,
+  typeFlowQuery,
+  versionedFlowName,
+  type ReviewFlow,
+  type TypeFlow,
+} from "../flow";
 import { FlowDiagram, useRoleLabels } from "../flow-diagram";
 import { flowModel, nextFrom } from "../flow-model";
 import {
@@ -121,7 +127,7 @@ export function lockedWhy(
 /** The review flow a reviewed record is pinned to (ADR 0306), or undefined for a record
  * that isn't reviewed, until it's read. `drawn` is its flow as its page read it, so the
  * page is drawn with it rather than moving when it arrives. */
-function usePinned(
+export function usePinned(
   entity: Entity,
   type: EntityType | undefined,
   drawn?: TypeFlow | null,
@@ -207,7 +213,7 @@ export function EntityState({
                   {current?.locks ? <span className="cell-meta">Locks it</span> : null}
                 </span>
                 {pinned?.field?.name === f.name ? (
-                  <span className="row-meta">Reviewed under {reviewFlowName(pinned)}.</span>
+                  <span className="row-meta">Reviewed under {versionedFlowName(pinned)}.</span>
                 ) : null}
                 <span className="row-meta" id={why}>
                   {current?.description ?? ""}

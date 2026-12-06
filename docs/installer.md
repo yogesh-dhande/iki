@@ -204,12 +204,302 @@ results, each step's evidence and the files the installer wrote. Keep it with
 your installation records. The installer refuses to replace a file it wrote
 that has since been changed by someone else.
 
-Backups, upgrades, managed laptop guests and moving work follow the design
-in [ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md). The
-installer does not take backups yet. Until its backup and verified restore
-command is available, do not keep the only copy of records you must retain
-on this machine. Admin → Backup health says so to Org Admins, and tells them
-in Iki until backups are configured.
+To move to a later release, see [Upgrade Iki](#upgrade-iki). Managed laptop
+guests and moving work follow the design in
+[ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md).
+
+## Back up and restore test
+
+Until backups are configured, the only copy of your records is on this
+machine, and Admin → Backup health says so to Org Admins. Configure them
+before anyone relies on Iki. A backup is a recovery point: the database, every
+version of the files the database names, and the keys that read them back,
+taken together and encrypted before they leave the machine. The restore test
+proves a point can be restored: it restores the latest one into a separate,
+isolated copy on this machine, checks it with Iki's own restore checks, and
+records the result where Admin → Backup health shows it.
+
+### Choose where backups go
+
+Use a share or a bucket elsewhere, so that losing this machine doesn't lose
+its backups. A directory on this machine, such as a second disk, protects
+against mistakes and a damaged database, but not against losing the machine:
+Backup health shows that as a warning.
+
+| Target                  | `--backup-target`                                  | Credentials                                              |
+| ----------------------- | -------------------------------------------------- | -------------------------------------------------------- |
+| A directory             | `/srv/iki-backup`                                  | None                                                     |
+| An NFS share            | `nfs://nas.lab.example.org/volume1/iki`            | None: export it to this machine, writable by root        |
+| An SMB share            | `smb://files.lab.example.org/Backups/iki`          | JSON with `username`, `password` and optionally `domain` |
+| An S3-compatible bucket | `s3://s3.eu-central-1.example.org/lab-backups/iki` | JSON with `access_key_id` and `secret_access_key`        |
+
+The directory, share or prefix must be empty, and only this installation
+writes to it. Shares need Ubuntu's mount helper: `sudo apt install
+nfs-common` or `sudo apt install cifs-utils`. Iki mounts an SMB share with
+SMB 3 encryption, and any share without devices or programs. Give a bucket
+an access key scoped to that bucket and prefix, and add `--backup-region`
+for its region and `--backup-ca-file` when an internal CA signs its
+endpoint. Turn on the bucket's versioning or object lock if it offers them,
+so that someone with the key can't remove the backups for good.
+
+Keep credentials in a private file (`chmod 600`), never in the target: Iki
+refuses one with credentials in it. The installer keeps a copy in
+`/etc/iki/backup`, readable only by root, and never prints it.
+
+### Configure backups
+
+Configure backups once Iki is installed. Add the same options to the
+`install` command to configure them as its last step.
+
+```bash
+sudo sh -c 'umask 077; cat > /root/iki-setup/backup-bucket.json' <<'JSON'
+{"access_key_id": "…", "secret_access_key": "…"}
+JSON
+sudo python3 -IB install.py backup configure \
+  --backup-target s3://s3.eu-central-1.example.org/lab-backups/iki \
+  --backup-region eu-central-1 \
+  --backup-credentials-file /root/iki-setup/backup-bucket.json \
+  --recovery-kit-out /root/iki-setup/recovery-kit.txt
+```
+
+The installer checks that it can write to the target and, for a directory or
+share, that there is room for the first recovery point, and says so in plain
+words. It then takes the first point and runs the first restore test. It
+stops with the reason if either fails. Delete the credentials file after a
+successful run.
+
+| Option                 | Default  |                                                                                  |
+| ---------------------- | -------- | -------------------------------------------------------------------------------- |
+| `--backup-every`       | `1h`     | How often a point is taken: `15m`, `30m`, `1h`, `2h`, `4h`, `6h`, `12h` or `24h` |
+| `--keep-hourly`        | `48`     | Hourly points kept                                                               |
+| `--keep-daily`         | `35`     | Daily points kept                                                                |
+| `--keep-weekly`        | `26`     | Weekly points kept                                                               |
+| `--keep-monthly`       | `24`     | Monthly points kept                                                              |
+| `--restore-test-every` | `weekly` | `daily`, `weekly` (Sundays) or `monthly` (the 1st), at 03:30 machine time        |
+
+The database is copied whole at each point, so at most one interval of work
+is lost: an hour by default. The files are copied once per version: each
+point adds only the versions written since the last. Retention keeps the
+newest point always, the points the last three upgrades started from, and
+the database copies and file versions that any kept point needs. A machine that was off takes its missed point when it
+starts, and every machine takes one ten minutes after it starts, in case a
+shutdown cut the last one off.
+
+A backup that fails after one that worked runs again five minutes later, for
+a moment when Iki or the target was briefly unavailable. Each failed attempt
+still counts in Backup health. If Iki itself couldn't take a run's report, the
+next run delivers it.
+
+### Restart Iki without cutting off a backup
+
+Restart k3s and Iki through the installer, for example after maintenance:
+
+```bash
+sudo python3 -IB install.py restart
+```
+
+A backup or restore test that is running finishes first, and none starts
+until Iki is running again. The installer waits up to an hour, and says so.
+Installs, upgrades and `backup configure` wait in the same way. Restarting
+k3s with `systemctl` instead cuts off a running backup, which then counts as
+a failed one.
+
+### Keep the recovery kit
+
+The backups are encrypted with a key that only this machine and the recovery
+kit hold. Without it, nobody can read them, including you. The installer
+writes the kit once, to the new private file you name. Move it to your
+organization's password manager or safe, then delete the file. The kit
+doesn't hold the share's or bucket's credentials: keep them where your
+institution keeps such credentials.
+
+Running `backup configure` again with the same target keeps the backups and
+their key. It writes a new kit only if you name a file that doesn't exist.
+
+### Run the restore test
+
+The restore test runs on its schedule, and whenever you want one:
+
+```bash
+sudo python3 -IB install.py restore-test
+```
+
+It restores the latest point into the `iki-restore-test` namespace, with its
+own PostgreSQL and object store on throwaway volumes, and the keys from the
+point. Network policies keep the copy from reaching this installation and
+the rest of the cluster. Iki's own build then checks the copy: the
+database's schema, that the keys read its encrypted values, and the bytes of
+every file version the records name. It records the time taken and how far
+the restored data reaches, keeps the signed result with the backups, and
+removes the copy. The machine needs free space in the data directory for one
+more copy of the database and files while it runs.
+
+Backup health shows the latest restore test. A failed test is an alert to
+Org Admins until a later one passes, with what the test was doing when it
+failed. So is a late recovery point, a failed backup, or a point that doesn't
+hold the keys Iki uses.
+
+```bash
+sudo python3 -IB install.py backup status
+```
+
+The status shows where backups go, the schedule, and the latest backup and
+restore test. `backup run` takes a point now. The systemd timers
+`iki-backup.timer`, `iki-backup-after-boot.timer` and
+`iki-restore-test.timer` run them, and
+`journalctl -u iki-backup.service` shows their output.
+
+### Change where backups go
+
+Run `backup configure` with the new target and a new kit path. The new
+target gets a new repository and key, and the installer takes a point and
+tests it there. If anything fails, the earlier configuration keeps running
+unchanged. Earlier backups stay where they were, readable with the earlier
+kit, until you delete them.
+
+### Read the backups on another machine
+
+The backups are a [restic](https://restic.net) repository. With restic
+0.20 or later, the repository's location and the kit's key, list the points:
+
+```bash
+read -rs RESTIC_PASSWORD && export RESTIC_PASSWORD
+export RESTIC_REPOSITORY=s3:https://s3.eu-central-1.example.org/lab-backups/iki
+restic snapshots --tag iki-part=point
+restic dump <point snapshot> /run/iki-backup/point/point.json
+```
+
+Each point names its database dump (a PostgreSQL custom-format dump, which
+`pg_restore` reads) and the file archives that hold its files' versions.
+Restoring an installation on another machine from them comes with moving
+work, in a later release of the installer.
+
+With an external PostgreSQL, its backups are its operator's, and the
+installer refuses to configure its own. With the bundled database and an
+external bucket, the installer backs up both, reading the bucket through its
+S3 API.
+
+## Upgrade Iki
+
+An upgrade moves the installation to the next release with one command, from a
+recovery point it has just proved restores. If the upgrade fails, the
+installer rolls Iki back to the release it ran, from that point. Configure
+backups first: the installer refuses to upgrade without them.
+
+Download and verify the next release's archive exactly as for an install
+([Verify the archive](#verify-the-archive)), with `TAG` set to that release.
+Then run the upgrade from its extracted directory:
+
+```bash
+sudo python3 -IB install.py upgrade
+```
+
+Run it in `tmux` or `screen` if your SSH connection might drop. If the
+terminal closes anyway, the upgrade carries on, and its log is in
+`/var/lib/iki-installer/upgrades/<upgrade>/upgrade.log`. People can sign in,
+read, search and export through most of the upgrade. Changes are paused until
+it ends, and Iki is briefly unavailable while the new release starts, and
+while k3s restarts if the release upgrades it. Choose a quiet time.
+
+### What the upgrade does
+
+Before anything changes, the installer checks the package: its chart and
+release manifest match its release, the server image comes from the same
+publisher as the installed one, and the release is later than the installed
+one. Then each step says what it's doing, how long it usually takes, and how
+long it took:
+
+1. **Check that Iki can move to the release in one step** (about 2 minutes).
+   The new release's own build inspects the live database through a
+   read-only connection and plans the migration. It refuses a jump of more
+   than one supported step, naming the release to install first:
+   for example, "Upgrade to Iki 0.4.5 first, with that release's installer,
+   then to v0.5.0." Nothing has changed yet.
+2. **Pause changes** (under a minute). Iki enters
+   [read-only mode](read-only-mode.md), with the upgrade as its reason, and
+   its scheduled maintenance waits. Read-only mode you turned on before the
+   upgrade stays on after it.
+3. **Take a recovery point** (a few minutes, longer with many new files).
+4. **Prove the recovery point restores** (5 to 15 minutes, longer with a
+   large database or many files). This is the [restore test](#run-the-restore-test):
+   the point is restored into an isolated copy and checked by Iki's own build.
+   Its signed result is what allows the migration to start. There is no way
+   to upgrade without it.
+5. **Upgrade k3s and the bundled components** (about 5 minutes), only those
+   the new release pins at a new version: k3s, Helm, cert-manager,
+   CloudNativePG and PostgreSQL's minor version, SeaweedFS or restic. k3s
+   moves at most one minor version per release. A PostgreSQL major version is
+   never upgraded this way.
+6. **Upgrade Iki** (5 to 20 minutes: the database migration, then Iki's
+   restart). The migration checks the step-1 approval and the step-4
+   evidence again before it changes anything.
+7. **Check that the new release is healthy** (a few minutes): every service
+   is ready, Iki answers over HTTPS with its certificate, and a file can be
+   uploaded and read back.
+8. **Record the upgrade and reopen Iki for changes** (under a minute).
+
+Afterwards the installer takes the first recovery point of the new release,
+and the backup timers run the new release's installer. The point from before
+the upgrade stays in the backups past the retention schedule, until three
+later upgrades have each kept their own: a way back to each recent release.
+
+Iki's audit log records the upgrade (`deployment.upgraded`): who ran it, from
+which release to which, the recovery point it started from, the components
+it changed and how long each step took. The migration itself is recorded as
+well (`deployment.migration_started` and `deployment.migration_finished`).
+The installer writes a read-only receipt under
+`/var/lib/iki-installer/receipts/upgrade-<upgrade>.json`, and
+`install.py status` lists recent upgrades. Keep the receipt with your change
+records.
+
+### If the upgrade fails
+
+If a step fails before step 6, nothing in Iki has changed: the installer puts
+back any component it upgraded, reopens Iki for changes, records the stop in
+the audit log (`deployment.upgrade_stopped`) and says why it stopped.
+
+If the upgrade fails at step 6 or 7, the installer rolls back:
+
+1. It stops Iki's services and keeps the audit events the failed attempt
+   wrote.
+2. If the migration began, it restores the database from the recovery point,
+   into a new database that replaces the failed one only once the restore
+   has finished.
+3. It starts the previous release, checks that it answers and that its data
+   is whole, and records the rollback (`deployment.upgrade_rolled_back`) with
+   the failed attempt's audit events, then reopens Iki for changes.
+
+Nothing is lost: Iki accepted no changes from the start of the upgrade, so the
+point holds everything. k3s and the other components stay on the versions the
+upgrade installed, which the previous release runs on as well.
+
+The message names the step that failed and why. Correct the cause, or send
+the receipt to whoever supports the installation, then run the upgrade again:
+it takes a new recovery point.
+
+If the machine loses power or the installer is stopped midway, Iki stays
+paused. Run `sudo python3 -IB install.py upgrade` again from the same
+directory: it finishes the upgrade if Iki was already healthy on the new
+release, and rolls it back otherwise. If the rollback itself stops, the
+command exits with status 3 and Iki stays paused until a rerun finishes it.
+The recovery point is in the backups throughout, and
+`/var/lib/iki-installer/upgrades/<upgrade>/` holds the upgrade's log, the
+preflight report and the migration's log for support.
+
+To go back to an earlier release after an upgrade succeeded, restore a
+recovery point taken before it. The installer never installs an earlier
+release over a later one.
+
+### Certificates and external services
+
+The upgrade checks Iki's HTTPS certificate against the CA you gave the install
+with `--ca-file`, which the installer keeps in `/etc/iki/ca.pem`. If that file
+isn't there, pass the CA again with `--ca-file`.
+
+An installation with an external PostgreSQL is refused: its recovery points
+belong to the database's operator. Upgrade it with the procedure in
+[Upgrade preflight](upgrade-preflight.md) and
+[Disaster recovery](disaster-recovery.md).
 
 ## Verify a maintainer's dry run
 

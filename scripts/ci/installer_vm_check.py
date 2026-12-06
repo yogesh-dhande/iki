@@ -1,9 +1,12 @@
 # ruff: noqa: T201 - the drill reports on the guest console.
 """In the installer drill's guest: Iki answers over HTTPS, the owner enrolls a passkey
 from the installer's invitation, and a notebook entry written through the API reads back.
+Then the owner adds a file, and Admin → Backup health shows the installer's backups.
 
     python3 -B installer_vm_check.py enroll CA INVITATION STATE
     python3 -B installer_vm_check.py read CA STATE
+    python3 -B installer_vm_check.py upload CA STATE
+    python3 -B installer_vm_check.py health CA STATE passed|failed LOCATION
 
 `enroll` keeps the session and the entry in STATE, so `read` can check them again after
 k3s restarts. Runs with Ubuntu's python3-requests and python3-fido2.
@@ -11,9 +14,11 @@ k3s restarts. Runs with Ubuntu's python3-requests and python3-fido2.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -90,9 +95,13 @@ def enroll(ca: str, invitation: Path, state: Path) -> None:
     # does in Project settings: by the author alone, for a lab of one.
     members = check(api(session, "GET", f"/projects/{project['id']}/members"), 200, "members")
     mine = [m["id"] for m in members["items"] if (m["user"] or {}).get("id") == me["id"]]
-    starter = "/starters/iki/core.notebook_review"
+    name = "iki/core.notebook_review"
+    starter = f"/starters/{name}"
+    # The installed starter's version, as Project settings shows it: the preview refuses another.
+    installed = check(api(session, "GET", f"/starters?project={project['id']}"), 200, "starters")
+    [version] = [s["version"] for s in installed["items"] if s["id"] == name]
     setup = {
-        "version": "1.0.0",
+        "version": version,
         "project": project["id"],
         "flow": "author_signed",
         "role_assignments": {"iki/core.notebook_author": mine},
@@ -118,21 +127,104 @@ def enroll(ca: str, invitation: Path, state: Path) -> None:
         "notebook entry",
     )
     state.write_text(
-        json.dumps({"cookies": session.cookies.get_dict(), "entry": entry["id"]}), "utf-8"
+        json.dumps(
+            {
+                "cookies": session.cookies.get_dict(),
+                "entry": entry["id"],
+                "project": project["id"],
+            }
+        ),
+        "utf-8",
     )
     read(ca, state)
 
 
-def read(ca: str, state: Path) -> None:
+def signed_in(ca: str, state: Path) -> tuple[requests.Session, dict[str, Any]]:
     saved = json.loads(state.read_text("utf-8"))
     session = requests.Session()
     session.verify = ca
     for name, value in saved["cookies"].items():
         session.cookies.set(name, value, domain="iki.example.org", secure=True)
+    return session, saved
+
+
+def read(ca: str, state: Path) -> None:
+    session, saved = signed_in(ca, state)
     entry = check(api(session, "GET", f"/entities/{saved['entry']}"), 200, "reading the entry")
     if entry["values"].get("title") != TITLE:
         raise SystemExit(f"The entry read back differs: {entry['values']}")
     print(f"Read back notebook entry {entry['id']}: {TITLE}")
+
+
+YIELDS = b"""prep,plasmid,elution_ul,ng_per_ul,a260_280
+MP-0412,pUC19-GFP,50,182.4,1.88
+MP-0413,pUC19-GFP,50,176.9,1.87
+MP-0414,pET28a-Cas9,50,94.2,1.91
+"""
+
+
+def upload(ca: str, state: Path) -> None:
+    """A file in the project, as a browser adds one: so a backup holds a file's bytes."""
+    session, saved = signed_in(ca, state)
+    body = {
+        "project": saved["project"],
+        "name": "miniprep-yields-2026-12-05.csv",
+        "media_type": "text/csv",
+        "size": len(YIELDS),
+        "sha256": hashlib.sha256(YIELDS).hexdigest(),
+    }
+    started = check(api(session, "POST", "/uploads", body), 201, "starting the upload")
+    for part in started["parts"]:
+        start = (part["number"] - 1) * started["part_size"]
+        put = session.put(part["url"], data=YIELDS[start : start + part["size"]], timeout=120)
+        if put.status_code != 200:
+            raise SystemExit(f"Uploading part {part['number']}: HTTP {put.status_code}")
+    completed = api(session, "POST", f"/uploads/{started['id']}/complete")
+    if completed.status_code not in {200, 202}:
+        raise SystemExit(f"Completing the upload: HTTP {completed.status_code} {completed.text}")
+    deadline = time.monotonic() + 1200
+    while True:
+        found = check(api(session, "GET", f"/uploads/{started['id']}"), 200, "the upload")
+        if found["state"] == "ready":
+            break
+        if found["state"] not in {"pending", "checking", "scanning"}:
+            raise SystemExit(f"The upload ended {found['state']}: {found['error']}")
+        if time.monotonic() > deadline:
+            raise SystemExit(f"The upload is still {found['state']} after 20 minutes.")
+        time.sleep(10)
+    print(f"Added {body['name']} ({len(YIELDS)} bytes) to the project.")
+
+
+def health(ca: str, state: Path, expected: str, location: str) -> None:
+    """Admin → Backup health, as the Org Admin reads it, after the installer's backups."""
+    session, _ = signed_in(ca, state)
+    found = check(api(session, "GET", "/backup-health"), 200, "backup health")
+    backups = found["installer_backups"]
+    if found["source"] != "installer" or backups is None:
+        raise SystemExit(f"Backup health shows no installer backups: {found}")
+    if backups["target"]["location"] != location:
+        raise SystemExit(f"Backups go to {backups['target']['location']}, not {location}.")
+    checks = {item["key"]: item for item in found["checks"]}
+    drill = checks["restore_drill"]
+    test = backups["last_restore_test"] or {}
+    print(f"Backup health: {drill['label']}: {drill['state']}. {drill['note']}")
+    if expected == "passed":
+        if test.get("result") != "passed" or drill["state"] != "good":
+            raise SystemExit(f"The restore test isn't shown as passed: {drill}, {test}")
+        for key in ("database", "backup_keys", "backup_files"):
+            if checks[key]["state"] != "good":
+                raise SystemExit(f"{checks[key]['label']} is {checks[key]['state']}: {checks[key]}")
+        point = backups["latest_point"]
+        if point is None or point["files_versions"] < 1 or not test.get("files_checked"):
+            raise SystemExit(f"The point holds no file, or the test checked none: {backups}")
+        print(
+            f"Point {point['id']}: {point['files_versions']} file versions; the restore test "
+            f"took {test['duration_seconds']} s and checked {test['files_checked']} files."
+        )
+    else:
+        if test.get("result") != "failed" or drill["alert"] != "restore_test_failed":
+            raise SystemExit(f"The failed restore test isn't an alert: {drill}, {test}")
+        print(f"The failed restore test is an alert, stage {test['stage']}: {test['message']}")
 
 
 def main() -> None:
@@ -141,6 +233,10 @@ def main() -> None:
         enroll(args[0], Path(args[1]), Path(args[2]))
     elif mode == "read":
         read(args[0], Path(args[1]))
+    elif mode == "upload":
+        upload(args[0], Path(args[1]))
+    elif mode == "health":
+        health(args[0], Path(args[1]), args[2], args[3])
     else:
         raise SystemExit(__doc__)
 

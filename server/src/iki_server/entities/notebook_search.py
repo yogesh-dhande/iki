@@ -1,5 +1,6 @@
-"""Find and preview authorized passages and captured values in numbered notebook documents
-(ADR 0363)."""
+"""Find and preview authorized passages and captured values in numbered notebook documents,
+and what entries say about their work beside them: deviations from and skips of protocol
+steps, amendment reasons and the reasons reviews returned them for correction (ADR 0363)."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from uuid import UUID
 
 from django.core.exceptions import EmptyResultSet
 from django.db import connection, transaction
-from django.db.models import Exists, OuterRef, QuerySet, UUIDField
+from django.db.models import Exists, OuterRef, Q, QuerySet, Subquery, UUIDField
 from django.db.models.expressions import RawSQL
 
 from iki_plugin_iki__core.models import NotebookEntry
@@ -25,10 +26,12 @@ from iki_server.entities.models import (
     NotebookCaptureRow,
     NotebookEdit,
     NotebookSearchDocument,
+    NotebookSearchNote,
     NotebookSearchPassage,
     NotebookSearchState,
     NotebookSearchValue,
     ProjectLink,
+    RevisionKind,
 )
 from iki_server.entities.values import shape
 from iki_spec import titles, units
@@ -39,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
 
     from iki_server.accounts.models import User
+    from iki_server.entities.pipeline import Plan
     from iki_spec.model import Field
 
 MAX_MATCHES = 5
@@ -55,6 +59,11 @@ MIN_PHRASE = 3
 READ_BATCH = 500
 #: Captured values sort after a table block's own heading and caption.
 VALUE_PART = 2**31 - 1
+#: A step's outcome sorts after its instruction; what's said above the document, before it.
+NOTE_PART = 2**30
+#: What a note is: what was done in place of a protocol step and why, why one was skipped,
+#: why the entry amends a released one, why a review returned it for correction.
+NOTE_KINDS = ("deviation", "skip", "amendment", "return")
 _DIGITS = Context(prec=1000)
 _NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d{1,3})?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -63,22 +72,134 @@ _BOOLEANS = {"true": "true", "yes": "true", "false": "false", "no": "false"}
 
 #: The projection's layout. A document an older layout built keeps serving searches until
 #: the operator command rebuilds it (``iki-server index_notebook_search``).
-VERSION = 2
+VERSION = 4
 
 
 def index(edit: NotebookEdit) -> None:
     """Replace the projection under the entry's write lock, in the checkpoint transaction."""
     if edit.revision is None:
         raise ValueError("Notebook search indexes numbered edits.")
-    document = _publish(edit.entity_id, edit.sequence, edit.revision, None)
+    document = _publish(edit.entity_id, edit.sequence, edit.revision, None, edit.body)
     refresh_values(document, edit.body)
 
 
+def notes_change(plan: Plan) -> bool:
+    """Whether a revision can change what an entry's notes say: a step's outcome recorded,
+    an amendment begun, a state change such as a return for correction."""
+    from iki_server.entities import notebooks, protocols
+
+    return plan.state is not None or bool(
+        {protocols.STEPS, notebooks.AMENDMENT} & plan.values.keys()
+    )
+
+
+def noted(entity_id: UUID) -> None:
+    """Bring the entry's notes up to date with a revision that left its document alone, in
+    that revision's transaction. An entry without a numbered document has none yet: its
+    first checkpoint, or the backfill, reads them."""
+    document = NotebookSearchDocument.objects.filter(entity_id=entity_id).first()
+    if document is None:
+        return
+    body = (
+        NotebookEdit.objects.filter(entity_id=entity_id, sequence=document.sequence)
+        .values_list("body", flat=True)
+        .first()
+    )
+    _replace_notes(entity_id, body or [])
+
+
+def _replace_notes(entity_id: UUID, body: Sequence[Mapping[str, Any]]) -> None:
+    NotebookSearchNote.objects.filter(document_id=entity_id).delete()
+    NotebookSearchNote.objects.bulk_create(_read_notes(entity_id, body))
+
+
+def _read_notes(entity_id: UUID, body: Sequence[Mapping[str, Any]]) -> list[NotebookSearchNote]:
+    """What the entry says about its work as it is now: each protocol step's deviation or
+    skip, placed at the step's block in ``body``, its numbered document; why it amends a
+    released entry; and each reason a review gave for returning it for correction."""
+    from iki_plugin_iki__core.models import (
+        NotebookEntry_amendment,
+        NotebookEntry_protocol_steps,
+    )
+    from iki_server.entities import protocols
+
+    # A run's step blocks in the entry name the published steps they were copied from.
+    steps: dict[str, tuple[UUID, int]] = {}
+    for order, block in enumerate(body, start=1):
+        source = block.get(protocols.STEP_LINK)
+        if block.get("kind") == "step" and block.get("block_id") and source:
+            steps[str(source)] = (UUID(str(block["block_id"])), order)
+    notes: list[NotebookSearchNote] = []
+
+    def note(
+        kind: str,
+        number: int,
+        part: int,
+        text: str | None,
+        *,
+        at: tuple[UUID | None, int] = (None, 0),
+        revision: int | None = None,
+        source: UUID | None = None,
+    ) -> None:
+        said = " ".join((text or "").split())
+        if said:
+            notes.append(
+                NotebookSearchNote(
+                    document_id=entity_id,
+                    kind=kind,
+                    number=number,
+                    part=part,
+                    block_id=at[0],
+                    block_order=at[1],
+                    revision=revision,
+                    source_id=source,
+                    text=said,
+                )
+            )
+
+    for position, source, status, performed, reason in (
+        NotebookEntry_protocol_steps.objects.filter(entity_id=entity_id)
+        .order_by("position")
+        .values_list("position", "block_id", "status", "performed", "reason")
+    ):
+        at = steps.get(source, (None, 0))
+        if status == "done_with_deviation":
+            note("deviation", position, 0, performed, at=at)
+            note("deviation", position, 1, reason, at=at)
+        elif status == "skipped":
+            note("skip", position, 1, reason, at=at)
+    for record_id, reason in NotebookEntry_amendment.objects.filter(
+        entity_id=entity_id
+    ).values_list("record_id_id", "reason")[:1]:
+        note("amendment", 0, 0, reason, source=record_id)
+    with connection.cursor() as cursor:
+        # A return for correction is a state change signed with that meaning (ADR 0126).
+        cursor.execute(
+            """
+            SELECT r.number, r.reason FROM iki_revision r
+            WHERE r.entity_id = %s AND r.kind = %s AND r.reason <> ''
+              AND EXISTS (
+                  SELECT 1 FROM iki_signature s
+                  WHERE s.id = ANY(r.signatures) AND s.meaning = 'correction_return'
+              )
+            ORDER BY r.number
+            """,
+            [entity_id, RevisionKind.STATE_CHANGED],
+        )
+        for number, reason in cursor.fetchall():
+            note("return", number, 0, reason, revision=number)
+    return notes
+
+
 def _publish(
-    entity_id: UUID, sequence: int, revision: int, values: Sequence[NotebookSearchValue] | None
+    entity_id: UUID,
+    sequence: int,
+    revision: int,
+    values: Sequence[NotebookSearchValue] | None,
+    body: Sequence[Mapping[str, Any]],
 ) -> NotebookSearchDocument:
-    """Point the entry's projection at a numbered edit: its passages, and ``values`` in
-    place of the captured values it had, or with those kept when None."""
+    """Point the entry's projection at a numbered edit: its passages, its notes, and
+    ``values`` in place of the captured values it had, or with those kept when None."""
     with connection.cursor() as cursor:
         cursor.execute(
             """
@@ -114,6 +235,7 @@ def _publish(
             [entity_id, sequence],
         )
     NotebookSearchValue.objects.bulk_create(values or (), batch_size=1000)
+    _replace_notes(entity_id, body)
     return document
 
 
@@ -222,7 +344,7 @@ def _publish_checked(
             return Outcome.SUPERSEDED
         if not force and _built({entity_id: snapshot}):
             return Outcome.CURRENT
-        _publish(entity_id, sequence, revision, values)
+        _publish(entity_id, sequence, revision, values, body)
         # And any row captured into this snapshot since the read.
         read = {(value.capture_id, value.row_id) for value in values}
         NotebookSearchValue.objects.bulk_create(
@@ -258,9 +380,14 @@ def _value_key(value: NotebookSearchValue) -> tuple[Any, ...]:
     return tuple(getattr(value, f.attname) for f in NotebookSearchValue._meta.concrete_fields)
 
 
+def _note_key(note: NotebookSearchNote) -> tuple[Any, ...]:
+    return tuple(getattr(note, f.attname) for f in NotebookSearchNote._meta.concrete_fields)
+
+
 def verify(entity_id: UUID) -> bool:
     """Whether the entry's projection is what the rollout fallback and a rebuild would read
-    now: its latest numbered snapshot's passages, and its captured values at their pins."""
+    now: its latest numbered snapshot's passages, its captured values at their pins, and
+    its notes as the entry and its history say them now."""
     found = _latest([entity_id]).get(entity_id)
     document = NotebookSearchDocument.objects.filter(entity_id=entity_id).first()
     if found is None or document is None:
@@ -288,7 +415,11 @@ def verify(entity_id: UUID) -> bool:
         (same,) = cursor.fetchone() or (False,)
     kept = sorted(map(_value_key, NotebookSearchValue.objects.filter(document=document)), key=str)
     read = sorted(map(_value_key, _read_values(entity_id, sequence, body)), key=str)
-    return bool(same) and kept == read
+    kept_notes = sorted(
+        map(_note_key, NotebookSearchNote.objects.filter(document=document)), key=str
+    )
+    read_notes = sorted(map(_note_key, _read_notes(entity_id, body)), key=str)
+    return bool(same) and kept == read and kept_notes == read_notes
 
 
 def _canonical(number: Decimal) -> str | None:
@@ -541,7 +672,7 @@ def _entries(user: User, project: UUID | None, ids: set[UUID] | None) -> QuerySe
 _FALLBACK = """
             UNION ALL
             SELECT e.entity_id, n.revision, p.block_id, p.block_order, p.part, 0, 0,
-                   COALESCE(f.name, p.passage), false, NULL, NULL, NULL, NULL, NULL, NULL
+                   COALESCE(f.name, p.passage), false, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM scope e
             LEFT JOIN iki_notebook_search_document d ON d.entity_id = e.entity_id
             JOIN LATERAL (
@@ -671,6 +802,31 @@ def _scoped(
             (),
         )
     )
+    # What the entry says beside its document is the entry's as it is now: no snapshot to
+    # be current with.
+    if scoped:
+        notes = """
+            FROM scope s
+            JOIN iki_notebook_search_note n ON n.document_id = s.entity_id
+            WHERE n.text ILIKE %s"""
+    elif not short:
+        notes = """
+            FROM iki_notebook_search_note n
+            WHERE n.text ILIKE %s"""
+    else:
+        notes = """
+            FROM iki_notebook_search_note n
+            WHERE false AND %s IS NOT NULL"""
+    ctes.append(
+        (
+            "note_hits AS MATERIALIZED",
+            f"""SELECT n.document_id AS entity_id, n.revision, n.block_id, n.block_order,
+                   n.kind, n.number, n.part, {"n.text" if texts else "NULL::text AS text"},
+                   n.source_id
+            {notes}""",
+            (pattern,),
+        )
+    )
     values_sql, value_params = _values_where(phrase)
     ctes.append(
         (
@@ -697,7 +853,8 @@ def _scoped(
             .filter(
                 pk__in=RawSQL(
                     "SELECT entity_id FROM passage_hits UNION ALL "
-                    "SELECT entity_id FROM file_hits UNION ALL SELECT entity_id FROM value_hits",
+                    "SELECT entity_id FROM file_hits UNION ALL SELECT entity_id FROM value_hits "
+                    "UNION ALL SELECT entity_id FROM note_hits",
                     (),
                 )
             )
@@ -726,6 +883,20 @@ def _scoped(
         "SELECT NULL::uuid WHERE false",
     )
     ctes.append(("readable_sources(entry_id) AS MATERIALIZED", sources_sql, source_params))
+    # An amendment's reason is part of its link to the entry it amends, which only whoever
+    # may read that entry sees (ADR 0361).
+    amended_sql, amended_params = _sql(
+        access.visible(user)
+        .filter(
+            pk__in=RawSQL(
+                "SELECT source_id FROM note_hits WHERE source_id IS NOT NULL",
+                (),
+            )
+        )
+        .values("pk"),
+        "SELECT NULL::uuid WHERE false",
+    )
+    ctes.append(("readable_amended(source_id) AS MATERIALIZED", amended_sql, amended_params))
     fallback, fallback_params = (_FALLBACK, (pattern,)) if rollout else ("", ())
     # Each CTE is planned on its own. In particular, the many joins of file and record
     # access aren't pulled into the indexed lookups.
@@ -737,23 +908,32 @@ def _scoped(
                    0 AS row_order, 0 AS field_order, h.passage AS text, false AS scalar,
                    NULL::uuid AS row_id, NULL::text AS field, NULL::text AS unit,
                    NULL::uuid AS record_id, NULL::integer AS record_revision,
-                   NULL::integer AS entry_revision
+                   NULL::integer AS entry_revision, NULL::text AS note
             FROM passage_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
             UNION ALL
             SELECT h.entity_id, h.revision, h.block_id, h.block_order, h.part, 0, 0, h.name,
-                   false, NULL, NULL, NULL, NULL, NULL, NULL
+                   false, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM file_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
             UNION ALL
             SELECT h.entity_id, h.revision, h.block_id, h.block_order, {VALUE_PART},
                    h.row_order, h.field_order, h.value, h.scalar, h.row_id, h.field, h.unit,
-                   h.record_id, h.record_revision, h.entry_revision
+                   h.record_id, h.record_revision, h.entry_revision, NULL
             FROM value_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
             JOIN readable_results r ON r.record_id = h.record_id
             WHERE h.entry_id IS NULL
                OR EXISTS (SELECT 1 FROM readable_sources s WHERE s.entry_id = h.entry_id)
+            UNION ALL
+            SELECT h.entity_id, COALESCE(h.revision, x.revision), h.block_id, h.block_order,
+                   {NOTE_PART} + h.part, h.number, 0, h.text, false, NULL, NULL, NULL, NULL,
+                   NULL, NULL, h.kind
+            FROM note_hits h
+            JOIN readable_entries e ON e.entity_id = h.entity_id
+            JOIN iki_entity x ON x.id = h.entity_id
+            WHERE h.source_id IS NULL
+               OR EXISTS (SELECT 1 FROM readable_amended a WHERE a.source_id = h.source_id)
 {fallback}        )
     """  # noqa: S608 - compiled permission queries and bound phrase parameters
     params = tuple(p for _, _, cte_params in ctes for p in cte_params)
@@ -808,7 +988,8 @@ def previews(
             sql  # noqa: S608 - compiled permission queries and bound parameters
             + """
             SELECT m.entity_id, m.revision, m.block_id, m.text, m.scalar, m.row_id, m.field,
-                   m.unit, m.record_id, r.hrid, r.type, m.record_revision, m.entry_revision
+                   m.unit, m.record_id, r.hrid, r.type, m.record_revision, m.entry_revision,
+                   m.note
             FROM (
                 SELECT *, row_number() OVER (
                     PARTITION BY entity_id ORDER BY block_order, part, row_order, field_order
@@ -835,11 +1016,15 @@ def previews(
             type_name,
             record_revision,
             entry_revision,
+            note,
         ) in cursor:
             match: dict[str, Any] = {
                 "revision": revision,
                 "block_id": block,
                 "excerpt": _value_excerpt(text, unit) if scalar else _excerpt(text, pattern),
+                "block_kind": None,
+                "section": None,
+                "note": note,
             }
             if record_id is not None:
                 match |= {
@@ -855,7 +1040,62 @@ def previews(
                     },
                 }
             found[entry_id].append(match)
+    _place(found)
     return dict(found)
+
+
+def _place(found: Mapping[UUID, list[dict[str, Any]]]) -> None:
+    """Name where each match is: its block's kind, and the heading of the section it's in,
+    read from the numbered document it was found in, or for a step's outcome, the one its
+    notes were placed by. Both are the entry's own text, which whoever was shown the match
+    can read; nothing else in the document is returned."""
+    pairs = {
+        (entry_id, m["revision"]) for entry_id, ms in found.items() for m in ms if not m["note"]
+    }
+    noted = {entry_id for entry_id, ms in found.items() for m in ms if m["note"] and m["block_id"]}
+    wanted = Q()
+    for entry_id, revision in pairs:
+        wanted |= Q(entity_id=entry_id, revision=revision)
+    places: dict[Any, dict[str, tuple[str | None, str | None]]] = (
+        {
+            (entry_id, revision): _sections(body)
+            for entry_id, revision, body in NotebookEdit.objects.filter(wanted)
+            .order_by("entity_id", "revision", "-sequence")
+            .distinct("entity_id", "revision")
+            .values_list("entity_id", "revision", "body")
+        }
+        if pairs
+        else {}
+    )
+    if noted:
+        indexed = NotebookSearchDocument.objects.filter(entity_id=OuterRef("entity_id"))
+        for entry_id, body in NotebookEdit.objects.filter(
+            entity_id__in=noted, sequence=Subquery(indexed.values("sequence")[:1])
+        ).values_list("entity_id", "body"):
+            places[entry_id, None] = _sections(body)
+    for entry_id, matches in found.items():
+        for match in matches:
+            key = (entry_id, None if match["note"] else match["revision"])
+            place = places.get(key, {}).get(str(match["block_id"]))
+            if place is not None:
+                match["block_kind"], match["section"] = place
+
+
+def _sections(body: Any) -> dict[str, tuple[str | None, str | None]]:  # noqa: ANN401 - JSON
+    """Each block's kind and its section's heading: a section begins at its heading block
+    and runs to the next one, as the entry shows it."""
+    found: dict[str, tuple[str | None, str | None]] = {}
+    heading: str | None = None
+    for block in body if isinstance(body, list) else ():
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("kind")
+        if kind == "section":
+            text = block.get("heading")
+            heading = (" ".join(text.split()) or None) if isinstance(text, str) else None
+        if isinstance(block.get("block_id"), str):
+            found[block["block_id"]] = (kind if isinstance(kind, str) else None, heading)
+    return found
 
 
 def _value_excerpt(text: str, unit: str | None) -> dict[str, str]:

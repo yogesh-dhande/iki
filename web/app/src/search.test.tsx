@@ -59,6 +59,7 @@ function group(
     requests: "Requests",
     runs: "Runs",
     files: "Files",
+    comments: "Comments",
     projects: "Projects",
     saved_views: "Saved views",
     people: "People",
@@ -159,9 +160,12 @@ async function opened() {
   return screen.findByRole("combobox", { name: "Search everything you can read" });
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   // jsdom lays nothing out, so it has nothing to scroll into view.
   Element.prototype.scrollIntoView = () => undefined;
+  // The palette loads what it shows when it's first opened: compiled here, not in a test's
+  // wait for it.
+  await import("./search-palette-body");
 });
 
 afterEach(() => {

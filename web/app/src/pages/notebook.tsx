@@ -22,6 +22,7 @@ import { entryPagesQuery, NOTEBOOK_ENTRY, entryTypes, type NotebookRow } from ".
 import { type NotebookSearch } from "../notebook-search";
 import { useProject } from "../project";
 import { Badge, Button, Loading, ProblemAlert, RelativeTime, SelectField } from "../ui";
+import { MatchList } from "../notebook-matches";
 import { FolderIcon } from "./folder-dialogs";
 import { AmendmentHit } from "./notebook-amendments";
 import { NotebookNav } from "./notebook-nav";
@@ -243,6 +244,8 @@ function EntryRow({
           {row.entry_kind === "experiment" ? " · Experiment" : ""}
           {row.part_of ? " · part of another entry" : ""}
         </span>
+        {/* Found by what it says: where, each a link to that place (ADR 0363). */}
+        <MatchList entry={row.hrid} matches={row.notebook_matches ?? []} types={types} />
         {row.amendment_chain ? (
           <AmendmentHit
             id={row.id}
@@ -252,7 +255,7 @@ function EntryRow({
           />
         ) : null}
       </td>
-      <td>
+      <td data-label="Review">
         {row.review_label ? (
           <Badge muted={!row.signed}>{row.review_label}</Badge>
         ) : (
@@ -260,12 +263,12 @@ function EntryRow({
         )}
         {row.locked ? <span className="cell-meta">Locked</span> : null}
       </td>
-      <td>{personName(row.created_by)}</td>
-      <td>
+      <td data-label="Started by">{personName(row.created_by)}</td>
+      <td data-label="Last saved">
         <RelativeTime value={row.edited_at} />
         {row.edited_by ? <span className="cell-meta">by {personName(row.edited_by)}</span> : null}
       </td>
-      <td>
+      <td data-label="Revision">
         {row.pending ? (
           <span className="nb-row-pending">
             <span className="nb-dot" aria-hidden="true" />

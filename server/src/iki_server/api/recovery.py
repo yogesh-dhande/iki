@@ -1,7 +1,7 @@
 """Organization administrators' backup health."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from django.http import HttpRequest
 from ninja import Field, Router, Schema
@@ -25,7 +25,9 @@ class BackupAlertOut(Schema):
 class BackupCheckOut(Schema):
     key: str = Field(
         description="database, database_replica, database_backup_copy, failed_backups, "
-        "file_replication, restore_drill, recovery_window, locked_backup or locked_files."
+        "file_replication, restore_drill, recovery_window, locked_backup or locked_files; "
+        "with the single-machine installer's backups, backup_files, backup_keys and "
+        "backup_copy too."
     )
     label: str
     state: backup_health.State = Field(description="unknown: it can't be read.")
@@ -37,10 +39,68 @@ class BackupCheckOut(Schema):
     alert: str | None = Field(description="The alert it raises, if any.")
 
 
+class InstallerTargetOut(Schema):
+    kind: Literal["disk", "share", "bucket"]
+    location: str = Field(description="A path or an nfs://, smb:// or s3:// location.")
+    on_this_machine: bool = Field(description="Whether losing this machine loses them.")
+
+
+class InstallerRetentionOut(Schema):
+    hourly: int
+    daily: int
+    weekly: int
+    monthly: int
+
+
+class InstallerPointOut(Schema):
+    id: str
+    taken_at: datetime
+    restorable_at: datetime
+    database_bytes: int
+    files_versions: int
+    files_new_versions: int
+    files_bytes: int
+
+
+class InstallerRunOut(Schema):
+    at: datetime
+    result: Literal["ok", "failed"]
+    stage: str | None
+    message: str | None
+
+
+class InstallerRestoreTestOut(Schema):
+    at: datetime
+    result: Literal["passed", "failed"]
+    duration_seconds: int | None
+    data_until: datetime | None = Field(description="How far the restored data reached.")
+    point_taken_at: datetime | None
+    files_checked: int | None
+    stage: str | None = Field(description="For a failed test, what it was doing.")
+    message: str | None
+
+
+class InstallerBackupsOut(Schema):
+    target: InstallerTargetOut
+    every_minutes: int = Field(description="How often a recovery point is taken.")
+    retention: InstallerRetentionOut = Field(description="How many points of each age are kept.")
+    restore_test_every_days: int | None = Field(
+        description="Days between scheduled restore tests; null when run only on demand."
+    )
+    kit_issued_at: datetime = Field(
+        description="When the recovery kit, which holds the backups' key, was issued."
+    )
+    latest_point: InstallerPointOut | None
+    last_run: InstallerRunOut
+    points: int = Field(description="Recovery points kept.")
+    oldest_point_at: datetime | None
+    last_restore_test: InstallerRestoreTestOut | None
+
+
 class BackupHealthOut(Schema):
     source: str = Field(
         description="aws, gcp, disabled (known to have no point-in-time recovery), installer "
-        "(the single-machine installer, whose backups aren't configured yet) or unknown."
+        "(the single-machine installer's own backups) or unknown."
     )
     observed_at: datetime | None
     observation: backup_health.Freshness = Field(
@@ -81,6 +141,10 @@ class BackupHealthOut(Schema):
         description="What Admin → Backup health shows, in its order, against the targets."
     )
     alerts: list[BackupAlertOut]
+    installer_backups: InstallerBackupsOut | None = Field(
+        description="How the single-machine installer backs the deployment up; null for "
+        "other deployments and until its backups are configured."
+    )
 
 
 @router.get("/backup-health", response=BackupHealthOut, summary="Read deployment backup health")

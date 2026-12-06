@@ -12,6 +12,8 @@ import { iki } from "./api";
 export type BackupHealth = Schemas["BackupHealthOut"];
 export type BackupCheck = Schemas["BackupCheckOut"];
 export type BackupAlert = Schemas["BackupAlertOut"];
+export type InstallerBackups = Schemas["InstallerBackupsOut"];
+export type InstallerRestoreTest = Schemas["InstallerRestoreTestOut"];
 export type CheckState = BackupCheck["state"];
 
 export const BACKUP_HEALTH = ["backup-health"] as const;
@@ -35,10 +37,21 @@ export function duration(seconds: number): string {
   return plural(Math.floor(seconds / 86400), "day");
 }
 
-/** What the check read, in words: "13 minutes behind", "2 failed", "35 days"; null for none. */
+/**
+ * What the check read, in words: "13 minutes behind", "2 failed", "35 days", "412 versions",
+ * "Off this machine"; null for none.
+ */
 export function reading(check: BackupCheck): string | null {
+  // The installer's keys and where its backups go are a fact, not a number.
+  if (check.key === "backup_keys") {
+    return check.state === "good" ? "In the latest point" : "Not in the latest point";
+  }
+  if (check.key === "backup_copy") {
+    return check.state === "good" ? "Off this machine" : "On this machine";
+  }
   const measured = check.measured;
   if (measured === null) return null;
+  if (check.key === "backup_files") return plural(measured, "version");
   if (check.unit === "count") return `${measured.toLocaleString("en-GB")} failed`;
   if (check.unit === "days") return plural(measured, "day");
   if (check.key === "restore_drill") return `${duration(measured)} ago`;
@@ -46,13 +59,15 @@ export function reading(check: BackupCheck): string | null {
   return `${duration(measured)} behind`;
 }
 
-/** What its time is: "Restorable to", "Verified". */
+/** What its time is: "Restorable to", "Verified", "Failed". */
 export function atLabel(check: BackupCheck): string {
   if (["database", "database_replica", "database_backup_copy"].includes(check.key)) {
     return "Restorable to";
   }
-  if (check.key === "restore_drill") return "Verified";
-  if (check.key === "locked_backup") return "Taken";
+  if (check.key === "restore_drill") {
+    return check.alert === "restore_test_failed" ? "Failed" : "Verified";
+  }
+  if (check.key === "locked_backup" || check.key === "backup_files") return "Taken";
   return "At";
 }
 
@@ -64,6 +79,69 @@ export function target(check: BackupCheck): string | null {
   if (check.unit === "days") return `At least ${plural(goal, "day")}`;
   if (check.key === "restore_drill") return `Every ${duration(goal)}`;
   return `Within ${duration(goal)}`;
+}
+
+/** Checks that state a fact rather than measure against a target. */
+const WITHOUT_TARGET = new Set(["backup_files", "backup_keys", "backup_copy"]);
+
+/** Whether the check is measured against a target at all. */
+export function hasTarget(check: BackupCheck): boolean {
+  return !WITHOUT_TARGET.has(check.key);
+}
+
+/** "every 15 minutes", "every hour", "every 6 hours", "every day": how often, in words. */
+export function every(minutes: number): string {
+  if (minutes % 1440 === 0)
+    return minutes === 1440 ? "every day" : `every ${plural(minutes / 1440, "day")}`;
+  if (minutes % 60 === 0)
+    return minutes === 60 ? "every hour" : `every ${plural(minutes / 60, "hour")}`;
+  return `every ${plural(minutes, "minute")}`;
+}
+
+/** "48 hourly, 35 daily, 26 weekly and 24 monthly points": what the installer keeps. */
+export function kept(retention: InstallerBackups["retention"]): string {
+  const parts = (["hourly", "daily", "weekly", "monthly"] as const)
+    .filter((age) => retention[age] > 0)
+    .map((age) => `${retention[age].toLocaleString("en-GB")} ${age}`);
+  if (!parts.length) return "Only the latest point";
+  const listed =
+    parts.length < 2
+      ? parts.join("")
+      : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
+  return `${listed} points`;
+}
+
+/** What a failed restore test was doing, as the server's stages name it. */
+const TEST_STAGE: Record<string, string> = {
+  choose: "choosing the recovery point",
+  room: "checking for room to restore it",
+  database: "restoring the database",
+  files: "restoring the files",
+  keys: "restoring the keys",
+  verify: "verifying the restored copy",
+  record: "recording the result",
+  cleanup: "cleaning up",
+};
+
+/**
+ * The latest restore test, after its time: "passed in 3 minutes and checked 412 files; its
+ * data reached 1 minute before the point was taken", or "failed while restoring the files:
+ * …".
+ */
+export function testOutcome(test: InstallerRestoreTest): string {
+  if (test.result === "failed") {
+    const doing = TEST_STAGE[test.stage ?? ""] ?? "running";
+    // The card ends the sentence, so the message's own full stop is dropped.
+    const message = test.message?.replace(/\.+$/, "");
+    return `failed while ${doing}${message ? `: ${message}` : ""}`;
+  }
+  let text = `passed in ${duration(test.duration_seconds ?? 0)}`;
+  if (test.files_checked !== null) text += ` and checked ${plural(test.files_checked, "file")}`;
+  if (test.data_until && test.point_taken_at) {
+    const behind = (Date.parse(test.point_taken_at) - Date.parse(test.data_until)) / 1000;
+    text += `; its data reached ${duration(Math.max(0, behind))} before the point was taken`;
+  }
+  return text;
 }
 
 /** The badge's tone for each state. */

@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from typing import Any
 
 from iki_spec.model import (
@@ -32,11 +33,13 @@ from iki_spec.model import (
     ReviewState,
     Signature,
     Slot,
+    StageSignature,
     State,
     TypeGuard,
 )
 
 __all__ = [
+    "COMPILED_GUARDS",
     "ProcedureProblem",
     "Staffing",
     "can_staff",
@@ -50,14 +53,20 @@ __all__ = [
     "misfits",
     "parse_reference",
     "read_procedure",
+    "regulated",
     "review_field",
+    "seat",
+    "seats",
     "staffing",
 ]
 
 #: The shared lab roles a slot is bound to by default (ADR 0304).
 SHARED_ROLES = "iki/lab_roles"
 #: The guards a compiled state's own conditions are named, which a type's can't take.
-COMPILED_GUARDS = ("route", "maker", "independent")
+COMPILED_GUARDS = ("route", "maker", "independent", "distinct")
+#: A role no one holds, for a parallel stage's signature whose slot isn't bound: no one
+#: gives it, rather than whoever plays the stage's other slots.
+UNBOUND = "unbound:"
 
 
 def parse_reference(reference: str) -> tuple[str, int] | None:
@@ -124,6 +133,20 @@ def _state(name: str, data: Mapping[str, Any]) -> ReviewState:
             label=str(sig.get("label") or (known.label if known else meaning)),
             statement=str(sig.get("statement") or (known.statement if known else "")),
         )
+    together: list[StageSignature] = []
+    for item in data.get("signatures") or ():
+        if not isinstance(item, dict):
+            continue
+        meaning = str(item.get("meaning") or "")
+        known = SIGNATURE_MEANINGS.get(meaning)
+        together.append(
+            StageSignature(
+                meaning=meaning,
+                by=str(item.get("by") or ""),
+                label=str(item.get("label") or (known.label if known else meaning)),
+                statement=str(item.get("statement") or (known.statement if known else "")),
+            )
+        )
     return ReviewState(
         name=name,
         label=str(data.get("label") or name.replace("_", " ").capitalize()),
@@ -136,6 +159,7 @@ def _state(name: str, data: Mapping[str, Any]) -> ReviewState:
         returns=ReviewReturn(**returns) if isinstance(returns, dict) else None,
         maker=Maker.read(data.get("maker")),
         independent_of=Exclusion.read_all(data.get("independent_of")),
+        signatures=tuple(together),
     )
 
 
@@ -162,6 +186,8 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
     used_slots: set[str] = set()
     for name, st in procedure.states.items():
         at = ("states", name)
+        _check_parallel(procedure, name, st, add)
+        used_slots.update(sig.by for sig in st.signatures)
         for slot in st.set_by:
             used_slots.add(slot)
             if slot not in procedure.slots:
@@ -174,7 +200,7 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
                     + ", ".join(f"`{s}`" for s in procedure.slots)
                     + ".",
                 )
-        if st.signature is not None:
+        if st.signed:
             if st.maker is None and not st.independent_of:
                 add(
                     "signer-undeclared",
@@ -191,7 +217,7 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
                     "be. Keep one.",
                     *at,
                 )
-            if st.signature.meaning == "authorship" and st.maker is None:
+            if st.signature is not None and st.signature.meaning == "authorship" and not st.maker:
                 add(
                     "authorship-not-maker",
                     f"`{name}`'s authorship signature says “I made this record”, so "
@@ -210,17 +236,17 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
         if st.on_edit is not None:
             if st.on_edit not in procedure.states:
                 add("unknown-state", f"`{st.on_edit}` isn't one of its states.", *at, "on_edit")
-            if st.signature is not None or not st.locks:
+            if st.signed or not st.locks:
                 add(
                     "invalid-on-edit",
                     f"Only an unsigned state that locks returns on an edit, and `{name}` "
-                    + ("is signed." if st.signature is not None else "doesn't lock."),
+                    + ("is signed." if st.signed else "doesn't lock."),
                     *at,
                     "on_edit",
                 )
         if st.returns is not None:
             destination = procedure.states.get(st.returns.to)
-            if destination is None or destination.signature is not None:
+            if destination is None or destination.signed:
                 add(
                     "return-destination",
                     "A return must name an unsigned state.",
@@ -236,9 +262,7 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
                     "returns",
                     "by",
                 )
-            if name in {"approved", "released"} or (
-                st.signature and st.signature.meaning == "approval"
-            ):
+            if name in {"approved", "released"} or "approval" in st.meanings:
                 add(
                     "return-after-approval",
                     "An approved or released state cannot return for correction.",
@@ -271,7 +295,7 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
             for s in ex.states:
                 if s not in procedure.states:
                     add("unknown-state", f"`{s}` isn't one of its states.", *where, "signers")
-                elif procedure.states[s].signature is None:
+                elif not procedure.states[s].signed:
                     add(
                         "unsigned-signers",
                         f"`{s}` isn't signed, so it has no signer to exclude.",
@@ -363,6 +387,9 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
                     f"`{s}` returns to `{found.on_edit}` on an edit, which isn't in `{name}`.",
                     *at,
                 )
+    for name in procedure.flows:
+        if (problem := _regulated_problem(procedure, name)) is not None:
+            add("regulated-release", problem, "flows", name, "route")
     out.extend(
         ProcedureProblem(
             "unused-state",
@@ -377,6 +404,103 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
     return out
 
 
+def _check_parallel(
+    procedure: ReviewProcedure,
+    name: str,
+    st: ReviewState,
+    add: Callable[..., None],
+) -> None:
+    """A parallel stage's own rules (ADR 0370): its signatures replace ``signature``, each
+    is given by one of the state's slots, and they review someone else's work."""
+    if not st.signatures:
+        return
+    at = ("states", name)
+    if st.signature is not None:
+        add(
+            "signature-and-signatures",
+            f"`{name}` declares both `signature` and `signatures`. A stage signed by one "
+            "person has `signature`; one signed by several people in parallel has `signatures`.",
+            *at,
+        )
+    for index, sig in enumerate(st.signatures):
+        where = (*at, "signatures", index)
+        if sig.by not in procedure.slots:
+            add(
+                "unknown-slot",
+                f"`{sig.by}` isn't one of this procedure's slots.",
+                *where,
+                "by",
+            )
+        elif sig.by not in st.set_by:
+            add(
+                "parallel-slot-not-set-by",
+                f"`{sig.by}` signs `{name}`, so it's one of the slots that set it.",
+                *where,
+                "by",
+                hint=f"Add `{sig.by}` to `{name}`'s `set_by`.",
+            )
+        if sig.meaning == "authorship":
+            add(
+                "parallel-authorship",
+                f"`{name}` is signed by several people in parallel, and an authorship "
+                "signature (“I made this record”) is its maker's alone. Give the "
+                "submission a step of its own.",
+                *where,
+                "meaning",
+            )
+    if st.maker is not None:
+        add(
+            "parallel-maker",
+            f"`{name}` is signed by several people in parallel, so they review someone "
+            "else's work: say whom they must not be with `independent_of`, not `maker`.",
+            *at,
+            "maker",
+        )
+
+
+def regulated(procedure: ReviewProcedure, flow: str) -> bool:
+    """Whether ``flow`` is regulated: Regulated QC, or a signed flow of a procedure
+    designated for GxP. Its signatures need a second factor, and it ends in an independent
+    approval (ADRs 0301, 0370)."""
+    if flow == "regulated_qc":
+        return True
+    found = procedure.flows.get(flow)
+    return (
+        found is not None
+        and procedure.annotations.get("signing_assurance") == "second_factor"
+        and any(procedure.states[s].signed for s in found.states if s in procedure.states)
+    )
+
+
+def _regulated_problem(procedure: ReviewProcedure, flow_name: str) -> str | None:
+    """Why a regulated flow doesn't end in the independent approval it needs: an
+    approval signature whose signer is someone other than the record's creator, its
+    editors and everyone who signed it earlier on the route."""
+    if not regulated(procedure, flow_name):
+        return None
+    flow = procedure.flows[flow_name]
+    if len(flow.route) < 2 or any(s not in procedure.states for s in flow.route):
+        return None
+    final = procedure.states[flow.route[-1]]
+    message = (
+        f"`{flow_name}` is regulated, so it ends in an approval whose signer is someone "
+        "other than whoever created or edited the record and everyone who signed it earlier."
+    )
+    if "approval" not in final.meanings:
+        return message
+    kinds = {ex.kind for ex in final.independent_of if ex.when is None}
+    excluded = {
+        s
+        for ex in final.independent_of
+        if ex.kind == "signers" and ex.when is None
+        for s in ex.states
+    }
+    earlier = {s for s in flow.route[:-1] if procedure.states[s].signed}
+    if not {"creator", "editors"} <= kinds or not earlier <= excluded:
+        return message
+    return None
+
+
 def _return_problem(
     procedure: ReviewProcedure, flow: ReviewFlow, source: str, returns: ReviewReturn
 ) -> str | None:
@@ -387,16 +511,14 @@ def _return_problem(
     if at + 1 == len(flow.route):
         return f"`{source}` is final in `{flow.name}`, so no decision is waiting."
     step = procedure.states.get(flow.route[at + 1])
-    if step is None or step.signature is None or returns.by not in step.set_by:
+    if step is None or not step.signed or returns.by not in step.set_by:
         return (
             f"`{returns.by}` must sign the next state in `{flow.name}` to return it for correction."
         )
     authorships = {
         name
         for name in flow.route[: at + 1]
-        if (state := procedure.states.get(name)) is not None
-        and state.signature is not None
-        and state.signature.meaning == "authorship"
+        if (state := procedure.states.get(name)) is not None and "authorship" in state.meanings
     }
     excluded = {name for ex in step.independent_of if ex.kind == "signers" for name in ex.states}
     if not authorships <= excluded:
@@ -461,7 +583,7 @@ def misfits(
         states = [procedure.states[s] for s in _flow_states(flow, review) if s in procedure.states]
         if needs.locks == "signed":
             for st in states:
-                if st.signature is not None and not st.locks:
+                if st.signed and not st.locks:
                     no(
                         f"`{st.name}` in its flow `{flow_name}` is signed and doesn't lock, and "
                         f"{type_label}'s signed records must not change."
@@ -475,7 +597,7 @@ def misfits(
                 )
         if review.derived or needs.signed_final:
             final = procedure.states.get(route[-1])
-            if len(route) == 1 or final is None or final.signature is None:
+            if len(route) == 1 or final is None or not final.signed:
                 ending = f"its flow `{flow_name}` doesn't end in a signed state"
                 if review.derived:
                     no(f"{ending}, and {type_label} re-issues a signed record.")
@@ -559,6 +681,35 @@ def _signature(signature: Signature, review: ReviewSpec | None, state: str) -> S
     return replace(signature, statement=own) if own else signature
 
 
+def _signatures(
+    st: ReviewState, review: ReviewSpec | None, name: str, binding: Mapping[str, str]
+) -> tuple[Signature, ...]:
+    """The signatures setting a state takes: its one, or a parallel stage's, each given by
+    whoever plays its slot (a role no one holds where none does)."""
+    if st.signature is not None:
+        return (_signature(st.signature, review, name),)
+    own = review.statements.get(name) if review is not None else None
+    return tuple(
+        Signature(
+            meaning=sig.meaning,
+            role=binding.get(sig.by) or f"{UNBOUND}{sig.by}",
+            label=sig.label,
+            statement=own or sig.statement,
+        )
+        for sig in st.signatures
+    )
+
+
+def distinct_guard(label: str) -> Guard:
+    """The ``distinct`` guard: each of a parallel stage's signatures is given by a different
+    person (ADR 0370)."""
+    return Guard(
+        name="distinct",
+        check="signatures.all(s, s.by != actor.person)",
+        message=f"Each of {label}'s signatures is given by a different person.",
+    )
+
+
 def compile_flow(
     procedure: ReviewProcedure,
     flow_name: str,
@@ -581,7 +732,7 @@ def compile_flow(
         if name not in names:
             continue
         st = procedure.states[name]
-        signed = st.signature is not None
+        signed = st.signed
         if review is not None and review.derived:
             independence: tuple[Exclusion, ...] = ()
             maker = None
@@ -601,11 +752,18 @@ def compile_flow(
             guards["maker"] = maker_guard(field, maker, flow.open, labels)
         if independence:
             compiled = exclusion_guard(
-                field, independence, open=flow.open, labels=labels, people=people
+                field,
+                independence,
+                open=flow.open,
+                labels=labels,
+                people=people,
+                parallel={s for s in names if len(procedure.states[s].signatures) > 1},
             )
             if review is not None and review.independent_of:
                 compiled = replace(compiled, reads=review.reads)
             guards["independent"] = compiled
+        if len(st.signatures) > 1:
+            guards["distinct"] = distinct_guard(st.label)
         if review is not None:
             for gname, extra in review.guards.items():
                 on = set(extra.on)
@@ -624,9 +782,7 @@ def compile_flow(
             locks=st.locks,
             reason=st.reason if reentered else None,
             on_edit=st.on_edit if st.on_edit in names else None,
-            signatures=(_signature(st.signature, review, name),)
-            if st.signature is not None
-            else (),
+            signatures=_signatures(st, review, name, binding),
             guards=guards,
             maker=maker,
             independent_of=independence,
@@ -707,10 +863,12 @@ def exclusion_guard(
     open: str | None,
     labels: Mapping[str, str],
     people: PeopleKind | None = None,
+    parallel: Collection[str] = (),
 ) -> Guard:
     """The ``independent`` guard: the signer is none of ``exclusions`` (ADR 0301). On a
-    procedure's flow, editors are those since the record last entered ``open``."""
-    parts = [_exclusion_check(field, ex, open, labels, people) for ex in exclusions]
+    procedure's flow, editors are those since the record last entered ``open``;
+    ``parallel``: the states several people sign, each of whom ``signers`` excludes."""
+    parts = [_exclusion_check(field, ex, open, labels, people, parallel) for ex in exclusions]
     return Guard(
         name="independent",
         check=" && ".join(p for p in parts if p),
@@ -724,6 +882,7 @@ def _exclusion_check(
     open: str | None,
     labels: Mapping[str, str],
     people: PeopleKind | None,
+    parallel: Collection[str] = (),
 ) -> str:
     if ex.kind == "creator":
         check = f"history.{field}[0].by != actor.person"
@@ -741,8 +900,14 @@ def _exclusion_check(
         named = [s for s in ex.states if s in labels]
         if not named:
             return ""
+        # A parallel stage was signed by several people: each of them is excluded, not
+        # only the last, who set it.
         check = " && ".join(
-            f"(last.{field}.{s} == null || last.{field}.{s}.by != actor.person)" for s in named
+            f"(last.{field}.{s} == null || (last.{field}.{s}.by != actor.person && "
+            f"!(actor.person in last.{field}.{s}.signers)))"
+            if s in parallel
+            else f"(last.{field}.{s} == null || last.{field}.{s}.by != actor.person)"
+            for s in named
         )
     elif ex.kind == "people":
         check = " && ".join(_person_check(p, people) for p in ex.people)
@@ -809,16 +974,44 @@ def _or(words: Sequence[str]) -> str:
 # --- Who setup asks for ----------------------------------------------------------------------
 
 
+def seat(state: str, index: int) -> str:
+    """Where one of a state's signatures sits in a flow: the state itself for its first,
+    ``state.N`` for its Nth after that, as a parallel stage's (ADR 0370)."""
+    return state if index == 0 else f"{state}.{index}"
+
+
+def seats(procedure: ReviewProcedure, state: str) -> list[tuple[str, tuple[str, ...], str]]:
+    """The places someone signs ``state``: each with its key (:func:`seat`), the slots
+    whose holders may sign there and its label. One for a state set by one person, one
+    per signature for a parallel stage."""
+    st = procedure.states[state]
+    if len(st.signatures) < 2:
+        return [(state, st.set_by, st.label)]
+    return [
+        (seat(state, i), (sig.by,), f"{st.label}: {sig.label}")
+        for i, sig in enumerate(st.signatures)
+    ]
+
+
 @dataclass(frozen=True)
 class Staffing:
-    """Who a flow needs (ADR 0303): for each state a record must pass to complete it, the
-    slots one of whose holders sets it; and the pairs of those states whose signers must be
-    different people, read from ``independent_of``."""
+    """Who a flow needs (ADR 0303): for each place a record must be signed or set to
+    complete it, the slots one of whose holders does it; and the pairs of those places
+    whose people must be different, read from ``independent_of`` and from a parallel
+    stage's signatures, which are each given by someone else (ADR 0370)."""
 
-    #: Each state after the first on the route, with the slots that may set it.
+    #: Each place after the first state on the route (:func:`seats`), with the slots
+    #: that may fill it.
     steps: dict[str, tuple[str, ...]]
-    #: Pairs of steps whose people must differ.
+    #: Pairs of places whose people must differ.
     apart: frozenset[frozenset[str]]
+    #: Each place's state, where it differs from its key: a parallel stage's.
+    states: dict[str, str] = dataclass_field(default_factory=dict)
+    #: Each place's label.
+    labels: dict[str, str] = dataclass_field(default_factory=dict)
+
+    def state_of(self, step: str) -> str:
+        return self.states.get(step, step)
 
     @property
     def slots(self) -> tuple[str, ...]:
@@ -846,16 +1039,28 @@ def staffing(
 ) -> Staffing:
     flow = procedure.flows[flow_name]
     route = _route(flow, review)
-    steps = {s: procedure.states[s].set_by for s in route[1:]}
+    steps: dict[str, tuple[str, ...]] = {}
+    states: dict[str, str] = {}
+    labels: dict[str, str] = {}
+    of: dict[str, list[str]] = {}
+    for s in route[1:]:
+        for key, slots, label in seats(procedure, s):
+            steps[key] = slots
+            labels[key] = label
+            of.setdefault(s, []).append(key)
+            if key != s:
+                states[key] = s
     apart: set[frozenset[str]] = set()
+    for keys in of.values():
+        apart.update(frozenset((a, b)) for a in keys for b in keys if a != b)
     if review is None or not review.derived:
-        for s in steps:
+        for s in of:
             for ex in procedure.states[s].independent_of:
                 if ex.kind == "signers":
                     for t in ex.states:
-                        if t in steps and t != s:
-                            apart.add(frozenset((s, t)))
-    return Staffing(steps=steps, apart=frozenset(apart))
+                        if t in of and t != s:
+                            apart.update(frozenset((a, b)) for a in of[s] for b in of[t])
+    return Staffing(steps=steps, apart=frozenset(apart), states=states, labels=labels)
 
 
 def can_staff(plan: Staffing, people: Mapping[str, Collection[object]]) -> bool:

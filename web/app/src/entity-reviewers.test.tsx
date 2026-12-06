@@ -169,7 +169,7 @@ function onRecord(stages: ReviewStage[] = [REVIEWED, RELEASED]): void {
   answer(`GET /api/v1/entities/${RECORD_ID}/review-assignments/reviewed/eligible`, page([]));
   answer(
     `GET /api/v1/entities/${RECORD_ID}/review-assignments/released/eligible`,
-    page([{ ...RAJ, email: "raj@example.com" }]),
+    page([{ ...RAJ, email: "raj@example.com", signed_in: true }]),
   );
   answer("GET /api/v1/me/signing", {
     can_sign: true,
@@ -237,7 +237,14 @@ describe("who reviews a record", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Name reviewer: QA released of PUR-000007",
     });
+    // Its due date goes with a reviewer, and says so before it's missed.
+    expect(within(dialog).getByLabelText("Due date")).toHaveAccessibleDescription(
+      "Set with a reviewer. Due by the end of that day, your time.",
+    );
     await choose(user, dialog, "Reviewer", "Raj Patel");
+    expect(within(dialog).getByLabelText("Due date")).toHaveAccessibleDescription(
+      "Needed for the reviewer. Due by the end of that day, your time.",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Name reviewer" }));
     expect(await within(dialog).findByText("Choose when it’s due.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Due date"), {
@@ -255,6 +262,34 @@ describe("who reviews a record", () => {
     expect(
       await screen.findByText("Raj Patel reviews QA released of PUR-000007."),
     ).toBeInTheDocument();
+  });
+
+  it("offers someone who hasn't signed in yet by their email, and says so", async () => {
+    onRecord();
+    const priya = { id: "00000000-0000-7000-8000-0000000000a5", email: "priya.raman@example.org" };
+    answer(
+      `GET /api/v1/entities/${RECORD_ID}/review-assignments/released/eligible`,
+      page([
+        { ...RAJ, email: "raj@example.com", signed_in: true },
+        { ...priya, name: priya.email, signed_in: false },
+      ]),
+    );
+    const { user } = await renderApp("/entities/PUR-000007/");
+    const section = await screen.findByRole("region", { name: "Reviewers" });
+    await user.click(within(section).getByRole("button", { name: "Name reviewer: QA released" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Name reviewer: QA released of PUR-000007",
+    });
+    await user.click(within(dialog).getByRole("combobox", { name: /^Reviewer/ }));
+    const priyaOption = await screen.findByRole("option", { name: /priya\.raman@example\.org/ });
+    expect(priyaOption).toHaveTextContent("priya.raman@example.org hasn’t signed in yet");
+    expect(screen.getByRole("option", { name: /Raj Patel/ })).toHaveTextContent(
+      "Raj Patel raj@example.com",
+    );
+    await user.click(priyaOption);
+    expect(within(dialog).getByRole("combobox", { name: /^Reviewer/ })).toHaveValue(
+      "priya.raman@example.org",
+    );
   });
 
   it("moves a review to someone else only with a reason, and keeps earlier decisions", async () => {
@@ -328,7 +363,7 @@ describe("who reviews a record", () => {
     ]);
     answer(
       `GET /api/v1/entities/${RECORD_ID}/review-assignments/reviewed/eligible`,
-      page([{ ...RAJ, email: "raj@example.com" }]),
+      page([{ ...RAJ, email: "raj@example.com", signed_in: true }]),
     );
     answer(`PUT /api/v1/entities/${RECORD_ID}/review-assignments/reviewed`, () =>
       problem(409, "reviewer_ineligible", "This person is not eligible to sign this review stage."),

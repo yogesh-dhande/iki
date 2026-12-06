@@ -163,6 +163,62 @@ def review_choice(operation: str, *, project: bool = False) -> Build:
     return build
 
 
+def review_composition(operation: str, *, project: bool = False) -> Build:
+    """A type's review stages composed in the app (ADR 0370): the project's, or the
+    deployment's default, starting from the lab's own two-person SOP."""
+
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.org.services import set_lab_roles
+        from iki_server.reviews import choices
+
+        binding = {"analyst": "acme/protein.analyst", "checker": "acme/protein.qa"}
+        choices.choose(
+            w.users["admin" if project else "org_admin"],
+            project=w.project if project else None,
+            type_name=PURITY,
+            procedure="acme/protein.two_person@1",
+            flow="two_person",
+            binding=binding,
+            reason="SOP-QC-007 covers purity checks",
+        )
+        for who, role in (("editor", "acme/protein.analyst"), ("viewer", "acme/protein.qa")):
+            set_lab_roles(w.project.memberships.get(user=w.users[who]), {role}, by=w.users["admin"])
+        path = f"/review-compositions/{PURITY}" + ("/check" if operation == "check" else "")
+        if project:
+            path += f"?project={w.project.pk}"
+        if operation == "GET":
+            return path, None
+        draft = {
+            "label": "Two-person (SOP-QC-007 rev B)",
+            "steps": [
+                {
+                    "key": "submitted",
+                    "label": "Submitted",
+                    "stages": [
+                        {"label": "Authorship", "role": binding["analyst"], "meaning": "authorship"}
+                    ],
+                },
+                {
+                    "key": "released",
+                    "label": "Released",
+                    "stages": [
+                        {"label": "Approval", "role": binding["checker"], "meaning": "approval"}
+                    ],
+                    "apart_from": ["submitted"],
+                },
+            ],
+        }
+        if operation == "check":
+            return path, {"draft": draft}
+        return path, {
+            "draft": draft,
+            "reason": "SOP-QC-007 revision B renames the flow",
+            "based_on": "acme/protein.two_person@1",
+        }
+
+    return build
+
+
 def review_assignment(suffix: str = "", *, nominate: bool = False) -> Build:
     def build(w: World) -> tuple[Any, ...]:
         from iki_server.entities import services
@@ -724,40 +780,51 @@ def capture_request(operation: str) -> Build:
     return build
 
 
+def _protocol_approval(w: World) -> None:
+    from iki_server.entities import protocols
+    from iki_server.reviews import choices
+
+    choices.choose(
+        w.users["admin"],
+        project=w.project,
+        type_name=protocols.VERSION,
+        procedure="iki/core.notebook_protocol_review@1",
+        flow="approval",
+        binding={"author": "iki/core.notebook_author", "approver": "iki/core.protocol_approver"},
+    )
+
+
+def new_notebook_protocol(w: World) -> tuple[Any, ...]:
+    _protocol_approval(w)
+    first = {"version": "1", "effective_from": "2026-12-01", "body": []}
+    return "/notebook-protocols", {
+        "project": str(w.project.pk),
+        "title": "Method",
+        "first_version": first,
+    }
+
+
 def notebook_protocol(
     suffix: str = "", body: dict[str, Any] | None = None, *, version: bool = False
 ) -> Build:
     def build(w: World) -> tuple[Any, ...]:
-        from iki_server.entities import protocols, services
+        from iki_server.entities import protocols
         from iki_server.org.models import LabRoleGrant
-        from iki_server.reviews import choices
 
-        author = w.users["editor"]
-        method = services.create(author, protocols.PROTOCOL, w.project, {"title": "Method"})
+        _protocol_approval(w)
+        method, made = protocols.create(
+            w.users["editor"],
+            w.project,
+            {"title": "Method"},
+            {"version": "1", "effective_from": "2026-12-01"},
+        )
         if not version:
             return f"/notebook-protocols/{method.entity.pk}{suffix}", body, {"If-Match": '"1"'}
-        choices.choose(
-            w.users["admin"],
-            project=w.project,
-            type_name=protocols.VERSION,
-            procedure="iki/core.notebook_protocol_review@1",
-            flow="approval",
-            binding={
-                "author": "iki/core.notebook_author",
-                "approver": "iki/core.protocol_approver",
-            },
-        )
         if suffix == "/publication":
             LabRoleGrant.objects.create(
                 membership=w.project.memberships.get(user=w.users["admin"]),
                 role="iki/core.protocol_publisher",
             )
-        made = services.create(
-            author,
-            protocols.VERSION,
-            w.project,
-            {"protocol": str(method.entity.pk), "version": "1", "effective_from": "2026-12-01"},
-        )
         body_for_request = body
         if suffix == "/start-from":
             body_for_request = {
@@ -1852,6 +1919,29 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "POST",
         "/review-choices/{name}/clear",
         review_choice("clear", project=True),
+        visible(403, admin=200),
+    ),
+    # Composed review stages (ADR 0370): read like the choices; checked and saved by whoever
+    # makes the choice: an Org Admin for the deployment's default, a project's Admins.
+    ("GET", "/review-compositions/{name}", review_composition("GET"), row(200)),
+    (
+        "GET",
+        "/review-compositions/{name}",
+        review_composition("GET", project=True),
+        visible(200, org_admin=403),
+    ),
+    ("POST", "/review-compositions/{name}/check", review_composition("check"), ORG_ADMIN_ONLY),
+    (
+        "POST",
+        "/review-compositions/{name}/check",
+        review_composition("check", project=True),
+        visible(403, admin=200),
+    ),
+    ("PUT", "/review-compositions/{name}", review_composition("PUT"), ORG_ADMIN_ONLY),
+    (
+        "PUT",
+        "/review-compositions/{name}",
+        review_composition("PUT", project=True),
         visible(403, admin=200),
     ),
     ("GET", "/me/review-assignments", fixed("/me/review-assignments"), row(200)),
@@ -3314,7 +3404,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     (
         "POST",
         "/notebook-protocols",
-        lambda w: ("/notebook-protocols", {"project": str(w.project.pk), "title": "Method"}),
+        new_notebook_protocol,
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
     ),
     ("GET", "/notebook-protocols/{ref}", notebook_protocol(), readers(200)),
@@ -3334,9 +3424,9 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "POST",
         "/notebook-protocols/{ref}/versions",
         notebook_protocol(
-            "/versions", {"version": "1", "effective_from": "2026-12-01", "body": []}
+            "/versions", {"version": "2", "effective_from": "2026-12-02", "body": []}
         ),
-        editors(409),  # Authorized editors reach the missing procedure check.
+        editors(201),
     ),
     (
         "GET",
@@ -3403,6 +3493,14 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     (
         "GET",
+        "/notebook-templates/{ref}/editions",
+        # Published, so every reader of its project lists it; a draft is its managers'
+        # alone (test_notebook_templates).
+        notebook_template("/editions"),
+        readers(200),
+    ),
+    (
+        "GET",
         "/notebook-templates/{ref}/revisions",
         notebook_template("/revisions"),
         readers(404, editor=200),
@@ -3466,6 +3564,7 @@ def comment_notification_reply(w: World) -> tuple[str, Any]:
 CASES += [
     ("GET", "/comment-messages/search", fixed("/comment-messages/search?q=cell"), row(200)),
     ("GET", "/entities/{ref}/comment-audit", entity("/comment-audit"), readers(200)),
+    ("GET", "/entities/{ref}/comment-people", entity("/comment-people?q=a"), readers(200)),
     (
         "POST",
         "/notifications/{notification_id}/reply",

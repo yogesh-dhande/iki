@@ -28,12 +28,13 @@ from iki_server.api.notebooks import (
     _Closed,
     _start_in_folder,
     _started,
+    stored,
 )
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.protocols import _change_errors
-from iki_server.api.schemas import Page
+from iki_server.api.schemas import Page, PersonRef
 from iki_server.entities import (
     access,
     notebook_library,
@@ -43,6 +44,7 @@ from iki_server.entities import (
     services,
 )
 from iki_server.entities.models import Revision
+from iki_server.entities.notebook_templates import retirements
 from iki_server.entities.values import Invalid, to_json
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
@@ -100,6 +102,18 @@ class NotebookTemplatePatch(NotebookTemplateChanges):
     )
 
 
+class NotebookTemplateRetired(Schema):
+    at: datetime = Field(description="When it was retired.")
+    reason: str = Field(description="Why, as its Template manager gave it.")
+    by: PersonRef | None = Field(
+        description="Who retired it. Null when read from a project it's shared with."
+    )
+    agent: str | None = Field(
+        description="The app or agent that retired it for them, if one did. Null when read "
+        "from a project it's shared with."
+    )
+
+
 class NotebookTemplateSummary(Schema):
     id: UUID
     entry_kind: notebooks.EntryKind
@@ -111,13 +125,35 @@ class NotebookTemplateSummary(Schema):
     archived_at: datetime | None
     can_manage: bool
     family_id: UUID = Field(description="Stable ID shared by all editions of this template.")
+    edition: int = Field(
+        description="Its number among its template's editions, from 1 in the order they were "
+        "created. A draft later archived keeps its number, so a number always names one edition."
+    )
     approved_revision: int | None = Field(description="Revision carrying the final signature.")
     review: str | None
     review_flow: str | None
     availability: Literal["active", "retired"]
+    retired: NotebookTemplateRetired | None = Field(
+        description="A retired edition's retirement. Retiring the latest published edition "
+        "supersedes the ones before it: no edition of the template is in use until a new one "
+        "is published."
+    )
     can_start: bool = Field(
         description="This edition is current and meets the project's approval requirements."
     )
+    edit_reason_required: bool = Field(
+        False,
+        description="A draft returned for correction: each edit needs a reason until it's "
+        "submitted again.",
+    )
+
+
+class NotebookTemplateEditionRow(NotebookTemplateSummary):
+    current: bool = Field(
+        description="The edition the owning project's entries start from now: its latest "
+        "published, active edition."
+    )
+    approved_at: datetime | None = Field(description="When its final signature was recorded.")
 
 
 class NotebookTemplateOut(NotebookTemplateSummary):
@@ -133,8 +169,30 @@ class NotebookTemplateRevision(Schema):
     changed_fields: list[str]
 
 
+class NotebookTemplateCurrent(Schema):
+    id: UUID
+    hrid: str
+    edition: int
+
+
+class NotebookTemplateRetiredEdition(NotebookTemplateRetired):
+    id: UUID
+    hrid: str
+    edition: int
+
+
 class NotebookTemplateEdition(Schema):
     id: UUID
+    hrid: str
+    edition: int = Field(description="Its number among its template's editions.")
+    current: NotebookTemplateCurrent | None = Field(
+        description="The template's edition entries start from now in the project read for, "
+        "if any: this one, a newer one, or none once it's retired or no longer shared."
+    )
+    retired_edition: NotebookTemplateRetiredEdition | None = Field(
+        description="When none is current because its latest published edition was retired: "
+        "that edition, and when, why and by whom it was retired."
+    )
     entry_kind: notebooks.EntryKind
     revision: int
     title: str
@@ -154,8 +212,10 @@ def _owned(user: User, ref: str) -> NotebookTemplate:
 def _available(user: User, ref: str, target: Project) -> NotebookTemplate:
     # Also resolve an owned edition to give the project a specific refusal on
     # an outdated start. An unpublished edition is visible only to its staff.
+    # A retired template stays readable where it was shared, to say why it was retired.
     rows = NotebookTemplate.objects.filter(
         Q(pk__in=notebook_templates.catalogue(target).values("pk"))
+        | Q(pk__in=notebook_templates.retired_in(target).values("pk"))
         | Q(
             pk__in=access.visible_of(user, NotebookTemplate)
             .filter(owner_project=target)
@@ -168,8 +228,26 @@ def _available(user: User, ref: str, target: Project) -> NotebookTemplate:
     return template
 
 
+def _retired(revision: Revision | None, *, named: bool) -> dict[str, Any] | None:
+    """A retirement, as the reader is told it: who retired it only where it's kept."""
+    if revision is None:
+        return None
+    return {
+        "at": revision.created_at,
+        "reason": revision.reason,
+        "by": revision.user if named else None,
+        "agent": revision.agent.client_name if named and revision.agent is not None else None,
+    }
+
+
 def _summary(
-    row: NotebookTemplate, *, can_manage: bool, can_start: bool, approved_revision: int | None
+    row: NotebookTemplate,
+    *,
+    can_manage: bool,
+    can_start: bool,
+    approved_revision: int | None,
+    edition: int,
+    retired: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "id": row.pk,
@@ -182,20 +260,56 @@ def _summary(
         "archived_at": row.archived_at,
         "can_manage": can_manage,
         "family_id": notebook_templates.family_of(row),
+        "edition": edition,
+        "edit_reason_required": bool(row.has_been_locked and not row.locked_by),
         "approved_revision": approved_revision,
         "review": row.review if row.review_procedure else None,
         "review_flow": row.review_flow,
         "availability": row.availability,
+        "retired": retired,
         "can_start": can_start,
     }
 
 
 def _edition(
-    template: NotebookTemplate, number: int, *, show_sharing: bool = True
+    template: NotebookTemplate, number: int, target: Project, *, show_sharing: bool = True
 ) -> dict[str, Any]:
     values = services.values_at(template, number)
+    root = notebook_templates.family_of(template)
+    current = notebook_templates.current_in(target, root)
+    retired = (
+        None
+        if current
+        else notebook_templates.retired_in(target)
+        .filter(Q(pk=root) | Q(original_template_id=root))
+        .first()
+    )
+    numbers = notebook_templates.edition_numbers(
+        [template, *(e for e in (current, retired) if e is not None)]
+    )
+    retirement = (
+        _retired(
+            retirements([retired.pk]).get(retired.pk),
+            named=retired.owner_project_id == target.pk,
+        )
+        if retired
+        else None
+    )
     return {
         "id": template.pk,
+        "hrid": template.hrid,
+        "edition": numbers[template.pk],
+        "current": {"id": current.pk, "hrid": current.hrid, "edition": numbers[current.pk]}
+        if current
+        else None,
+        "retired_edition": {
+            **retirement,
+            "id": retired.pk,
+            "hrid": retired.hrid,
+            "edition": numbers[retired.pk],
+        }
+        if retired and retirement
+        else None,
         "revision": number,
         "title": values["title"],
         "entry_kind": values.get(notebooks.ENTRY_KIND) or "note",
@@ -224,10 +338,27 @@ def _out(
     number = approved or row.revision
     preconditions.tagged(response, row.revision if can_manage else number)
     response["Cache-Control"] = "private, no-store"
+    retired = (
+        _retired(retirements([row.pk]).get(row.pk), named=own)
+        if row.availability == "retired"
+        else None
+    )
     return {
-        **_summary(row, can_manage=can_manage, can_start=can_start, approved_revision=approved),
-        **_edition(row, row.revision if can_manage else number, show_sharing=own),
+        **_summary(
+            row,
+            can_manage=can_manage,
+            can_start=can_start,
+            approved_revision=approved,
+            edition=notebook_templates.edition_numbers([row])[row.pk],
+            retired=retired,
+        ),
+        **_edition(row, row.revision if can_manage else number, target, show_sharing=own),
     }
+
+
+#: Which of the library's templates to list: those in use and the drafts, the retired ones,
+#: or the archived drafts.
+Show = Literal["in_use", "retired", "archived"]
 
 
 @router.get(
@@ -238,37 +369,57 @@ def list_notebook_templates(
     project_id: UUID,
     params: Query[PageParams],
     q: Annotated[str, Field(max_length=200)] = "",
-    archived: bool = False,
+    show: Show = "in_use",
 ) -> dict[str, Any]:
-    """List the current publication of each available template and local drafts visible to you."""
+    """List the project's template library, one row for each template: by default the
+    current edition of each one in use, and the drafts visible to you; with ``show``, the
+    retired templates, each by the edition retired, or the archived drafts. Finding templates
+    in use by ``q`` finds retired ones too, marked by their ``availability``."""
     user = caller(request)
     target = project(user, project_id, Action.PROJECT_READ)
-    current = notebook_templates.catalogue(target)
+    independent = notebook_templates.requires_independent(target)
+    # Another project's edition is listed where it could start entries: here, if this
+    # project needs independent approval, only an independently approved one.
+    usable = (
+        Q(owner_project=target) | Q(review_flow=notebook_templates.REGULATED)
+        if independent
+        else Q()
+    )
     drafts = NotebookTemplate.objects.filter(
         notebook_templates.staff_scope(user),
         owner_project=target,
         purged_at__isnull=True,
-        archived_at__isnull=not archived,
+        archived_at__isnull=show != "archived",
     ).exclude(review__in=notebook_templates.FINAL)
-    rows = (
-        drafts
-        if archived
-        else NotebookTemplate.objects.filter(
-            Q(pk__in=current.values("pk")) | Q(pk__in=drafts.values("pk"))
-        )
-    )
-    if q := q.strip():
-        rows = rows.filter(Q(title__icontains=q) | Q(hrid__icontains=q))
+    q = q.strip()
+    if show == "archived":
+        rows = drafts
+    else:
+        retired = notebook_templates.retired_in(target).filter(usable)
+        listed = Q(pk__in=retired.values("pk"))
+        if show == "in_use":
+            listed = (
+                Q(pk__in=notebook_templates.catalogue(target).filter(usable).values("pk"))
+                | Q(pk__in=drafts.values("pk"))
+                | (listed if q else Q(pk__in=[]))
+            )
+        rows = NotebookTemplate.objects.filter(listed)
+    if q:
+        rows = rows.filter(notebook_templates.matching(q))
     result = page(notebook_templates.with_approval_revision(rows), params)
     manage = notebook_library.can_manage(user, target)
-    independent = notebook_templates.requires_independent(target)
+    numbers = notebook_templates.edition_numbers(result["items"])
+    retired_by = retirements(r.pk for r in result["items"] if r.availability == "retired")
     result["items"] = [
         _summary(
             row,
             can_manage=manage and row.owner_project_id == target.pk,
             can_start=row.approval_revision is not None
+            and row.availability == "active"
             and (not independent or row.review_flow == notebook_templates.REGULATED),
             approved_revision=row.approval_revision,
+            edition=numbers[row.pk],
+            retired=_retired(retired_by.get(row.pk), named=row.owner_project_id == target.pk),
         )
         for row in result["items"]
     ]
@@ -321,6 +472,8 @@ def create_notebook_template(
         values["body"] = (
             notebook_templates.experiment_body() if payload.entry_kind == "experiment" else []
         )
+    else:
+        values["body"] = [stored(block) for block in payload.body]
     with _change_errors():
         saved = services.create(user, notebook_templates.TYPE, owner, values)
     template = NotebookTemplate.objects.get(pk=saved.entity.pk)
@@ -426,6 +579,59 @@ def list_notebook_template_revisions(
 
 
 @router.get(
+    "/notebook-templates/{ref}/editions",
+    response=Page[NotebookTemplateEditionRow],
+    summary="List a template's editions in its owning project",
+)
+def list_notebook_template_editions(
+    request: HttpRequest, ref: str, params: Query[PageParams]
+) -> dict[str, Any]:
+    """Every edition of the template you may read, newest first: its published editions,
+    and to its Template managers its drafts, or to its approver those submitted."""
+    user = caller(request)
+    template = _owned(user, ref)
+    owner = services.owner_of(template)
+    root = notebook_templates.family_of(template)
+    rows = access.visible_of(user, NotebookTemplate).filter(
+        pk__in=notebook_templates.family(root).values("pk"), purged_at__isnull=True
+    )
+    result = page(notebook_templates.with_approval_revision(rows), params, newest_first=True)
+    numbers = notebook_templates.edition_numbers(result["items"])
+    current = notebook_templates.current_in(owner, root)
+    signed = Q(pk__in=[])
+    for row in result["items"]:
+        if row.approval_revision is not None:
+            signed |= Q(entity_id=row.pk, number=row.approval_revision)
+    approved_at = {
+        (entity, number): at
+        for entity, number, at in Revision.objects.filter(signed).values_list(
+            "entity_id", "number", "created_at"
+        )
+    }
+    manage = notebook_library.can_manage(user, owner)
+    independent = notebook_templates.requires_independent(owner)
+    retired_by = retirements(r.pk for r in result["items"] if r.availability == "retired")
+    result["items"] = [
+        {
+            **_summary(
+                row,
+                can_manage=manage,
+                can_start=current is not None
+                and current.pk == row.pk
+                and (not independent or row.review_flow == notebook_templates.REGULATED),
+                approved_revision=row.approval_revision,
+                edition=numbers[row.pk],
+                retired=_retired(retired_by.get(row.pk), named=True),
+            ),
+            "current": current is not None and current.pk == row.pk,
+            "approved_at": approved_at.get((row.pk, row.approval_revision)),
+        }
+        for row in result["items"]
+    ]
+    return result
+
+
+@router.get(
     "/notebook-templates/{ref}/revisions/{number}",
     response=NotebookTemplateEdition,
     summary="Read a template revision in its owning project",
@@ -438,7 +644,7 @@ def get_notebook_template_revision(
     if project_id is None:
         template = _owned(user, ref)
         if Revision.objects.filter(entity=template, number=number).exists():
-            return _edition(template, number)
+            return _edition(template, number, services.owner_of(template))
     else:
         target = project(user, project_id, Action.PROJECT_READ)
         source = notebook_library.named(
@@ -455,7 +661,9 @@ def get_notebook_template_revision(
             if issued.exists() or (
                 available.exists() and notebook_templates.approved_revision(source) == number
             ):
-                return _edition(source, number, show_sharing=source.owner_project_id == target.pk)
+                return _edition(
+                    source, number, target, show_sharing=source.owner_project_id == target.pk
+                )
     raise Problem(404, "No such notebook template revision.")
 
 

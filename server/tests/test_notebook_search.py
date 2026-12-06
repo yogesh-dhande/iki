@@ -78,10 +78,13 @@ def test_idle_checkpoint_makes_text_searchable_at_commit(world: World) -> None:
         "revision": published["revision"],
         "block_id": block_id,
         "excerpt": {"before": "Before ", "match": "Calibrated detector", "after": " after"},
+        "block_kind": "prose",
+        "section": None,
         "row_id": None,
         "field": None,
         "unit": None,
         "result": None,
+        "note": None,
     }
     for results in section_results(reader, world, "CALIBRATED   detector"):
         [found] = results
@@ -94,6 +97,42 @@ def test_idle_checkpoint_makes_text_searchable_at_commit(world: World) -> None:
     assert historical["values"]["body"][0]["prose"][0]["text"] == "Old calibration"
     reopened = response(reader.get(path + str(expected["revision"])))
     assert reopened["values"]["body"][0]["block_id"] == block_id
+
+
+def test_a_match_names_its_block_and_the_section_it_is_in(world: World) -> None:
+    """Where a passage is, as the entry has it at the revision it was found in: its block's
+    kind, and the heading of the section that block is in."""
+    reader = Api(world.browser("viewer"))
+    entry = make(
+        world,
+        title="HEK293 transfection, pIKI-12",
+        body=[
+            prose("Plasmid maxiprep from the glycerol stock"),
+            section("Day 1:   transfection"),
+            prose("Seeded 2e5 HEK293 cells per well in DMEM."),
+            section("Day 2"),
+            prose("Medium changed after 6 h; cells looked healthy"),
+        ],
+    )
+    places = {
+        "glycerol stock": ("prose", None),
+        "transfection": ("section", "Day 1: transfection"),
+        "HEK293 cells": ("prose", "Day 1: transfection"),
+        "looked healthy": ("prose", "Day 2"),
+    }
+    for term, (kind, heading) in places.items():
+        for results in section_results(reader, world, term):
+            found = [r for r in results if r["id"] == entry["id"]]
+            [match] = found[0]["notebook_matches"]
+            assert (match["block_kind"], match["section"]) == (kind, heading), term
+            assert match["revision"] == entry["revision"]
+
+    # A reader who loses the entry loses its places with its passages.
+    ProjectMembership.objects.filter(project=world.project, user=world.users["viewer"]).delete()
+    for term in places:
+        assert response(reader.post("/entities/search", {"q": term}))["items"] == [], term
+        [group] = response(reader.get("/search", q=term, kind="entities"))["groups"]
+        assert group["results"] == [], term
 
 
 def rollout() -> None:
@@ -203,7 +242,10 @@ def test_file_name_requires_read_access_even_with_a_visible_block(
         [group] = response(api.get("/search", q=file.name, kind="entities"))["groups"]
         assert group["total"] == 0
         [found] = section_results(api, world, term)[1]
-        assert found["notebook_matches"][0]["excerpt"]["match"] == term
+        [match] = found["notebook_matches"]
+        assert match["excerpt"]["match"] == term
+        # Its place says it's a file block, and nothing of the file it can't read.
+        assert (match["block_kind"], match["section"]) == ("file", None)
         assert file.name not in str(found["notebook_matches"])
 
 
@@ -304,7 +346,14 @@ def test_captured_values_follow_capture_and_checkpoint_order_at_their_pins(world
         "revision": 1,
         "entry_revision": None,
     }
-    anchor = {"revision": published["revision"], "block_id": block_id, "row_id": good["id"]}
+    anchor = {
+        "revision": published["revision"],
+        "block_id": block_id,
+        "row_id": good["id"],
+        "block_kind": "table",
+        "section": None,
+        "note": None,
+    }
     expected = {
         "calibrant a7": ("label", {"before": "", "match": "Calibrant A7", "after": ""}, None),
         "98.50": ("purity", {"before": "", "match": "98.5", "after": ""}, None),

@@ -1808,6 +1808,297 @@ main.admin-main {
   margin: 0 0 0.5rem;
 }
 
+/* --- Discussion on a record (ADR 0362) ------------------------------------- */
+
+/* The card's own padding, below its head, which runs edge to edge as other sections' do. */
+.record-section.discussion {
+  padding: 0 calc(14rem / 13) calc(2rem / 13);
+}
+
+.record-section.discussion > .section-head {
+  margin: 0 calc(-14rem / 13) calc(12rem / 13);
+}
+
+.discussion-head .section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.discussion-count {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.discussion-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.comment-threads {
+  display: grid;
+  gap: 1rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.comment-thread {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.comment-thread[data-resolved] {
+  background: var(--bg);
+}
+
+.comment-thread-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.25rem 1rem;
+}
+
+.comment-thread-what {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.comment-thread-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.comment-thread-title:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.comment-pin,
+.comment-resolved-by,
+.comment-closed {
+  margin: 0.2rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.comment-pin strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.comment-thread-actions,
+.comment-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.comments {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comment {
+  padding: 0 0 0 0.75rem;
+  border-left: 2px solid var(--border);
+}
+
+.comment-meta {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.comment-author {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.comment-body {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}
+
+.comment-mention {
+  padding: 0 0.15em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.comment-deleted {
+  margin: 0.2rem 0 0;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.comment-edited {
+  min-height: 1.5rem;
+  padding: 0 0.3rem;
+  font-size: var(--text-sm);
+}
+
+.comment-quote {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0.75rem;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text);
+}
+
+.comment-quote .comment-body {
+  margin: 0;
+}
+
+.comment-new {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.comment-new-title {
+  margin: 0 0 0.5rem;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.comment-anchor select {
+  max-width: 100%;
+}
+
+.comment-composer {
+  margin: 0.5rem 0 0;
+}
+
+.comment-box {
+  position: relative;
+}
+
+.comment-input {
+  display: block;
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+  font: inherit;
+}
+
+.comment-people {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  min-width: min(18rem, 100%);
+  max-width: min(28rem, 100%);
+  margin-top: 0.25rem;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-menu);
+}
+
+.comment-people [role="option"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  min-height: 1.5rem;
+}
+
+.comment-person-name {
+  font-weight: 500;
+}
+
+.comment-person-email {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.comment-hint,
+.comment-count,
+.comment-pin-note {
+  margin: 0.25rem 0 0;
+  font-size: var(--text-sm);
+}
+
+.comment-actions {
+  margin-top: 0.5rem;
+}
+
+.comment-moved,
+.comment-not-told {
+  margin: 0.5rem 0 0;
+}
+
+.comment-resolved > .comment-threads {
+  margin-top: 0.75rem;
+}
+
+.comment-history {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+/* A block's discussion button, beside the block, after its menu when it has one. */
+.nb-block:has(> .nb-discuss) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.nb-discuss {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  opacity: 0;
+}
+
+.nb-discuss[data-open],
+.nb-block:hover .nb-discuss,
+.nb-block:focus-within .nb-discuss {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .nb-discuss {
+    opacity: 1;
+  }
+}
+
+.nb-discuss-count {
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.discussion-event-body > .row-title,
+.discussion-event-body > .trail-meta {
+  margin: 0;
+}
+
+/* A reply to a mention, opened in its notification's row. */
+.row-reply {
+  flex-basis: 100%;
+}
+
+.palette-comment {
+  font-style: italic;
+}
+
 /* --- A team's roster (ADR 0341) --------------------------------------------- */
 
 /* Its heading, with the link to its changes in the audit log on the right. */
@@ -5167,6 +5458,125 @@ input[type="file"]::file-selector-button {
   margin-left: auto;
 }
 
+/* --- Where a search found its words in a notebook entry (notebook-matches.tsx, ADR 0363) -- */
+
+/* What matched, in a passage: always the server's plain text. */
+.search-passage mark {
+  padding: 0 0.1em;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* In the palette, a line under the entry's own. */
+.palette-option:has(.palette-passage) {
+  flex-wrap: wrap;
+  row-gap: calc(2rem / 13);
+  padding-block: calc(6rem / 13);
+}
+
+.palette-passage {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: calc(17rem / 13);
+  color: var(--muted);
+  font-size: calc(12rem / 13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-passage .search-passage {
+  color: var(--text);
+}
+
+/* Under an entry in a project's notebook: one link a match, wrapping as it needs, no wider
+   than a line reads well or a phone's screen shows (the table scrolls sideways beyond it). */
+.search-matches {
+  display: grid;
+  max-width: min(60ch, calc(100vw - 4.5rem));
+  white-space: normal;
+  gap: calc(2rem / 13);
+  margin: calc(4rem / 13) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-match {
+  display: inline-block;
+  min-height: 24px;
+  padding-block: calc(3rem / 13);
+  color: var(--text);
+  font-size: calc(12.5rem / 13);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.search-match:hover .search-match-place {
+  text-decoration: underline;
+}
+
+.search-match-place,
+.search-match-result {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* In a grid's cell, one line, the link cut short as the cell's other text is, with how
+   many more beside it: the link is as wide as what shows of it. */
+.grid-found {
+  display: flex;
+  align-items: baseline;
+  gap: calc(6rem / 13);
+  min-width: 0;
+}
+
+.grid-found > .search-match {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit;
+}
+
+.grid-found > .cell-meta {
+  flex: none;
+}
+
+/* The block a search match opened, on its entry's revision. */
+.nb-block.nb-block-found {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+}
+
+td.nb-cell-found {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+tr.nb-cell-found > td:not(.nb-cell-found) {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+
+/* A reason a search found: why a review returned the entry, why it amends another. */
+.row-reason.search-found {
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding-inline-start: calc(10rem / 13);
+}
+
+.amendment-status.search-found {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+td.nb-cell-found:focus-visible,
+.nb-block.nb-block-found:focus-visible,
+.search-found:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .palette-note:not(:empty) {
   padding: calc(22rem / 13) calc(16rem / 13);
   text-align: center;
@@ -5228,6 +5638,15 @@ input[type="file"]::file-selector-button {
     padding-left: calc(17rem / 13);
   }
 
+  /* Up to three lines of a passage, so what matched shows on a narrow screen too. */
+  .palette-passage {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    white-space: normal;
+  }
+
   .palette-keys,
   .palette-enter {
     display: none;
@@ -5242,6 +5661,20 @@ input[type="file"]::file-selector-button {
 @media (forced-colors: active) {
   .palette-modal {
     border: 2px solid CanvasText;
+  }
+
+  .search-passage mark {
+    background: Mark;
+    color: MarkText;
+  }
+
+  .nb-block.nb-block-found {
+    border-left-color: Highlight;
+  }
+
+  .row-reason.search-found,
+  .amendment-status.search-found {
+    outline: 2px solid Highlight;
   }
 
   .palette-option[aria-selected="true"] {
@@ -8152,6 +8585,93 @@ button.scan-choice:disabled {
   padding-left: 1.25rem;
 }
 
+/* --- A type's review stages, composed in the app (ADR 0370) -------------------- */
+
+/* Each step a card, in order, numbered in its own words: the list's own numbers are off. */
+.stages-steps {
+  list-style: none;
+  margin: calc(12rem / 13) 0;
+  padding: 0;
+  display: grid;
+  gap: calc(12rem / 13);
+  max-width: 46rem;
+}
+
+.stages-step {
+  padding: calc(12rem / 13);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.stages-step-first {
+  background: var(--surface-2);
+}
+
+.stages-step-invalid {
+  border-color: var(--error);
+}
+
+.stages-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(6rem / 13);
+  margin-bottom: calc(8rem / 13);
+}
+
+.stages-step-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.stages-step-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6rem / 13);
+}
+
+/* Each stage of a step, parallel ones one under another, set in from the step's edge. */
+.stages-stage {
+  margin: calc(8rem / 13) 0;
+  padding: calc(8rem / 13) 0 0 calc(12rem / 13);
+  border-left: 2px solid var(--border);
+}
+
+.stages-problems {
+  margin: 0 0 calc(8rem / 13);
+  padding-left: 1.25rem;
+}
+
+.stages-preview {
+  margin: calc(16rem / 13) 0;
+}
+
+.stages-changes-title {
+  margin: calc(12rem / 13) 0 calc(4rem / 13);
+  font-size: var(--text-md);
+}
+
+.stages-changes,
+.stages-read {
+  margin: 0 0 calc(8rem / 13);
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.stages-versions {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: calc(12rem / 13);
+  overflow-wrap: anywhere;
+}
+
+.stages-versions p {
+  margin: 0 0 calc(4rem / 13);
+}
+
 /* A type's records edited as a sheet (ADR 0228): a spreadsheet's grid of cells, each
    changed one marked, each with a problem in red (amber when it reads two ways), and the
    active cell outlined. */
@@ -9529,6 +10049,80 @@ a.amendment-pill {
   font-weight: 600;
 }
 
+/* A notebook list's first column (entries, protocols, templates and their versions): its
+   title wraps within the column, never over the columns beside it, as a lab's long titles
+   tell entries apart by their ends ("plate 3", "plate 4"). */
+.list-table.nb-table td.list-fill {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A phone: each row a card, its title first, then each other column on its own line,
+   named, with the header row kept for screen readers. */
+@media (max-width: 600px) {
+  .list-table.nb-table {
+    min-width: 0;
+  }
+
+  .list-table.nb-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .list-table.nb-table,
+  .list-table.nb-table caption,
+  .list-table.nb-table tbody,
+  .list-table.nb-table tr {
+    display: block;
+  }
+
+  .list-table.nb-table tbody tr {
+    padding: calc(8rem / 13) calc(12rem / 13);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .list-table.nb-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .list-table.nb-table tbody tr:hover td {
+    background: none;
+  }
+
+  .list-table.nb-table td,
+  .list-table.nb-table:has(.list-fill) td:not(.list-fill) {
+    display: block;
+    width: auto;
+    max-width: none;
+    height: auto;
+    padding: 0;
+    border-bottom: 0;
+    white-space: normal;
+  }
+
+  .list-table.nb-table td:empty {
+    display: none;
+  }
+
+  .list-table.nb-table td + td {
+    margin-top: calc(4rem / 13);
+  }
+
+  .list-table.nb-table td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+    font-size: calc(12rem / 13);
+  }
+
+  .list-table.nb-table td[data-label] .cell-meta {
+    margin-left: calc(4rem / 13);
+  }
+}
+
 .nb-row-pending {
   display: inline-flex;
   flex-direction: column;
@@ -9847,6 +10441,76 @@ a.amendment-pill {
   font-size: var(--text-sm);
 }
 
+/* A template's publishing note: where it's got to, then what follows from it. */
+.nb-publishing p {
+  margin: 0;
+}
+
+.nb-publishing p + p {
+  margin-top: 0.35rem;
+}
+
+/* A retired template says when, by whom and why first: the reason as it was given. */
+.nb-retired-when,
+.nb-retired-label {
+  font-weight: 600;
+}
+
+.nb-publishing p:has(.nb-retired-label) {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* In the library, a retired template's when and why, under its ID. */
+.nb-retired-row {
+  overflow-wrap: anywhere;
+}
+
+/* A template's editions, under its blank form. */
+.nb-editions {
+  margin-top: 1.25rem;
+}
+
+/* Its scrolling box holds its hidden column name, which would otherwise widen the page. */
+.nb-editions .list-table-box {
+  position: relative;
+}
+
+.nb-editions tr[aria-current="page"] {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+
+/* Comparing two editions: which two, side by side while there's room. */
+.nb-compare-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.nb-compare-pick > .field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.nb-compare-facts {
+  margin: 0.5rem 0 1rem;
+}
+
+/* Marked as a document's differences are (.nb-diff). */
+.nb-compare-facts dd ins {
+  background: var(--success-bg);
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--success);
+  text-decoration-thickness: 2px;
+}
+
+.nb-compare-facts dd del {
+  background: var(--error-bg);
+  color: var(--text);
+  text-decoration-color: var(--error);
+}
+
 /* A method or template written block by block, each with its own fields. */
 .nb-method-form {
   display: grid;
@@ -9996,6 +10660,28 @@ a.amendment-pill {
 
 .nb-result-help {
   font-size: var(--text-sm);
+}
+
+.nb-result-decimal {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+}
+
+.nb-result-decimal p {
+  margin: 0 0 0.4rem;
+}
+
+.nb-result-decimal-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.nb-result-decimal-said {
+  margin: 0.5rem 0 0;
 }
 
 .nb-table-wrap {
@@ -10455,4 +11141,9 @@ a.amendment-pill {
   .nb-result-actions {
     margin-left: 0;
   }
+}
+
+/* Admin → Backup health: the installer's backup location wraps rather than widening a phone. */
+.backup-location {
+  overflow-wrap: anywhere;
 }

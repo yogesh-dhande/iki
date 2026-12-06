@@ -13,8 +13,13 @@
  * - **It couldn't be saved** (offline, or Iki failed): it's tried again, waiting longer each
  *   time, and the page says so. What's typed is kept in this browser until it's saved, so
  *   closing the tab loses nothing: opening the entry again brings it back.
+ * - **Iki refused it** (a block it won't take, or the entry can't change now): the page says
+ *   why, and the next change the person makes is sent again, as is Try again. Pins are
+ *   Iki's: the editor never sends a record block's, and takes the ones each save returns.
  * - **Checkpoint**: on demand, after five minutes without typing, and before submitting or
- *   signing, the saved draft becomes a numbered revision of the entry.
+ *   signing, the saved draft becomes a numbered revision of the entry. Signing needs a
+ *   signing checkpoint, which pins record blocks: Iki says when one is still needed, even
+ *   with nothing new to save.
  * - **A lifted lock** (ADR 0120): once an entry has been locked, as by submitting it, every
  *   save after its lock is lifted, as when review returns it, needs a reason. The person
  *   gives one once for this round of corrections, before anything is saved; it's sent with
@@ -28,11 +33,12 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { iki, problemOf } from "./api";
 import { registerDraft } from "./notebook-live";
 import {
+  blockKindLabel,
   fromServer,
   merge,
   type Correction,
   savable,
-  sameBody,
+  sameSent,
   serialize,
   type Block,
   type CheckpointKind,
@@ -60,7 +66,8 @@ export const draftTiming = {
 
 export type SaveError =
   | { kind: "offline"; message: string; retryAt: number }
-  /** Iki refused it: the entry was locked, archived or the person can't edit it now. */
+  /** Iki refused it: something in a block it won't take, or the entry was locked, archived
+   * or the person can't edit it now. Sent again at the next change. */
   | { kind: "refused"; message: string }
   /** Iki refused the reason given for editing after the entry's lock was lifted, or asked
    * for one: nothing is saved until the person gives another. */
@@ -85,6 +92,9 @@ export interface DraftSnapshot {
   edit: number;
   /** Autosaves wait for a checkpoint. */
   pending: boolean;
+  /** Signing waits for a signing checkpoint, even with nothing pending: Iki says so when a
+   * record block, working table or file the signature covers isn't pinned yet. */
+  signingCheckpoint: boolean;
   /** Typed and not yet in Iki. */
   dirty: boolean;
   saving: boolean;
@@ -168,6 +178,7 @@ const INITIAL: DraftSnapshot = {
   revision: 0,
   edit: 0,
   pending: false,
+  signingCheckpoint: false,
   dirty: false,
   saving: false,
   checkpointing: false,
@@ -284,7 +295,7 @@ export class DraftController {
     if (!kept) return;
     if (kept.edit === read.edit) {
       if (
-        sameBody(savable(kept.blocks, this.lastSaved).body, read.body) &&
+        sameSent(savable(kept.blocks, this.lastSaved).body, read.body) &&
         !kept.blocks.some((b) => !b.block_id)
       ) {
         writeBackup(this.storageKey, null);
@@ -295,6 +306,8 @@ export class DraftController {
         dirty: true,
         notice: "Brought back what you wrote here before the page closed. It’s being saved now.",
       });
+      // What Iki pinned is as Iki has it now, not as this browser kept it.
+      this.takeDerived(read.body);
       this.schedule(0);
       return;
     }
@@ -315,13 +328,16 @@ export class DraftController {
   private adopt(draft: Draft): void {
     const changed =
       this.state.loaded &&
-      (draft.revision !== this.state.revision || draft.pending !== this.state.pending);
+      (draft.revision !== this.state.revision ||
+        draft.pending !== this.state.pending ||
+        draft.needs_signing_checkpoint !== this.state.signingCheckpoint);
     this.base = draft.body;
     const correction = draft.correction;
     this.set({
       revision: draft.revision,
       edit: draft.edit,
       pending: draft.pending,
+      signingCheckpoint: draft.needs_signing_checkpoint,
       correction,
       // A reason given in an earlier visit, for this round, carries on; none is needed once
       // the entry no longer asks for one.
@@ -330,31 +346,56 @@ export class DraftController {
     if (changed) this.onChanged();
   }
 
-  /** What Iki worked out for working tables at a checkpoint (each row's differences, and
-   * at a signature the record revisions it read), put on the blocks as they're shown. */
-  private takeWorked(body: readonly ServerBlock[]): void {
-    const worked = new Map<string, Extract<ServerBlock, { kind: "working_table" }>>();
-    for (const block of body) {
-      if (block.kind === "working_table" && block.block_id) worked.set(block.block_id, block);
-    }
-    const shown = (b: Block) => b.kind === "working_table" && worked.has(b.block_id ?? "");
-    if (!this.state.blocks.some(shown)) return;
-    const blocks = this.state.blocks.map((b) => {
-      const from = b.block_id ? worked.get(b.block_id) : undefined;
-      if (b.kind !== "working_table" || !from) return b;
-      const rows = new Map(from.working_table.rows.map((r) => [r.id, r]));
-      return {
-        ...b,
-        working_table: {
-          ...b.working_table,
-          rows: b.working_table.rows.map((r) => {
-            const at = rows.get(r.id);
-            return rowOf(r.id, r.cells, { pins: at?.pins, differences: at?.differences });
-          }),
-        },
-      };
+  /** What Iki set itself on a save or checkpoint, put on the blocks as they're shown: a
+   * record block's pins, and a working table's (cleared by an ordinary save, set by a
+   * signing checkpoint, with the record revisions it read), and at a checkpoint its
+   * differences too, which the preview keeps meanwhile. After a save (`unchanged` given),
+   * only blocks unchanged since it was sent take it: one changed since waits for its own. */
+  private takeDerived(body: readonly ServerBlock[], unchanged?: ReadonlySet<Block>): void {
+    const from = new Map<string, ServerBlock>();
+    for (const block of body) if (block.block_id) from.set(block.block_id, block);
+    const shown = this.state.blocks;
+    const blocks = shown.map((b): Block => {
+      const iki = b.block_id ? from.get(b.block_id) : undefined;
+      if (iki?.kind !== b.kind || unchanged?.has(b) === false) return b;
+      if (b.kind === "record" && iki.kind === "record") {
+        const pins = {
+          ...(iki.record_revision != null ? { record_revision: iki.record_revision } : {}),
+          ...(iki.entry_revision != null ? { entry_revision: iki.entry_revision } : {}),
+          ...(iki.run_snapshot != null ? { run_snapshot: iki.run_snapshot } : {}),
+        };
+        if (
+          b.record_revision === pins.record_revision &&
+          b.entry_revision === pins.entry_revision &&
+          b.run_snapshot === pins.run_snapshot
+        ) {
+          return b;
+        }
+        const id = b.block_id ? { block_id: b.block_id } : {};
+        return { key: b.key, ...id, kind: "record", record_id: b.record_id, ...pins };
+      }
+      if (b.kind === "working_table" && iki.kind === "working_table") {
+        const rows = new Map(iki.working_table.rows.map((r) => [r.id, r]));
+        const worked = b.working_table.rows.map((r) => {
+          const at = rows.get(r.id);
+          return rowOf(r.id, r.cells, {
+            pins: at?.pins,
+            differences: unchanged ? r.differences : at?.differences,
+          });
+        });
+        const same = worked.every((r, i) => {
+          const was = b.working_table.rows[i];
+          return (
+            JSON.stringify([r.pins ?? null, r.differences ?? null]) ===
+            JSON.stringify([was?.pins ?? null, was?.differences ?? null])
+          );
+        });
+        if (same) return b;
+        return { ...b, working_table: { ...b.working_table, rows: worked } };
+      }
+      return b;
     });
-    this.set({ blocks });
+    if (blocks.some((b, i) => b !== shown[i])) this.set({ blocks });
   }
 
   /** Whether a save waits for the person's reason. */
@@ -375,10 +416,18 @@ export class DraftController {
     if (this.state.dirty) this.schedule(0);
   }
 
-  /** The person changed the document. */
+  /** The person changed the document: a save Iki refused is tried again with it, as the
+   * change may be what puts it right. A refused reason still waits for a new one. */
   change(blocks: Block[]): void {
     if (this.disposed) return;
-    this.set({ blocks, dirty: true, notice: this.state.notice, checkpointProblem: null });
+    const refused = this.state.error?.kind === "refused";
+    this.set({
+      blocks,
+      dirty: true,
+      notice: this.state.notice,
+      checkpointProblem: null,
+      ...(refused ? { error: null } : {}),
+    });
     clearTimeout(this.idleTimer);
     this.queueBackup();
     if (this.state.conflict || this.stopped()) return;
@@ -462,8 +511,8 @@ export class DraftController {
     return this.inFlight;
   }
 
-  /** Iki refused a save, so none is sent until something changes: the entry, or the
-   * person's reason. */
+  /** Iki refused a save, so none is sent on its own until something changes: the person's
+   * writing (see `change`), Try again, or their reason. */
   private stopped(): boolean {
     const kind = this.state.error?.kind;
     return kind === "refused" || kind === "reason";
@@ -471,7 +520,7 @@ export class DraftController {
 
   private async send(): Promise<boolean> {
     const { body, keys, held } = savable(this.state.blocks, this.lastSaved, this.units);
-    if (sameBody(body, this.base)) {
+    if (sameSent(body, this.base)) {
       this.set({ dirty: false, held, error: null, awaitingReason: false });
       this.keepCopy();
       return true;
@@ -511,26 +560,31 @@ export class DraftController {
       this.adopt(saved);
       const still =
         this.state.blocks !== sentBlocks ||
-        !sameBody(savable(blocks, this.lastSaved, this.units).body, saved.body);
+        !sameSent(savable(blocks, this.lastSaved, this.units).body, saved.body);
       this.set({ blocks, saving: false, dirty: still, savedAt: Date.now(), error: null });
+      // An ordinary save leaves record blocks unpinned: the editor's copy says so too, rather
+      // than keeping pins Iki no longer has.
+      this.takeDerived(saved.body, new Set(sentBlocks));
       this.keepCopy();
       if (still) this.schedule(draftTiming.quiet);
       else this.idleLater();
       return !still;
     } catch (error) {
       this.set({ saving: false });
-      return this.failed(error);
+      return this.failed(error, keys);
     }
   }
 
-  private async failed(error: unknown): Promise<boolean> {
+  /** `keys` names the editor's block at each index of the body sent, so a refusal can say
+   * which block it was. */
+  private async failed(error: unknown, keys: readonly string[] = []): Promise<boolean> {
     const problem = problemOf(error);
     if (isStale(error) || problem.code === "stale_notebook_draft") {
       let current: Draft;
       try {
         current = await this.read();
       } catch (again) {
-        return this.failed(again);
+        return this.failed(again, keys);
       }
       if (current.edit === this.state.edit) {
         // Only the record moved on (renamed, say): save again from its new revision, as
@@ -559,11 +613,11 @@ export class DraftController {
       return false;
     }
     // Locked, archived, no longer theirs to edit, a block Iki won't take, or the reason.
-    this.refused(problem);
+    this.refused(problem, keys);
     return false;
   }
 
-  private refused(problem: Problem): void {
+  private refused(problem: Problem, keys: readonly string[] = []): void {
     const why = problem.errors?.find((e) => e.pointer === "#/reason");
     if (why) {
       // The lock was lifted since this page read the entry, or the reason won't do. The
@@ -575,7 +629,7 @@ export class DraftController {
       return;
     }
     this.set({
-      error: { kind: "refused", message: problem.errors?.[0]?.detail ?? problem.detail },
+      error: { kind: "refused", message: refusalText(problem, keys, this.state.blocks) },
     });
   }
 
@@ -683,7 +737,9 @@ export class DraftController {
     this.set({ checkpointing: true });
     try {
       if (!(await this.flush())) return false;
-      if (!this.state.pending) return true;
+      // With nothing pending, a signing checkpoint still pins what Iki says needs it.
+      const pins = (kind === "sign" || kind === "submit") && this.state.signingCheckpoint;
+      if (!this.state.pending && !pins) return true;
       for (let tries = 0; tries < 3; tries++) {
         try {
           const saved = unwrap(
@@ -696,7 +752,7 @@ export class DraftController {
             }),
           );
           this.adopt(saved);
-          this.takeWorked(saved.body);
+          this.takeDerived(saved.body);
           this.set({ checkpointProblem: null });
           clearTimeout(this.idleTimer);
           return true;
@@ -714,7 +770,7 @@ export class DraftController {
               });
               return false;
             }
-            this.refused(problem);
+            this.refused(problem, savable(this.state.blocks, this.lastSaved, this.units).keys);
             return false;
           }
           const current = await this.read();
@@ -730,6 +786,27 @@ export class DraftController {
       this.set({ checkpointing: false });
     }
   }
+}
+
+/** Why Iki refused a save, in words for the person writing: which block, if it was one,
+ * and what's wrong with it. Iki's API can describe a value by the schema it doesn't fit,
+ * in words meant for whoever wrote a client, not for the person: those aren't shown. */
+export function refusalText(
+  problem: Problem,
+  keys: readonly string[],
+  blocks: readonly Block[],
+): string {
+  const first = problem.errors?.[0];
+  const detail = first?.detail ?? problem.detail;
+  const technical = /schema|required property|is not of type|additional properties/i.test(detail);
+  const at = /^#\/(?:values\/)?body\/(\d+)(?:\/|$)/.exec(first?.pointer ?? "");
+  const key = at ? keys[Number(at[1])] : undefined;
+  const block = key ? blocks.find((b) => b.key === key) : undefined;
+  if (!block) return technical ? "Something in this entry isn’t complete yet." : detail;
+  const label = blockKindLabel(block.kind);
+  return technical
+    ? `Something in a ${label} block isn’t complete yet.`
+    : `${label} block: ${detail}`;
 }
 
 /** Whether a refused checkpoint's problems are all in working tables and named values. */

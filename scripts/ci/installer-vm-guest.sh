@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Cloud-init runs this in the test guest. All certificates and names are fixtures.
-#   installer-vm-guest.sh NAME MIRROR_PORT
+#   installer-vm-guest.sh NAME MIRROR_PORT NEXT_NAME
+# NAME is the release installed first; NEXT_NAME the one the upgrade moves it to.
 set -euo pipefail
 exec > /dev/console 2>&1
 started=$SECONDS
@@ -10,6 +11,7 @@ trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl powerof
 cd /var/tmp/iki-installer-drill
 name=$1
 mirror_port=$2
+next_name=$3
 mv installer.tar.gz "$name.tar.gz"
 sha256sum --strict --check installer.tar.gz.sha256
 tar --no-same-owner -xzf "$name.tar.gz"
@@ -33,7 +35,7 @@ provided=(--tls provided --certificate ../fixture.crt --private-key ../fixture.k
 
 runuser -u ubuntu -- strace -f -e trace=%file,%network -o ../preflight.trace \
   python3 -IB preflight.py preflight "${options[@]}" --address 8.8.8.8 \
-  "${bundled[@]}" "${provided[@]}" --json > ../report.json
+  "${bundled[@]}" "${provided[@]}" --backup-target /srv/iki-backup --json > ../report.json
 python3 -IB - "$name" <<'PY'
 import json
 import platform
@@ -50,7 +52,10 @@ assert plan["release"]["tag"] == sys.argv[1].replace("iki-installer-", "v", 1)
 assert sha256(Path(plan["release"]["chart"]).read_bytes()).hexdigest() == plan["release"]["chart_sha256"]
 assert plan["database"] == "CloudNativePG PostgreSQL" and plan["object_store"] == "SeaweedFS S3 gateway"
 assert plan["origin"] == "https://iki.example.org" and plan["object_origin"] == "https://files.example.org"
-print("Bundled preflight and chart digest checked.")
+assert plan["backups"] == "Encrypted recovery points in a directory on this machine", plan
+backup = [check for check in report["checks"] if check["id"] == "backup"]
+assert backup and "survive losing it" in backup[0]["detail"], report["checks"]
+print("Bundled preflight, backup target and chart digest checked.")
 PY
 if grep -E 'open(at|at2)?\(.*O_(WRONLY|RDWR|CREAT|TRUNC|TMPFILE)| (mkdir(at)?|rename(at2?)?|unlink(at)?|rmdir|creat|chmod|fchmodat|chown|fchownat)\(| bind\(.*, .*sa_family=AF_INET6?,' \
   ../preflight.trace | grep -v '"/dev/null", O_RDWR'; then
@@ -100,6 +105,7 @@ assert any("TCP 443" in check["detail"] for check in report["checks"] if check["
 print("Refusal checks:", ", ".join(failures))
 PY
 test ! -e /var/lib/iki-drill
+test ! -e /srv/iki-backup
 test ! -e /usr/local/bin/k3s
 test ! -e /etc/systemd/system/k3s.service
 test -z "$(find . -name __pycache__ -print -quit)"
@@ -198,16 +204,225 @@ step "Run the install again: nothing changes"
 "${install_command[@]}" 2>&1 | tee ../install-3.log
 grep -F 'is complete' ../install-3.log
 
-step "Restart k3s and read the record back"
-systemctl restart k3s
-until kubectl get node iki >/dev/null 2>&1; do sleep 5; done
-kubectl wait --for=condition=Ready node/iki --timeout=900s
-kubectl -n iki rollout status deploy/iki-web --timeout=1200s
-kubectl -n iki wait --for=condition=Ready pod -l cnpg.io/cluster=iki-db --timeout=1200s
+step "Back up to a directory and run the restore test"
+timeout 1500 python3 -B ../installer_vm_check.py upload /root/drill/ca.crt ../session.json
+install -d -m 700 /root/drill/kits
+python3 -IB install.py backup configure --backup-target /srv/iki-backup \
+  --recovery-kit-out /root/drill/kits/disk.txt 2>&1 | tee ../backup-1.log
+grep -F 'PASS backup_writable' ../backup-1.log
+grep -F 'Restore test passed' ../backup-1.log
+test "$(stat -c '%a %U' /root/drill/kits/disk.txt)" = "600 root"
+test "$(stat -c '%a %U' /etc/iki/backup/repository.key)" = "400 root"
+systemctl is-enabled iki-backup.timer iki-restore-test.timer iki-backup-after-boot.timer
+test ! -e /run/iki-backup/point
+test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
+test -z "$(ls -A /var/lib/iki-drill/iki/restore-test 2>/dev/null)"
+timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
+  passed /srv/iki-backup
+
+step "Take a point the way the timer does"
+systemctl start iki-backup.service
+test "$(systemctl show -P Result iki-backup.service)" = success
+journalctl -u iki-backup.service --no-pager | tail -n 5
+python3 -IB install.py backup status
+
+step "A damaged backup fails the restore test, as an alert"
+# The largest pack holds the database dump: without it the point can't be restored.
+largest=$(find /srv/iki-backup/data -type f -printf '%s %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)
+rm -- "$largest"
+status=0
+python3 -IB install.py restore-test > ../restore-damaged.log 2>&1 || status=$?
+cat ../restore-damaged.log
+test "$status" = 1
+grep -F 'Restore test FAILED' ../restore-damaged.log
+test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
+timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
+  failed /srv/iki-backup
+
+step "Move the backups to an NFS share; the next restore test passes"
+apt-get -qq install -y --no-install-recommends nfs-kernel-server >/dev/null
+install -d -m 700 /srv/nfs-backup
+install -d -m 755 /etc/exports.d
+printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
+  > /etc/exports.d/iki-drill.exports
+exportfs -ra
+python3 -IB install.py backup configure --backup-target nfs://127.0.0.1/srv/nfs-backup \
+  --recovery-kit-out /root/drill/kits/nfs.txt 2>&1 | tee ../backup-2.log
+grep -F 'Restore test passed' ../backup-2.log
+findmnt --target /mnt/iki-backup --types nfs4
+grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
+timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
+  passed nfs://127.0.0.1/srv/nfs-backup
+# The repository keys are in the kits and nowhere the installer printed or logged.
+for kit in /root/drill/kits/disk.txt /root/drill/kits/nfs.txt; do
+  key=$(sed -n 's/^Repository key: //p' "$kit")
+  test "${#key}" = 64
+  if grep -rqF -- "$key" ../*.log /var/lib/iki-installer/state.json /var/lib/iki-installer/backup \
+    || journalctl --no-pager | grep -qF -- "$key"; then
+    echo "A repository key was printed or logged."
+    exit 1
+  fi
+done
+
+step "Restart k3s while a backup runs: it finishes first; read the record back"
+# Whether a process holds a lock, read from /proc/locks as the installer does: trying it
+# would make the backup find it taken.
+lock_held() {
+  local dev ino
+  read -r dev ino < <(stat -c '%d %i' "$1" 2>/dev/null) || return 1
+  grep -qE " $(printf '%02x:%02x' $((dev >> 8 & 0xfff)) $(((dev & 0xff) | (dev >> 12 & 0xfff00)))):$ino " \
+    /proc/locks
+}
+restarted=$(date +%s)
+systemctl start --no-block iki-backup.service
+for _ in {1..300}; do
+  if lock_held /run/iki-backup.lock; then break; fi
+  sleep 1
+done
+lock_held /run/iki-backup.lock
+python3 -IB install.py restart 2>&1 | tee ../restart.log
+grep -F 'Waiting for the backup that is running to finish' ../restart.log
+grep -Fx 'Iki is running again.' ../restart.log
+test "$(systemctl show -P Result iki-backup.service)" = success
+if journalctl --no-pager -u iki-backup.service --since "@$restarted" | grep -F 'Failed with result'; then
+  echo "A backup failed around the restart."
+  exit 1
+fi
 for _ in {1..120}; do
   if curl -fsS --cacert /root/drill/ca.crt https://iki.example.org/healthz/ready >/dev/null; then break; fi
   sleep 10
 done
 timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+python3 -IB install.py status
+systemctl start iki-backup.service
+test "$(systemctl show -P Result iki-backup.service)" = success
+python3 -IB install.py backup status
+
+# --- Upgrades -----------------------------------------------------------------------------
+# The next release's archive, verified as the installed one was.
+cd /var/tmp/iki-installer-drill
+mv next.tar.gz "$next_name.tar.gz"
+sha256sum --strict --check next.tar.gz.sha256
+tar --no-same-owner -xzf "$next_name.tar.gz"
+test ! -e "$next_name/drill_faults.py"
+installed=$PWD/$name
+next=$PWD/$next_name
+image_of() { python3 -IB -c 'import json, sys; print(json.load(open(sys.argv[1]))["server_image"])' "$1/release.json"; }
+previous_image=$(image_of "$installed")
+next_image=$(image_of "$next")
+web_image() {
+  kubectl -n iki get deploy iki-web -o jsonpath='{.spec.template.spec.containers[?(@.name=="web")].image}'
+}
+audit() {
+  local pod
+  pod=$(kubectl -n iki get pods -l cnpg.io/cluster=iki-db,cnpg.io/instanceRole=primary \
+    -o jsonpath='{.items[0].metadata.name}')
+  kubectl -n iki exec "$pod" -c postgres -- psql -qtAX -d iki -c "$1"
+}
+upgrades="SELECT action || ' ' || coalesce(data->>'result', '') || ' ' ||
+  coalesce(data->>'database_restored', '-') || ' ' || jsonb_array_length(data->'attempt_events')
+  FROM iki_audit_event WHERE action LIKE 'deployment.upgrade%' ORDER BY occurred_at"
+
+step "An upgrade that fails after its migration rolls back to its recovery point"
+cp /var/tmp/iki-installer-drill/drill_faults.py "$next/"
+cd "$next"
+status=0
+IKI_INSTALLER_DRILL_FAULT=health python3 -IB install.py upgrade > ../upgrade-failed.log 2>&1 \
+  || status=$?
+cat ../upgrade-failed.log
+rm "$next/drill_faults.py"
+test "$status" = 1
+grep -F 'The installer drill failed this upgrade' ../upgrade-failed.log
+grep -F 'failed and was rolled back' ../upgrade-failed.log
+grep -F 'nothing was lost' ../upgrade-failed.log
+test "$(web_image)" = "$previous_image"
+test -z "$(audit "SELECT datname FROM pg_database WHERE datname LIKE 'iki\_%'")"
+audit "$upgrades" | tee ../audit-1.txt
+grep -E '^deployment\.upgrade_rolled_back rolled_back true [1-9]' ../audit-1.txt
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+python3 -IB - "$name" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
+assert state["plan"]["release"]["tag"] == sys.argv[1].replace("iki-installer-", "v", 1), state["plan"]
+assert state["upgrade"] is None and state["upgrades"][-1]["result"] == "rolled_back", state["upgrades"]
+receipt = json.loads(Path(state["upgrades"][-1]["receipt"]["path"]).read_text())
+upgrade = receipt["upgrade"]
+assert upgrade["failure"]["stage"] == "health" and upgrade["rollback"]["database"] == "restored"
+assert any(e["action"] == "deployment.migration_started" for e in upgrade["attempt_events"])
+print("Rolled back from point", upgrade["point"]["id"], "with", len(upgrade["attempt_events"]),
+      "attempt events kept")
+PY
+
+step "Upgrade to the next release"
+python3 -IB install.py upgrade 2>&1 | tee ../upgrade.log
+grep -E '^\[[0-9]+/[0-9]+\] .*: done in ' ../upgrade.log
+grep -F "is running at https://iki.example.org and open for changes" ../upgrade.log
+test "$(web_image)" = "$next_image"
+audit "$upgrades" | tee ../audit-2.txt
+grep -E '^deployment\.upgraded upgraded - 0$' ../audit-2.txt
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+python3 -IB - "$next_name" <<'PY'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+tag = sys.argv[1].replace("iki-installer-", "v", 1)
+state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
+assert state["plan"]["release"]["tag"] == tag and state["upgrade"] is None
+run = state["upgrades"][-1]
+assert run["result"] == "upgraded" and run["candidate"] == tag, run
+upgrade = json.loads(Path(run["receipt"]["path"]).read_text())["upgrade"]
+point = upgrade["point"]["id"]
+assert upgrade["restore_test"]["result"] == "passed" and upgrade["restore_test"]["point"]["id"] == point
+# The point the upgrade started from is in the backups, with its restore test's evidence.
+# Read-only and lock-free, with its own cache: the backup timers may hold the repository.
+def restic(*args):
+    ran = subprocess.run(
+        ["/var/lib/iki-installer/bin/restic", "--no-lock", *args],
+        env=os.environ | {"RESTIC_REPOSITORY": "/mnt/iki-backup",
+                          "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key",
+                          "RESTIC_CACHE_DIR": "/var/tmp/iki-installer-drill/restic-cache"},
+        capture_output=True, text=True,
+    )
+    assert ran.returncode == 0, ran.stderr
+    return ran.stdout
+
+found = json.loads(restic("snapshots", "--json", "--tag", f"iki-point={point}"))
+parts = {tag.removeprefix("iki-part="): s["id"] for s in found for tag in s["tags"]
+         if tag.startswith("iki-part=")}
+assert {"database", "point", "evidence"} <= parts.keys(), parts
+# Retention keeps it past the new release's first point, taken within the same hour.
+assert any("iki-keep=upgrade" in s["tags"] for s in found), found
+# Its files are archived once per version: the archives it names, its own or earlier
+# points', are all still there.
+named = json.loads(restic("dump", parts["point"], "/run/iki-backup/point/point.json"))
+archives = {s["id"] for s in json.loads(restic("snapshots", "--json", "--tag", "iki-part=files"))}
+assert named["files"]["snapshots"] and set(named["files"]["snapshots"]) <= archives, named
+copy = json.loads(Path("/var/lib/iki-installer/installer/release.json").read_text())
+assert copy["tag"] == tag, copy
+print("Upgraded to", tag, "from point", point, "kept as", ", ".join(sorted(parts)),
+      "with", len(named["files"]["snapshots"]), "file archive(s)")
+for step in upgrade["steps"]:
+    print(f"  {step['seconds']:>5} s  {step['name']}")
+PY
+# The timers run the new release's installer.
+systemctl start iki-backup.service
+test "$(systemctl show -P Result iki-backup.service)" = success
+
+step "Rerun the upgrade, and try an earlier release: neither changes Iki"
+python3 -IB install.py upgrade 2>&1 | tee ../upgrade-again.log
+grep -F 'is already installed' ../upgrade-again.log
+cd "$installed"
+status=0
+python3 -IB install.py upgrade > ../upgrade-back.log 2>&1 || status=$?
+cat ../upgrade-back.log
+test "$status" = 1
+grep -F 'Iki never moves back to an earlier release' ../upgrade-back.log
+test "$(web_image)" = "$next_image"
 python3 -IB install.py status
 step "Installer drill passed"

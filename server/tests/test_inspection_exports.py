@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import re
 import tarfile
 from pathlib import Path
 from typing import Any, cast
@@ -20,13 +21,14 @@ from test_bundle_exports import TRUSTED, run_tasks
 from test_notebook_capture import row, submit, table
 from test_notebook_capture import world as world
 from test_notebook_entries import draft_path, make, prose, response, section
-from test_notebook_protocols import approve, family, publish, run_url, start_with, step
-from test_notebook_protocols import draft as protocol_draft
+from test_notebook_protocols import approve, publish, run_url, start_with, step
+from test_notebook_protocols import protocol as new_protocol
 from test_notebook_protocols import world as protocol_world
 from test_oauth import bearer, signed_in_token
 from test_problems import answers_as_documented
 from test_signatures import signed
 
+from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import reading
 from iki_server.entities import services
@@ -34,6 +36,7 @@ from iki_server.entities.models import Entity
 from iki_server.files import storage
 from iki_server.files.models import File
 from iki_server.org.models import Project, ProjectRole
+from iki_server.reviews import pins
 from iki_server.signatures import offline, proof
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("s3")]
@@ -132,7 +135,7 @@ def test_copy_paginates_notebook_content_and_embeds_the_checked_image(
 
 def test_copy_matches_a_protocol_outcome_to_the_instruction(protocol_world: World) -> None:
     world = protocol_world
-    source = protocol_draft(world, family(world), "1", body=[step("Use the primary instrument.")])
+    source = new_protocol(world, "1", body=[step("Use the primary instrument.")])[1]
     approve(world, source)
     response(publish(world, source))
     entry = response(start_with(world, source), 201)
@@ -155,7 +158,13 @@ def test_copy_matches_a_protocol_outcome_to_the_instruction(protocol_world: Worl
     content, _ = download(api, url)
     text = _text(content)
     assert "Use the primary instrument." in text
-    assert "done with deviation · Editor" in text
+    assert "Done with deviation · Editor" in text
+    # The run's pin reads as the protocol version it names, at its revision, chosen as the
+    # version in effect: never its keys.
+    pin = run["protocol"]
+    assert f"Protocol version: {pin['hrid']} ({pin['id']}), revision {pin['revision']}" in text
+    assert "Selection: Current effective" in text
+    assert "record_id" not in text and "current_effective" not in text
     assert "Used backup instrument." in text and "Primary under maintenance." in text
     assert "Required outcome not recorded." not in text
 
@@ -232,6 +241,59 @@ def test_pack_and_pdf_agree_at_the_frozen_signed_revision(
                     payload = b"?" + payload[1:]
                 modified.addfile(member, io.BytesIO(payload))
         reading.read(altered, TRUSTED, limit=1024**3)
+
+
+def test_a_copy_names_what_it_shows_as_the_app_does(world: World) -> None:
+    """An inspector reads the words the lab reads: the type, fields, states and pinned flow
+    by their labels, a thread by the block it's on, times in UTC saying so. The pack's JSON
+    keeps the names."""
+    from test_comments import open_thread
+
+    editor = Api(world.browser("editor"))
+    entry = make(
+        world,
+        title="HEK293 transfection, pIKI-12",
+        body=[section("Transfection"), prose("Seeded 2e5 cells per well in DMEM.")],
+    )
+    heading = response(editor.get(draft_path(entry) + "/draft"))["body"][0]
+    signed(world, "editor", entry["id"], "signed", field="review")
+    signed_revision = {**entry, "revision": 2}
+    open_thread(
+        editor, signed_revision, anchor="section", block_id=heading["block_id"], body="Which lot?"
+    )
+    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    content, _ = download(api, url)
+    text = _text(content)
+    # The procedure the entry was made under, whichever version the starter installs now.
+    pinned = entry["values"]["review_procedure"]
+    procedure = pins.installed(pinned)
+    version = pinned.rsplit("@", 1)[1]
+    for shown in (
+        "Notebook entry · ",
+        "Review: Signed by author",
+        f"Review procedure: {procedure.label} (version {version})",
+        f"Review flow: {procedure.flows['author_signed'].label}",
+        "State changed",
+        "Review changed from Draft to Signed by author",
+        "Fields: Review",
+        audit.ACTIONS["signature.signed"],
+        "On Section “Transfection”",
+        "Which lot?",
+    ):
+        assert shown in text, shown
+    assert re.search(r"Evidence frozen at \d{1,2} \w{3} \d{4}, \d\d:\d\d:\d\d UTC", text)
+    for key in (
+        "iki/core.NotebookEntry",
+        pinned,
+        "author_signed",
+        "state_changed",
+        "signature.signed",
+        "review flow:",
+        "+00:00",
+        "U+2192",
+        heading["block_id"],
+    ):
+        assert key not in text, key
 
 
 def test_withheld_records_and_post_export_permissions(world: World, tmp_path: Path) -> None:

@@ -155,6 +155,12 @@ CASES: list[Case] = [
     ("project_protocol", "GET", project_url("notebook/protocols/NPT-000001/"), row(OK)),
     ("project_templates", "GET", project_url("notebook/templates/"), row(OK)),
     ("project_template", "GET", project_url("notebook/templates/NBT-000001/"), row(OK)),
+    (
+        "project_template_compare",
+        "GET",
+        project_url("notebook/templates/NBT-000002/compare/"),
+        row(OK),
+    ),
     ("project_entity_new", "GET", project_url("entities/new/"), row(OK)),
     ("project_sheet_import", "GET", project_url("entities/import/"), row(OK)),
     (
@@ -189,6 +195,12 @@ CASES: list[Case] = [
     ("project_automation", "GET", project_url("automation/"), row(OK)),
     ("project_settings", "GET", project_url("settings/"), row(OK)),
     ("project_starters", "GET", project_url("settings/starters/"), row(OK)),
+    (
+        "project_review_stages",
+        "GET",
+        project_url("settings/review-stages/acme/protein.PurityCheck/"),
+        row(OK),
+    ),
     (
         "project_import",
         "GET",

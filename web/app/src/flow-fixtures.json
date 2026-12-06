@@ -28,6 +28,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "accepted",
             "label": "Accept without sign-off",
             "summary": "Someone at the service delivers the recorded deliverable, which locks it. No one signs it. For routine work the asking project checks itself.",
@@ -106,6 +108,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "research",
             "label": "Research",
             "summary": "The work is recorded, then one reviewer, who didn't make or edit it, signs it off. For discovery work, where one check is enough.",
@@ -202,6 +206,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "regulated_qc",
             "label": "Regulated QC",
             "summary": "Its maker signs the submission, an independent reviewer signs the review, and QA signs the release: three different people, each signing in again. For GxP and QC work.",
@@ -669,6 +675,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "accepted",
             "label": "Accept without sign-off",
             "summary": "Someone at the service delivers the recorded deliverable, which locks it. No one signs it. For routine work the asking project checks itself.",
@@ -682,6 +690,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "research",
             "label": "Research",
             "summary": "The work is recorded, then one reviewer, who didn't make or edit it, signs it off. For discovery work, where one check is enough.",
@@ -695,6 +705,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "regulated_qc",
             "label": "Regulated QC",
             "summary": "Its maker signs the submission, an independent reviewer signs the review, and QA signs the release: three different people, each signing in again. For GxP and QC work.",
@@ -1485,6 +1497,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "research",
             "label": "Research",
             "summary": "The work is recorded, then one reviewer, who didn't make or edit it, signs it off. For discovery work, where one check is enough.",
@@ -1572,6 +1586,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "regulated_qc",
             "label": "Regulated QC",
             "summary": "Its maker signs the submission, an independent reviewer signs the review, and QA signs the release: three different people, each signing in again. For GxP and QC work.",
@@ -1799,6 +1815,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "research",
             "label": "Research",
             "summary": "The work is recorded, then one reviewer, who didn't make or edit it, signs it off. For discovery work, where one check is enough.",
@@ -1886,6 +1904,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "regulated_qc",
             "label": "Regulated QC",
             "summary": "Its maker signs the submission, an independent reviewer signs the review, and QA signs the release: three different people, each signing in again. For GxP and QC work.",
@@ -2111,8 +2131,10 @@
         "on_send": false,
         "flows": [
           {
-            "procedure": "iki/core.notebook_review@3",
+            "procedure": "iki/core.notebook_review@4",
             "procedure_label": "Notebook entry review",
+            "version": 4,
+            "composed": null,
             "flow": "author_signed",
             "label": "Author sign-off",
             "summary": "An author signs and closes the entry.",
@@ -2198,8 +2220,10 @@
             }
           },
           {
-            "procedure": "iki/core.notebook_review@3",
+            "procedure": "iki/core.notebook_review@4",
             "procedure_label": "Notebook entry review",
+            "version": 4,
+            "composed": null,
             "flow": "research",
             "label": "Research",
             "summary": "A witness who did not create or edit the entry signs it.",
@@ -2285,11 +2309,13 @@
             }
           },
           {
-            "procedure": "iki/core.notebook_review@3",
+            "procedure": "iki/core.notebook_review@4",
             "procedure_label": "Notebook entry review",
+            "version": 4,
+            "composed": null,
             "flow": "regulated_qc",
             "label": "Regulated QC",
-            "summary": "An author records the method and evidence before submitting. An independent reviewer reviews it, and QA releases it.",
+            "summary": "An author records the evidence, and for an experiment its method, before submitting. An independent reviewer reviews it, and QA releases it.",
             "starter": "iki/core.notebook_review",
             "suggested": false,
             "chosen": false,
@@ -2366,7 +2392,7 @@
                     {
                       "name": "regulated_method",
                       "description": null,
-                      "check": "size(record.protocol_version) > 0 || (record.protocol_id != null && record.protocol_revision != null) || (record.no_established_method_reason != null &&\n record.body.exists(block, block.kind in [\"checklist\", \"step\"] ||\n   (block.kind == \"prose\" && block.prose.exists(span, span.text.trim() != \"\")) ||\n   (block.kind == \"prompt\" && block.prompt_answer != null &&\n     block.prompt_answer.trim() != \"\")))",
+                      "check": "record.entry_kind == \"note\" || size(record.protocol_version) > 0 || (record.protocol_id != null && record.protocol_revision != null) || (record.no_established_method_reason != null &&\n record.body.exists(block, block.kind in [\"checklist\", \"step\"] ||\n   (block.kind == \"prose\" && block.prose.exists(span, span.text.trim() != \"\")) ||\n   (block.kind == \"prompt\" && block.prompt_answer != null &&\n     block.prompt_answer.trim() != \"\")))",
                       "when": null,
                       "message": "Cite the protocol and revision, or say why there is no established method and write it in this entry.",
                       "standing": false,
@@ -2518,6 +2544,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "research",
             "label": "Research",
             "summary": "The work is recorded, then one reviewer, who didn't make or edit it, signs it off. For discovery work, where one check is enough.",
@@ -2596,6 +2624,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "regulated_qc",
             "label": "Regulated QC",
             "summary": "Its maker signs the submission, an independent reviewer signs the review, and QA signs the release: three different people, each signing in again. For GxP and QC work.",
@@ -2784,6 +2814,8 @@
           {
             "procedure": "iki/core.result_review@1",
             "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
             "flow": "record_only",
             "label": "Record only",
             "summary": "The search result is kept as evidence, as it was imported, and no one signs it.",

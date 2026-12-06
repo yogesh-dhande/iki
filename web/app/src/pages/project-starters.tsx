@@ -8,7 +8,7 @@
  */
 
 import { isApiError } from "@ikisci/sdk";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useMemo, useState, type SubmitEvent } from "react";
 
@@ -46,6 +46,7 @@ export function ProjectStarters() {
   const project = useProject();
   usePageTitle(`Starters · ${project.name}`);
   const starters = useQuery(startersQuery(project.id));
+  const ready = useCardsRead(project, starters.data);
   return (
     <div className="columns">
       <section className="card card-wide starter-intro">
@@ -60,14 +61,16 @@ export function ProjectStarters() {
           </Link>
         </p>
       </section>
-      {starters.isPending ? <Loading label="Loading starters" /> : null}
+      {starters.isPending || (starters.data && !ready) ? (
+        <Loading label="Loading starters" />
+      ) : null}
       {starters.error ? <ProblemAlert problem={problemOf(starters.error)} /> : null}
       {starters.data?.length === 0 ? (
         <section className="card card-wide">
           <p className="empty">No starters are installed. A plugin that offers one adds it here.</p>
         </section>
       ) : null}
-      {starters.data?.map((s) =>
+      {(ready ? starters.data : undefined)?.map((s) =>
         project.can.manage && !project.archived ? (
           <ProcedureStarterCard key={s.id} starter={s} project={project} />
         ) : (
@@ -78,10 +81,66 @@ export function ProjectStarters() {
   );
 }
 
+/**
+ * Whether what the cards draw from has been read: each governed type's flows, and for its
+ * Admins the members and lab roles they choose from. The cards are drawn once it has, in
+ * one pass, so nothing on the page moves under the pointer as one card's flow diagram, role
+ * pickers or members arrive after another's.
+ */
+function useCardsRead(project: Project, starters: readonly Starter[] | undefined): boolean {
+  const manages = project.can.manage && !project.archived;
+  const types = [...new Set((starters ?? []).flatMap((s) => s.types.slice(0, 1)))];
+  const read = starters !== undefined;
+  const flows = useQueries({
+    queries: types.map((type) => ({
+      ...typeFlowQuery(type, { project: project.id }),
+      enabled: read,
+    })),
+  });
+  const roles = useQuery({ ...labRolesQuery, enabled: read });
+  const members = useQuery({ ...membersQuery(project.id), enabled: read && manages });
+  // Settled either way: a card says what it couldn't read where it would draw it.
+  return (
+    read && flows.every((f) => !f.isPending) && !roles.isPending && (!manages || !members.isPending)
+  );
+}
+
+/** The version of review stages composed in the app (ADR 0370) a choice is, if it's one. */
+function composedVersion(procedure: string): string | null {
+  return procedure.startsWith("app/") ? (procedure.split("@").pop() ?? null) : null;
+}
+
+/** Where a project's Admins change the review stages of the type a starter governs, and
+ * its members read them and their versions (ADR 0370). */
+function StagesLink({ starter, project }: { starter: Starter; project: Project }) {
+  const type = starter.types[0];
+  if (!type) return null;
+  return (
+    <p>
+      <Link
+        to="/projects/$slug/settings/review-stages/$/"
+        params={{ slug: project.slug, _splat: type }}
+      >
+        {project.can.manage && !project.archived
+          ? "Change the review stages"
+          : "The review stages and their versions"}
+      </Link>
+    </p>
+  );
+}
+
 /** What's applied, in a badge. */
 function Applied({ starter }: { starter: Starter }) {
   const applied = starter.applied;
   const flowLabel = (flow: string) => starter.flows.find((f) => f.id === flow)?.label ?? flow;
+  const composed = starter.chosen ? composedVersion(starter.chosen.procedure) : null;
+  if (!applied && starter.chosen && composed) {
+    return (
+      <Badge>
+        Changed here: {flowLabel(starter.chosen.flow)}, version {composed}
+      </Badge>
+    );
+  }
   if (!applied && starter.chosen) {
     // Chosen another way: by another starter, or through the API.
     return <Badge>Chosen: {flowLabel(starter.chosen.flow)}</Badge>;
@@ -118,6 +177,7 @@ function StarterCard({ starter, project }: { starter: Starter; project: Project 
           ? "Restore the project to set it up."
           : "Only the project’s Admins set it up. These are its review flows."}
       </p>
+      <StagesLink starter={starter} project={project} />
       {starter.flows.map((flow) => (
         <div className="starter-flow" key={flow.id}>
           <h3 className="starter-flow-title">{flow.label}</h3>
@@ -325,10 +385,13 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
       <p>{starter.description}</p>
       {!applied && starter.chosen ? (
         <p className="muted">
-          New {starter.governs} in {project.name} follow {starter.chosen.procedure}, chosen by{" "}
-          {starter.chosen.chosen_by}. Applying this starter replaces that choice.
+          {composedVersion(starter.chosen.procedure)
+            ? `New ${starter.governs} in ${project.name} follow version ${composedVersion(starter.chosen.procedure) ?? ""} of the review stages changed here, saved by ${starter.chosen.chosen_by}.`
+            : `New ${starter.governs} in ${project.name} follow ${starter.chosen.procedure}, chosen by ${starter.chosen.chosen_by}.`}{" "}
+          Applying this starter replaces that choice.
         </p>
       ) : null}
+      <StagesLink starter={starter} project={project} />
       {!applied && !starter.chosen && starter.default ? (
         <p className="muted">
           Until {project.name} chooses, new {starter.governs} follow the deployment’s default, set

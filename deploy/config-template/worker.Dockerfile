@@ -27,14 +27,15 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/iki/python \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1
 COPY . /tmp/worker
+# Then stage just the runtime trees, with numeric modes on real files and directories before
+# the final copy, keeping symlinks (the venv's Python among them) intact. In the same step as
+# the build: in a step of its own, moving and changing every file of the environments copied
+# each one into a new layer first (three minutes of a dev cluster's worker build, 2026-12-05).
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=cache,target=/opt/iki/mamba/pkgs \
     --mount=type=secret,id=uv_index,env=UV_INDEX_URL \
-    sh /tmp/worker/build-environments.sh
-
-# Stage just the runtime trees. Use numeric modes on real files and directories
-# before the final copy. Keep symlinks, including the venv's Python, intact.
-RUN mkdir -p /tmp/runtime/iki \
+    sh /tmp/worker/build-environments.sh \
+ && mkdir -p /tmp/runtime/iki \
  && mv /opt/iki/python /opt/iki/envs /tmp/worker/plugins /tmp/runtime/iki/ \
  && find /tmp/runtime/iki \
       \( -type d -o -type f -perm /111 \) -exec chmod 0755 {} + \

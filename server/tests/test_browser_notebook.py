@@ -35,7 +35,7 @@ from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, FolderPlacement, NotebookEdit, Revision
 from iki_server.org import permissions
 from iki_server.org.models import LabRoleGrant
-from iki_server.reviews import choices
+from iki_server.reviews import choices, pins
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
@@ -61,7 +61,7 @@ def notebook(world: World, flow: str = "author_signed") -> None:
         world.users["admin"],
         project=world.project,
         type_name=notebooks.ENTRY,
-        procedure="iki/core.notebook_review@3",
+        procedure="iki/core.notebook_review@4",
         flow=flow,
         binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
     )
@@ -290,14 +290,12 @@ def protocol_entry(world: World, *, recorded: bool = True) -> NotebookEntry:
         binding={"author": AUTHOR, "approver": "iki/core.protocol_approver"},
     )
     editor, admin = world.users["editor"], world.users["admin"]
-    family = entities.create(editor, protocols.PROTOCOL, world.project, {"title": "Passage HEK293"})
     today = dt.datetime.now(dt.UTC).date()
-    made = entities.create(
+    _, made = protocols.create(
         editor,
-        protocols.VERSION,
         world.project,
+        {"title": "Passage HEK293"},
         {
-            "protocol": str(family.entity.pk),
             "version": "1",
             "effective_from": today.isoformat(),
             "body": [
@@ -352,10 +350,10 @@ def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
     # They're the approved version's: nothing in them is written in, moved or removed; a
     # recorded outcome can be changed.
     expect(steps.get_by_role("textbox")).to_have_count(0)
-    expect(steps.get_by_role("button")).to_have_count(2)
-    expect(steps.nth(0).get_by_role("button")).to_have_accessible_name(
-        "Change the outcome: Thaw one vial on ice"
-    )
+    # Its only buttons, besides each step's comment button (ADR 0362), change an outcome.
+    outcomes = steps.get_by_role("button").and_(page.locator(":not(.nb-discuss)"))
+    expect(outcomes).to_have_count(2)
+    expect(outcomes.first).to_have_accessible_name("Change the outcome: Thaw one vial on ice")
     run = page.get_by_role("region", name="Protocol run")
     expect(run).to_contain_text("2 of 2 required steps have an outcome.")
     expect(run.get_by_role("region", name="Differences from the protocol")).to_contain_text(
@@ -650,6 +648,103 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
     table = page.get_by_role("table", name="Experiments")
     expect(table).to_contain_text("SPR binding of ABL1 to imatinib")
     expect(table).to_contain_text("Experiment")
+    assert_clean(page)
+    fits_a_phone(page)
+
+
+SHIFTS = """() => performance.getEntriesByType('layout-shift')
+    .filter((e) => !e.hadRecentInput).reduce((sum, e) => sum + e.value, 0)"""
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_an_admin_chooses_protocol_approval_and_a_scientists_protocol_is_approved(
+    open_as: Any, world: World, color_scheme: str, browser_name: str
+) -> None:
+    """The whole job, as QC found no project could do it: the protocols page says no one has
+    chosen how they're approved and links its Admin to the starter; the Admin applies
+    Regulated QC protocol approval; a scientist writes a protocol, submits it, and an
+    independent approver approves it."""
+    notebook(world, "regulated_qc")
+    slug = world.project.slug
+    page = open_as("admin", f"/projects/{slug}/notebook/protocols/", color_scheme)
+    note = page.get_by_role("note")
+    expect(note).to_contain_text(
+        f"No one has chosen how {world.project.name}’s protocols are approved, so a protocol "
+        "can’t be written here yet."
+    )
+    expect(page.get_by_role("button", name="New protocol")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    if browser_name == "chromium":
+        assert page.evaluate(SHIFTS) == 0
+    assert_clean(page)
+    fits_a_phone(page)
+    page.set_viewport_size({"width": 1280, "height": 900})
+
+    note.get_by_role("link", name="Choose how protocols are approved").click()
+    page.wait_for_url(re.compile(rf"/projects/{slug}/settings/starters/$"))
+    card = page.get_by_role("region", name="Notebook protocol approval")
+    card.get_by_role("list", name="Review’s states", exact=True).wait_for()
+    # Drawn in one pass: nothing on it moves under the pointer as its parts arrive.
+    if browser_name == "chromium":
+        assert page.evaluate(SHIFTS) == 0
+    card.get_by_role("radio", name=re.compile("^Independent approval")).check()
+    card.get_by_role("list", name="Review’s states", exact=True).wait_for()
+    card.get_by_role("group", name="Author", exact=True).get_by_role(
+        "checkbox", name=re.compile("^Editor")
+    ).check()
+    card.get_by_role("group", name="Approver", exact=True).get_by_role(
+        "checkbox", name=re.compile("^Admin")
+    ).check()
+    card.get_by_role("button", name="Preview").click()
+    plan = card.get_by_role("status", name="What applying will do")
+    plan.get_by_text("Admin becomes Protocol approver.").wait_for()
+    assert_clean(page)
+    card.get_by_role("button", name="Apply").click()
+    page.get_by_text(
+        "Applied Notebook protocol approval with the Independent approval (Regulated QC) flow."
+    ).wait_for()
+    chosen = pins.chosen(world.project, protocols.VERSION)
+    assert chosen is not None
+    assert (chosen.procedure_id, chosen.flow) == (protocols.REVIEW_PROCEDURE, "regulated_qc")
+    assert chosen.starter == "iki/core.notebook_protocol_review@1.0.0"
+    page.context.close()
+
+    page = open_as("editor", f"/projects/{slug}/notebook/protocols/", color_scheme)
+    page.get_by_text("No protocols yet.").wait_for()
+    assert page.get_by_role("note").count() == 0
+    page.get_by_role("button", name="New protocol").click()
+    dialog = page.get_by_role("alertdialog", name="New protocol")
+    dialog.get_by_role("textbox", name="Title").fill(
+        "Ni-NTA purification of His6-PRKACA from E. coli BL21(DE3)"
+    )
+    assert_clean(page)
+    dialog.get_by_role("button", name="Create and write the method").click()
+    page.wait_for_url(re.compile(r"/entities/NPV-\d+/$"))
+    method = page.get_by_role("region", name="Method")
+    expect(method).to_contain_text("an approver who didn’t write it signs its approval")
+    for instruction in (
+        "Resuspend the pellet in 40 mL lysis buffer and sonicate on ice, 10 × 10 s",
+        "Clarify at 20,000 × g for 30 min at 4 °C",
+        "Elute from 2 mL Ni-NTA resin in 250 mM imidazole",
+    ):
+        method.get_by_role("button", name="Add a block").click()
+        page.get_by_role("menuitem", name=re.compile("^Step")).click()
+        method.get_by_role("textbox", name="Instruction").last.fill(instruction)
+    method.get_by_role("button", name="Save method").click()
+    page.get_by_text("Saved the method.").wait_for()
+    assert_clean(page)
+    version = Entity.objects.get(type=protocols.VERSION)
+    assert Entity.objects.filter(type=protocols.PROTOCOL).count() == 1
+
+    # Submitted by its author and approved by the admin, who didn't write it (each signature
+    # leaves for the identity provider, with a second factor).
+    signed(world, "editor", str(version.pk), "submitted", field="review")
+    signed(world, "admin", str(version.pk), "approved", field="review")
+    page.reload()
+    method = page.get_by_role("region", name="Method")
+    expect(method).to_contain_text("Approved. A Protocol publisher publishes it")
+    expect(method.get_by_role("button", name="Save method")).to_have_count(0)
     assert_clean(page)
     fits_a_phone(page)
 

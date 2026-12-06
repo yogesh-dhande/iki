@@ -8,6 +8,7 @@ import { ApiError, unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki, projectQuery, queryClient } from "./api";
+import { exactFirst } from "./exact-first";
 import { searchWords, validateFilters, type Filter } from "./filter-words";
 import { objectList, objectListText } from "./object-lists";
 import { fetchPageRead } from "./page-reads";
@@ -217,9 +218,9 @@ export interface PickerFound {
 const PICKER_SHOWN = 20;
 
 /** Entities a reference may name, for a picker: by HRID or the text in their title, of any
- * one of its types (ADR 0136), or any entity for none or `iki/core.Entity`. In a project's
- * form (`project`, its ID), the project's records come first, then other projects' the
- * reader can see, as one registry entry's records share its ID (ADR 0115) and a run reads
+ * one of its types (ADR 0136), or any entity for none or `iki/core.Entity`. The one whose
+ * ID or whole name is what's typed comes first. In a project's form (`project`, its ID),
+ * the project's records come next, then other projects' the reader can see, as one registry entry's records share its ID (ADR 0115) and a run reads
  * only its project's. No placeholder: until the answer for `q` comes, a picker shows none,
  * never another text's answer, which would change under someone choosing from it. */
 export function pickerQuery(types: readonly string[], q: string, project = "") {
@@ -242,15 +243,27 @@ export function pickerQuery(types: readonly string[], q: string, project = "") {
             signal,
           }),
         );
+      // The record whose ID or name is what's typed first, wherever it is.
+      const first = (entities: Entity[]) =>
+        exactFirst(
+          entities,
+          q,
+          (e) => e.hrid,
+          (e) => e.title,
+        );
       if (!project) {
         const found = await find("");
-        return { entities: found.items, elsewhere: new Set(), more: Boolean(found.next_cursor) };
+        return {
+          entities: first(found.items),
+          elsewhere: new Set(),
+          more: Boolean(found.next_cursor),
+        };
       }
       const [here, everywhere] = await Promise.all([find(project), find("")]);
       const mine = new Set(here.items.map((e) => e.id));
       const others = everywhere.items.filter((e) => !mine.has(e.id));
       return {
-        entities: [...here.items, ...others],
+        entities: first([...here.items, ...others]),
         elsewhere: new Set(others.map((e) => e.id)),
         more: Boolean(here.next_cursor ?? everywhere.next_cursor),
       };
@@ -331,6 +344,8 @@ export interface EntityPageSearch {
   project?: string | undefined;
   /** The signing the identity provider sent the person back from (ADR 0126). */
   signing?: string | undefined;
+  /** A thread of its discussion to show (ADR 0362), as a mention's notification links it. */
+  comment_thread?: string | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -342,6 +357,9 @@ export function validateEntityPageSearch(search: Record<string, unknown>): Entit
   }
   if (typeof search["signing"] === "string" && UUID.test(search["signing"])) {
     out.signing = search["signing"];
+  }
+  if (typeof search["comment_thread"] === "string" && UUID.test(search["comment_thread"])) {
+    out.comment_thread = search["comment_thread"];
   }
   return out;
 }

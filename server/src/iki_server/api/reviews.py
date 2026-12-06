@@ -161,7 +161,7 @@ def _procedure_out(qualified: str) -> dict[str, Any]:
                 "description": st.description,
                 "set_by": list(st.set_by),
                 "locks": st.locks,
-                "signed": st.signature is not None,
+                "signed": st.signed,
                 "returns": {"to": st.returns.to, "by": st.returns.by} if st.returns else None,
                 "signer": signer,
             }
@@ -293,6 +293,10 @@ class ReviewPersonOut(Schema):
 
 class EligibleReviewerOut(ReviewPersonOut):
     email: str
+    signed_in: bool = Field(
+        description="Whether they've signed in to Iki. Until then, `name` is their email "
+        "address if their identity provider hasn't sent their name."
+    )
 
 
 AssignmentStatus = Literal["planned", "pending", "needs_reassignment", "completed"]
@@ -488,7 +492,7 @@ def _rule(stage: Any) -> str | None:  # noqa: ANN401 - an iki_spec State
     words = [
         guard.message
         for name, guard in stage.guards.items()
-        if name in {"maker", "independent"} and "{{" not in guard.message
+        if name in {"maker", "independent", "distinct"} and "{{" not in guard.message
     ]
     return " ".join(words) or None
 
@@ -561,6 +565,8 @@ def list_eligible_reviewers(
     candidates = assignments.candidates(plan, plan.stages[stage])
     if row is not None and row.invalid_reason:
         candidates = candidates.exclude(pk=row.assignee_id)
+    # A stage signed in parallel with another is signed by someone else (ADR 0370).
+    candidates = candidates.exclude(pk__in=assignments.sibling_assignees(entity, plan, stage))
     if text := filters.q.strip():
         candidates = candidates.filter(Q(name__icontains=text) | Q(contains_text("email", text)))
     eligible = assignments.eligible(entity, plan, plan.stages[stage], candidates)
@@ -570,7 +576,13 @@ def list_eligible_reviewers(
         by=("name", "id"),
         key=lambda user: ((user.name or user.email).casefold(), str(user.pk)),
     )
-    return {**found, "items": [{**_person_out(u), "email": u.email} for u in found["items"]]}
+    return {
+        **found,
+        "items": [
+            {**_person_out(u), "email": u.email, "signed_in": u.last_login is not None}
+            for u in found["items"]
+        ],
+    }
 
 
 @router.put(

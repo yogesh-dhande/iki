@@ -2343,7 +2343,7 @@
             "title": "At"
           },
           "key": {
-            "description": "database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files.",
+            "description": "database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.",
             "title": "Key",
             "type": "string"
           },
@@ -2545,6 +2545,17 @@
             ],
             "title": "File Replication Lag Seconds"
           },
+          "installer_backups": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallerBackupsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the single-machine installer backs the deployment up; null for other deployments and until its backups are configured."
+          },
           "last_restore_drill_at": {
             "anyOf": [
               {
@@ -2670,7 +2681,7 @@
             "title": "Restore Drill Age Seconds"
           },
           "source": {
-            "description": "aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer, whose backups aren't configured yet) or unknown.",
+            "description": "aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer's own backups) or unknown.",
             "title": "Source",
             "type": "string"
           },
@@ -2704,7 +2715,8 @@
           "locked_backup_interval_seconds",
           "locked_files_lag_seconds",
           "checks",
-          "alerts"
+          "alerts",
+          "installer_backups"
         ],
         "title": "BackupHealthOut",
         "type": "object"
@@ -6130,6 +6142,49 @@
         "title": "CommentIn",
         "type": "object"
       },
+      "CommentMatchOut": {
+        "description": "A message found in a record's discussion, as it reads now.",
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/CommentAnchor"
+          },
+          "author": {
+            "description": "Who wrote it, by name.",
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "description": "Its current text: literal text, never markup.",
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The record revision its thread is pinned to.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "thread": {
+            "format": "uuid",
+            "title": "Thread",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread",
+          "revision",
+          "anchor",
+          "author",
+          "body",
+          "created_at"
+        ],
+        "title": "CommentMatchOut",
+        "type": "object"
+      },
       "CommentMessageOut": {
         "properties": {
           "agent": {
@@ -6177,6 +6232,14 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "mentions": {
+            "description": "The people it mentions who could open the record when they were named.",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "title": "Mentions",
+            "type": "array"
           },
           "thread": {
             "format": "uuid",
@@ -6256,6 +6319,51 @@
         "title": "CommentMessageVersionOut",
         "type": "object"
       },
+      "CommentPeopleParams": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "q": {
+            "default": "",
+            "description": "Part of their name or email address.",
+            "maxLength": 200,
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "title": "CommentPeopleParams",
+        "type": "object"
+      },
       "CommentPositionOut": {
         "properties": {
           "block_index": {
@@ -6330,6 +6438,14 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "mentions": {
+            "description": "The people it mentions who could open the record when they were named.",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "title": "Mentions",
+            "type": "array"
           },
           "record": {
             "format": "uuid",
@@ -6423,6 +6539,20 @@
         "title": "CommentSearchParams",
         "type": "object"
       },
+      "CommentThreadCan": {
+        "properties": {
+          "resolve": {
+            "description": "Resolve or reopen it: its author, or a manager of the record's project.",
+            "title": "Resolve",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resolve"
+        ],
+        "title": "CommentThreadCan",
+        "type": "object"
+      },
       "CommentThreadIn": {
         "properties": {
           "anchor": {
@@ -6507,6 +6637,10 @@
             ],
             "title": "Block Id"
           },
+          "can": {
+            "$ref": "#/components/schemas/CommentThreadCan",
+            "description": "What the caller may do with it."
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -6530,6 +6664,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "message_count": {
+            "description": "Its messages, tombstones included.",
+            "title": "Message Count",
+            "type": "integer"
           },
           "original_position": {
             "anyOf": [
@@ -6557,6 +6696,17 @@
               }
             ],
             "title": "Resolved At"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who resolved it, while it's resolved: the person of its last resolution."
           },
           "revision": {
             "title": "Revision",
@@ -6601,7 +6751,10 @@
           "author",
           "created_at",
           "resolved_at",
-          "version"
+          "resolved_by",
+          "message_count",
+          "version",
+          "can"
         ],
         "title": "CommentThreadOut",
         "type": "object"
@@ -7040,6 +7193,562 @@
           "label"
         ],
         "title": "ComponentTabOut",
+        "type": "object"
+      },
+      "ComposedVersionOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who saved it.",
+            "title": "By",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project it's composed for; null: the deployment.",
+            "title": "Project"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "project",
+          "by",
+          "at",
+          "reason"
+        ],
+        "title": "ComposedVersionOut",
+        "type": "object"
+      },
+      "CompositionCheckIn": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/CompositionDraft"
+          }
+        },
+        "required": [
+          "draft"
+        ],
+        "title": "CompositionCheckIn",
+        "type": "object"
+      },
+      "CompositionCheckOut": {
+        "properties": {
+          "changes": {
+            "description": "What saving changes, a sentence each.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowFieldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The review field a record following the draft would have, to draw. Null when the draft has problems, or for a type that only opens work for others."
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/CompositionProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "problems",
+          "changes",
+          "field"
+        ],
+        "title": "CompositionCheckOut",
+        "type": "object"
+      },
+      "CompositionCurrentOut": {
+        "properties": {
+          "composed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositionVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "flow_label": {
+            "title": "Flow Label",
+            "type": "string"
+          },
+          "inherited": {
+            "description": "It's the deployment's default, or an ancestor type's choice: saving makes this place's own.",
+            "title": "Inherited",
+            "type": "boolean"
+          },
+          "owner": {
+            "description": "`plugin`: a plugin's file declares it, and saving makes a copy owned here; `app`: it was composed in the app.",
+            "enum": [
+              "plugin",
+              "app"
+            ],
+            "title": "Owner",
+            "type": "string"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin that declares it, for a plugin's.",
+            "title": "Plugin"
+          },
+          "procedure": {
+            "description": "What new records follow, as `plugin.name@version`.",
+            "title": "Procedure",
+            "type": "string"
+          },
+          "procedure_label": {
+            "title": "Procedure Label",
+            "type": "string"
+          },
+          "version": {
+            "description": "The procedure's version number.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "procedure",
+          "procedure_label",
+          "version",
+          "flow",
+          "flow_label",
+          "owner",
+          "plugin",
+          "inherited",
+          "composed"
+        ],
+        "title": "CompositionCurrentOut",
+        "type": "object"
+      },
+      "CompositionDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "The flow's name, such as “Regulated QC”.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CompositionStep"
+            },
+            "maxItems": 10,
+            "title": "Steps",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "description": "What it asks of people; written from its steps if empty.",
+            "maxLength": 500,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "steps"
+        ],
+        "title": "CompositionDraft",
+        "type": "object"
+      },
+      "CompositionOut": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositionCurrentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What new records follow. Null: nothing is chosen yet."
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositionDraft"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current flow, as steps to edit."
+          },
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "next_version": {
+            "description": "The version number saving makes.",
+            "title": "Next Version",
+            "type": "integer"
+          },
+          "open_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state records start in, such as Recorded.",
+            "title": "Open Label"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the deployment's default.",
+            "title": "Project"
+          },
+          "regulated": {
+            "description": "It's a regulated flow: its last step stays an approval by someone independent of whoever created, edited or signed the record before.",
+            "title": "Regulated",
+            "type": "boolean"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
+          },
+          "versions": {
+            "description": "Every version, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/CompositionVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the caller can't compose it, if they can't.",
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "entity_type",
+          "type_label",
+          "project",
+          "can_edit",
+          "why_not",
+          "regulated",
+          "open_label",
+          "current",
+          "draft",
+          "next_version",
+          "versions"
+        ],
+        "title": "CompositionOut",
+        "type": "object"
+      },
+      "CompositionPersonOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CompositionPersonOut",
+        "type": "object"
+      },
+      "CompositionProblemOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stage of that step it concerns, if one.",
+            "title": "Stage"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step it concerns, from 0; null for the flow.",
+            "title": "Step"
+          }
+        },
+        "required": [
+          "message",
+          "code",
+          "step",
+          "stage"
+        ],
+        "title": "CompositionProblemOut",
+        "type": "object"
+      },
+      "CompositionSaveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "based_on": {
+            "description": "The procedure version new records followed when the draft was read: `current.procedure`. Saving is refused if it changed since.",
+            "maxLength": 160,
+            "title": "Based On",
+            "type": "string"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/CompositionDraft"
+          },
+          "reason": {
+            "description": "Why it's changed.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft",
+          "reason",
+          "based_on"
+        ],
+        "title": "CompositionSaveIn",
+        "type": "object"
+      },
+      "CompositionStage": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "Its name, such as “Statistical review”.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning": {
+            "description": "What its signature means; empty for a step set without a signature.",
+            "enum": [
+              "",
+              "authorship",
+              "review",
+              "approval",
+              "verification",
+              "responsibility",
+              "witness"
+            ],
+            "title": "Meaning",
+            "type": "string"
+          },
+          "role": {
+            "description": "The lab role whose holders sign it.",
+            "maxLength": 200,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "role",
+          "meaning"
+        ],
+        "title": "CompositionStage",
+        "type": "object"
+      },
+      "CompositionStep": {
+        "additionalProperties": false,
+        "properties": {
+          "apart_from": {
+            "description": "The keys of earlier steps whose signers its signers must be someone other than.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 9,
+            "title": "Apart From",
+            "type": "array"
+          },
+          "can_return": {
+            "default": false,
+            "description": "Its signers can return the record for correction instead of signing.",
+            "title": "Can Return",
+            "type": "boolean"
+          },
+          "creator": {
+            "default": true,
+            "description": "Its signers are someone other than its creator.",
+            "title": "Creator",
+            "type": "boolean"
+          },
+          "editors": {
+            "default": true,
+            "description": "Its signers are someone other than its editors.",
+            "title": "Editors",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Its state, for a step the current version has; any other name for a new one, which saving names.",
+            "maxLength": 63,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "stages": {
+            "description": "Who signs it: one stage, or several signed in parallel, each by someone else. All must sign.",
+            "items": {
+              "$ref": "#/components/schemas/CompositionStage"
+            },
+            "maxItems": 5,
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "stages"
+        ],
+        "title": "CompositionStep",
+        "type": "object"
+      },
+      "CompositionVersionOut": {
+        "properties": {
+          "based_on": {
+            "description": "The procedure version it was edited from.",
+            "title": "Based On",
+            "type": "string"
+          },
+          "based_on_label": {
+            "title": "Based On Label",
+            "type": "string"
+          },
+          "changes": {
+            "description": "What changed from the version it was based on.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "composed_at": {
+            "format": "date-time",
+            "title": "Composed At",
+            "type": "string"
+          },
+          "composed_by": {
+            "$ref": "#/components/schemas/CompositionPersonOut"
+          },
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "procedure": {
+            "description": "The procedure version it installed.",
+            "title": "Procedure",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "procedure",
+          "flow",
+          "based_on",
+          "based_on_label",
+          "composed_by",
+          "composed_at",
+          "reason",
+          "changes"
+        ],
+        "title": "CompositionVersionOut",
         "type": "object"
       },
       "CompoundExportOut": {
@@ -9144,12 +9853,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "signed_in": {
+            "description": "Whether they've signed in to Iki. Until then, `name` is their email address if their identity provider hasn't sent their name.",
+            "title": "Signed In",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "name",
-          "email"
+          "email",
+          "signed_in"
         ],
         "title": "EligibleReviewerOut",
         "type": "object"
@@ -18307,6 +19022,343 @@
         "title": "InstalledFormatOut",
         "type": "object"
       },
+      "InstallerBackupsOut": {
+        "properties": {
+          "every_minutes": {
+            "description": "How often a recovery point is taken.",
+            "title": "Every Minutes",
+            "type": "integer"
+          },
+          "kit_issued_at": {
+            "description": "When the recovery kit, which holds the backups' key, was issued.",
+            "format": "date-time",
+            "title": "Kit Issued At",
+            "type": "string"
+          },
+          "last_restore_test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallerRestoreTestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_run": {
+            "$ref": "#/components/schemas/InstallerRunOut"
+          },
+          "latest_point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallerPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oldest_point_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Point At"
+          },
+          "points": {
+            "description": "Recovery points kept.",
+            "title": "Points",
+            "type": "integer"
+          },
+          "restore_test_every_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days between scheduled restore tests; null when run only on demand.",
+            "title": "Restore Test Every Days"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/InstallerRetentionOut",
+            "description": "How many points of each age are kept."
+          },
+          "target": {
+            "$ref": "#/components/schemas/InstallerTargetOut"
+          }
+        },
+        "required": [
+          "target",
+          "every_minutes",
+          "retention",
+          "restore_test_every_days",
+          "kit_issued_at",
+          "latest_point",
+          "last_run",
+          "points",
+          "oldest_point_at",
+          "last_restore_test"
+        ],
+        "title": "InstallerBackupsOut",
+        "type": "object"
+      },
+      "InstallerPointOut": {
+        "properties": {
+          "database_bytes": {
+            "title": "Database Bytes",
+            "type": "integer"
+          },
+          "files_bytes": {
+            "title": "Files Bytes",
+            "type": "integer"
+          },
+          "files_new_versions": {
+            "title": "Files New Versions",
+            "type": "integer"
+          },
+          "files_versions": {
+            "title": "Files Versions",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "restorable_at": {
+            "format": "date-time",
+            "title": "Restorable At",
+            "type": "string"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "taken_at",
+          "restorable_at",
+          "database_bytes",
+          "files_versions",
+          "files_new_versions",
+          "files_bytes"
+        ],
+        "title": "InstallerPointOut",
+        "type": "object"
+      },
+      "InstallerRestoreTestOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "data_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far the restored data reached.",
+            "title": "Data Until"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "files_checked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Checked"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "point_taken_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Point Taken At"
+          },
+          "result": {
+            "enum": [
+              "passed",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a failed test, what it was doing.",
+            "title": "Stage"
+          }
+        },
+        "required": [
+          "at",
+          "result",
+          "duration_seconds",
+          "data_until",
+          "point_taken_at",
+          "files_checked",
+          "stage",
+          "message"
+        ],
+        "title": "InstallerRestoreTestOut",
+        "type": "object"
+      },
+      "InstallerRetentionOut": {
+        "properties": {
+          "daily": {
+            "title": "Daily",
+            "type": "integer"
+          },
+          "hourly": {
+            "title": "Hourly",
+            "type": "integer"
+          },
+          "monthly": {
+            "title": "Monthly",
+            "type": "integer"
+          },
+          "weekly": {
+            "title": "Weekly",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hourly",
+          "daily",
+          "weekly",
+          "monthly"
+        ],
+        "title": "InstallerRetentionOut",
+        "type": "object"
+      },
+      "InstallerRunOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "result": {
+            "enum": [
+              "ok",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          }
+        },
+        "required": [
+          "at",
+          "result",
+          "stage",
+          "message"
+        ],
+        "title": "InstallerRunOut",
+        "type": "object"
+      },
+      "InstallerTargetOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "disk",
+              "share",
+              "bucket"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "location": {
+            "description": "A path or an nfs://, smb:// or s3:// location.",
+            "title": "Location",
+            "type": "string"
+          },
+          "on_this_machine": {
+            "description": "Whether losing this machine loses them.",
+            "title": "On This Machine",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "location",
+          "on_this_machine"
+        ],
+        "title": "InstallerTargetOut",
+        "type": "object"
+      },
       "IntakeIn": {
         "properties": {
           "from_registry": {
@@ -21944,6 +22996,11 @@
             "title": "Id",
             "type": "string"
           },
+          "needs_signing_checkpoint": {
+            "description": "Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.",
+            "title": "Needs Signing Checkpoint",
+            "type": "boolean"
+          },
           "pending": {
             "description": "Whether autosaves are waiting for a checkpoint.",
             "title": "Pending",
@@ -21960,6 +23017,7 @@
           "revision",
           "edit",
           "pending",
+          "needs_signing_checkpoint",
           "body",
           "correction"
         ],
@@ -22622,9 +23680,30 @@
         "title": "NotebookOriginPin",
         "type": "object"
       },
+      "NotebookProtocolCreatedOut": {
+        "properties": {
+          "first_version": {
+            "$ref": "#/components/schemas/ProtocolVersionSummary",
+            "description": "Its first version's draft, which follows the project's protocol approval."
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/NotebookProtocolOut"
+          }
+        },
+        "required": [
+          "protocol",
+          "first_version"
+        ],
+        "title": "NotebookProtocolCreatedOut",
+        "type": "object"
+      },
       "NotebookProtocolIn": {
         "additionalProperties": false,
         "properties": {
+          "first_version": {
+            "$ref": "#/components/schemas/ProtocolVersionIn",
+            "description": "The draft of its first version, made with it: its identifier, the date it takes effect and its method, which can be empty and written later."
+          },
           "project": {
             "format": "uuid",
             "title": "Project",
@@ -22649,7 +23728,8 @@
         },
         "required": [
           "project",
-          "title"
+          "title",
+          "first_version"
         ],
         "title": "NotebookProtocolIn",
         "type": "object"
@@ -23154,6 +24234,22 @@
             "title": "Columns",
             "type": "array"
           },
+          "decimal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "point",
+                  "comma"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decimal mark typed numbers use: point (1,234.5) or comma (1.234,5). Null until someone says: until then a number that reads both ways, such as 1,234, is an ambiguous problem. Fixed once a row is submitted.",
+            "title": "Decimal"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/NotebookResultRow"
@@ -23385,10 +24481,29 @@
       "NotebookSearchMatchOut": {
         "properties": {
           "block_id": {
-            "description": "Focus this block in the numbered revision.",
-            "format": "uuid",
-            "title": "Block Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Focus this block in the numbered revision; null for a note the entry shows above its document: an amendment's or a return's reason.",
+            "title": "Block Id"
+          },
+          "block_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The matched block's kind, as the document names it: section, prose, checklist, step, prompt, table, image or file.",
+            "title": "Block Kind"
           },
           "excerpt": {
             "anyOf": [
@@ -23411,6 +24526,24 @@
             ],
             "description": "For a captured value, the result's field.",
             "title": "Field"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deviation",
+                  "skip",
+                  "amendment",
+                  "return"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the match is what the entry says beside its document: what was done in place of a protocol step and why (deviation), why one was skipped (skip), why it amends a released entry (amendment), or why a review returned it for correction (return), opened at the revision that recorded it, or for a step's outcome or an amendment's reason, the entry's latest.",
+            "title": "Note"
           },
           "result": {
             "anyOf": [
@@ -23440,6 +24573,18 @@
             ],
             "description": "For a captured value, the table row.",
             "title": "Row Id"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The heading of the section the block is in, as the entry has it; null before its first section, or for a section without a heading.",
+            "title": "Section"
           },
           "unit": {
             "anyOf": [
@@ -24017,6 +25162,30 @@
         "title": "NotebookTemplateChanges",
         "type": "object"
       },
+      "NotebookTemplateCurrent": {
+        "properties": {
+          "edition": {
+            "title": "Edition",
+            "type": "integer"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "edition"
+        ],
+        "title": "NotebookTemplateCurrent",
+        "type": "object"
+      },
       "NotebookTemplateEdition": {
         "properties": {
           "body": {
@@ -24060,12 +25229,32 @@
             "title": "Body",
             "type": "array"
           },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateCurrent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The template's edition entries start from now in the project read for, if any: this one, a newer one, or none once it's retired or no longer shared."
+          },
+          "edition": {
+            "description": "Its number among its template's editions.",
+            "title": "Edition",
+            "type": "integer"
+          },
           "entry_kind": {
             "enum": [
               "note",
               "experiment"
             ],
             "title": "Entry Kind",
+            "type": "string"
+          },
+          "hrid": {
+            "title": "Hrid",
             "type": "string"
           },
           "id": {
@@ -24084,6 +25273,17 @@
               }
             ],
             "title": "Protocol"
+          },
+          "retired_edition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateRetiredEdition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When none is current because its latest published edition was retired: that edition, and when, why and by whom it was retired."
           },
           "revision": {
             "title": "Revision",
@@ -24106,6 +25306,10 @@
         },
         "required": [
           "id",
+          "hrid",
+          "edition",
+          "current",
+          "retired_edition",
           "entry_kind",
           "revision",
           "title",
@@ -24114,6 +25318,184 @@
           "sharing"
         ],
         "title": "NotebookTemplateEdition",
+        "type": "object"
+      },
+      "NotebookTemplateEditionRow": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its final signature was recorded.",
+            "title": "Approved At"
+          },
+          "approved_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Revision carrying the final signature.",
+            "title": "Approved Revision"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "availability": {
+            "enum": [
+              "active",
+              "retired"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "can_start": {
+            "description": "This edition is current and meets the project's approval requirements.",
+            "title": "Can Start",
+            "type": "boolean"
+          },
+          "current": {
+            "description": "The edition the owning project's entries start from now: its latest published, active edition.",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "edit_reason_required": {
+            "default": false,
+            "description": "A draft returned for correction: each edit needs a reason until it's submitted again.",
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
+          "edition": {
+            "description": "Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.",
+            "title": "Edition",
+            "type": "integer"
+          },
+          "entry_kind": {
+            "enum": [
+              "note",
+              "experiment"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
+          },
+          "family_id": {
+            "description": "Stable ID shared by all editions of this template.",
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_project": {
+            "format": "uuid",
+            "title": "Owner Project",
+            "type": "string"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol"
+          },
+          "retired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateRetired"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published."
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review"
+          },
+          "review_flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Flow"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "entry_kind",
+          "hrid",
+          "owner_project",
+          "revision",
+          "title",
+          "protocol",
+          "archived_at",
+          "can_manage",
+          "family_id",
+          "edition",
+          "approved_revision",
+          "review",
+          "review_flow",
+          "availability",
+          "retired",
+          "can_start",
+          "current",
+          "approved_at"
+        ],
+        "title": "NotebookTemplateEditionRow",
         "type": "object"
       },
       "NotebookTemplateIn": {
@@ -24321,6 +25703,17 @@
             "title": "Can Start",
             "type": "boolean"
           },
+          "edit_reason_required": {
+            "default": false,
+            "description": "A draft returned for correction: each edit needs a reason until it's submitted again.",
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
+          "edition": {
+            "description": "Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.",
+            "title": "Edition",
+            "type": "integer"
+          },
           "entry_kind": {
             "enum": [
               "note",
@@ -24360,6 +25753,17 @@
               }
             ],
             "title": "Protocol"
+          },
+          "retired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateRetired"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published."
           },
           "review": {
             "anyOf": [
@@ -24414,10 +25818,12 @@
           "archived_at",
           "can_manage",
           "family_id",
+          "edition",
           "approved_revision",
           "review",
           "review_flow",
           "availability",
+          "retired",
           "can_start",
           "body",
           "sharing"
@@ -24553,6 +25959,114 @@
         "title": "NotebookTemplatePatch",
         "type": "object"
       },
+      "NotebookTemplateRetired": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app or agent that retired it for them, if one did. Null when read from a project it's shared with.",
+            "title": "Agent"
+          },
+          "at": {
+            "description": "When it was retired.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who retired it. Null when read from a project it's shared with."
+          },
+          "reason": {
+            "description": "Why, as its Template manager gave it.",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "by",
+          "agent"
+        ],
+        "title": "NotebookTemplateRetired",
+        "type": "object"
+      },
+      "NotebookTemplateRetiredEdition": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app or agent that retired it for them, if one did. Null when read from a project it's shared with.",
+            "title": "Agent"
+          },
+          "at": {
+            "description": "When it was retired.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who retired it. Null when read from a project it's shared with."
+          },
+          "edition": {
+            "title": "Edition",
+            "type": "integer"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, as its Template manager gave it.",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "by",
+          "agent",
+          "id",
+          "hrid",
+          "edition"
+        ],
+        "title": "NotebookTemplateRetiredEdition",
+        "type": "object"
+      },
       "NotebookTemplateRevision": {
         "properties": {
           "at": {
@@ -24672,6 +26186,17 @@
             "title": "Can Start",
             "type": "boolean"
           },
+          "edit_reason_required": {
+            "default": false,
+            "description": "A draft returned for correction: each edit needs a reason until it's submitted again.",
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
+          "edition": {
+            "description": "Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.",
+            "title": "Edition",
+            "type": "integer"
+          },
           "entry_kind": {
             "enum": [
               "note",
@@ -24711,6 +26236,17 @@
               }
             ],
             "title": "Protocol"
+          },
+          "retired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateRetired"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published."
           },
           "review": {
             "anyOf": [
@@ -24754,10 +26290,12 @@
           "archived_at",
           "can_manage",
           "family_id",
+          "edition",
           "approved_revision",
           "review",
           "review_flow",
           "availability",
+          "retired",
           "can_start"
         ],
         "title": "NotebookTemplateSummary",
@@ -25020,6 +26558,7 @@
             "description": "The agent that caused it for the actor, if one did."
           },
           "body": {
+            "description": "What it says beneath its title. A mention quotes the start of the comment as it reads now (ADR 0362).",
             "title": "Body",
             "type": "string"
           },
@@ -28402,6 +29941,35 @@
         "title": "Page[NotebookReferenceOut]",
         "type": "object"
       },
+      "Page_NotebookTemplateEditionRow_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookTemplateEditionRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookTemplateEditionRow]",
+        "type": "object"
+      },
       "Page_NotebookTemplateRevision_": {
         "properties": {
           "items": {
@@ -31643,7 +33211,7 @@
         "type": "object"
       },
       "Plain409Problem": {
-        "description": "A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
+        "description": "A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `review_composition_changed`: Someone changed how the type's records are reviewed here since the draft was read: read the current stages, then save again (ADR 0370).; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
         "properties": {
           "code": {
             "enum": [
@@ -31653,6 +33221,7 @@
               "worker_fleet_full",
               "conflict",
               "review_assignment_changed",
+              "review_composition_changed",
               "reviewer_ineligible",
               "signatures_required",
               "already_on_hold",
@@ -32588,6 +34157,8 @@
             "report_not_issued": "#/components/schemas/Plain404Problem",
             "review_assignment_changed": "#/components/schemas/Plain409Problem",
             "review_assignment_refused": "#/components/schemas/ReviewAssignmentRefusedProblem",
+            "review_composition_changed": "#/components/schemas/Plain409Problem",
+            "review_composition_invalid": "#/components/schemas/ReviewCompositionInvalidProblem",
             "reviewer_ineligible": "#/components/schemas/Plain409Problem",
             "roster_plan_changed": "#/components/schemas/Plain409Problem",
             "sandbox_unavailable": "#/components/schemas/Plain503Problem",
@@ -32682,6 +34253,9 @@
           },
           {
             "$ref": "#/components/schemas/ReviewAssignmentRefusedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewCompositionInvalidProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -32857,6 +34431,8 @@
             "refused": "#/components/schemas/RefusedProblem",
             "review_assignment_changed": "#/components/schemas/Plain409Problem",
             "review_assignment_refused": "#/components/schemas/ReviewAssignmentRefusedProblem",
+            "review_composition_changed": "#/components/schemas/Plain409Problem",
+            "review_composition_invalid": "#/components/schemas/ReviewCompositionInvalidProblem",
             "reviewer_ineligible": "#/components/schemas/Plain409Problem",
             "roster_plan_changed": "#/components/schemas/Plain409Problem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
@@ -32887,6 +34463,9 @@
           },
           {
             "$ref": "#/components/schemas/ReviewAssignmentRefusedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewCompositionInvalidProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -33790,7 +35369,8 @@
               "moved",
               "state_changed",
               "held",
-              "hold_lifted"
+              "hold_lifted",
+              "sent"
             ],
             "title": "Kind",
             "type": "string"
@@ -40396,12 +41976,105 @@
         "title": "ReviewClearIn",
         "type": "object"
       },
+      "ReviewCompositionInvalidProblem": {
+        "description": "`review_composition_invalid` (409): The draft of a type's review stages can't be saved: `problems` lists why, each with the step it concerns (ADR 0370).",
+        "properties": {
+          "code": {
+            "enum": [
+              "review_composition_invalid"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "What's wrong, and where: a body field or a parameter.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "stage": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "step": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "message",
+                "code",
+                "step",
+                "stage"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              409
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail",
+          "problems"
+        ],
+        "type": "object"
+      },
       "ReviewFlowOut": {
         "properties": {
           "chosen": {
             "description": "The project's current choice for the type.",
             "title": "Chosen",
             "type": "boolean"
+          },
+          "composed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComposedVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a version an admin composed in the app (ADR 0370): who saved it, when and why. Null for a plugin's."
           },
           "default": {
             "description": "The deployment's default for the type.",
@@ -40463,6 +42136,11 @@
             "description": "What the flow asks of people, in a sentence or two.",
             "title": "Summary",
             "type": "string"
+          },
+          "version": {
+            "description": "The procedure's version number.",
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -40476,6 +42154,8 @@
           "chosen",
           "default",
           "pinned",
+          "version",
+          "composed",
           "field"
         ],
         "title": "ReviewFlowOut",
@@ -40678,7 +42358,8 @@
               "moved",
               "state_changed",
               "held",
-              "hold_lifted"
+              "hold_lifted",
+              "sent"
             ],
             "title": "Kind",
             "type": "string"
@@ -40867,7 +42548,8 @@
               "moved",
               "state_changed",
               "held",
-              "hold_lifted"
+              "hold_lifted",
+              "sent"
             ],
             "title": "Kind",
             "type": "string"
@@ -44314,6 +45996,7 @@
                   "requests",
                   "runs",
                   "files",
+                  "comments",
                   "projects",
                   "saved_views",
                   "people"
@@ -44372,6 +46055,7 @@
               "requests",
               "runs",
               "files",
+              "comments",
               "projects",
               "saved_views",
               "people"
@@ -44558,6 +46242,17 @@
       },
       "SearchResultOut": {
         "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentMatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a comment: the message found. The rest names its record."
+          },
           "detail": {
             "description": "What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.",
             "title": "Detail",
@@ -44591,6 +46286,7 @@
               "request",
               "run",
               "file",
+              "comment",
               "project",
               "saved_view",
               "person"
@@ -45539,6 +47235,17 @@
       },
       "SetupVolumeOut": {
         "properties": {
+          "contents": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeContentsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it held when its script succeeded, as its worker read it."
+          },
           "handle": {
             "description": "Where it is: its snapshot's name or ID, or its directory on a shared file system or in a bucket.",
             "title": "Handle",
@@ -53277,6 +54984,32 @@
         "title": "Void",
         "type": "object"
       },
+      "VolumeContentsOut": {
+        "properties": {
+          "bytes": {
+            "description": "The regular files' sizes, added up.",
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Regular files and symbolic links in it.",
+            "title": "Files",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "Of its canonical listing (ADR 0373): a rebuilt or restored copy with the same value holds the same files.",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "bytes",
+          "sha256"
+        ],
+        "title": "VolumeContentsOut",
+        "type": "object"
+      },
       "VolumeOut": {
         "properties": {
           "access": {
@@ -56086,6 +57819,22 @@
             "description": "Name of the planned column to compare with this actual column.",
             "title": "Planned"
           },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "number",
+                  "text"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "text for labels such as a fraction or tube name, which formulas can't use; number (or null) for numbers. Either can hold records chosen by ID, unless the column has a unit, a formula or a planned column.",
+            "title": "Type"
+          },
           "unit": {
             "anyOf": [
               {
@@ -56125,6 +57874,7 @@
         "additionalProperties": false,
         "properties": {
           "cells": {
+            "description": "Each column's cell by its name: a number, a record, or text in a text column.",
             "maxProperties": 50,
             "patternProperties": {
               "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
@@ -56137,6 +57887,11 @@
                   },
                   {
                     "$ref": "#/components/schemas/WorkingRecord"
+                  },
+                  {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
                   },
                   {
                     "type": "null"
@@ -68192,6 +69947,178 @@
           }
         ],
         "summary": "List a record's discussion events",
+        "tags": [
+          "comments"
+        ]
+      }
+    },
+    "/api/v1/entities/{ref}/comment-people": {
+      "get": {
+        "description": "Active people, other than you, who read the record through a project you can read\ntoo, for mentioning: best matches first, as ``GET /projects/{id}/people`` orders them.\nNobody is listed from a project you can't read, so the list reveals no one you couldn't\nsee on its Members page.",
+        "operationId": "iki_server_api_comments_list_comment_people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Part of their name or email address.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Part of their name or email address.",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NameableOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Whom discussion on a record can mention",
         "tags": [
           "comments"
         ]
@@ -88392,7 +90319,7 @@
         ]
       },
       "post": {
-        "description": "Create the method's catalogue record. Add a version to write the method itself.",
+        "description": "Create the method's catalogue record and its first version's draft, together: if\neither is refused, neither is made. The draft follows the project's chosen protocol\napproval; without one, it's refused (409 `procedure_not_chosen`) and a project Admin\nchooses one in its starters.",
         "operationId": "iki_server_api_protocols_create_notebook_protocol",
         "parameters": [],
         "requestBody": {
@@ -88410,7 +90337,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreatedOut"
+                  "$ref": "#/components/schemas/NotebookProtocolCreatedOut"
                 }
               }
             },
@@ -88503,7 +90430,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Create a protocol",
+        "summary": "Create a protocol with its first version",
         "tags": [
           "notebook protocols"
         ]
@@ -89276,7 +91203,7 @@
     },
     "/api/v1/notebook-templates": {
       "get": {
-        "description": "List the current publication of each available template and local drafts visible to you.",
+        "description": "List the project's template library, one row for each template: by default the\ncurrent edition of each one in use, and the drafts visible to you; with ``show``, the\nretired templates, each by the edition retired, or the archived drafts. Finding templates\nin use by ``q`` finds retired ones too, marked by their ``availability``.",
         "operationId": "iki_server_api_notebook_templates_list_notebook_templates",
         "parameters": [
           {
@@ -89334,12 +91261,17 @@
           },
           {
             "in": "query",
-            "name": "archived",
+            "name": "show",
             "required": false,
             "schema": {
-              "default": false,
-              "title": "Archived",
-              "type": "boolean"
+              "default": "in_use",
+              "enum": [
+                "in_use",
+                "retired",
+                "archived"
+              ],
+              "title": "Show",
+              "type": "string"
             }
           }
         ],
@@ -89872,6 +91804,146 @@
       }
     },
     "/api/v1/notebook-templates/{ref}/editions": {
+      "get": {
+        "description": "Every edition of the template you may read, newest first: its published editions,\nand to its Template managers its drafts, or to its approver those submitted.",
+        "operationId": "iki_server_api_notebook_templates_list_notebook_template_editions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookTemplateEditionRow_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List a template's editions in its owning project",
+        "tags": [
+          "notebook entry templates"
+        ]
+      },
       "post": {
         "description": "Copy the latest publication or a legacy template into a separately reviewed draft.",
         "operationId": "iki_server_api_notebook_templates_create_notebook_template_edition",
@@ -108484,6 +110556,442 @@
         ]
       }
     },
+    "/api/v1/review-compositions/{name}": {
+      "get": {
+        "operationId": "iki_server_api_review_compositions_get_composition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A type's review stages, to compose",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "put": {
+        "description": "Saves the draft as the next version, which records made from then on follow. A\nprocedure a plugin's file declares stays as it is: saving makes a copy owned here.",
+        "operationId": "iki_server_api_review_compositions_put_composition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositionSaveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Save a type's review stages as a new version",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/review-compositions/{name}/check": {
+      "post": {
+        "description": "The draft checked as saving checks it, saving nothing.",
+        "operationId": "iki_server_api_review_compositions_check_composition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositionCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositionCheckOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Check a draft of a type's review stages",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
     "/api/v1/review-procedures": {
       "get": {
         "operationId": "iki_server_api_reviews_list_procedures",
@@ -111325,7 +113833,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Records, requests, runs, projects, people and saved views matching `q`, across every\nproject you can read, grouped by kind: each kind by its own reading rules, so nothing\nyou couldn't open is found, or counted. Records, requests and runs are found by their\nHRID (or its start), or text in their title, notebook document or action. The other\ngroups match names. With no `q`, `recent` lists what you changed or ran lately.",
+        "description": "Records, requests, runs, files, comments, projects, people and saved views matching\n`q`, across every project you can read, grouped by kind: each kind by its own reading\nrules, so nothing you couldn't open is found, or counted. Records, requests and runs are\nfound by their HRID (or its start), or text in their title, notebook document or action;\ncomments by their current text, each with the record it's on. The other groups match\nnames. With no `q`, `recent` lists what you changed or ran lately.",
         "operationId": "iki_server_api_everything_search_everything",
         "parameters": [
           {
@@ -111354,6 +113862,7 @@
                     "requests",
                     "runs",
                     "files",
+                    "comments",
                     "projects",
                     "saved_views",
                     "people"

@@ -16,7 +16,7 @@ import {
   useRouterState,
   useSearch,
 } from "@tanstack/react-router";
-import { lazy, Suspense, useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { Button as AriaButton, Dialog, DialogTrigger, Popover } from "react-aria-components";
 
 import { iki, problemOf, useApiMutation } from "../api";
@@ -67,7 +67,7 @@ import { EntitySignatures } from "./entity-signatures";
 import { EntityRequest, ResultNote } from "./entity-request";
 import { EntityAmount } from "./entity-amount";
 import { EntityLocation } from "./entity-location";
-import { EntityState } from "./entity-state";
+import { EntityState, usePinned } from "./entity-state";
 import { EntityWork } from "./entity-work";
 import {
   EntityTabs,
@@ -95,14 +95,31 @@ import {
   useMiniMap,
   type MapOf,
 } from "./record-map";
+import { DiscussionSection } from "./discussion-section";
 import { UtcTime, Via } from "./revision-text";
 import { Button, ConfirmDialog, Loading, ProblemAlert, RelativeTime, TextField, Time } from "../ui";
+import { lazyPart } from "../lazy-part";
+import { PIN_FIELDS, pinWords, type ReviewFlow } from "../flow";
 import { refreshFor } from "../refreshed-when";
 
-const EntityGel = lazy(() => import("./entity-gel"));
-const NotebookEntryPanel = lazy(() => import("./notebook-entry"));
-const AmendmentStatus = lazy(() => import("./notebook-amendment-status"));
-const LibraryPanel = lazy(() => import("./notebook-library-panel"));
+// Loaded with the records that have them, not with every record's page: quietly, if the page
+// is left while they load (lazy-part.tsx).
+const EntityGel = lazyPart(
+  () => import("./entity-gel").then((m) => m.default),
+  "The virtual gel couldn’t load.",
+);
+const NotebookEntryPanel = lazyPart(
+  () => import("./notebook-entry").then((m) => m.default),
+  "The entry couldn’t load.",
+);
+const AmendmentStatus = lazyPart(
+  () => import("./notebook-amendment-status").then((m) => m.AmendmentStatus),
+  "Whether this is the current version couldn’t load.",
+);
+const LibraryPanel = lazyPart(
+  () => import("./notebook-library-panel").then((m) => m.default),
+  "The library couldn’t load.",
+);
 
 /** What the page after a move shows: the records it changed to refer to the new entry. */
 interface MovedState {
@@ -668,12 +685,13 @@ function ChangedValue({
 
 /** Fields' values, each with its history button; those not set, in a line after. */
 function FieldRows({
-  fields,
+  fields: declared,
   entity,
   type,
   provenance,
   marks,
   map,
+  pinned,
 }: {
   fields: FieldDef[];
   entity: Entity;
@@ -683,11 +701,18 @@ function FieldRows({
   marks: boolean;
   /** Its features' map, whose field reads as how many, with the Features card below. */
   map: MapOf | null;
+  /** The review flow it's pinned to: its review field's states and its pins read as that
+   * flow names them ("QA released", "Regulated QC"), not by their keys. */
+  pinned?: ReviewFlow | undefined;
 }) {
   const id = useId();
   // The fields whose descriptions are open: a toggletip each, opened by a press, so it
   // stays until it's closed (WCAG 1.4.13), never by hovering alone.
   const [about, setAbout] = useState<ReadonlySet<string>>(new Set());
+  const review = pinned?.field;
+  const fields = review
+    ? declared.map((f) => (f.name === review.name ? { ...f, states: review.states } : f))
+    : declared;
   const set = fields.filter((f) => entity.values[f.name] != null);
   const unset = fields.filter((f) => entity.values[f.name] == null);
   return (
@@ -746,6 +771,8 @@ function FieldRows({
                   ) : null}
                   {map?.field === f.name ? (
                     <MappedFeatures map={map} />
+                  ) : pinned && PIN_FIELDS.has(f.name) ? (
+                    <span>{pinWords(f.name, pinned)}</span>
                   ) : drawn ? (
                     <DrawnBy entity={entity} value={entity.values[f.name]} viewer={drawn} />
                   ) : (
@@ -1139,6 +1166,7 @@ export function EntityOverview() {
   const asked = sides ? own.filter((f) => !isServiceField(sides, f.name)) : own;
   const served = sides ? own.filter((f) => isServiceField(sides, f.name)) : [];
   const map = useMiniMap(entity, type);
+  const pinned = usePinned(entity, type, page.review_flow);
   // Its features, edited from their table and the map, for a reader who may change them; a
   // feature pressed on the map is marked in the table, where its editing is.
   const [picked, setPicked] = useState<{ index: number } | null>(null);
@@ -1264,6 +1292,7 @@ export function EntityOverview() {
               provenance={provenance}
               marks={false}
               map={map}
+              pinned={pinned}
             />
           </section>
           {/* A request's service fills in its own fields (ADR 0132). */}
@@ -1295,6 +1324,7 @@ export function EntityOverview() {
           {editor.dialog}
           {collection ? <CollectionMembers entity={entity} types={types} /> : null}
           {app ? <AppSpec app={entity} /> : null}
+          <DiscussionSection entity={entity} type={type} />
         </div>
         <aside className="record-rail" aria-label="About this record">
           {map ? (

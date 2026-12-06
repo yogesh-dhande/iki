@@ -47,6 +47,7 @@ from iki_server.api.notebooks import (
     NotebookFileAttach,
     NotebookStartFromIn,
     NotebookWorkingPreview,
+    stored,
 )
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.preconditions import etag
@@ -1765,7 +1766,7 @@ def build() -> MCPServer:
                 "POST",
                 path("/notebook-entries/{ref}/amendments", ref=ref),
                 if_match=f'"{revision}"',
-                body=addendum.model_dump(mode="json", exclude_none=True),
+                body=stored(addendum),
             )
         )
 
@@ -1781,7 +1782,7 @@ def build() -> MCPServer:
                 "PUT",
                 path("/notebook-entries/{ref}/draft", ref=ref),
                 if_match=f'"{revision}"',
-                body=draft.model_dump(mode="json", exclude_none=True),
+                body=stored(draft),
             )
         )
 
@@ -2118,7 +2119,9 @@ def build() -> MCPServer:
 
     @server.tool(annotations=ADD, title="Create a notebook protocol")
     async def create_notebook_protocol(protocol: NotebookProtocolIn) -> CallToolResult:
-        """Create the method's catalogue record. Draft a version to define the method."""
+        """Create the method's catalogue record with its first version's draft, together:
+        if either is refused, neither is made. Write the method in the draft's body.
+        A person submits and approves it by electronic signature in Iki."""
         return answer(
             await call("POST", "/notebook-protocols", body=protocol.model_dump(mode="json"))
         )
@@ -2288,9 +2291,11 @@ def build() -> MCPServer:
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
         q: str = "",
-        archived: bool = False,
+        show: Literal["in_use", "retired", "archived"] = "in_use",
     ) -> CallToolResult:
-        """List current publications and drafts you can see. Use can_start to select an edition."""
+        """List the templates in use, as their current editions, and drafts you can see; or
+        with show, the retired templates with why they were retired, or archived drafts. A
+        search of those in use finds retired ones too. Use can_start to select an edition."""
         return answer(
             await call(
                 "GET",
@@ -2300,7 +2305,7 @@ def build() -> MCPServer:
                     "limit": limit,
                     "cursor": cursor,
                     "q": q,
-                    "archived": archived,
+                    "show": show,
                 },
             )
         )
@@ -2348,6 +2353,19 @@ def build() -> MCPServer:
                 path("/notebook-templates/{ref}/editions", ref=ref),
                 body=changes.model_dump(mode="json", exclude_unset=True) if changes else {},
                 if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=READ, title="List a notebook template's editions")
+    async def list_notebook_template_editions(
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List a template's editions you may read, newest first, with which is current."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-templates/{ref}/editions", ref=ref),
+                query={"limit": limit, "cursor": cursor},
             )
         )
 

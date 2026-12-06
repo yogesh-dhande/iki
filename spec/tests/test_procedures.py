@@ -3,6 +3,7 @@ types whose needs they fit."""
 
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -16,6 +17,7 @@ from iki_spec.model import (
     plugin_to_dict,
 )
 from iki_spec.validate import Result, load_plugin
+from iki_spec.yamlsource import parse_documents
 
 PLUGIN = """\
 apiVersion: iki/v1
@@ -601,3 +603,172 @@ def test_flow_guards_round_trip_in_order_and_only_apply_to_the_declared_flow() -
     bad = replace(flow, guards=(replace(flow.guards[0], on=("witnessed",)),))
     invalid = replace(restored, flows={**restored.flows, flow.name: bad})
     assert any(p.code == "unknown-state" for p in procedures.check_procedure(invalid))
+
+
+# --- Parallel stages (ADR 0370) ---------------------------------------------------------------
+
+# A biologics site's SOP: scientific and statistical review of a potency result run side by
+# side, each by a different person, before QA releases it.
+PARALLEL = """\
+apiVersion: iki/v1
+kind: ReviewProcedure
+name: potency_review
+version: 1
+label: Potency result review (SOP-QC-031)
+slots:
+  analyst: { label: Analyst }
+  reviewer: { label: Scientific reviewer }
+  statistician: { label: Statistician }
+  qa: { label: QA }
+states:
+  recorded:
+    label: In progress
+    set_by: [analyst, reviewer, statistician, qa]
+    reason: required
+  submitted:
+    label: Submitted
+    set_by: analyst
+    locks: true
+    signature: { meaning: authorship }
+    maker: true
+  reviewed:
+    label: Reviewed
+    set_by: [reviewer, statistician]
+    locks: true
+    signatures:
+      - { meaning: review, label: Scientific review, by: reviewer }
+      - { meaning: review, label: Statistical review, by: statistician }
+    independent_of: [creator, editors, signers: [submitted]]
+  released:
+    label: QA released
+    set_by: qa
+    locks: true
+    signature: { meaning: approval }
+    independent_of: [creator, editors, signers: [submitted, reviewed]]
+flows:
+  regulated_qc:
+    label: Regulated QC
+    summary: Submitted, reviewed in parallel by a scientist and a statistician, then released by QA.
+    route: [recorded, submitted, reviewed, released]
+"""
+
+PARALLEL_BINDING = {**BINDING, "statistician": "acme/qms.statistician"}
+
+
+def test_a_parallel_stage_is_one_state_signed_by_several_people(tmp_path: Path) -> None:
+    plugin = (
+        PLUGIN + "  statistician: { label: Statistician, description: Checks the statistics. }\n"
+    )
+    result = make(tmp_path, {"procedures/potency.yaml": PARALLEL}, plugin)
+    assert codes(result) == []
+    assert result.plugin is not None
+    procedure = result.plugin.procedures["acme/qms.potency_review@1"]
+    assert procedure.states["reviewed"].signed
+    assert procedure.states["reviewed"].meanings == ("review", "review")
+    again = plugin_from_dict(plugin_to_dict(result.plugin))
+    assert again.procedures == result.plugin.procedures
+
+    states = procedures.compile_flow(
+        procedure, "regulated_qc", field="review", binding=PARALLEL_BINDING
+    )
+    reviewed = states["reviewed"]
+    # Each signature is given by whoever plays its own slot, and by someone else.
+    assert [(s.label, s.role) for s in reviewed.signatures] == [
+        ("Scientific review", "iki/lab_roles.reviewer"),
+        ("Statistical review", "acme/qms.statistician"),
+    ]
+    assert reviewed.guards["distinct"].check == "signatures.all(s, s.by != actor.person)"
+    assert reviewed.guards["distinct"].message == (
+        "Each of Reviewed's signatures is given by a different person."
+    )
+    # QA is someone other than every one of the parallel signers, not only the last.
+    independent = states["released"].guards["independent"].check
+    assert "!(actor.person in last.review.reviewed.signers)" in independent
+    assert "last.review.submitted.by != actor.person)" in independent
+    assert "signers" not in states["reviewed"].guards["independent"].check
+
+    # Staffing: each of a parallel stage's signatures is a place of its own, kept apart.
+    plan = procedures.staffing(procedure, "regulated_qc")
+    assert plan.steps == {
+        "submitted": ("analyst",),
+        "reviewed": ("reviewer",),
+        "reviewed.1": ("statistician",),
+        "released": ("qa",),
+    }
+    assert plan.labels["reviewed.1"] == "Reviewed: Statistical review"
+    assert plan.state_of("reviewed.1") == "reviewed"
+    assert frozenset(("reviewed", "reviewed.1")) in plan.apart
+    # One person holding both review roles can't sign both reviews.
+    assert not procedures.can_staff(
+        plan, {"analyst": {1}, "reviewer": {2}, "statistician": {2}, "qa": {3}}
+    )
+    assert procedures.can_staff(
+        plan, {"analyst": {1}, "reviewer": {2}, "statistician": {2, 4}, "qa": {3}}
+    )
+
+
+def test_compiled_parallel_guards_type_check() -> None:
+    procedure = procedures.read_procedure("acme/qms", _yaml(PARALLEL), None)
+    f = procedures.review_field(
+        ReviewSpec(), procedure, "regulated_qc", binding=PARALLEL_BINDING, people=lambda _: None
+    )
+    record = rules.record_schema("Result", {"review": f}, None)
+    variables = rules.guard_variables(record, {"review": f}, PARALLEL_BINDING.values(), f)
+    guards = [g for st in f.states.values() for g in st.guards.values()]
+    checked = rules.type_check(variables, [(g.check, rules.CONDITION) for g in guards])
+    assert [c.error for c in checked] == [None] * len(guards)
+
+
+def _yaml(text: str) -> dict[str, Any]:
+    documents, problems = parse_documents(text, "procedure.yaml")
+    assert not problems
+    data: dict[str, Any] = documents[0].data
+    return data
+
+
+def _problems(text: str) -> list[str]:
+    procedure = procedures.read_procedure("acme/qms", _yaml(text), None)
+    return [p.code for p in procedures.check_procedure(procedure) if not p.warning]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "code"),
+    [
+        (
+            "      - { meaning: review, label: Statistical review, by: statistician }",
+            "      - { meaning: review, label: Statistical review, by: qa }",
+            "parallel-slot-not-set-by",
+        ),
+        (
+            "      - { meaning: review, label: Scientific review, by: reviewer }",
+            "      - { meaning: authorship, label: Scientific review, by: reviewer }",
+            "parallel-authorship",
+        ),
+        (
+            "    independent_of: [creator, editors, signers: [submitted]]\n  released:",
+            "    maker: true\n  released:",
+            "parallel-maker",
+        ),
+        (
+            "    independent_of: [creator, editors, signers: [submitted, reviewed]]",
+            "    independent_of: [creator, editors, signers: [submitted]]",
+            "regulated-release",
+        ),
+        (
+            "    signature: { meaning: approval }",
+            "    signature: { meaning: review }",
+            "regulated-release",
+        ),
+    ],
+)
+def test_parallel_and_regulated_rules_are_checked(old: str, new: str, code: str) -> None:
+    assert old in PARALLEL
+    assert code in _problems(PARALLEL.replace(old, new))
+    assert _problems(PARALLEL) == []
+
+
+def test_every_regulated_flow_shipped_ends_in_an_independent_approval() -> None:
+    for qualified, procedure in shipped_core().procedures.items():
+        for flow in procedure.flows:
+            if procedures.regulated(procedure, flow):
+                assert procedures._regulated_problem(procedure, flow) is None, (qualified, flow)

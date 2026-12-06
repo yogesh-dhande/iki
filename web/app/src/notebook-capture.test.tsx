@@ -283,6 +283,72 @@ describe("a result table in an entry", () => {
     expect(within(table).queryByRole("button", { name: "Add row" })).toBeNull();
   });
 
+  it("asks which decimal mark the table's numbers use, where a number reads two ways", async () => {
+    onEntry([tableBlock([{ id: R1, cells: ["ABL1 kinase domain", null] }])]);
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/columns`, {
+      type: "iki/protein.Protein",
+      fields: FIELDS,
+    });
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}`, {
+      submission_id: null,
+      idempotency_key: null,
+      complete: false,
+      edit: 4,
+      rows: [{ id: R1, status: "pending", record: null, problems: [] }],
+    });
+    // As Iki reads 1,234 until the table says: both ways, so it asks.
+    answer(`POST /api/v1/notebook-entries/${ENTRY_ID}/result-tables/check`, (call: Sent) => {
+      const table = (call.body as { table: { rows: Row[]; decimal?: string | null } }).table;
+      return {
+        submission_id: null,
+        idempotency_key: null,
+        complete: false,
+        edit: 5,
+        rows: table.rows.map((row) => {
+          const twoWays = row.cells[1] === "1,234" && !table.decimal;
+          return {
+            id: row.id,
+            status: twoWays ? "invalid" : "ready",
+            record: null,
+            problems: twoWays
+              ? [
+                  {
+                    column: 1,
+                    field: "molecular_weight",
+                    kind: "ambiguous",
+                    detail:
+                      "Molecular weight “1,234” reads as 1 234 with a decimal point, and 1.234 with a decimal comma: say which decimal mark the numbers have.",
+                  },
+                ]
+              : [],
+          };
+        }),
+      };
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await screen.findByRole("group", { name: "Result table · Protein" });
+    const weight = await within(table).findByRole("textbox", { name: "Molecular weight, row 1" });
+    await user.type(weight, "1,234");
+    const ask = await within(table).findByRole("group", {
+      name: "Some numbers read two ways. Which decimal mark do this table’s numbers use?",
+    });
+    expect(weight).toHaveAttribute("aria-invalid", "true");
+    await user.click(within(ask).getByRole("button", { name: "A decimal comma: 1.234,5" }));
+    await waitFor(() => {
+      expect(weight).not.toHaveAttribute("aria-invalid");
+    });
+    expect(within(table).queryByRole("group", { name: /read two ways/ })).toBeNull();
+    expect(table).toHaveTextContent("Numbers are read with a decimal comma: 1.234,5.");
+    // Kept with the table, so the entry's readers and reviewers read the numbers as it did.
+    await waitFor(() => {
+      expect(savedDecimal()).toBe("comma");
+    });
+    await user.click(within(table).getByRole("button", { name: "Use a decimal point" }));
+    await waitFor(() => {
+      expect(savedDecimal()).toBe("point");
+    });
+  });
+
   it("adds a table of a type, with its required fields first and units for its quantities", async () => {
     onEntry([{ block_id: R1, kind: "prose", prose: [{ text: "Expressed in BL21." }] }]);
     answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/columns`, {
@@ -656,6 +722,12 @@ describe("an experiment's method", () => {
 });
 
 /** The table the entry's draft last saved: what a submission reads. */
+function savedDecimal(): string | null | undefined {
+  const put = calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined;
+  const block = put?.body.find((b) => b.kind === "table");
+  return block?.kind === "table" ? block.table.decimal : undefined;
+}
+
 function lastTable(): Row[] {
   const put = calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined;
   const block = put?.body.find((b) => b.kind === "table");

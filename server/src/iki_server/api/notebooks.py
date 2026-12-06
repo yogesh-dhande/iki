@@ -10,7 +10,15 @@ from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Greatest
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
-from pydantic import ConfigDict, StrictBool, StrictFloat, StrictInt, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    StringConstraints,
+)
 
 from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
@@ -25,7 +33,7 @@ from iki_server.api.entities import (
     _searching,
     _title,
 )
-from iki_server.api.pagination import PageParams, page, page_by, page_sorted
+from iki_server.api.pagination import PageParams, named_first, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
@@ -51,6 +59,7 @@ from iki_server.entities import (
     protocols,
     services,
 )
+from iki_server.entities import search as entity_search
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
 from iki_server.entities.values import Invalid, RowProblems, ids_in, problems_of, shape, to_json
 from iki_server.org.models import Project
@@ -69,6 +78,32 @@ Caption = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
 
 class _Closed(Schema):
     model_config = ConfigDict(extra="forbid")
+
+
+def stored(given: BaseModel) -> dict[str, Any]:
+    """A block, or a request holding blocks, as a document stores it: an optional field
+    left out when it's null, and a required one kept, as a named value still being typed
+    keeps its null ``value``."""
+    dumped: dict[str, Any] = given.model_dump(mode="json", exclude_none=True)
+    _keep_required_nulls(given, dumped)
+    return dumped
+
+
+def _keep_required_nulls(given: object, dumped: object) -> None:
+    if isinstance(given, BaseModel) and isinstance(dumped, dict):
+        for name, field in type(given).model_fields.items():
+            value = getattr(given, name)
+            if value is None:
+                if field.is_required():
+                    dumped[name] = None
+            elif name in dumped:
+                _keep_required_nulls(value, dumped[name])
+    elif isinstance(given, list) and isinstance(dumped, list):
+        for each, out in zip(given, dumped, strict=True):
+            _keep_required_nulls(each, out)
+    elif isinstance(given, dict) and isinstance(dumped, dict):
+        for each, out in zip(given.values(), dumped.values(), strict=True):
+            _keep_required_nulls(each, out)
 
 
 class ProseSpan(_Closed):
@@ -188,6 +223,12 @@ class NotebookResultTable(_Closed):
     )
     columns: list[NotebookResultColumn] = Field(min_length=1, max_length=50)
     rows: list[NotebookResultRow] = Field(max_length=100)
+    decimal: Literal["point", "comma"] | None = Field(
+        None,
+        description="The decimal mark typed numbers use: point (1,234.5) or comma (1.234,5). "
+        "Null until someone says: until then a number that reads both ways, such as 1,234, is "
+        "an ambiguous problem. Fixed once a row is submitted.",
+    )
 
 
 class ResultTableBlock(_Block):
@@ -197,6 +238,7 @@ class ResultTableBlock(_Block):
 
 WorkingName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z_0-9]{0,63}$")]
 WorkingNumber = StrictInt | StrictFloat
+WorkingText = Annotated[StrictStr, StringConstraints(min_length=1, max_length=200)]
 
 
 class WorkingValue(_Closed):
@@ -212,6 +254,12 @@ class WorkingValuesBlock(_Block):
 class WorkingColumn(_Closed):
     name: WorkingName
     label: str = Field(min_length=1, max_length=200)
+    type: Literal["number", "text"] | None = Field(
+        None,
+        description="text for labels such as a fraction or tube name, which formulas can't "
+        "use; number (or null) for numbers. Either can hold records chosen by ID, unless "
+        "the column has a unit, a formula or a planned column.",
+    )
     unit: str | None = Field(None, max_length=80)
     formula: str | None = Field(
         None,
@@ -231,7 +279,10 @@ class WorkingRecord(_Closed):
 
 class WorkingRow(_Closed):
     id: UUID = Field(description="Client-generated stable row ID.")
-    cells: dict[WorkingName, WorkingNumber | WorkingRecord | None] = Field(max_length=50)
+    cells: dict[WorkingName, WorkingNumber | WorkingRecord | WorkingText | None] = Field(
+        max_length=50,
+        description="Each column's cell by its name: a number, a record, or text in a text column.",
+    )
     pins: dict[WorkingName, NotebookRecordPin] | None = Field(None, max_length=50)
     differences: dict[WorkingName, WorkingNumber] | None = Field(
         None, max_length=50, description="Actual minus planned in the actual column's unit."
@@ -390,6 +441,11 @@ class NotebookDraftOut(Schema):
     )
     edit: int = Field(description="The draft version. Send it as edit on autosave and checkpoint.")
     pending: bool = Field(description="Whether autosaves are waiting for a checkpoint.")
+    needs_signing_checkpoint: bool = Field(
+        description="Whether signing or locking the entry waits for a checkpoint of kind sign "
+        "or submit, even with nothing pending: it pins the record blocks, working tables and "
+        "files the signature covers. True while autosaves are pending."
+    )
     body: list[NotebookBlock]
     correction: NotebookCorrectionOut | None = Field(
         description="Set when the entry has been locked and its lock was lifted, as when "
@@ -670,7 +726,7 @@ def start_notebook_amendment(
 ) -> Any:  # noqa: ANN401 - _created's status response
     user = caller(request)
     source = _entry(request, ref)
-    body = [block.model_dump(mode="json", exclude_none=True) for block in payload.body]
+    body = [stored(block) for block in payload.body]
     try:
         saved = notebook_amendments.start(
             user,
@@ -716,6 +772,8 @@ def _draft(request: HttpRequest, entity: Entity, response: HttpResponse) -> dict
         "edit": edit,
         "body": _blocks(body),
         "pending": pending,
+        "needs_signing_checkpoint": pending
+        or locked.pk in notebook_references.awaiting_signing_checkpoint([(locked, body)]),
         "correction": correction
         and {
             **correction,
@@ -788,7 +846,7 @@ def save_notebook_draft(
     """Append the edit with its actor and changed block IDs. The entity's numbered
     revision stays fixed until checkpoint. If the draft changed, 409 includes its current
     edit number. If the entity revision changed, this answers 412 with its current ETag."""
-    body = [block.model_dump(mode="json", exclude_none=True) for block in payload.body]
+    body = [stored(block) for block in payload.body]
     return _change(
         request,
         ref,
@@ -871,6 +929,9 @@ WORKING_UNIT_KINDS = {
     "kJ/mol": "Molar energy",
     "kJ": "Energy",
     "m2": "Area",
+    "L/(mol.cm)": "Molar extinction coefficient",
+    "mL/(mg.cm)": "Mass extinction coefficient",
+    "[g]": "Relative centrifugal force",
     "mL/min": "Flow rate",
     "%": "Proportion",
 }
@@ -1621,7 +1682,7 @@ def _reviews(entries: list[Any], values: dict[Any, dict[str, Any]]) -> dict[Any,
             found = procedure.states.get(state)
             label = found.label if found is not None else None
             signed = state == procedure.flows[pin.flow].route[-1] and bool(
-                found is not None and found.signature
+                found is not None and found.signed
             )
         out[entry.pk] = {"review": state, "review_label": label, "signed": signed}
     return out
@@ -1674,10 +1735,12 @@ def list_notebook_entries(
     user = caller(request)
     target = _notebook_project(request, project_id)
     with _searching():
-        result = page_by(
+        # The entry whose whole ID was typed first, then the most recently edited.
+        result = named_first(
             _entries_in(user, target, filters).select_related("created_by"),
             filters,
-            by=("-edited_at", "-pk"),
+            entity_search.named_by(filters.q),
+            lambda found, params: page_by(found, params, by=("-edited_at", "-pk")),
         )
         entries = result["items"]
         matches = notebook_search.previews(user, filters.q, entries, project=target.pk)

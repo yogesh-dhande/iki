@@ -9,12 +9,13 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
-import { lazy, useId, useState, type ReactNode } from "react";
+import { Link, useParams, useRouterState } from "@tanstack/react-router";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
-import { problemOf } from "../api";
+import { meQuery, problemOf } from "../api";
 import {
   apiRef,
+  personName,
   recordSearch,
   revisionQuery,
   typesQuery,
@@ -35,11 +36,23 @@ import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
 import { NotebookDocument } from "./notebook-document";
 import { WithReferences } from "./notebook-mention";
-import { isNotebookType, type ServerBlock } from "../notebook";
+import { lazyPart } from "../lazy-part";
+import {
+  isNotebookType,
+  protocolRunQuery,
+  recentRevisionsQuery,
+  stepOutcomes,
+  type ServerBlock,
+} from "../notebook";
+import { AMENDMENT_ANCHOR, REASON_ANCHOR } from "../notebook-matches";
+import { outcomesOf } from "./notebook-run";
 import { Button, buttonClass, Loading, PageHeader, PageTitle, ProblemAlert } from "../ui";
 
 /** Where a signed entry stands (ADR 0361): loaded only for a notebook entry's revision. */
-const AmendmentStatus = lazy(() => import("./notebook-amendment-status"));
+const AmendmentStatus = lazyPart(
+  () => import("./notebook-amendment-status").then((m) => m.AmendmentStatus),
+  "Whether this is the current version couldn’t load.",
+);
 /** A revision's number from its address: a whole number from 1, or null. */
 export function revisionNumber(param: string): number | null {
   return /^[1-9][0-9]{0,14}$/.test(param) ? Number(param) : null;
@@ -136,6 +149,7 @@ function RecordAt({
       />
       {/* A signed entry's revision says too whether the entry is the current conclusion. */}
       {isNotebookType(type) ? <AmendmentStatus entity={entity} at={number} /> : null}
+      <FoundOnPage />
       {inspectFrom && inspecting ? (
         <InspectionDialog
           entity={entity}
@@ -334,7 +348,7 @@ function RevisionBody({
           </h2>
           {actions ? <span className="trail-actions">{actions}</span> : null}
         </div>
-        <RevisionFacts entity={entity} revision={detail} labels={labels} />
+        <RevisionFacts entity={entity} revision={detail} labels={labels} reasonId={REASON_ANCHOR} />
       </section>
       <section className="card record-section" aria-labelledby={`${ids}-values`}>
         <div className="section-head">
@@ -360,6 +374,68 @@ function RevisionBody({
   );
 }
 
+/** The anchors a search match's link names, beside a block's and a cell's. */
+const NOTED = new Set([AMENDMENT_ANCHOR, REASON_ANCHOR]);
+
+/**
+ * What a link names, as a search match opens it (notebook-matches.tsx): a block
+ * (#block-…), a captured value's cell in a result table (#cell-…), an amendment's reason
+ * (#amendment) or the reason the revision was made (#revision-reason). Once it's shown,
+ * it's scrolled to the middle of the screen, focused, and marked as the one found, its
+ * block too, each time the link is followed. What's drawn later, as the amendment is once
+ * its chain is read, is waited for.
+ */
+function FoundOnPage() {
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  useEffect(() => {
+    if (!hash.startsWith("block-") && !hash.startsWith("cell-") && !NOTED.has(hash)) return;
+    const show = (): boolean => {
+      const found = document.getElementById(hash);
+      if (!found) return false;
+      for (const was of document.querySelectorAll(
+        ".nb-block-found, .nb-cell-found, .search-found",
+      )) {
+        was.classList.remove("nb-block-found", "nb-cell-found", "search-found");
+      }
+      if (NOTED.has(hash)) found.classList.add("search-found");
+      else found.closest(".nb-block")?.classList.add("nb-block-found");
+      if (hash.startsWith("cell-")) {
+        found.classList.add("nb-cell-found");
+        found.closest("tr")?.classList.add("nb-cell-found");
+      }
+      found.tabIndex = -1;
+      found.scrollIntoView({ block: "center" });
+      found.focus({ preventScroll: true });
+      return true;
+    };
+    if (show()) return;
+    const watching = new MutationObserver(() => {
+      if (show()) watching.disconnect();
+    });
+    watching.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      watching.disconnect();
+    };
+  }, [hash]);
+  return null;
+}
+
+/** A run entry's protocol steps' outcomes as they were at revision `number`, by the step's
+ * block, each naming who recorded it: as the entry's page shows them now. */
+function useOutcomesAt(entryId: string, number: number, body: readonly ServerBlock[]) {
+  const steps = Boolean(entryId) && body.some((b) => b.kind === "step");
+  const run = useQuery({ ...protocolRunQuery(entryId, number), enabled: steps }).data;
+  const revisions = useQuery({ ...recentRevisionsQuery(entryId), enabled: Boolean(run) }).data;
+  const me = useQuery({ ...meQuery, enabled: Boolean(run) }).data;
+  return useMemo(() => {
+    if (!run) return undefined;
+    const names = new Map<string, string>();
+    for (const r of revisions?.items ?? []) if (r.user) names.set(r.user.id, personName(r.user));
+    if (me) names.set(me.id, "you");
+    return outcomesOf({ ...run, steps: [...stepOutcomes(body, run.steps).values()] }, names);
+  }, [run, revisions, me, body]);
+}
+
 /** Every value it had: the type's fields, then any since removed, as history keeps them. */
 function RevisionValues({
   detail,
@@ -375,6 +451,11 @@ function RevisionValues({
   const values = detail.values;
   // A notebook entry's document reads as a document, beside its other values (ADR 0335).
   const notebook = isNotebookType(type);
+  const body = useMemo(
+    () => (notebook ? ((values["body"] ?? []) as ServerBlock[]) : []),
+    [notebook, values],
+  );
+  const outcomes = useOutcomesAt(notebook ? (entryId ?? "") : "", detail.number, body);
   const known = (type?.fields ?? []).filter(
     (f) => f.name in values && !(notebook && f.name === "body"),
   );
@@ -407,7 +488,9 @@ function RevisionValues({
             </dt>
             <dd>
               <div className="field-value">
-                <pre className="code">
+                {/* Scrolled sideways when it's wide: so reachable from the keyboard. */}
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region */}
+                <pre className="code" tabIndex={0} role="region" aria-label={`${name} as JSON`}>
                   <code>{JSON.stringify(values[name], null, 2)}</code>
                 </pre>
               </div>
@@ -424,13 +507,14 @@ function RevisionValues({
           <WithReferences
             entryId={entryId ?? ""}
             document={{ revision: detail.number }}
-            body={(values["body"] ?? []) as ServerBlock[]}
+            body={body}
           >
             <NotebookDocument
-              body={(values["body"] ?? []) as ServerBlock[]}
+              body={body}
               fileContext={
                 entryId ? { entry: entryId, draft: false, revision: detail.number } : undefined
               }
+              {...(outcomes ? { outcomes } : {})}
             />
           </WithReferences>
         </div>

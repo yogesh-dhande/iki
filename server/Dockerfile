@@ -203,7 +203,6 @@ RUN key() { /opt/iki/venv/bin/python -c "import base64,os; print(base64.urlsafe_
 
 # --- Runtime ------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
-ARG IKI_BUILD_REVISION=""
 ARG APT_RETRY="-o Acquire::Retries=8 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
 RUN apt-get $APT_RETRY update \
  && apt-get $APT_RETRY upgrade -y --no-install-recommends \
@@ -215,7 +214,9 @@ RUN apt-get $APT_RETRY update \
 COPY --from=build /opt/iki/venv /opt/iki/venv
 COPY --from=build /opt/iki/wasm /opt/iki/wasm
 COPY --from=build /opt/iki/static /opt/iki/static
-# Keep the immutable build identity out of the sandbox's environment.
+# Keep the immutable build identity out of the sandbox's environment. Declared here, not at the
+# stage's top: every commit has its own, and each RUN after it would build again.
+ARG IKI_BUILD_REVISION=""
 RUN printf '%s\n' "$IKI_BUILD_REVISION" > /opt/iki/build-revision \
  && chmod 0444 /opt/iki/build-revision
 ENV PATH=/opt/iki/venv/bin:$PATH \

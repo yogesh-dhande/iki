@@ -5,7 +5,7 @@ class Migration(migrations.Migration):
     """AWS's replicated automated backups, read beside a read replica (ADR 0368)."""
 
     dependencies = [
-        ("iki_core", "0009_backup_alerts"),
+        ("iki_core", "0010_installer_backup"),
     ]
 
     operations = [

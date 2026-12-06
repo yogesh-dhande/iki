@@ -555,6 +555,36 @@ describe("a request's forms", () => {
     });
   });
 
+  it("say who sent it, when it was sent while it was open", async () => {
+    onRequest(request());
+    const { user } = await renderApp("/entities/ARQ-000001/edit/");
+    // Sending it pinned how Protein Core reviews its deliverables: a revision of its own
+    // (ADR 0305), so Iki refuses the edit made from the one before.
+    const sent = request({ revision: 2 }, SENT);
+    answer(`PATCH /api/v1/entities/${ASK_ID}`, (call: { headers: Headers }) => {
+      if (call.headers.get("If-Match") !== '"1"') return request({ revision: 3 }, SENT);
+      answer("GET /api/v1/entities/ARQ-000001", sent);
+      answer(`GET /api/v1/entities/${ASK_ID}`, sent);
+      return problem(
+        412,
+        "stale",
+        "Rosalind Franklin sent it to Protein Core since you read it: it’s at revision 2 now. Read it again, then make your change.",
+      );
+    });
+    const instructions = screen.getByRole("textbox", { name: /^Instructions/ });
+    await user.type(instructions, " and spin");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Rosalind Franklin sent ARQ-000001 to Protein Core while you were editing (it’s at revision 2 now), so nothing was saved yet.",
+    );
+    expect(instructions).toHaveValue("Desalt first and spin");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved revision 3 of ARQ-000001.");
+    const last = calls("PATCH").at(-1);
+    expect(last?.headers.get("If-Match")).toBe('"2"');
+    expect(last?.body).toEqual({ values: { instructions: "Desalt first and spin" }, reason: "" });
+  });
+
   it("leave a new request's service fields to the service", async () => {
     onRequest(request());
     answer(`GET /api/v1/projects/${KINASE.id}/members`, page([]));

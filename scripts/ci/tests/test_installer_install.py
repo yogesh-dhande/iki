@@ -546,14 +546,51 @@ def test_a_failed_first_migration_on_an_external_database_stops(
 
 
 def test_runs_as_a_script_from_the_extracted_package(tmp_path: Path) -> None:
-    for name in ("install.py", "preflight.py"):
+    for name in ("install.py", "preflight.py", "backup.py", "backup_pod.py", "upgrade.py"):
         (tmp_path / name).write_bytes((INSTALLER / name).read_bytes())
-    shown = subprocess.run(  # noqa: S603 - fixed argv
-        [sys.executable, "-IB", str(tmp_path / "install.py"), "install", "--help"],
+    for command, expected in (
+        (["install", "--help"], "--bootstrap-config"),
+        (["install", "--help"], "--backup-target"),
+        (["backup", "configure", "--help"], "--recovery-kit-out"),
+        (["restore-test", "--help"], "restore-test"),
+        (["upgrade", "--help"], "--ca-file"),
+    ):
+        shown = subprocess.run(  # noqa: S603 - fixed argv
+            [sys.executable, "-IB", str(tmp_path / "install.py"), *command],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        )
+        assert expected in shown.stdout
+    # Backup commands need root and an installation; they say so plainly.
+    refused = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, "-IB", str(tmp_path / "install.py"), "backup", "status"],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=60,
     )
-    assert "--bootstrap-config" in shown.stdout
+    assert refused.returncode == 1 and "Backup stopped:" in refused.stderr
+    # The upgrade loads beside the installer, and says plainly that it can't start here.
+    upgrade = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, "-IB", str(tmp_path / "install.py"), "upgrade"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert upgrade.returncode != 0 and "Upgrade stopped:" in upgrade.stderr
+    assert "Traceback" not in upgrade.stderr
     assert not list(tmp_path.glob("__pycache__"))
+
+
+def test_the_chart_gets_key_fingerprints_for_recovery_points(tmp_path: Path) -> None:
+    versions = install.secret_fingerprints({"iki-secret-key": {"secret-key": "c2VjcmV0"}})
+    values = install.iki_values(settings(tmp_path), RELEASE, "iki-stock-lock-b", False, versions)
+    docs = helm_template(values, tmp_path)
+    web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
+    env = {
+        e["name"]: e.get("value") for e in web["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert json.loads(env["IKI_RECOVERY_KEY_VERSIONS"]) == versions

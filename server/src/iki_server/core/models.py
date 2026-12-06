@@ -77,6 +77,36 @@ class BackupAlert(models.Model):
         return self.code
 
 
+class InstallerBackup(models.Model):
+    """What the single-machine installer reports of its backups (ADR 0360): how they're
+    configured, the latest recovery point it took, and its recent runs. The installer
+    writes it after each run with ``iki-server record_backup``; Admin → Backup health
+    reads it."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    #: Where backups go, how often and how long they're kept (the report's ``configuration``).
+    configuration = models.JSONField()
+    #: The latest recovery point taken, or null until one is.
+    latest_point = models.JSONField(null=True)
+    last_run_at = models.DateTimeField()
+    last_result = models.CharField(max_length=16)
+    last_stage = models.CharField(max_length=32, blank=True, default="")
+    last_message = models.CharField(max_length=1000, blank=True, default="")
+    #: The last seven days' runs, newest last: ``{"at", "result", "stage"}``.
+    runs = models.JSONField(default=list)
+    points = models.PositiveIntegerField(default=0)
+    oldest_point_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_installer_backup"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=models.Q(id=1), name="iki_installer_backup_singleton")
+        ]
+
+    def __str__(self) -> str:
+        return f"Installer backups ({self.last_result} at {self.last_run_at:%Y-%m-%d %H:%M})"
+
+
 class DeploymentMode(models.Model):
     """A deployment-wide maintenance reason. A blank reason permits writes."""
 

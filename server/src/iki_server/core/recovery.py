@@ -31,6 +31,7 @@ DIGEST = r"^sha256:[a-f0-9]{64}$"
 SHA256 = r"^[a-f0-9]{64}$"
 MARKER = "recovery.point_prepared"
 DRILL = "recovery.drill_passed"
+DRILL_FAILED = "recovery.drill_failed"
 STARTED = "deployment.migration_started"
 BYPASSED = "deployment.recovery_overridden"
 FINISHED = "deployment.migration_finished"
@@ -279,12 +280,21 @@ def check_evidence(evidence: Evidence) -> AuditEvent:
     return found
 
 
-def record_drill(evidence: Evidence, operator: str) -> None:
+def record_drill(
+    evidence: Evidence, operator: str, extra: dict[str, Any] | None = None
+) -> AuditEvent | None:
+    """Records a verified drill once per marker. ``extra``, such as the installer's restore
+    test's timings, is kept with it, and each such test is recorded: a later pass of the
+    same point ends an earlier failure."""
     operator = _operator(operator)
     with deploy_lock(), audit.using(audit.Context(via=Via.CLI, actor_label=operator)):
         check_evidence(evidence)
-        if not AuditEvent.objects.filter(action=DRILL, data__marker=str(evidence.marker)).exists():
-            audit.record(DRILL, data={**evidence.model_dump(mode="json"), "operator": operator})
+        recorded = AuditEvent.objects.filter(action=DRILL, data__marker=str(evidence.marker))
+        if extra is None and recorded.exists():
+            return None
+        return audit.record(
+            DRILL, data={**evidence.model_dump(mode="json"), "operator": operator, **(extra or {})}
+        )
 
 
 def authorize(

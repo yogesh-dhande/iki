@@ -44,6 +44,7 @@ from iki_server.api.pagination import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
     PageParams,
+    named_first,
     page,
     page_by,
     page_sorted,
@@ -353,6 +354,14 @@ class FlowFieldOut(Schema):
     )
 
 
+class ComposedVersionOut(Schema):
+    version: int
+    project: UUID | None = Field(description="The project it's composed for; null: the deployment.")
+    by: str = Field(description="Who saved it.")
+    at: datetime
+    reason: str
+
+
 class ReviewFlowOut(Schema):
     procedure: str = Field(description="The review procedure, as `plugin.name@version`.")
     procedure_label: str
@@ -364,6 +373,11 @@ class ReviewFlowOut(Schema):
     chosen: bool = Field(description="The project's current choice for the type.")
     default: bool = Field(description="The deployment's default for the type.")
     pinned: bool = Field(description="The pin asked for with `procedure` and `flow`.")
+    version: int = Field(description="The procedure's version number.")
+    composed: ComposedVersionOut | None = Field(
+        description="For a version an admin composed in the app (ADR 0370): who saved it, "
+        "when and why. Null for a plugin's."
+    )
     field: FlowFieldOut | None = Field(
         description="The review field as a record pinned to it has it: its states, who sets "
         "each, what they sign and who must be someone else, as the server enforces them. "
@@ -1733,6 +1747,7 @@ class RevisionOut(Schema):
         "state_changed",
         "held",
         "hold_lifted",
+        "sent",
     ]
     entry: bool = Field(
         False,
@@ -3437,7 +3452,7 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
         run=filters.run,
     )
     with _searching(parameters=True):
-        result = page(search.queryset(me, wanted), filters)
+        result = named_first(search.queryset(me, wanted), filters, search.named_by(filters.q), page)
         result["items"] = _search_out(me, result["items"], wanted)
     return result
 
@@ -3994,6 +4009,13 @@ def _created(me: User, saved: services.Saved, response: HttpResponse) -> Any:  #
     return Status(200 if saved.reused else 201, out)
 
 
+def _stale(entity: Entity, read: int, current: int) -> Problem:
+    """412 for a record that moved on from revision ``read``, naming its send to a service
+    when a send moved it (ADR 0305): no one else edited it, so "someone changed it" alone
+    wouldn't say why."""
+    return preconditions.stale_revision(current, requests.sent_since(entity, read))
+
+
 @router.patch(
     "/entities/{ref}",
     response=EntityOut,
@@ -4059,7 +4081,7 @@ def patch_entity(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except services.Stale as stale:
-        raise preconditions.stale_revision(stale.current) from None
+        raise _stale(entity, expected, stale.current) from None
     except Invalid as error:
         raise _invalid(error) from None
     return _one(me, _find(me, str(entity.pk)), response)
@@ -4107,7 +4129,7 @@ def set_entity_state(
             409, str(refused), code="guard_refused", extensions={"guard": refused.guard}
         ) from None
     except services.Stale as stale:
-        raise preconditions.stale_revision(stale.current) from None
+        raise _stale(entity, expected, stale.current) from None
     except Invalid as error:
         if getattr(error, "broken", ()):
             # It breaks the type's rules (ADR 0127): each named, as for a save.
@@ -4161,7 +4183,7 @@ def hold_entity(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except services.Stale as stale:
-        raise preconditions.stale_revision(stale.current) from None
+        raise _stale(entity, expected, stale.current) from None
     except RoleNeeded as error:
         raise Problem(
             422,
@@ -4201,7 +4223,7 @@ def lift_entity_hold(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except services.Stale as stale:
-        raise preconditions.stale_revision(stale.current) from None
+        raise _stale(entity, expected, stale.current) from None
     except Invalid as error:
         raise _hold_invalid(error) from None
     return _one(me, _find(me, str(entity.pk)), response)

@@ -31,6 +31,7 @@ from test_browser import (  # noqa: F401 - fixtures
 from test_browser_notebook import document, entry, fits_a_phone, notebook, text
 from test_notebook_entries import fixture_file
 
+from iki_server.entities import notebooks
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, NotebookCapture, NotebookCaptureRow
 
@@ -310,3 +311,190 @@ def test_an_entry_doesnt_move_as_its_file_blocks_details_arrive(open_as: Any, wo
     expect(block.get_by_role("link", name=plate.name)).to_be_visible()
     page.evaluate("() => new Promise((done) => requestAnimationFrame(() => done(null)))")
     assert grid.bounding_box() == before, f"The table was at {before}, then {grid.bounding_box()}."
+
+
+def test_a_named_value_typed_name_first_saves_as_it_goes(open_as: Any, world: World) -> None:
+    """An author names a value before typing it: the entry saves with the value blank, and
+    again once it's typed, never stopping to say it couldn't (QC3-011)."""
+    notebook(world)
+    made = entry(world, "Kinase buffer, 50 mL", [text("HEPES 50 mM, pH 7.5.")])
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    doc: Locator = document(page, made.title)
+    doc.get_by_role("textbox", name="Text").last.click()
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("/named")
+    menu = doc.get_by_role("listbox", name="Add a block")
+    expect(menu.get_by_role("option")).to_have_text([re.compile(r"^Named values")])
+    page.keyboard.press("Enter")
+    name = doc.get_by_role("textbox", name="Name, value 1")
+    expect(name).to_be_focused()
+    page.keyboard.type("mw")
+    status = doc.get_by_role("status").first
+    expect(status).to_have_text(SAVED)
+    expect(doc.get_by_role("alert")).to_have_count(0)
+    assert notebooks.draft(made)[1][-1]["working_values"]["mw"]["value"] is None
+    assert_clean(page)
+
+    doc.get_by_role("textbox", name="Value of mw").click()
+    page.keyboard.type("41551")
+    expect(status).to_have_text("Saving…")
+    expect(status).to_have_text(SAVED)
+    expect(doc.get_by_role("alert")).to_have_count(0)
+    assert notebooks.draft(made)[1][-1]["working_values"]["mw"]["value"] == 41551
+    assert_clean(page)
+    fits_a_phone(page)
+
+
+#: Hen egg-white lysozyme's ε280 by Pace et al.'s coefficients (Protein Sci. 4, 2411-2423,
+#: 1995: 6 Trp, 3 Tyr, 4 cystines) and its mass with its disulfides formed, as
+#: test_notebook_working cites them.
+A280_VALUES = {
+    "kind": "working_values",
+    "working_values": {
+        "epsilon": {"value": 37970, "unit": "L/(mol.cm)"},
+        "mw": {"value": 14304.94, "unit": "g/mol"},
+        "path": {"value": 1, "unit": "cm"},
+    },
+}
+
+
+def fractions() -> dict[str, Any]:
+    """A size-exclusion run's fractions: each named, its A280, and its concentration."""
+    return {
+        "kind": "working_table",
+        "working_table": {
+            "columns": [
+                {"name": "fraction", "label": "Fraction", "type": "text"},
+                {"name": "a280", "label": "A280"},
+                {
+                    "name": "conc",
+                    "label": "Concentration",
+                    "unit": "mg/mL",
+                    "formula": "a280 / (epsilon * path) * mw",
+                },
+            ],
+            "rows": [{"id": str(uuid4()), "cells": {}} for _ in range(2)],
+        },
+    }
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_an_author_names_fractions_and_works_out_their_a280_concentrations(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
+    """QC3-008 and QC3-009: a fraction's name goes in a text column, an extinction
+    coefficient carries its unit, and a formula can't calculate with a label."""
+    notebook(world)
+    written = entry(world, "Lysozyme, Superdex 75 fractions", [A280_VALUES, fractions()])
+    page = open_as("editor", f"/entities/{written.hrid}/", color_scheme)
+    doc = document(page, written.title)
+    # The coefficient's unit is one the list offers, by what it measures.
+    unit = doc.get_by_role("combobox", name="Unit of epsilon")
+    expect(unit).to_have_value("L/(mol.cm)")
+    expect(
+        unit.locator("optgroup[label='Molar extinction coefficient'] option:checked")
+    ).to_have_text("L/(mol·cm)")
+    grid = doc.get_by_role("grid", name="Working table")
+    expect(grid.get_by_role("columnheader", name=re.compile("^Fraction"))).to_contain_text("Text")
+
+    def typed(row: int, column: int, label: str, text: str) -> None:
+        """Typed into a cell, as F2 opens it for editing, and kept with Enter."""
+        cell(grid, row, column).click()
+        page.keyboard.press("F2")
+        editing = grid.get_by_role("textbox", name=f"{label}, row {row}")
+        editing.fill(text)
+        editing.press("Enter")
+        expect(editing).to_have_count(0)
+
+    typed(1, 0, "Fraction", "B7 (peak)")
+    typed(1, 1, "A280", "0.53")
+    expect(cell(grid, 1, 0)).to_have_text("B7 (peak)")
+    expect(cell(grid, 1, 2)).to_have_text("0.199674 mg/mL")
+    # A comma that reads two ways isn't taken as either.
+    typed(2, 1, "A280", "1,214")
+    expect(cell(grid, 2, 1)).to_have_accessible_description(
+        "“1,214” reads as 1214 or 1.214: type it without the comma, or with a decimal point."
+    )
+    typed(2, 1, "A280", "1.214")
+    expect(cell(grid, 2, 1)).not_to_have_attribute("aria-invalid", "true")
+
+    def saved() -> tuple[list[Any], Any]:
+        rows = notebooks.draft(written)[1][1]["working_table"]["rows"]
+        return [r["cells"].get("fraction") for r in rows[:2]], rows[1]["cells"].get("a280")
+
+    # Saved once typing pauses: the draft has both, as typed.
+    for _ in range(100):
+        if saved() == (["B7 (peak)", None], 1.214):
+            break
+        page.wait_for_timeout(100)
+    assert saved() == (["B7 (peak)", None], 1.214)
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+    assert_clean(page)
+
+    # A formula naming the label is refused as it's written, saying why.
+    doc.get_by_role("button", name="Add column").click()
+    dialog = page.get_by_role("dialog", name="Add a column")
+    dialog.get_by_role("textbox", name="Label").fill("Twice")
+    dialog.get_by_role("radio", name=re.compile("^Calculated")).check()
+    dialog.get_by_role("combobox", name="Formula").fill("fraction * 2")
+    expect(dialog).to_contain_text("Fraction holds text, which a formula can’t calculate with.")
+    # A text column has no unit to choose.
+    dialog.get_by_role("radio", name=re.compile("^Text")).check()
+    expect(dialog.get_by_role("combobox", name=re.compile("^Unit"))).to_have_count(0)
+    assert_clean(page)
+    dialog.get_by_role("button", name="Add column").click()
+    expect(grid.get_by_role("columnheader", name=re.compile("^Twice"))).to_contain_text("Text")
+    assert_clean(page)
+    fits_a_phone(page)
+
+
+def test_a_result_table_asks_which_decimal_mark_its_numbers_have(
+    open_as: Any, world: World
+) -> None:
+    """QC3-010: 0.811 reads one way; 1.214 reads two until the table says, in place."""
+    notebook(world)
+    table = {
+        "kind": "table",
+        "table": {
+            "type": SAMPLE,
+            "columns": [
+                {"field": "label"},
+                {"field": "concentration", "unit": "ug/mL"},
+                {"field": "purity"},
+            ],
+            "rows": [{"id": str(uuid4()), "cells": [None, None, None]}],
+        },
+    }
+    written = entry(world, "ABL1 kinase domain, nickel eluate", [table])
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    results = doc.get_by_role("group", name="Result table · Sample")
+    results.get_by_role("textbox", name="Label, row 1").fill("ABL1-E2")
+    purity = results.get_by_role("textbox", name="Purity, row 1")
+    purity.fill("0.811")
+    concentration = results.get_by_role("textbox", name="Concentration, row 1")
+    concentration.fill("1.214")
+    ask = results.get_by_role(
+        "group", name="Some numbers read two ways. Which decimal mark do this table’s numbers use?"
+    )
+    expect(ask).to_be_visible()
+    expect(concentration).to_have_attribute("aria-invalid", "true")
+    expect(purity).not_to_have_attribute("aria-invalid", "true")
+    assert_clean(page)
+    ask.get_by_role("button", name="A decimal point: 1,234.5").click()
+    expect(concentration).not_to_have_attribute("aria-invalid", "true")
+    expect(ask).to_have_count(0)
+    expect(results).to_contain_text("Numbers are read with a decimal point: 1,234.5.")
+    assert_clean(page)
+    fits_a_phone(page)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    results.get_by_role("button", name="Submit results").click()
+    expect(results).to_contain_text("All 1 row submitted.")
+    expect(results.get_by_role("button", name="Use a decimal comma")).to_have_count(0)
+    [sample] = Entity.objects.filter(type=SAMPLE)
+    values = entities.current_values(entities.specific(sample))
+    assert values["purity"] == pytest.approx(0.811)
+    assert values["concentration"] == pytest.approx(0.001214)
+    assert notebooks.draft(written)[1][0]["table"]["decimal"] == "point"
+    assert_clean(page)

@@ -286,6 +286,20 @@ dev-ci dev-product-ci:
 	  { test "$${IKI_DEV_ACTIVATION:-0}" != 1 || uv run -m deploy.dev.activation; } || { rc=$$?; \
 	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
 
+#: The release exercise (roadmap row 62ah, ADR 0344) takes about five minutes, more than the three
+#: dev-ci can spare, so the nightly runs it on a cluster of its own, and it runs before merging
+#: changes to recovery (deploy/dev/README.md).
+.PHONY: dev-recovery-ci dev-release-exercise
+dev-recovery-ci: override IKI_DEV_FIXTURES := 1
+dev-recovery-ci: export IKI_DEV_SLURM := 0
+dev-recovery-ci: ## Bring up dev-ci's cluster, run its end-to-end checks, then the release exercise
+	deploy/dev/up.sh && tilt ci --timeout $(DEV_CI_TIMEOUT) && deploy/dev/e2e.sh && \
+	  deploy/dev/release-exercise.sh || { rc=$$?; \
+	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
+
+dev-release-exercise: ## Upgrade a fixture plugin on a running dev-ci cluster, find its defect and roll back
+	deploy/dev/release-exercise.sh
+
 .PHONY: dev-nightly
 dev-nightly: export IKI_DEV_SLURM := 0
 dev-nightly: ## Bring up the dev cluster, seed it with public data and run the lab journeys, as the nightly does

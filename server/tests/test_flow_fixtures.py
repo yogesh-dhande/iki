@@ -114,6 +114,8 @@ def served() -> dict[str, Any]:
                             {
                                 "procedure": starter.procedure,
                                 "procedure_label": procedure.label,
+                                "version": procedure.version,
+                                "composed": None,
                                 "flow": flow,
                                 "label": procedure.flows[flow].label,
                                 "summary": starter.summaries.get(flow)

@@ -414,6 +414,9 @@ const composedFixtures = [
   [/^\/api\/v1\/projects\/([^/]+)\/overview$/, projectOverviewFixture],
   [/^\/api\/v1\/projects\/([^/]+)\/records-page$/, projectRecordsFixture],
   [/^\/api\/v1\/runs\/([^/]+)\/page$/, runPageFixture],
+  // Every record has a discussion, empty until a test says otherwise (ADR 0362).
+  [/^\/api\/v1\/entities\/([^/]+)\/comment-threads$/, () => page([])],
+  [/^\/api\/v1\/entities\/([^/]+)\/comment-audit$/, () => page([])],
 ] as const;
 
 export const serverFetch: typeof fetch = async (input, init) => {

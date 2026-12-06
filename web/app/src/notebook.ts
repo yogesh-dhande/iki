@@ -16,6 +16,7 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
+import { exactFirst } from "./exact-first";
 import type { Matches } from "./search-picker";
 import { ENTITIES, isA, NOTEBOOK, type EntityType } from "./entities";
 import {
@@ -443,14 +444,8 @@ export function serialize(block: Block): ServerBlock {
     case "mention":
       return { ...id, kind: "mention", record_id: block.record_id };
     case "record":
-      return {
-        ...id,
-        kind: "record",
-        record_id: block.record_id,
-        ...(block.record_revision != null ? { record_revision: block.record_revision } : {}),
-        ...(block.entry_revision != null ? { entry_revision: block.entry_revision } : {}),
-        ...(block.run_snapshot != null ? { run_snapshot: block.run_snapshot } : {}),
-      };
+      // Its pins are Iki's to set, at a signing checkpoint: never sent back.
+      return { ...id, kind: "record", record_id: block.record_id };
   }
 }
 
@@ -477,7 +472,7 @@ export function savable(
     held.push(block.key);
     const saved = lastSaved.get(block.key);
     if (saved) {
-      body.push(saved);
+      body.push(asSent(saved));
       keys.push(block.key);
     }
   }
@@ -491,6 +486,25 @@ function withoutId(block: ServerBlock): Partial<ServerBlock> {
       : { ...block };
   delete copy.block_id;
   return copy;
+}
+
+/** A block as the editor sends it: without what Iki sets itself on a save or a signing
+ * checkpoint, such as a record block's pins, as `serialize` leaves them out. */
+export function asSent(block: ServerBlock): ServerBlock {
+  if (block.kind === "record") {
+    const id = block.block_id ? { block_id: block.block_id } : {};
+    return { ...id, kind: "record", record_id: block.record_id };
+  }
+  if (block.kind === "working_table") {
+    return { ...block, working_table: withoutDerived(block.working_table) };
+  }
+  return block;
+}
+
+/** Whether the editor's document is the one Iki has, as far as the editor sends it: what
+ * Iki pinned or worked out itself doesn't count as a difference. */
+export function sameSent(mine: readonly ServerBlock[], iki: readonly ServerBlock[]): boolean {
+  return sameBody(mine.map(asSent), iki.map(asSent));
 }
 
 /** Two blocks with the same content, whatever their IDs, and whatever Iki worked out on a
@@ -536,6 +550,11 @@ const KIND_LABEL: Record<BlockKind, string> = {
   working_table: "Working table",
   working_values: "Named working values",
 };
+
+/** A block's kind as people read it: Section, Text, Result table. */
+export function blockKindLabel(kind: string): string {
+  return (KIND_LABEL as Record<string, string | undefined>)[kind] ?? "Block";
+}
 
 function clip(text: string, length = 48): string {
   const one = text.replace(/\s+/g, " ").trim();
@@ -748,6 +767,67 @@ function longestCommon(
     }
   }
   return out;
+}
+
+/**
+ * Two editions of a template, made comparable: a new edition is drafted with fresh block
+ * IDs, so its blocks are matched to the earlier edition's by what they say. Blocks alike in
+ * the same order are the same block; between them, a block of the same kind in the same
+ * place is the same block, edited; the rest were added or removed. Each matched pair is
+ * given the same ID, which is all `diffBodies` needs.
+ */
+export function alignEditions(
+  before: readonly ServerBlock[],
+  after: readonly ServerBlock[],
+): { before: ServerBlock[]; after: ServerBlock[] } {
+  const key = (block: ServerBlock) => JSON.stringify({ ...block, block_id: null });
+  const a = before.map(key);
+  const b = after.map(key);
+  const n = a.length;
+  const m = b.length;
+  const width = m + 1;
+  const table = new Uint32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      table[i * width + j] =
+        a[i] === b[j]
+          ? (table[(i + 1) * width + j + 1] ?? 0) + 1
+          : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+    }
+  }
+  const ids: (string | null)[] = after.map(() => null);
+  // Pairs blocks of a kind, in order, in a stretch between two alike.
+  const pairGap = (from: [number, number], to: [number, number]) => {
+    let j = from[1];
+    for (let i = from[0]; i < to[0]; i++) {
+      const kind = before[i]?.kind;
+      while (j < to[1] && after[j]?.kind !== kind) j++;
+      if (j >= to[1]) break;
+      ids[j] = `e${String(i)}`;
+      j++;
+    }
+  };
+  let i = 0;
+  let j = 0;
+  let gap: [number, number] = [0, 0];
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      pairGap(gap, [i, j]);
+      ids[j] = `e${String(i)}`;
+      i++;
+      j++;
+      gap = [i, j];
+    } else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  pairGap(gap, [n, m]);
+  return {
+    before: before.map((block, k) => ({ ...block, block_id: `e${String(k)}` })),
+    after: after.map((block, k) => ({ ...block, block_id: ids[k] ?? `n${String(k)}` })),
+  };
 }
 
 // --- Two people's changes -------------------------------------------------------------
@@ -1229,13 +1309,14 @@ export function templateEditionQuery(project: string, edition: Schemas["Notebook
 
 /** The protocol version an entry started from and each step's outcome (ADR 0335): kept
  * under ENTITIES, as recording an outcome makes a revision of the entry. */
-export function protocolRunQuery(id: string) {
+/** The protocol an entry was run from and its steps' outcomes: now, or at `revision`. */
+export function protocolRunQuery(id: string, revision?: number) {
   return queryOptions({
-    queryKey: [...ENTITIES, "protocol-run", id],
+    queryKey: [...ENTITIES, "protocol-run", id, ...(revision === undefined ? [] : [revision])],
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/notebook-entries/{ref}/protocol-run", {
-          params: { path: { ref: id } },
+          params: { path: { ref: id }, query: revision === undefined ? {} : { revision } },
           signal,
         }),
       ),
@@ -1320,7 +1401,12 @@ export function entryPickerQuery(
         }),
       ),
     select: (page): Matches<PickedEntry> => ({
-      items: page.items.filter(keep).map((row) => ({ id: row.id, row })),
+      items: exactFirst(
+        page.items.filter(keep),
+        typed,
+        (row) => row.hrid,
+        (row) => row.title,
+      ).map((row) => ({ id: row.id, row })),
       more: Boolean(page.next_cursor),
     }),
   });

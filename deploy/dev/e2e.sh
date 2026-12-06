@@ -48,6 +48,13 @@ case ${IKI_DEV_FIXTURES:-0} in
     ;;
   *) fail "IKI_DEV_FIXTURES must be 0 or 1" ;;
 esac
+# The product checks run several at once, each in its own project (sso.py's --jobs, at most
+# the CPUs); IKI_E2E_SERIAL=1 runs them one at a time, in order, to read one's output alone.
+case ${IKI_E2E_SERIAL:-0} in
+  0) ;;
+  1) sso_args+=(--serial) ;;
+  *) fail "IKI_E2E_SERIAL must be 0 or 1" ;;
+esac
 echo "Iki dev cluster end-to-end checks ($profile)"
 
 # Wait for every rollout in progress, so logs, execs and port-forwards hit the current
@@ -325,8 +332,9 @@ issuer=$(curl -fsS http://127.0.0.1:18080/realms/iki/.well-known/openid-configur
 pass "Keycloak serves the iki realm (issuer $issuer)"
 
 # --- Sign-in ----------------------------------------------------------------------
-# The setup wizard or bootstrap Job, then Keycloak's real login page.
-uv run --directory "$here/../.." --quiet python -m deploy.dev.sso "${sso_args[@]}" \
+# The setup wizard or bootstrap Job, then Keycloak's real login page. Unbuffered: each check's
+# line shows when it passed, not all of them at the end, so a slow or stuck check is plain.
+PYTHONUNBUFFERED=1 uv run --directory "$here/../.." --quiet python -m deploy.dev.sso "${sso_args[@]}" \
   --iki-port 18000 --keycloak-port 18080 --mailpit-port 18025 --webhook-port 18090 --web "pod/$web_pod" --ops "pod/$ops"
 
 # --- Slurm (make dev-slurm) ----------------------------------------------------------

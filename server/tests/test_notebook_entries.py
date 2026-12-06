@@ -43,7 +43,7 @@ def world() -> World:
     return world
 
 
-def choose(world: World, flow: str, project: Project | None = None, *, version: int = 3) -> None:
+def choose(world: World, flow: str, project: Project | None = None, *, version: int = 4) -> None:
     choices.choose(
         world.users["admin"],
         project=project or world.project,
@@ -665,15 +665,62 @@ def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
         ),
     ],
 )
-def test_regulated_qc_checks_method_and_evidence_on_plain_entries(
+def test_regulated_qc_checks_method_and_evidence_on_experiments(
     world: World, fields: dict[str, Any], refusal: str
 ) -> None:
     ready(world, second_factor_provider())
     choose(world, "regulated_qc")
-    entry = make(world, title="Plain notebook entry", **fields)
-    assert entry["values"]["entry_kind"] == "note"
+    entry = make(world, title="ABL1 kinase assay, plate 3", entry_kind="experiment", **fields)
     with pytest.raises(Refused, match=refusal):
         begin(world, "editor", entry["id"], "submitted", field="review")
+
+
+def test_regulated_qc_asks_a_note_for_evidence_and_no_method(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    note = make(
+        world,
+        title="Plate reader lamp hours check, Dec",
+        body=[prose("Lamp at 1,812 hours; the vendor replaces it at 2,000.")],
+    )
+    assert note["values"]["entry_kind"] == "note"
+    submitted = signed(world, "editor", note["id"], "submitted", field="review").signature
+    assert submitted is not None
+    assert all(check.ok for check in signing.verify(submitted))
+    signed(world, "admin", note["id"], "reviewed", field="review")
+    signed(world, "viewer", note["id"], "released", field="review")
+
+    # A note still records what it observed before it's submitted.
+    empty = make(world, title="Freezer B alarm test", body=[section("Observations")])
+    with pytest.raises(Refused, match="Record observations"):
+        begin(world, "editor", empty["id"], "submitted", field="review")
+    # An experiment is still asked for its method.
+    experiment = make(
+        world,
+        title="ABL1 kinase assay, plate 3",
+        entry_kind="experiment",
+        body=[prose("Read at 340 nm.")],
+    )
+    with pytest.raises(Refused, match="no established method"):
+        begin(world, "editor", experiment["id"], "submitted", field="review")
+
+
+def test_a_note_made_under_version_3_keeps_its_method_rule(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc", version=3)
+    older = make(
+        world, title="Plate reader lamp hours check, Nov", body=[prose("Lamp at 1,640 hours.")]
+    )
+    # The project moves to version 4; the note keeps the version it was made under.
+    choose(world, "regulated_qc")
+    newer = make(
+        world, title="Plate reader lamp hours check, Dec", body=[prose("Lamp at 1,812 hours.")]
+    )
+    assert older["values"]["review_procedure"] == "iki/core.notebook_review@3"
+    assert newer["values"]["review_procedure"] == "iki/core.notebook_review@4"
+    with pytest.raises(Refused, match="no established method"):
+        begin(world, "editor", older["id"], "submitted", field="review")
+    assert signed(world, "editor", newer["id"], "submitted", field="review").signature
 
 
 def test_research_witnesses_plain_entries_without_method_or_evidence(world: World) -> None:
@@ -739,13 +786,76 @@ def test_regulated_qc_pins_new_evidence_after_a_return(world: World) -> None:
     assert all(check.ok for signature in (submitted, again) for check in signing.verify(signature))
 
 
+def test_a_returned_entry_with_a_pinned_record_block_saves_each_correction(
+    world: World,
+) -> None:
+    """Returned for correction, an entry's record block is still pinned as it was submitted.
+    The first save leaves it unpinned, as any ordinary save does; an editor still holding
+    the old pin sends it with the next, and Iki ignores it rather than refusing the save
+    (QC3-002). A new submission checkpoint pins it again, with nothing else to save."""
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    author = Api(world.browser("editor"))
+    plate = make(world, title="PKA-P3-B plate readings")
+    entry = make(
+        world,
+        title="PKA activity, plate 3",
+        protocol_id="SOP-KIN-004",
+        protocol_revision="3",
+        body=[prose("Read at 30 min."), {"kind": "record", "record_id": plate["id"]}],
+    )
+    url = draft_path(entry)
+    submitted = checkpoint(author, url, response(author.get(url + "/draft")), "submit")
+    assert submitted["needs_signing_checkpoint"] is False
+    signed(world, "editor", entry["id"], "submitted", field="review")
+    signed(
+        world,
+        "admin",
+        entry["id"],
+        "recorded",
+        field="review",
+        reason="State the ATP concentration used in the assay.",
+    )
+    returned = response(author.get(url + "/draft"))
+    held = returned["body"][1]
+    assert (held["record_revision"], returned["needs_signing_checkpoint"]) == (1, True)
+
+    why = "Added the ATP concentration"
+    first = response(
+        save(author, url, returned, [prose("Read at 30 min. ATP 100 µM."), held], reason=why)
+    )
+    assert first["body"][1]["record_revision"] is None
+    # The editor's copy still says revision 1, as this browser read it after the return.
+    second = response(
+        save(author, url, first, [prose("Read at 30 min. ATP 100 µM, fresh."), held], reason=why)
+    )
+    assert second["edit"] == first["edit"] + 1
+    assert second["body"][1]["record_revision"] is None
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "editor", entry["id"], "submitted", field="review")
+
+    again = response(
+        author.post(
+            url + "/checkpoints",
+            {"edit": second["edit"], "kind": "submit", "reason": why},
+            headers=seen(second["revision"]),
+        )
+    )
+    assert again["body"][1]["record_revision"] == 1
+    assert again["needs_signing_checkpoint"] is False
+    resubmitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert resubmitted is not None
+    assert json.loads(resubmitted.content)["values"]["body"][0]["prose"][0]["text"] == (
+        "Read at 30 min. ATP 100 µM, fresh."
+    )
+
+
 def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World) -> None:
     from test_notebook_protocols import (
         APPROVER,
         PUBLISHER,
         approve,
-        draft,
-        family,
+        protocol,
         publish,
         run_url,
         start_with,
@@ -765,7 +875,7 @@ def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World
         flow="approval",
         binding={"author": AUTHOR, "approver": APPROVER},
     )
-    version = draft(world, family(world), "1", body=[step("Record the display", required=True)])
+    version = protocol(world, "1", body=[step("Record the display", required=True)])[1]
     approve(world, version)
     response(publish(world, version))
     entry = response(start_with(world, version), 201)

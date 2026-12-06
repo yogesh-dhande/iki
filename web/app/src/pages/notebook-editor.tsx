@@ -87,6 +87,7 @@ import {
   ProtocolStep,
   type Outcome,
 } from "./notebook-document";
+import { BlockDiscussion } from "./block-discussion";
 import { EntryContext } from "./notebook-context";
 import { CorrectionPanel } from "./notebook-correction";
 import { NewTableDialog, ResultTableInput } from "./notebook-table";
@@ -886,7 +887,8 @@ export function NotebookEditor({
               {draft.pending && !draft.dirty ? (
                 <p className="nb-pending muted">
                   Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
-                  {String(draft.revision + 1)}: signing needs a revision.
+                  {String(draft.revision + 1)}: signing needs a revision, and search finds only
+                  what’s in one.
                 </p>
               ) : null}
               {draft.notice ? (
@@ -905,8 +907,8 @@ export function NotebookEditor({
               {draft.error?.kind === "refused" ? (
                 <div className="alert alert-error" role="alert">
                   <p>
-                    {draft.error.message} What you wrote is kept in this browser, and saved once the
-                    entry can change again.
+                    Your latest changes aren’t saved. {draft.error.message} They’re kept in this
+                    browser: Iki tries again when you next change the entry, or choose Try again.
                   </p>
                   <Button
                     onClick={() => {
@@ -1369,6 +1371,7 @@ function EditableBlock(props: EditableProps) {
       </div>
       {/* After what it acts on, in the grid's narrow column: the block's body has the rest. */}
       {block.kind === "step" || block.kind === "table" ? null : <BlockMenu {...props} />}
+      <BlockDiscussion blockId={block.block_id} />
       {showProblem ? (
         <p className="nb-block-note" id={noteId}>
           {problem} Until then it’s not saved
@@ -1674,9 +1677,13 @@ function ProseBlock(
     const caret = selected?.start === selected?.end ? selected?.start : undefined;
     const found = caret === undefined ? null : mentionQuery(spans, caret);
     if (found?.start !== dismissed.current) dismissed.current = null;
+    // Another text, another list: its first is chosen again.
     setMention((was) =>
       found && found.start !== dismissed.current
-        ? { ...found, index: was?.start === found.start ? was.index : 0 }
+        ? {
+            ...found,
+            index: was?.start === found.start && was.query === found.query ? was.index : 0,
+          }
         : null,
     );
   };
@@ -1692,6 +1699,8 @@ function ProseBlock(
     };
   }, [mention !== null]); // eslint-disable-line react-hooks/exhaustive-deps -- while it's open
 
+  /** The text Enter was pressed on before its answer came: what's chosen once it does. */
+  const waiting = useRef<string | null>(null);
   const insert = (choice: Choice) => {
     const at = mention;
     const selected = handle.current?.selection();
@@ -1719,6 +1728,15 @@ function ProseBlock(
       return false;
     }
     const count = search.choices.length;
+    // What's listed may be the last text's while this one's is searched for: nothing is
+    // chosen from it by keys. Enter waits, and takes the first of this text's answer.
+    if (!search.settled) {
+      if (event.key === "Enter" || event.key === "Tab") {
+        waiting.current = mention.query;
+        return true;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") return true;
+    }
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
       const by = event.key === "ArrowDown" ? 1 : -1;
       setMention({ ...mention, index: (mention.index + by + count) % count });
@@ -1742,6 +1760,20 @@ function ProseBlock(
     return false;
   };
 
+  // Enter was pressed while this text was searched for: once its answer comes, its first,
+  // or nothing if none matches. Typing on, or closing the list, forgets it.
+  useEffect(() => {
+    if (waiting.current === null) return;
+    if (mention?.query !== waiting.current) {
+      waiting.current = null;
+      return;
+    }
+    if (!search.settled) return;
+    waiting.current = null;
+    const chosen = search.choices[mention.index] ?? search.choices[0];
+    if (chosen) insert(chosen);
+  });
+
   // A mention's card on hover, and what can be done with one when it's pressed.
   const [hovered, setHovered] = useState<{ id: string; top: number; left: number } | null>(null);
   const [actions, setActions] = useState<{ id: string; el: HTMLElement } | null>(null);
@@ -1752,7 +1784,10 @@ function ProseBlock(
   const listOpen = Boolean(mention) && (search.choices.length > 0 || search.empty !== null);
   const active =
     mention && search.choices.length
-      ? { controls: mentionListId, active: `${mentionListId}-${String(mention.index)}` }
+      ? {
+          controls: mentionListId,
+          ...(search.settled ? { active: `${mentionListId}-${String(mention.index)}` } : {}),
+        }
       : options.length
         ? { controls: listId, active: `${listId}-${String(props.slash ?? 0)}` }
         : {};

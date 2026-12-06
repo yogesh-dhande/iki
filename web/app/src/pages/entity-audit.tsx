@@ -45,6 +45,7 @@ import { FolderChanges } from "./record-folder-trail";
 import { UtcTime, Via } from "./revision-text";
 import { Button, buttonClass, Loading, ProblemAlert } from "../ui";
 import { ChangesTable } from "./revision-changes";
+import { DiscussionEvents } from "./record-discussion-trail";
 import { RevisionFacts, revisionTitle } from "./revision-facts";
 
 export function EntityAudit() {
@@ -216,6 +217,8 @@ function Timeline({
       />
       {/* Filing changes no field: narrowed to one, there's none to show (ADR 0337). */}
       {filter.field ? null : <FolderChanges entity={entity} person={filter.person} />}
+      {/* Comments change no field either (ADR 0362). */}
+      {filter.field ? null : <DiscussionEvents entity={entity} person={filter.person} />}
       {entry ? <EntryTimeline entity={entity} type={type} filter={filter} /> : null}
     </>
   );

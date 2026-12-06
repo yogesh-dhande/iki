@@ -70,12 +70,17 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "chart_sha256": sha256(chart.read_bytes()).hexdigest(),
         "server_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server@{IMAGE_DIGEST}",
     }
+    # The drill's fault injection is beside the installer in the repository, never in a release.
+    assert (INSTALLER / "drill_faults.py").is_file() and "drill_faults.py" not in files
     assert files == {
         chart.name: chart.read_bytes(),
         manifest.name: manifest.read_bytes(),
         "dependencies.json": (INSTALLER / "dependencies.json").read_bytes(),
         "install.py": (INSTALLER / "install.py").read_bytes(),
         "preflight.py": (INSTALLER / "preflight.py").read_bytes(),
+        "backup.py": (INSTALLER / "backup.py").read_bytes(),
+        "backup_pod.py": (INSTALLER / "backup_pod.py").read_bytes(),
+        "upgrade.py": (INSTALLER / "upgrade.py").read_bytes(),
         "stock-plugins/reconcile.py": (STOCK / "reconcile.py").read_bytes(),
         "stock-plugins/stock_package.py": (STOCK / "stock_package.py").read_bytes(),
     }
@@ -138,6 +143,17 @@ def test_lock_requires_qualified_helm_pins() -> None:
     lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
     lock["helm"]["published_at"] = RELEASE_TIME.isoformat()
     with pytest.raises(ValueError, match="Helm release must be at least 72 hours old"):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+
+
+def test_lock_requires_qualified_restic_pins() -> None:
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["restic"]["published_at"] = RELEASE_TIME.isoformat()
+    with pytest.raises(ValueError, match="restic release must be at least 72 hours old"):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["restic"]["binaries"]["arm64"]["url"] = "https://example.org/restic.bz2"
+    with pytest.raises(ValueError, match="Invalid restic pin for arm64"):
         validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
 
 

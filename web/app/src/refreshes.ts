@@ -15,6 +15,7 @@ import type { QueryKey } from "@tanstack/react-query";
 
 import { NOTIFICATIONS, TEAMS, WEBHOOKS } from "./api";
 import { dashboardKey } from "./apps";
+import { COMMENTS } from "./comments";
 import { COMPUTE } from "./compute";
 import { ENTITIES, NOTEBOOK, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
@@ -27,6 +28,7 @@ import { IMPORTS } from "./pages/project-imports";
 import { WORK } from "./people";
 import { PROJECT_OVERVIEWS, PROJECT_PAGES, PROJECT_RECORDS, projectOverviewQuery } from "./project";
 import { QUARANTINE } from "./quarantine";
+import { COMPOSITIONS } from "./review-compositions";
 import { REGISTRIES } from "./registries";
 import { intakeQuery } from "./requests";
 import { RUNS } from "./runs";
@@ -106,6 +108,7 @@ export const REFRESHES = {
   "POST /api/v1/notebook-protocol-versions/{ref}/start-from": () => [ENTITIES, VIEWS],
   "POST /api/v1/notebook-templates": () => [ENTITIES],
   "PATCH /api/v1/notebook-templates/{ref}": () => [ENTITIES],
+  "POST /api/v1/notebook-templates/{ref}/editions": () => [ENTITIES],
   "POST /api/v1/notebook-templates/{ref}/start-from": () => [ENTITIES, VIEWS],
   "POST /api/v1/entities/assign": () => [WORK, ENTITIES],
   "POST /api/v1/entities/{ref}/take": () => [WORK, ENTITIES],
@@ -223,6 +226,14 @@ export const REFRESHES = {
   "POST /api/v1/starters/{name}/preview": NOTHING,
   "POST /api/v1/starters/{name}/default": () => [STARTERS],
   "POST /api/v1/starters/{name}/default/clear": () => [STARTERS],
+  // A new version of a type's review stages (ADR 0370): what new records follow, as the
+  // starters, the type's flows and its stages' own page say.
+  "POST /api/v1/review-compositions/{name}/check": NOTHING,
+  "PUT /api/v1/review-compositions/{name}": ({ name }) => [
+    COMPOSITIONS,
+    STARTERS,
+    ["entity-types", name, "flow"],
+  ],
 
   // Imports and exports
   "POST /api/v1/projects/{project_id}/imports": () => [[IMPORTS]],
@@ -328,6 +339,19 @@ export const REFRESHES = {
   "POST /api/v1/compute/setups/{ref}/retire": () => [VOLUMES],
   "POST /api/v1/outside-apis/{name}/approvals": () => [OUTSIDE_APIS],
   "DELETE /api/v1/outside-apis/{name}/approvals/{project_id}": () => [OUTSIDE_APIS],
+
+  // Discussion (ADR 0362): its threads, messages and audit events, and, for a new message,
+  // who the record's trail can be narrowed to.
+  "POST /api/v1/entities/{ref}/comment-threads": () => [COMMENTS, CONTRIBUTORS],
+  "PATCH /api/v1/comment-threads/{thread_id}": () => [COMMENTS],
+  "POST /api/v1/comment-threads/{thread_id}/messages": () => [COMMENTS, CONTRIBUTORS],
+  "PATCH /api/v1/comment-threads/{thread_id}/messages/{message_id}": () => [COMMENTS],
+  "DELETE /api/v1/comment-threads/{thread_id}/messages/{message_id}": () => [COMMENTS],
+  "POST /api/v1/notifications/{notification_id}/reply": () => [
+    COMMENTS,
+    CONTRIBUTORS,
+    NOTIFICATIONS,
+  ],
 
   // Notifications, webhooks, searches
   "PATCH /api/v1/notifications/{notification_id}": () => [NOTIFICATIONS],

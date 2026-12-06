@@ -104,7 +104,7 @@ def test_author_routes_an_independent_decision_to_one_reviewers_inbox(world: Wor
         entity_id=ref,
         recipient=world.users["viewer"],
         kind="review.assigned",
-        body__contains=DUE[:10],
+        body__contains="due 15 Jan 2027, 18:00 UTC",
     ).exists()
     with pytest.raises(Refused, match="Only the assigned reviewer"):
         begin(world, "runner", ref, "signed_off", field="review")

@@ -1684,6 +1684,63 @@ def check_network_policies_hold(tools: Tools, attempts: int = 3) -> None:
     assert not failures, "pods refused a network over their policies:\n" + "\n".join(failures)
 
 
+def evidence_secret(name: str, evidence: str) -> dict[str, Any]:
+    """The one-use Secret the runbook makes for a verified point (docs/disaster-recovery.md):
+    immutable, so the evidence the migration Job reads is the evidence that was verified."""
+    json.loads(evidence)
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "type": "Opaque",
+        "immutable": True,
+        "metadata": {"name": name, "namespace": "iki"},
+        "stringData": {"evidence.json": evidence},
+    }
+
+
+def recorded_upgrade(evidence: str, migrate_log: str, point: str) -> str:
+    """The deploy record's audit ID, once the upgrade's record names the verified point.
+
+    MIGRATE_LOG is the migration Job's log, POINT what ``iki-server rollback_point --output -``
+    printed afterwards: the point a rollback would recover, read back from the database."""
+    attempts = re.findall(r"^Deployment audit record ([0-9a-f-]{36})\.$", migrate_log, re.M)
+    assert len(attempts) == 1, f"the migration Job recorded no single deploy record:\n{migrate_log}"
+    verified = json.loads(evidence)
+    recorded = json.loads(point.strip().splitlines()[-1])
+    assert recorded["attempt"] == attempts[0], recorded
+    assert recorded["finished"], f"the upgrade {attempts[0]} didn't record finishing"
+    assert recorded["recovery"] == verified, (
+        f"the deploy record names another recovery point than the verified one: {recorded}"
+    )
+    return str(attempts[0])
+
+
+def upgrade_from_verified_point(tools: Tools, chart: tuple[str, ...], evidence: str) -> str:
+    """Run a Helm upgrade as the runbook does: with a verified recovery point's evidence in a
+    one-use immutable Secret, and no override. Returns the deploy record's audit ID, which a
+    rollback starts from. The evidence comes from verify_recovery_point on an isolated
+    restore made from the provider's backup within the last 24 hours."""
+    name = f"iki-recovery-point-{secrets.token_hex(4)}"
+    tools.kubectl("create", "-f", "-", input=json.dumps(evidence_secret(name, evidence)))
+    try:
+        tools.helm(
+            *chart,
+            "--set-string",
+            f"migrate.recovery.evidenceSecret={name}",
+            "--set-string",
+            "migrate.recovery.overrideOperator=",
+            "--set-string",
+            "migrate.recovery.overrideReason=",
+            "--timeout",
+            "20m",
+        )
+    finally:
+        # One use: the record keeps what it was.
+        tools.kubectl("-n", "iki", "delete", "secret", name, "--ignore-not-found", check=False)
+    log = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
+    return recorded_upgrade(evidence, log, tools.server("rollback_point", "--output", "-"))
+
+
 def check_recovery_mode(tools: Tools) -> None:
     """Use the production command and database to pause and release a queued task."""
     # A regular cloud install must not expose the optional autoscaler endpoint.

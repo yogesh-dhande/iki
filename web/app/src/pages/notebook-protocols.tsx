@@ -19,6 +19,7 @@ import { NOTEBOOK, today } from "../notebook";
 import {
   inEffect,
   PRIVATE,
+  PROTOCOL_VERSION,
   protocolQuery,
   protocolsQuery,
   protocolVersionQuery,
@@ -31,6 +32,7 @@ import {
   type Sharing,
 } from "../notebook-library";
 import { useProject } from "../project";
+import { reviewChoiceQuery } from "../starters";
 import {
   Badge,
   Button,
@@ -74,8 +76,11 @@ export function ProtocolLibrary() {
   const writes = project.can.edit && !project.archived;
   const protocols = useQuery(protocolsQuery(project.id));
   const names = useProjectNames();
+  const chosen = useApprovalChosen(project, writes);
+  // The list waits for whether protocols can be written here, so its note doesn't move it.
+  const reading = protocols.isPending || (writes && chosen === undefined);
   const [creating, setCreating] = useState(false);
-  const rows = (protocols.data ?? []).filter((p) => !p.archived_at);
+  const rows = reading ? [] : (protocols.data ?? []).filter((p) => !p.archived_at);
   const own = rows.filter((p) => p.owner_project === project.id);
   const shared = rows.filter((p) => p.owner_project !== project.id);
   return (
@@ -95,6 +100,7 @@ export function ProtocolLibrary() {
             <div className="actions nb-list-actions">
               <Button
                 variant="primary"
+                disabled={chosen === false}
                 onClick={() => {
                   setCreating(true);
                 }}
@@ -105,11 +111,12 @@ export function ProtocolLibrary() {
           ) : null}
         </div>
         {protocols.error ? <ProblemAlert problem={problemOf(protocols.error)} /> : null}
-        {protocols.isPending ? <Loading label="Loading protocols…" /> : null}
-        {protocols.isSuccess && !rows.length ? (
+        {reading && !protocols.error ? <Loading label="Loading protocols…" /> : null}
+        {!reading && chosen === false ? <ApprovalNotChosen project={project} /> : null}
+        {!reading && protocols.isSuccess && !rows.length ? (
           <div className="nb-empty-list">
             <p>No protocols yet.</p>
-            {writes ? (
+            {writes && chosen ? (
               <p className="muted">
                 Write one here, or ask a project that keeps one to share it with {project.name}.
               </p>
@@ -183,13 +190,53 @@ function ProtocolTable({
                   <span className="grid-id">{row.hrid}</span>
                 </span>
               </td>
-              <td>{from(row)}</td>
+              <td data-label="Kept by">{from(row)}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   );
+}
+
+/** The fields the new protocol dialog shows its errors beside, as the API points at them. */
+const FIRST_VERSION_FIELDS = new Set([
+  "title",
+  "values/title",
+  "first_version/version",
+  "values/version",
+]);
+
+/**
+ * Before anyone writes a protocol: whether the project has chosen how its versions are
+ * approved (ADR 0302). Without a choice, or the deployment's default, Iki refuses a new
+ * version, so the page says so first, with where its Admins choose, as a service's intake
+ * does for what it can't take yet (ADR 0305).
+ */
+function ApprovalNotChosen({ project }: { project: Project }) {
+  return (
+    <div className="alert alert-warning" role="note">
+      <p>
+        No one has chosen how {project.name}’s protocols are approved, so a protocol can’t be
+        written here yet.{" "}
+        {project.can.manage && !project.archived ? (
+          <Link to="/projects/$slug/settings/starters/" params={{ slug: project.slug }}>
+            Choose how protocols are approved
+          </Link>
+        ) : (
+          "A project Admin chooses it in Project settings → Starters, under Notebook protocol approval."
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** Whether the project can make protocol versions, for someone who could: undefined while
+ * it's being read, or not asked. If it can't be read, Iki says why when they try. */
+function useApprovalChosen(project: Project, enabled: boolean): boolean | undefined {
+  const choice = useQuery({ ...reviewChoiceQuery(PROTOCOL_VERSION, project.id), enabled });
+  if (!enabled || choice.isPending) return undefined;
+  return choice.data !== null;
 }
 
 function NewProtocolDialog({ project, onClose }: { project: Project; onClose: () => void }) {
@@ -200,22 +247,25 @@ function NewProtocolDialog({ project, onClose }: { project: Project; onClose: ()
   const [version, setVersion] = useState("1");
   const [effective, setEffective] = useState(today());
   const id = useId();
-  const create = useApiMutation(async () => {
-    const protocol = unwrap(
+  // The protocol and its first version are made together: if either is refused, neither is.
+  const create = useApiMutation(async () =>
+    unwrap(
       await iki.POST("/api/v1/notebook-protocols", {
-        body: { project: project.id, title: title.trim(), sharing: PRIVATE },
+        body: {
+          project: project.id,
+          title: title.trim(),
+          sharing: PRIVATE,
+          first_version: { version: version.trim(), effective_from: effective, body: [] },
+        },
       }),
-    );
-    const first = unwrap(
-      await iki.POST("/api/v1/notebook-protocols/{ref}/versions", {
-        params: { path: { ref: protocol.id } },
-        body: { version: version.trim(), effective_from: effective, body: [] },
-      }),
-    );
-    return { protocol, first };
-  });
+    ),
+  );
   const problem = create.error ? problemOf(create.error) : undefined;
   const errors = fieldErrors(problem);
+  const titleError = errors["title"] ?? errors["values/title"];
+  const versionError = errors["first_version/version"] ?? errors["values/version"];
+  // Anything the fields don't say, the dialog does.
+  const unsaid = Object.keys(errors).some((key) => !FIRST_VERSION_FIELDS.has(key));
   return (
     <ConfirmDialog
       isOpen
@@ -224,16 +274,14 @@ function NewProtocolDialog({ project, onClose }: { project: Project; onClose: ()
       confirmVariant="primary"
       confirmDisabled={!title.trim() || !version.trim() || !effective}
       busy={create.isPending}
-      problem={problem && !Object.keys(errors).length ? problem : undefined}
+      problem={problem && (unsaid || (!titleError && !versionError)) ? problem : undefined}
       onCancel={onClose}
       onConfirm={() => {
         create.mutate(undefined, {
-          onSuccess: ({ protocol, first }) => {
+          onSuccess: ({ protocol, first_version: first }) => {
             onClose();
             void client.invalidateQueries({ queryKey: [...NOTEBOOK, "library"] });
-            say(
-              `Created ${protocol.hrid}. Write version ${version.trim()}’s method, then sign it.`,
-            );
+            say(`Created ${protocol.hrid}. Write version ${first.version}’s method, then sign it.`);
             void navigate({ to: "/entities/$ref/", params: { ref: first.hrid } });
           },
         });
@@ -248,7 +296,7 @@ function NewProtocolDialog({ project, onClose }: { project: Project; onClose: ()
         value={title}
         onChange={setTitle}
         maxLength={200}
-        error={errors["title"]}
+        error={titleError}
         help="What the method does, such as “HEK293 transient transfection”."
       />
       <TextField
@@ -256,7 +304,7 @@ function NewProtocolDialog({ project, onClose }: { project: Project; onClose: ()
         value={version}
         onChange={setVersion}
         maxLength={100}
-        error={errors["version"]}
+        error={versionError}
         help="How your lab names versions, such as 1, 1.0 or A."
       />
       <div className="field">
@@ -299,7 +347,10 @@ function ProtocolDetail({ project, protocol }: { project: Project; protocol: Pro
   const keeps = own && writes;
   const names = useProjectNames();
   const versions = useQuery(protocolVersionsQuery(protocol.id, project.id));
-  const current = versions.data ? inEffect(versions.data) : undefined;
+  const chosen = useApprovalChosen(project, keeps);
+  // The versions wait for whether new ones can be made, so its note doesn't move them.
+  const listed = keeps && chosen === undefined ? undefined : versions.data;
+  const current = listed ? inEffect(listed) : undefined;
   const [dialog, setDialog] = useState<"rename" | "share" | "version" | "run" | null>(null);
   const close = () => {
     setDialog(null);
@@ -333,6 +384,7 @@ function ProtocolDetail({ project, protocol }: { project: Project; protocol: Pro
           {keeps ? (
             <>
               <Button
+                disabled={chosen === false}
                 onClick={() => {
                   setDialog("version");
                 }}
@@ -359,7 +411,8 @@ function ProtocolDetail({ project, protocol }: { project: Project; protocol: Pro
           ) : null}
         </div>
       </div>
-      {versions.data && !current ? (
+      {listed && keeps && chosen === false ? <ApprovalNotChosen project={project} /> : null}
+      {listed && !current ? (
         <p className="alert alert-info" role="note">
           No version is in effect today, so entries can’t run it yet. A version is in effect once
           it’s signed, published and its date has come.
@@ -367,8 +420,8 @@ function ProtocolDetail({ project, protocol }: { project: Project; protocol: Pro
       ) : null}
       <h3 className="section-title">{own ? "Versions" : "Version in effect"}</h3>
       {versions.error ? <ProblemAlert problem={problemOf(versions.error)} /> : null}
-      {versions.isPending ? <Loading label="Loading versions…" /> : null}
-      {versions.data?.length ? (
+      {!listed && !versions.error ? <Loading label="Loading versions…" /> : null}
+      {listed?.length ? (
         <div className="list-table-box">
           <table className="list-table nb-table" aria-label={`Versions of ${protocol.title}`}>
             <thead>
@@ -382,7 +435,7 @@ function ProtocolDetail({ project, protocol }: { project: Project; protocol: Pro
               </tr>
             </thead>
             <tbody>
-              {versions.data.map((v) => (
+              {listed.map((v) => (
                 <tr key={v.id}>
                   <td className="list-fill">
                     {own ? (
@@ -396,9 +449,9 @@ function ProtocolDetail({ project, protocol }: { project: Project; protocol: Pro
                       <span className="grid-id">{v.hrid}</span>
                     </span>
                   </td>
-                  <td>{formatDate(v.effective_from)}</td>
-                  <td>{reviewLabel(v.review)}</td>
-                  <td>
+                  <td data-label="Takes effect">{formatDate(v.effective_from)}</td>
+                  <td data-label="Review">{reviewLabel(v.review)}</td>
+                  <td data-label="Status">
                     <Badge muted={!v.startable}>{versionStatus(v, todayIs)}</Badge>
                   </td>
                 </tr>
@@ -406,7 +459,7 @@ function ProtocolDetail({ project, protocol }: { project: Project; protocol: Pro
             </tbody>
           </table>
         </div>
-      ) : versions.data ? (
+      ) : listed ? (
         <p className="muted">No versions yet.</p>
       ) : null}
       {current && !own ? <SharedMethod projectId={project.id} version={current} /> : null}

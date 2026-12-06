@@ -130,6 +130,7 @@ def mention(message: CommentMessage, actor: User, requested: Sequence[UUID]) -> 
     )
     kind = kinds.COMMENT_MENTION
     choices = notifications.deliveries(new, kind, None)
+    title = f"You were mentioned on {services.named(entity)}" if new else ""
     for person in new:
         if person.pk == actor.pk or choices[person.pk] == Delivery.OFF:
             continue
@@ -137,14 +138,31 @@ def mention(message: CommentMessage, actor: User, requested: Sequence[UUID]) -> 
             person,
             kind,
             choices[person.pk],
-            title="You were mentioned in a comment",
+            title=title,
             path=f"/entities/{entity.pk}?comment_thread={thread.pk}",
             actor=actor,
             agent=audit.current_agent(),
             about=[entity],
             comment_thread=thread,
+            comment_message=message,
         )
     return [pk for pk in dict.fromkeys(requested) if pk not in readable]
+
+
+#: How much of a comment a notification quotes, as GitHub's and Slack's do.
+EXCERPT = 200
+
+
+def excerpt(body: str) -> str:
+    """The start of a comment, quoted, on one line: what a notification shows of it."""
+    words = " ".join(body.split())
+    if len(words) > EXCERPT:
+        cut = words[:EXCERPT]
+        # At a word's end, where there's one to cut at.
+        if words[EXCERPT] != " " and " " in cut:
+            cut = cut.rsplit(" ", 1)[0]
+        words = cut.rstrip(" ,.;:") + "…"
+    return f"“{words}”" if words else ""
 
 
 def _snapshot(message: CommentMessage, user: User, action: str) -> None:
@@ -220,6 +238,26 @@ def set_resolved(locked: CommentThread, user: User, *, resolved: bool) -> Commen
         version=locked.version,
     )
     return locked
+
+
+def resolvers(threads: Sequence[CommentThread]) -> dict[UUID, User]:
+    """Who resolved each of the resolved ``threads``: the person of its latest resolution,
+    as its audit trail records it."""
+    if not threads:
+        return {}
+    found = (
+        AuditEvent.objects.filter(
+            action="comment.resolved",
+            target_type="entity",
+            target_id__in={str(thread.pin.entity_id) for thread in threads},
+            data__thread__in=[str(thread.pk) for thread in threads],
+            actor__isnull=False,
+        )
+        .select_related("actor")
+        .order_by("occurred_at", "pk")
+    )
+    # Oldest first, so each thread keeps its latest.
+    return {UUID(event.data["thread"]): event.actor for event in found if event.actor}
 
 
 def audit_events(user: User, records: Collection[UUID | str]) -> QuerySet[AuditEvent]:

@@ -1436,6 +1436,32 @@ it("offers no well for an archived tube, or one the box doesn’t hold, and says
   );
 });
 
+it("asks which tubes the box can take of the receipt as saved, not while a write to it is on its way", async () => {
+  // The handover is saved, and the box shown before the save is answered: asked then, of the
+  // revision shown, the server would refuse it as stale once the save lands.
+  const { user } = await openReceipt(received());
+  const saved = holding({ ...received(6), handed_over_by: "Courier 104" });
+  answer(`PATCH ${api}`, saved.answer);
+  answer("POST /api/v1/storage/scan/resolve", ONE_BOX);
+  answer(`GET /api/v1/storage/containers/${BOX_ID}`, incoming());
+  await user.type(screen.getByRole("textbox", { name: "Handed over by" }), "Courier 104");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await showBox(user);
+  await waitFor(() => {
+    expect(calls("GET", `/api/v1/storage/containers/${BOX_ID}`)).not.toHaveLength(0);
+  });
+  expect(screen.getByText(/^Waiting for .+ to be saved\.$/)).toBeInTheDocument();
+  expect(calls("POST", `${api}/put-away/placeable`)).toHaveLength(0);
+  await saved.release();
+  await waitFor(() => {
+    expect(calls("POST", `${api}/put-away/placeable`)).toHaveLength(1);
+  });
+  expect(calls("POST", `${api}/put-away/placeable`)[0]?.headers.get("If-Match")).toBe('"6"');
+  await waitFor(() => {
+    expect(where("TUB-000001")).toHaveValue("A2");
+  });
+});
+
 it("offers no well for a tube whose project the box’s project can’t read, as the server says, before completing", async () => {
   // Someone who edits two projects receives a tube linked only to the first, then scans a box
   // in the second: completing would refuse it there, so no well is offered for it.

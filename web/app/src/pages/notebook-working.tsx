@@ -62,13 +62,16 @@ import {
   newValue,
   noErrors,
   numberOf,
+  numberProblem,
   previewOf,
+  readsTwoWays,
   sameKind,
   sameTable,
   shownDifference,
   shownNumber,
   suggest,
   takesRecords,
+  textOf,
   toTsv,
   unitIndex,
   unitText,
@@ -669,6 +672,10 @@ export function WorkingTableInput({
         [...refs.picked.entries()].find(([, t]) => named(t));
       if (known) return { cell: { record_id: known[0] }, held: undefined };
     }
+    if (columnKind(col) === "text") {
+      const label = textOf(text);
+      return { cell: label || undefined, held: undefined };
+    }
     const value = numberOf(text);
     if (value === undefined) return { cell: undefined, held: text };
     return { cell: value ?? undefined, held: undefined };
@@ -1003,12 +1010,27 @@ export function WorkingTableInput({
           ]),
         )
       : typed;
-    // A column that's calculated now holds nothing typed.
-    const cleaned =
-      columnKind(made) === "formula" && columnKind(was) !== "formula"
-        ? nextRows.map((each) => ({ ...each, cells: omit(each.cells, [made.name]) }))
-        : nextRows;
-    change({ columns: nextColumns, rows: cleaned }, nextTyped);
+    // A column that's calculated now holds nothing typed. One that's turned to text, or
+    // from it, holds what was typed in it as its new kind reads it: 12.5 as the label
+    // "12.5", and a label as a number if it is one, or as text to correct if not.
+    const textNow = columnKind(made) === "text";
+    const retyped = textNow !== (columnKind(was) === "text");
+    let cleaned = nextRows;
+    let retypedHeld = nextTyped;
+    if (columnKind(made) === "formula" && columnKind(was) !== "formula") {
+      cleaned = nextRows.map((each) => ({ ...each, cells: omit(each.cells, [made.name]) }));
+    } else if (retyped) {
+      cleaned = nextRows.map((each) => {
+        const k = key(each.id, made.name);
+        const value = each.cells[made.name];
+        const text = nextTyped[k] ?? (isRecord(value) ? null : cellText(value));
+        if (text === null) return each;
+        let cells: WorkingRow["cells"];
+        [cells, retypedHeld] = put(each.cells, retypedHeld, each.id, made, text);
+        return { ...each, cells };
+      });
+    }
+    change({ columns: nextColumns, rows: cleaned }, retypedHeld);
     say(`Saved ${made.label}.` + (renamed ? ` Formulas now name it ${made.name}.` : ""));
   };
 
@@ -1472,7 +1494,11 @@ export function WorkingTableInput({
                             }
                             aria-autocomplete={picking ? "list" : undefined}
                             placeholder={
-                              takesRecords(col) ? "Number, or @ for a record" : undefined
+                              columnKind(col) === "text"
+                                ? "Text, or @ for a record"
+                                : takesRecords(col)
+                                  ? "Number, or @ for a record"
+                                  : undefined
                             }
                             onChange={(event) => {
                               setEditing({ ...editing, text: event.target.value });
@@ -1491,6 +1517,16 @@ export function WorkingTableInput({
                               }
                             }}
                             onKeyDown={(event) => {
+                              // This text's records are still being found: Enter waits for
+                              // them, never taking the last text's still on show.
+                              if (
+                                picking &&
+                                !search.settled &&
+                                (event.key === "Enter" || event.key === "Tab")
+                              ) {
+                                event.preventDefault();
+                                return;
+                              }
                               if (picking && choices.length) {
                                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                                   event.preventDefault();
@@ -1595,6 +1631,8 @@ export function WorkingTableInput({
                             </span>
                           ) : null}
                         </span>
+                      ) : typeof value === "string" ? (
+                        <span className="nb-working-text">{value}</span>
                       ) : typeof value === "number" ? (
                         <span className="nb-working-number">
                           {shownNumber(value)}
@@ -1618,9 +1656,11 @@ export function WorkingTableInput({
                       {messages.length || held !== undefined ? (
                         <span className="nb-cell-error" id={noteId}>
                           {held !== undefined
-                            ? takesRecords(col)
-                              ? "Enter a number, or type @ to choose a record."
-                              : "Enter a number."
+                            ? readsTwoWays(held)
+                              ? numberProblem(held)
+                              : takesRecords(col)
+                                ? "Enter a number, or type @ to choose a record."
+                                : "Enter a number."
                             : fault
                               ? messages.filter((m) => !isWaiting(m)).join(" ")
                               : "Waiting for this row’s values."}
@@ -1788,6 +1828,8 @@ function ColumnHeading({
         </span>
       ) : kind === "actual" ? (
         <span className="nb-working-kind">Actual, against {planned?.label ?? column.planned}</span>
+      ) : kind === "text" ? (
+        <span className="nb-working-kind">Text</span>
       ) : null}
       <MenuTrigger>
         <AriaButton
@@ -2017,6 +2059,7 @@ function ColumnDialog({
   const plannable = others.filter(
     (col) =>
       columnKind(col) !== "actual" &&
+      columnKind(col) !== "text" &&
       (Boolean(col.unit) || !takesRecords(col) || Boolean(col.formula)),
   );
 
@@ -2042,7 +2085,8 @@ function ColumnDialog({
               onSave({
                 name: shownName,
                 label: label.trim(),
-                ...(unit ? { unit } : {}),
+                ...(kind === "text" ? { type: "text" as const } : {}),
+                ...(unit && kind !== "text" ? { unit } : {}),
                 ...(kind === "formula" ? { formula: formula.trim() } : {}),
                 ...(kind === "actual" ? { planned } : {}),
               });
@@ -2078,8 +2122,14 @@ function ColumnDialog({
               options={[
                 {
                   value: "typed",
-                  label: "Values typed in",
+                  label: "Numbers typed in",
                   description: "Numbers, or records chosen with @.",
+                },
+                {
+                  value: "text",
+                  label: "Text",
+                  description:
+                    "Labels such as a fraction or a tube, or records chosen with @. Formulas can’t calculate with text.",
                 },
                 {
                   value: "formula",
@@ -2130,13 +2180,15 @@ function ColumnDialog({
                 ]}
               />
             ) : null}
-            <UnitSelect
-              label="Unit"
-              value={unit}
-              kinds={units}
-              only={kind === "actual" ? plannedKind : undefined}
-              onChange={setUnit}
-            />
+            {kind !== "text" ? (
+              <UnitSelect
+                label="Unit"
+                value={unit}
+                kinds={units}
+                only={kind === "actual" ? plannedKind : undefined}
+                onChange={setUnit}
+              />
+            ) : null}
             <div className="actions">
               <Button type="submit" variant="primary">
                 {was ? "Save column" : "Add column"}
@@ -2243,7 +2295,9 @@ export function WorkingValuesInput({
                   : null;
               const valueMessage =
                 numberOf(v.value) === undefined
-                  ? "Enter a number."
+                  ? readsTwoWays(v.value)
+                    ? numberProblem(v.value)
+                    : "Enter a number."
                   : (errors?.values.get(name)?.join(" ") ?? null);
               const noteName = `${id}-${v.key}-name-note`;
               const noteValue = `${id}-${v.key}-value-note`;
@@ -2444,6 +2498,8 @@ export function WorkingTableView({ table }: { table: WorkingTable }): ReactNode 
                         </>
                       ) : typeof value === "number" ? (
                         shownNumber(value)
+                      ) : typeof value === "string" ? (
+                        value
                       ) : null}
                       {typeof delta === "number" ? (
                         <span className="nb-working-delta">

@@ -1603,6 +1603,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/comment-people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whom discussion on a record can mention
+         * @description Active people, other than you, who read the record through a project you can read
+         *     too, for mentioning: best matches first, as ``GET /projects/{id}/people`` orders them.
+         *     Nobody is listed from a project you can't read, so the list reveals no one you couldn't
+         *     see on its Members page.
+         */
+        get: operations["iki_server_api_comments_list_comment_people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/comment-threads": {
         parameters: {
             query?: never;
@@ -4097,8 +4120,11 @@ export interface paths {
         get: operations["iki_server_api_protocols_list_notebook_protocols"];
         put?: never;
         /**
-         * Create a protocol
-         * @description Create the method's catalogue record. Add a version to write the method itself.
+         * Create a protocol with its first version
+         * @description Create the method's catalogue record and its first version's draft, together: if
+         *     either is refused, neither is made. The draft follows the project's chosen protocol
+         *     approval; without one, it's refused (409 `procedure_not_chosen`) and a project Admin
+         *     chooses one in its starters.
          */
         post: operations["iki_server_api_protocols_create_notebook_protocol"];
         delete?: never;
@@ -4187,7 +4213,10 @@ export interface paths {
         };
         /**
          * List notebook templates
-         * @description List the current publication of each available template and local drafts visible to you.
+         * @description List the project's template library, one row for each template: by default the
+         *     current edition of each one in use, and the drafts visible to you; with ``show``, the
+         *     retired templates, each by the edition retired, or the archived drafts. Finding templates
+         *     in use by ``q`` finds retired ones too, marked by their ``availability``.
          */
         get: operations["iki_server_api_notebook_templates_list_notebook_templates"];
         put?: never;
@@ -4233,7 +4262,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List a template's editions in its owning project
+         * @description Every edition of the template you may read, newest first: its published editions,
+         *     and to its Template managers its drafts, or to its approver those submitted.
+         */
+        get: operations["iki_server_api_notebook_templates_list_notebook_template_editions"];
         put?: never;
         /**
          * Draft a successor template edition
@@ -6410,6 +6444,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/review-compositions/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A type's review stages, to compose */
+        get: operations["iki_server_api_review_compositions_get_composition"];
+        /**
+         * Save a type's review stages as a new version
+         * @description Saves the draft as the next version, which records made from then on follow. A
+         *     procedure a plugin's file declares stays as it is: saving makes a copy owned here.
+         */
+        put: operations["iki_server_api_review_compositions_put_composition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review-compositions/{name}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a draft of a type's review stages
+         * @description The draft checked as saving checks it, saving nothing.
+         */
+        post: operations["iki_server_api_review_compositions_check_composition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/review-procedures": {
         parameters: {
             query?: never;
@@ -6800,11 +6876,12 @@ export interface paths {
         };
         /**
          * Search everything you can read
-         * @description Records, requests, runs, projects, people and saved views matching `q`, across every
-         *     project you can read, grouped by kind: each kind by its own reading rules, so nothing
-         *     you couldn't open is found, or counted. Records, requests and runs are found by their
-         *     HRID (or its start), or text in their title, notebook document or action. The other
-         *     groups match names. With no `q`, `recent` lists what you changed or ran lately.
+         * @description Records, requests, runs, files, comments, projects, people and saved views matching
+         *     `q`, across every project you can read, grouped by kind: each kind by its own reading
+         *     rules, so nothing you couldn't open is found, or counted. Records, requests and runs are
+         *     found by their HRID (or its start), or text in their title, notebook document or action;
+         *     comments by their current text, each with the record it's on. The other groups match
+         *     names. With no `q`, `recent` lists what you changed or ran lately.
          */
         get: operations["iki_server_api_everything_search_everything"];
         put?: never;
@@ -9389,7 +9466,7 @@ export interface components {
             at: string | null;
             /**
              * Key
-             * @description database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files.
+             * @description database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
              */
             key: string;
             /** Label */
@@ -9464,6 +9541,8 @@ export interface components {
             file_replication: "measured" | "unavailable" | "unknown";
             /** File Replication Lag Seconds */
             file_replication_lag_seconds: number | null;
+            /** @description How the single-machine installer backs the deployment up; null for other deployments and until its backups are configured. */
+            installer_backups: components["schemas"]["InstallerBackupsOut"] | null;
             /** Last Restore Drill At */
             last_restore_drill_at: string | null;
             /** Latest Restorable At */
@@ -9498,7 +9577,7 @@ export interface components {
             restore_drill_age_seconds: number | null;
             /**
              * Source
-             * @description aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer, whose backups aren't configured yet) or unknown.
+             * @description aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer's own backups) or unknown.
              */
             source: string;
             /** Stale After Seconds */
@@ -10917,6 +10996,38 @@ export interface components {
              */
             mentions?: string[];
         };
+        /**
+         * CommentMatchOut
+         * @description A message found in a record's discussion, as it reads now.
+         */
+        CommentMatchOut: {
+            anchor: components["schemas"]["CommentAnchor"];
+            /**
+             * Author
+             * @description Who wrote it, by name.
+             */
+            author: string;
+            /**
+             * Body
+             * @description Its current text: literal text, never markup.
+             */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Revision
+             * @description The record revision its thread is pinned to.
+             */
+            revision: number;
+            /**
+             * Thread
+             * Format: uuid
+             */
+            thread: string;
+        };
         /** CommentMessageOut */
         CommentMessageOut: {
             agent: components["schemas"]["AgentOut"] | null;
@@ -10935,6 +11046,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Mentions
+             * @description The people it mentions who could open the record when they were named.
+             */
+            mentions?: components["schemas"]["PersonRef"][];
             /**
              * Thread
              * Format: uuid
@@ -10961,6 +11077,28 @@ export interface components {
             body: string | null;
             /** Number */
             number: number;
+        };
+        /** CommentPeopleParams */
+        CommentPeopleParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /** Project */
+            project?: string | null;
+            /**
+             * Q
+             * @description Part of their name or email address.
+             * @default
+             */
+            q: string;
         };
         /** CommentPositionOut */
         CommentPositionOut: {
@@ -10993,6 +11131,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Mentions
+             * @description The people it mentions who could open the record when they were named.
+             */
+            mentions?: components["schemas"]["PersonRef"][];
             /**
              * Record
              * Format: uuid
@@ -11037,6 +11180,14 @@ export interface components {
              */
             q: string;
         };
+        /** CommentThreadCan */
+        CommentThreadCan: {
+            /**
+             * Resolve
+             * @description Resolve or reopen it: its author, or a manager of the record's project.
+             */
+            resolve: boolean;
+        };
         /** CommentThreadIn */
         CommentThreadIn: {
             /** @default record */
@@ -11061,6 +11212,8 @@ export interface components {
             author: components["schemas"]["PersonRef"];
             /** Block Id */
             block_id: string | null;
+            /** @description What the caller may do with it. */
+            can: components["schemas"]["CommentThreadCan"];
             /**
              * Created At
              * Format: date-time
@@ -11074,6 +11227,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Message Count
+             * @description Its messages, tombstones included.
+             */
+            message_count: number;
             original_position: components["schemas"]["CommentPositionOut"] | null;
             /**
              * Record
@@ -11082,6 +11240,8 @@ export interface components {
             record: string;
             /** Resolved At */
             resolved_at: string | null;
+            /** @description Who resolved it, while it's resolved: the person of its last resolution. */
+            resolved_by: components["schemas"]["PersonRef"] | null;
             /** Revision */
             revision: number;
             /** Row Id */
@@ -11286,6 +11446,269 @@ export interface components {
             label: string;
             /** Name */
             name: string;
+        };
+        /** ComposedVersionOut */
+        ComposedVersionOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * By
+             * @description Who saved it.
+             */
+            by: string;
+            /**
+             * Project
+             * @description The project it's composed for; null: the deployment.
+             */
+            project: string | null;
+            /** Reason */
+            reason: string;
+            /** Version */
+            version: number;
+        };
+        /** CompositionCheckIn */
+        CompositionCheckIn: {
+            draft: components["schemas"]["CompositionDraft"];
+        };
+        /** CompositionCheckOut */
+        CompositionCheckOut: {
+            /**
+             * Changes
+             * @description What saving changes, a sentence each.
+             */
+            changes: string[];
+            /** @description The review field a record following the draft would have, to draw. Null when the draft has problems, or for a type that only opens work for others. */
+            field: components["schemas"]["FlowFieldOut"] | null;
+            /** Problems */
+            problems: components["schemas"]["CompositionProblemOut"][];
+        };
+        /** CompositionCurrentOut */
+        CompositionCurrentOut: {
+            composed: components["schemas"]["CompositionVersionOut"] | null;
+            /** Flow */
+            flow: string;
+            /** Flow Label */
+            flow_label: string;
+            /**
+             * Inherited
+             * @description It's the deployment's default, or an ancestor type's choice: saving makes this place's own.
+             */
+            inherited: boolean;
+            /**
+             * Owner
+             * @description `plugin`: a plugin's file declares it, and saving makes a copy owned here; `app`: it was composed in the app.
+             * @enum {string}
+             */
+            owner: "plugin" | "app";
+            /**
+             * Plugin
+             * @description The plugin that declares it, for a plugin's.
+             */
+            plugin: string | null;
+            /**
+             * Procedure
+             * @description What new records follow, as `plugin.name@version`.
+             */
+            procedure: string;
+            /** Procedure Label */
+            procedure_label: string;
+            /**
+             * Version
+             * @description The procedure's version number.
+             */
+            version: number;
+        };
+        /** CompositionDraft */
+        CompositionDraft: {
+            /**
+             * Label
+             * @description The flow's name, such as “Regulated QC”.
+             */
+            label: string;
+            /** Steps */
+            steps: components["schemas"]["CompositionStep"][];
+            /**
+             * Summary
+             * @description What it asks of people; written from its steps if empty.
+             * @default
+             */
+            summary: string;
+        };
+        /** CompositionOut */
+        CompositionOut: {
+            /** Can Edit */
+            can_edit: boolean;
+            /** @description What new records follow. Null: nothing is chosen yet. */
+            current: components["schemas"]["CompositionCurrentOut"] | null;
+            /** @description The current flow, as steps to edit. */
+            draft: components["schemas"]["CompositionDraft"] | null;
+            /** Entity Type */
+            entity_type: string;
+            /**
+             * Next Version
+             * @description The version number saving makes.
+             */
+            next_version: number;
+            /**
+             * Open Label
+             * @description The state records start in, such as Recorded.
+             */
+            open_label: string | null;
+            /**
+             * Project
+             * @description Null for the deployment's default.
+             */
+            project: string | null;
+            /**
+             * Regulated
+             * @description It's a regulated flow: its last step stays an approval by someone independent of whoever created, edited or signed the record before.
+             */
+            regulated: boolean;
+            /** Type Label */
+            type_label: string;
+            /**
+             * Versions
+             * @description Every version, newest first.
+             */
+            versions: components["schemas"]["CompositionVersionOut"][];
+            /**
+             * Why Not
+             * @description Why the caller can't compose it, if they can't.
+             */
+            why_not: string | null;
+        };
+        /** CompositionPersonOut */
+        CompositionPersonOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** CompositionProblemOut */
+        CompositionProblemOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Stage
+             * @description The stage of that step it concerns, if one.
+             */
+            stage: number | null;
+            /**
+             * Step
+             * @description The step it concerns, from 0; null for the flow.
+             */
+            step: number | null;
+        };
+        /** CompositionSaveIn */
+        CompositionSaveIn: {
+            /**
+             * Based On
+             * @description The procedure version new records followed when the draft was read: `current.procedure`. Saving is refused if it changed since.
+             */
+            based_on: string;
+            draft: components["schemas"]["CompositionDraft"];
+            /**
+             * Reason
+             * @description Why it's changed.
+             */
+            reason: string;
+        };
+        /** CompositionStage */
+        CompositionStage: {
+            /**
+             * Label
+             * @description Its name, such as “Statistical review”.
+             */
+            label: string;
+            /**
+             * Meaning
+             * @description What its signature means; empty for a step set without a signature.
+             * @enum {string}
+             */
+            meaning: "" | "authorship" | "review" | "approval" | "verification" | "responsibility" | "witness";
+            /**
+             * Role
+             * @description The lab role whose holders sign it.
+             */
+            role: string;
+        };
+        /** CompositionStep */
+        CompositionStep: {
+            /**
+             * Apart From
+             * @description The keys of earlier steps whose signers its signers must be someone other than.
+             */
+            apart_from?: string[];
+            /**
+             * Can Return
+             * @description Its signers can return the record for correction instead of signing.
+             * @default false
+             */
+            can_return: boolean;
+            /**
+             * Creator
+             * @description Its signers are someone other than its creator.
+             * @default true
+             */
+            creator: boolean;
+            /**
+             * Editors
+             * @description Its signers are someone other than its editors.
+             * @default true
+             */
+            editors: boolean;
+            /**
+             * Key
+             * @description Its state, for a step the current version has; any other name for a new one, which saving names.
+             */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Stages
+             * @description Who signs it: one stage, or several signed in parallel, each by someone else. All must sign.
+             */
+            stages: components["schemas"]["CompositionStage"][];
+        };
+        /** CompositionVersionOut */
+        CompositionVersionOut: {
+            /**
+             * Based On
+             * @description The procedure version it was edited from.
+             */
+            based_on: string;
+            /** Based On Label */
+            based_on_label: string;
+            /**
+             * Changes
+             * @description What changed from the version it was based on.
+             */
+            changes: string[];
+            /**
+             * Composed At
+             * Format: date-time
+             */
+            composed_at: string;
+            composed_by: components["schemas"]["CompositionPersonOut"];
+            /** Flow */
+            flow: string;
+            /**
+             * Procedure
+             * @description The procedure version it installed.
+             */
+            procedure: string;
+            /** Reason */
+            reason: string;
+            /** Version */
+            version: number;
         };
         /** CompoundExportOut */
         CompoundExportOut: {
@@ -12228,6 +12651,11 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Signed In
+             * @description Whether they've signed in to Iki. Until then, `name` is their email address if their identity provider hasn't sent their name.
+             */
+            signed_in: boolean;
         };
         /** EnableIn */
         EnableIn: {
@@ -16407,6 +16835,138 @@ export interface components {
             /** Viewer */
             viewer: string | null;
         };
+        /** InstallerBackupsOut */
+        InstallerBackupsOut: {
+            /**
+             * Every Minutes
+             * @description How often a recovery point is taken.
+             */
+            every_minutes: number;
+            /**
+             * Kit Issued At
+             * Format: date-time
+             * @description When the recovery kit, which holds the backups' key, was issued.
+             */
+            kit_issued_at: string;
+            last_restore_test: components["schemas"]["InstallerRestoreTestOut"] | null;
+            last_run: components["schemas"]["InstallerRunOut"];
+            latest_point: components["schemas"]["InstallerPointOut"] | null;
+            /** Oldest Point At */
+            oldest_point_at: string | null;
+            /**
+             * Points
+             * @description Recovery points kept.
+             */
+            points: number;
+            /**
+             * Restore Test Every Days
+             * @description Days between scheduled restore tests; null when run only on demand.
+             */
+            restore_test_every_days: number | null;
+            /** @description How many points of each age are kept. */
+            retention: components["schemas"]["InstallerRetentionOut"];
+            target: components["schemas"]["InstallerTargetOut"];
+        };
+        /** InstallerPointOut */
+        InstallerPointOut: {
+            /** Database Bytes */
+            database_bytes: number;
+            /** Files Bytes */
+            files_bytes: number;
+            /** Files New Versions */
+            files_new_versions: number;
+            /** Files Versions */
+            files_versions: number;
+            /** Id */
+            id: string;
+            /**
+             * Restorable At
+             * Format: date-time
+             */
+            restorable_at: string;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+        };
+        /** InstallerRestoreTestOut */
+        InstallerRestoreTestOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Data Until
+             * @description How far the restored data reached.
+             */
+            data_until: string | null;
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Files Checked */
+            files_checked: number | null;
+            /** Message */
+            message: string | null;
+            /** Point Taken At */
+            point_taken_at: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "passed" | "failed";
+            /**
+             * Stage
+             * @description For a failed test, what it was doing.
+             */
+            stage: string | null;
+        };
+        /** InstallerRetentionOut */
+        InstallerRetentionOut: {
+            /** Daily */
+            daily: number;
+            /** Hourly */
+            hourly: number;
+            /** Monthly */
+            monthly: number;
+            /** Weekly */
+            weekly: number;
+        };
+        /** InstallerRunOut */
+        InstallerRunOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Message */
+            message: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "ok" | "failed";
+            /** Stage */
+            stage: string | null;
+        };
+        /** InstallerTargetOut */
+        InstallerTargetOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "disk" | "share" | "bucket";
+            /**
+             * Location
+             * @description A path or an nfs://, smb:// or s3:// location.
+             */
+            location: string;
+            /**
+             * On This Machine
+             * @description Whether losing this machine loses them.
+             */
+            on_this_machine: boolean;
+        };
         /** IntakeIn */
         IntakeIn: {
             /**
@@ -18062,6 +18622,11 @@ export interface components {
              */
             id: string;
             /**
+             * Needs Signing Checkpoint
+             * @description Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.
+             */
+            needs_signing_checkpoint: boolean;
+            /**
              * Pending
              * @description Whether autosaves are waiting for a checkpoint.
              */
@@ -18367,8 +18932,16 @@ export interface components {
             /** Record Revision */
             record_revision: number;
         };
+        /** NotebookProtocolCreatedOut */
+        NotebookProtocolCreatedOut: {
+            /** @description Its first version's draft, which follows the project's protocol approval. */
+            first_version: components["schemas"]["ProtocolVersionSummary"];
+            protocol: components["schemas"]["NotebookProtocolOut"];
+        };
         /** NotebookProtocolIn */
         NotebookProtocolIn: {
+            /** @description The draft of its first version, made with it: its identifier, the date it takes effect and its method, which can be empty and written later. */
+            first_version: components["schemas"]["ProtocolVersionIn"];
             /**
              * Project
              * Format: uuid
@@ -18565,6 +19138,11 @@ export interface components {
         NotebookResultTable: {
             /** Columns */
             columns: components["schemas"]["NotebookResultColumn"][];
+            /**
+             * Decimal
+             * @description The decimal mark typed numbers use: point (1,234.5) or comma (1.234,5). Null until someone says: until then a number that reads both ways, such as 1,234, is an ambiguous problem. Fixed once a row is submitted.
+             */
+            decimal?: ("point" | "comma") | null;
             /** Rows */
             rows: components["schemas"]["NotebookResultRow"][];
             /**
@@ -18633,16 +19211,25 @@ export interface components {
         NotebookSearchMatchOut: {
             /**
              * Block Id
-             * Format: uuid
-             * @description Focus this block in the numbered revision.
+             * @description Focus this block in the numbered revision; null for a note the entry shows above its document: an amendment's or a return's reason.
              */
-            block_id: string;
+            block_id: string | null;
+            /**
+             * Block Kind
+             * @description The matched block's kind, as the document names it: section, prose, checklist, step, prompt, table, image or file.
+             */
+            block_kind?: string | null;
             excerpt?: components["schemas"]["NotebookSearchExcerptOut"] | null;
             /**
              * Field
              * @description For a captured value, the result's field.
              */
             field?: string | null;
+            /**
+             * Note
+             * @description Set when the match is what the entry says beside its document: what was done in place of a protocol step and why (deviation), why one was skipped (skip), why it amends a released entry (amendment), or why a review returned it for correction (return), opened at the revision that recorded it, or for a step's outcome or an amendment's reason, the entry's latest.
+             */
+            note?: ("deviation" | "skip" | "amendment" | "return") | null;
             /** @description For a captured value, the readable result revision it was read from. */
             result?: components["schemas"]["NotebookSearchResultOut"] | null;
             /**
@@ -18655,6 +19242,11 @@ export interface components {
              * @description For a captured value, the table row.
              */
             row_id?: string | null;
+            /**
+             * Section
+             * @description The heading of the section the block is in, as the entry has it; null before its first section, or for a section without a heading.
+             */
+            section?: string | null;
             /**
              * Unit
              * @description A captured quantity's displayed unit, as a UCUM code.
@@ -18897,15 +19489,36 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** NotebookTemplateCurrent */
+        NotebookTemplateCurrent: {
+            /** Edition */
+            edition: number;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** NotebookTemplateEdition */
         NotebookTemplateEdition: {
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            /** @description The template's edition entries start from now in the project read for, if any: this one, a newer one, or none once it's retired or no longer shared. */
+            current: components["schemas"]["NotebookTemplateCurrent"] | null;
+            /**
+             * Edition
+             * @description Its number among its template's editions.
+             */
+            edition: number;
             /**
              * Entry Kind
              * @enum {string}
              */
             entry_kind: "note" | "experiment";
+            /** Hrid */
+            hrid: string;
             /**
              * Id
              * Format: uuid
@@ -18913,9 +19526,89 @@ export interface components {
             id: string;
             /** Protocol */
             protocol: string | null;
+            /** @description When none is current because its latest published edition was retired: that edition, and when, why and by whom it was retired. */
+            retired_edition: components["schemas"]["NotebookTemplateRetiredEdition"] | null;
             /** Revision */
             revision: number;
             sharing: components["schemas"]["NotebookSharing"] | null;
+            /** Title */
+            title: string;
+        };
+        /** NotebookTemplateEditionRow */
+        NotebookTemplateEditionRow: {
+            /**
+             * Approved At
+             * @description When its final signature was recorded.
+             */
+            approved_at: string | null;
+            /**
+             * Approved Revision
+             * @description Revision carrying the final signature.
+             */
+            approved_revision: number | null;
+            /** Archived At */
+            archived_at: string | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "active" | "retired";
+            /** Can Manage */
+            can_manage: boolean;
+            /**
+             * Can Start
+             * @description This edition is current and meets the project's approval requirements.
+             */
+            can_start: boolean;
+            /**
+             * Current
+             * @description The edition the owning project's entries start from now: its latest published, active edition.
+             */
+            current: boolean;
+            /**
+             * Edit Reason Required
+             * @description A draft returned for correction: each edit needs a reason until it's submitted again.
+             * @default false
+             */
+            edit_reason_required: boolean;
+            /**
+             * Edition
+             * @description Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.
+             */
+            edition: number;
+            /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "note" | "experiment";
+            /**
+             * Family Id
+             * Format: uuid
+             * @description Stable ID shared by all editions of this template.
+             */
+            family_id: string;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Owner Project
+             * Format: uuid
+             */
+            owner_project: string;
+            /** Protocol */
+            protocol: string | null;
+            /** @description A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published. */
+            retired: components["schemas"]["NotebookTemplateRetired"] | null;
+            /** Review */
+            review: string | null;
+            /** Review Flow */
+            review_flow: string | null;
+            /** Revision */
+            revision: number;
             /** Title */
             title: string;
         };
@@ -18975,6 +19668,17 @@ export interface components {
              */
             can_start: boolean;
             /**
+             * Edit Reason Required
+             * @description A draft returned for correction: each edit needs a reason until it's submitted again.
+             * @default false
+             */
+            edit_reason_required: boolean;
+            /**
+             * Edition
+             * @description Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.
+             */
+            edition: number;
+            /**
              * Entry Kind
              * @enum {string}
              */
@@ -18999,6 +19703,8 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** @description A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published. */
+            retired: components["schemas"]["NotebookTemplateRetired"] | null;
             /** Review */
             review: string | null;
             /** Review Flow */
@@ -19039,6 +19745,57 @@ export interface components {
             sharing?: components["schemas"]["NotebookSharing"] | null;
             /** Title */
             title?: string | null;
+        };
+        /** NotebookTemplateRetired */
+        NotebookTemplateRetired: {
+            /**
+             * Agent
+             * @description The app or agent that retired it for them, if one did. Null when read from a project it's shared with.
+             */
+            agent: string | null;
+            /**
+             * At
+             * Format: date-time
+             * @description When it was retired.
+             */
+            at: string;
+            /** @description Who retired it. Null when read from a project it's shared with. */
+            by: components["schemas"]["PersonRef"] | null;
+            /**
+             * Reason
+             * @description Why, as its Template manager gave it.
+             */
+            reason: string;
+        };
+        /** NotebookTemplateRetiredEdition */
+        NotebookTemplateRetiredEdition: {
+            /**
+             * Agent
+             * @description The app or agent that retired it for them, if one did. Null when read from a project it's shared with.
+             */
+            agent: string | null;
+            /**
+             * At
+             * Format: date-time
+             * @description When it was retired.
+             */
+            at: string;
+            /** @description Who retired it. Null when read from a project it's shared with. */
+            by: components["schemas"]["PersonRef"] | null;
+            /** Edition */
+            edition: number;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reason
+             * @description Why, as its Template manager gave it.
+             */
+            reason: string;
         };
         /** NotebookTemplateRevision */
         NotebookTemplateRevision: {
@@ -19091,6 +19848,17 @@ export interface components {
              */
             can_start: boolean;
             /**
+             * Edit Reason Required
+             * @description A draft returned for correction: each edit needs a reason until it's submitted again.
+             * @default false
+             */
+            edit_reason_required: boolean;
+            /**
+             * Edition
+             * @description Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.
+             */
+            edition: number;
+            /**
              * Entry Kind
              * @enum {string}
              */
@@ -19115,6 +19883,8 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** @description A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published. */
+            retired: components["schemas"]["NotebookTemplateRetired"] | null;
             /** Review */
             review: string | null;
             /** Review Flow */
@@ -19233,7 +20003,10 @@ export interface components {
             actor: components["schemas"]["NotificationActor"] | null;
             /** @description The agent that caused it for the actor, if one did. */
             agent: components["schemas"]["NotificationAgent"] | null;
-            /** Body */
+            /**
+             * Body
+             * @description What it says beneath its title. A mention quotes the start of the comment as it reads now (ADR 0362).
+             */
             body: string;
             /**
              * Comment Thread
@@ -20583,6 +21356,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[NotebookTemplateEditionRow] */
+        Page_NotebookTemplateEditionRow_: {
+            /** Items */
+            items: components["schemas"]["NotebookTemplateEditionRow"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[NotebookTemplateRevision] */
         Page_NotebookTemplateRevision_: {
             /** Items */
@@ -21824,13 +22607,13 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
-        /** @description A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now. */
+        /** @description A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `review_composition_changed`: Someone changed how the type's records are reviewed here since the draft was read: read the current stages, then save again (ADR 0370).; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now. */
         Plain409Problem: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            code: "already_on_hold" | "amendment_exists" | "artifact_not_kept" | "conflict" | "deployment_read_only" | "deployment_recovery_mode" | "file_not_scanned" | "file_quarantined" | "file_scanning" | "not_on_hold" | "preflight_unavailable" | "review_assignment_changed" | "reviewer_ineligible" | "roster_plan_changed" | "scan_unavailable" | "signatures_required" | "stale_plan" | "worker_fleet_full";
+            code: "already_on_hold" | "amendment_exists" | "artifact_not_kept" | "conflict" | "deployment_read_only" | "deployment_recovery_mode" | "file_not_scanned" | "file_quarantined" | "file_scanning" | "not_on_hold" | "preflight_unavailable" | "review_assignment_changed" | "review_composition_changed" | "reviewer_ineligible" | "roster_plan_changed" | "scan_unavailable" | "signatures_required" | "stale_plan" | "worker_fleet_full";
             /** @description What went wrong, for people. */
             detail: string;
             /** @description What's wrong, and where: a body field or a parameter. */
@@ -22224,7 +23007,7 @@ export interface components {
             outcome?: ("create" | "register" | "add" | "reuse" | "same" | "problem")[] | null;
         };
         /** @description An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people. */
-        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 400 problem: one of these codes. */
         Problem400: components["schemas"]["Plain400Problem"];
         /** @description A 401 problem: one of these codes. */
@@ -22238,7 +23021,7 @@ export interface components {
         /** @description A 406 problem: one of these codes. */
         Problem406: components["schemas"]["Plain406Problem"];
         /** @description A 409 problem: one of these codes. */
-        Problem409: components["schemas"]["Plain409Problem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem409: components["schemas"]["Plain409Problem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 410 problem: one of these codes. */
         Problem410: components["schemas"]["PurgedProblem"] | components["schemas"]["Plain410Problem"];
         /** @description A 412 problem: one of these codes. */
@@ -22583,7 +23366,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
             /** Reason */
@@ -25313,6 +26096,35 @@ export interface components {
              */
             reason: string;
         };
+        /** @description `review_composition_invalid` (409): The draft of a type's review stages can't be saved: `problems` lists why, each with the step it concerns (ADR 0370). */
+        ReviewCompositionInvalidProblem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "review_composition_invalid";
+            /** @description What went wrong, for people. */
+            detail: string;
+            /** @description What's wrong, and where: a body field or a parameter. */
+            errors?: components["schemas"]["ProblemError"][];
+            problems: {
+                code: string;
+                message: string;
+                stage: number | null;
+                step: number | null;
+            }[];
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 409;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
+        };
         /** ReviewFlowOut */
         ReviewFlowOut: {
             /**
@@ -25320,6 +26132,8 @@ export interface components {
              * @description The project's current choice for the type.
              */
             chosen: boolean;
+            /** @description For a version an admin composed in the app (ADR 0370): who saved it, when and why. Null for a plugin's. */
+            composed: components["schemas"]["ComposedVersionOut"] | null;
             /**
              * Default
              * @description The deployment's default for the type.
@@ -25361,6 +26175,11 @@ export interface components {
              * @description What the flow asks of people, in a sentence or two.
              */
             summary: string;
+            /**
+             * Version
+             * @description The procedure's version number.
+             */
+            version: number;
         };
         /** ReviewPersonOut */
         ReviewPersonOut: {
@@ -25456,7 +26275,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
             /**
@@ -25545,7 +26364,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
             /** Reason */
@@ -27039,7 +27858,7 @@ export interface components {
              * Kind
              * @description Only this kind, with more of it.
              */
-            kind?: ("entities" | "requests" | "runs" | "files" | "projects" | "saved_views" | "people") | null;
+            kind?: ("entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
             /**
              * Per Kind
              * @description Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list.
@@ -27063,7 +27882,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entities" | "requests" | "runs" | "files" | "projects" | "saved_views" | "people";
+            kind: "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people";
             /** Label */
             label: string;
             /**
@@ -27138,6 +27957,8 @@ export interface components {
         };
         /** SearchResultOut */
         SearchResultOut: {
+            /** @description For a comment: the message found. The rest names its record. */
+            comment?: components["schemas"]["CommentMatchOut"] | null;
             /**
              * Detail
              * @description What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
@@ -27162,7 +27983,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entity" | "request" | "run" | "file" | "project" | "saved_view" | "person";
+            kind: "entity" | "request" | "run" | "file" | "comment" | "project" | "saved_view" | "person";
             /**
              * Notebook Matches
              * @description Matching blocks in the readable numbered document.
@@ -27575,6 +28396,8 @@ export interface components {
         };
         /** SetupVolumeOut */
         SetupVolumeOut: {
+            /** @description What it held when its script succeeded, as its worker read it. */
+            contents?: components["schemas"]["VolumeContentsOut"] | null;
             /**
              * Handle
              * @description Where it is: its snapshot's name or ID, or its directory on a shared file system or in a bucket.
@@ -31093,6 +31916,24 @@ export interface components {
              */
             void: true;
         };
+        /** VolumeContentsOut */
+        VolumeContentsOut: {
+            /**
+             * Bytes
+             * @description The regular files' sizes, added up.
+             */
+            bytes: number;
+            /**
+             * Files
+             * @description Regular files and symbolic links in it.
+             */
+            files: number;
+            /**
+             * Sha256
+             * @description Of its canonical listing (ADR 0373): a rebuilt or restored copy with the same value holds the same files.
+             */
+            sha256: string;
+        };
         /** VolumeOut */
         VolumeOut: {
             /** Access */
@@ -32336,6 +33177,11 @@ export interface components {
              * @description Name of the planned column to compare with this actual column.
              */
             planned?: string | null;
+            /**
+             * Type
+             * @description text for labels such as a fraction or tube name, which formulas can't use; number (or null) for numbers. Either can hold records chosen by ID, unless the column has a unit, a formula or a planned column.
+             */
+            type?: ("number" | "text") | null;
             /** Unit */
             unit?: string | null;
         };
@@ -32349,9 +33195,12 @@ export interface components {
         };
         /** WorkingRow */
         WorkingRow: {
-            /** Cells */
+            /**
+             * Cells
+             * @description Each column's cell by its name: a number, a record, or text in a text column.
+             */
             cells: {
-                [key: string]: number | components["schemas"]["WorkingRecord"] | null;
+                [key: string]: number | components["schemas"]["WorkingRecord"] | string | null;
             };
             /**
              * Differences
@@ -39155,6 +40004,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_CommentAuditOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_comments_list_comment_people: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Part of their name or email address. */
+                q?: string;
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NameableOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -50063,7 +50992,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedOut"];
+                    "application/json": components["schemas"]["NotebookProtocolCreatedOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -50559,7 +51488,7 @@ export interface operations {
                 /** @description Items per page. */
                 limit?: number;
                 q?: string;
-                archived?: boolean;
+                show?: "in_use" | "retired" | "archived";
             };
             header?: never;
             path?: never;
@@ -50866,6 +51795,83 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebook_templates_list_notebook_template_editions: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookTemplateEditionRow_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
@@ -61362,6 +62368,258 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_review_compositions_get_composition: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompositionOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_review_compositions_put_composition: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompositionSaveIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompositionOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_review_compositions_check_composition: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompositionCheckIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompositionCheckOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_reviews_list_procedures: {
         parameters: {
             query?: {
@@ -63006,7 +64264,7 @@ export interface operations {
                 /** @description What to look for. */
                 q?: string;
                 /** @description Only this kind, with more of it. */
-                kind?: ("entities" | "requests" | "runs" | "files" | "projects" | "saved_views" | "people") | null;
+                kind?: ("entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
                 /** @description Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list. */
                 per_kind?: number | null;
             };

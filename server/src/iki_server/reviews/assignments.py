@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -27,6 +28,7 @@ from iki_server.realtime import events
 from iki_server.reviews import pins
 from iki_server.reviews.models import Assignment
 from iki_server.signatures.models import Signature
+from iki_server.web import timezones
 from iki_spec import procedures
 from iki_spec.model import State
 
@@ -48,6 +50,10 @@ class IneligibleReviewer(AssignmentRefused):
 
 @dataclass(frozen=True)
 class Plan:
+    """A record's signed review stages, by key: a state signed by one person is one stage,
+    keyed by its name; a parallel stage's signatures are a stage each, keyed by
+    :func:`~iki_spec.procedures.seat` (ADR 0370)."""
+
     field: str
     current: str
     route: tuple[str, ...]
@@ -55,6 +61,16 @@ class Plan:
     stages: dict[str, State]
     returns: dict[str, tuple[str, str]]
     sources: dict[str, tuple[str, ...]]
+    #: Each stage's state, where its key isn't its state's name.
+    states: dict[str, str] = dataclass_field(default_factory=dict)
+
+    def state_of(self, stage: str) -> str:
+        return self.states.get(stage, stage)
+
+    def siblings(self, stage: str) -> list[str]:
+        """The other stages signed in parallel with ``stage``."""
+        state = self.state_of(stage)
+        return [k for k in self.stages if k != stage and self.state_of(k) == state]
 
 
 def plan_of(entity: Entity) -> Plan | None:
@@ -71,11 +87,31 @@ def plan_of(entity: Entity) -> Plan | None:
         return None
     flow = procedure.flows[pin.flow]
     route = procedures.route(flow, spec)
-    stages = {
-        name: field.states[name]
-        for name in route[1:]
-        if any(s.meaning != "authorship" for s in field.states[name].signatures)
-    }
+    stages: dict[str, State] = {}
+    of: dict[str, str] = {}
+    sources: dict[str, tuple[str, ...]] = {}
+    for i, name in enumerate(route):
+        if i == 0:
+            continue
+        state = field.states[name]
+        if not any(s.meaning != "authorship" for s in state.signatures):
+            continue
+        came_from = (route[i - 1],) if spec.derived else flow.sources(name)
+        if len(state.signatures) < 2:
+            stages[name] = state
+            sources[name] = came_from
+            continue
+        for index, wanted in enumerate(state.signatures):
+            key = procedures.seat(name, index)
+            stages[key] = replace(
+                state,
+                label=f"{state.label}: {wanted.label}",
+                set_by=(wanted.role,) if wanted.role else state.set_by,
+                signatures=(wanted,),
+            )
+            sources[key] = came_from
+            if key != name:
+                of[key] = name
     current = states.values_of(entity).get(field.name) or ""
     return Plan(
         field.name,
@@ -88,11 +124,8 @@ def plan_of(entity: Entity) -> Plan | None:
             for name, state in field.states.items()
             if state.returns is not None
         },
-        {
-            name: (route[i - 1],) if spec.derived else flow.sources(name)
-            for i, name in enumerate(route)
-            if name in stages
-        },
+        sources,
+        of,
     )
 
 
@@ -152,12 +185,19 @@ def _author(entity: Entity, field: str) -> UUID | None:
 
 
 def candidates(plan: Plan, stage: State) -> QuerySet[User]:
+    """The people who hold a role that signs ``stage``. Someone Iki has no name for can't
+    sign, since a signature shows it, so they're left out once they've signed in without
+    one; before their first sign-in, which brings their name, they're offered by email."""
     roles = Q()
     for role in stage.set_by:
         roles |= Q(pk__in=people.nameable(plan.project, role).values("pk"))
     if not roles:
         return User.objects.none()
-    return people.nameable(plan.project).filter(roles).exclude(name__regex=r"^\s*$")
+    return (
+        people.nameable(plan.project)
+        .filter(roles)
+        .exclude(name__regex=r"^\s*$", last_login__isnull=False)
+    )
 
 
 def _refusals(
@@ -179,8 +219,17 @@ def _refusals(
 
 
 def eligible(entity: Entity, plan: Plan, stage: State, users: Iterable[User]) -> list[User]:
+    """Of ``users``, those who can sign ``stage`` when the record gets to it: who'll read it
+    then (a template's approver reads it only once it's submitted), and meets the stage's
+    maker and independence rules."""
     users = list(users)
-    readers = access.readers(entity, users)
+    came_from = {
+        s
+        for key, sources in plan.sources.items()
+        if plan.state_of(key) == stage.name
+        for s in sources
+    }
+    readers = access.readers_once(entity, users, plan.field, came_from)
     qualified = [user for user in users if user.pk in readers]
     return [
         user
@@ -196,12 +245,13 @@ def _available(entity: Entity, plan: Plan, stage: State, reviewer: User) -> bool
 
 
 def changeable(plan: Plan, stage: str, existing: Assignment | None) -> bool:
-    if plan.current not in plan.route or stage == plan.current:
+    state = plan.state_of(stage)
+    if plan.current not in plan.route or state == plan.current:
         return False
     if existing is not None and existing.completed_revision is not None:
         return False
     return plan.current in plan.sources[stage] or plan.route.index(plan.current) < plan.route.index(
-        stage
+        state
     )
 
 
@@ -252,6 +302,11 @@ def assign(
     reviewer = candidates(plan, stage).filter(pk=assignee).first()
     if reviewer is None or not eligible(entity, plan, stage, [reviewer]):
         raise IneligibleReviewer("This person is not eligible to sign this review stage.")
+    if assignee in sibling_assignees(entity, plan, stage_name):
+        raise IneligibleReviewer(
+            "This person reviews another stage signed in parallel with this one: each is "
+            "signed by someone else."
+        )
     previous = existing.assignee if existing is not None else None
     was_due = existing.due_at if existing is not None else None
     row = existing or Assignment(entity=entity, stage=stage_name)
@@ -277,13 +332,38 @@ def assign(
             row,
             [previous],
             kinds.REVIEW_UNASSIGNED,
-            f"Your review of {entity.hrid} was reassigned",
+            f"Your review was reassigned: {services.named(entity)}",
             reason,
             actor=user,
         )
     if row.active:
         _ready(row, stage, actor=user, reason=reason)
     return row
+
+
+def sibling_assignees(entity: Entity, plan: Plan, stage: str) -> set[UUID]:
+    """Who is named for the stages signed in parallel with ``stage``, this cycle."""
+    siblings = plan.siblings(stage)
+    if not siblings:
+        return set()
+    return set(
+        Assignment.objects.filter(
+            entity=entity, stage__in=siblings, completed_revision__isnull=True
+        ).values_list("assignee_id", flat=True)
+    )
+
+
+def decision_seats(change: Change, index: int) -> list[str]:
+    """The stages whose assignments decide signature ``index`` of ``change``: its own; for
+    a return for correction, any of the next decision's, whose reviewers may return it."""
+    stage = decision_stage(change)
+    if stage is None:
+        return []
+    if (correction := change.correction) is not None:
+        return [procedures.seat(stage, i) for i in range(max(1, len(correction.signatures)))]
+    if len(change.signatures) < 2:
+        return [stage]
+    return [procedures.seat(stage, index)]
 
 
 def decision_stage(change: Change) -> str | None:
@@ -305,16 +385,29 @@ def for_decisions(entities: Iterable[Entity]) -> dict[tuple[UUID, str], Assignme
     }
 
 
-def for_decision(entity: Entity, change: Change, *, lock: bool = False) -> Assignment | None:
-    stage = decision_stage(change)
-    if stage is None:
+def for_decision(
+    entity: Entity, change: Change, index: int = 0, *, lock: bool = False, user: User | None = None
+) -> Assignment | None:
+    """The assignment deciding signature ``index`` of ``change``: for a return, the next
+    decision's that ``user`` holds, if any, else its first."""
+    seats = decision_seats(change, index)
+    if not seats:
         return None
-    rows = Assignment.objects.filter(entity=entity, stage=stage, completed_revision__isnull=True)
-    row = rows.first()
-    if lock and row is not None and (project := requests.field_project(entity, change.field)):
+    rows = Assignment.objects.filter(
+        entity=entity, stage__in=seats, completed_revision__isnull=True
+    )
+    found = _chosen(list(rows), seats, user)
+    if lock and found is not None and (project := requests.field_project(entity, change.field)):
         lock_project(project)
-        return rows.first()
-    return row
+        return _chosen(list(rows.all()), seats, user)
+    return found
+
+
+def _chosen(rows: list[Assignment], seats: list[str], user: User | None) -> Assignment | None:
+    rows.sort(key=lambda r: seats.index(r.stage))
+    mine = [r for r in rows if user is not None and r.assignee_id == user.pk]
+    found = mine or rows
+    return found[0] if found else None
 
 
 def refusal(row: Assignment | None, user: User) -> str | None:
@@ -329,6 +422,15 @@ def refusal(row: Assignment | None, user: User) -> str | None:
     return None
 
 
+def refusal_of(rows: Sequence[Assignment], user: User) -> str | None:
+    """Why ``user`` can't decide a signature assigned as ``rows`` say: none of them is
+    theirs. None when unassigned, or one of them is theirs and still valid."""
+    if not rows:
+        return None
+    mine = [r for r in rows if r.assignee_id == user.pk]
+    return refusal(mine[0] if mine else rows[0], user)
+
+
 def changed(entity: Entity, revision: Revision) -> None:
     """Refresh routing after a record edit or state change under the record lock."""
     if revision.kind not in {RevisionKind.EDITED, RevisionKind.STATE_CHANGED}:
@@ -341,7 +443,8 @@ def changed(entity: Entity, revision: Revision) -> None:
         stage = plan.stages.get(row.stage)
         if stage is None:
             continue
-        if transition and revision.state_to == row.stage:
+        state = plan.state_of(row.stage)
+        if transition and revision.state_to == state:
             row.active = False
             row.completed_revision = revision.number
             row.save(update_fields=["active", "completed_revision"])
@@ -353,12 +456,12 @@ def changed(entity: Entity, revision: Revision) -> None:
                 row,
                 [row.assigned_by],
                 kinds.REVIEW_COMPLETED,
-                f"{entity.hrid} completed {stage.label}",
+                f"{stage.label} completed on {services.named(entity)}",
                 "",
                 actor=revision.user,
             )
             continue
-        if transition and plan.returns.get(revision.state_from) == (revision.state_to, row.stage):
+        if transition and plan.returns.get(revision.state_from) == (revision.state_to, state):
             _audit(
                 "review.assignment_returned",
                 row,
@@ -371,10 +474,7 @@ def changed(entity: Entity, revision: Revision) -> None:
                 plan.route.index(revision.state_from) if revision.state_from in plan.route else -1
             )
             after = plan.route.index(plan.current) if plan.current in plan.route else -1
-            if (
-                after < plan.route.index(row.stage) <= before
-                or plan.current in plan.sources[row.stage]
-            ):
+            if after < plan.route.index(state) <= before or plan.current in plan.sources[row.stage]:
                 row.completed_revision = None
                 row.save(update_fields=["completed_revision"])
         if row.completed_revision is not None:
@@ -511,17 +611,19 @@ def _invalidate(row: Assignment, plan: Plan, actor: User | None, reason: str) ->
         row,
         recipients,
         kinds.REVIEW_REASSIGNMENT_NEEDED,
-        f"{row.entity.hrid} needs a substitute reviewer",
+        f"A substitute reviewer is needed for {services.named(row.entity)}",
         reason,
     )
 
 
 def _ready(row: Assignment, stage: State, *, actor: User | None, reason: str = "") -> None:
     _audit("review.assignment_ready", row, actor=actor)
-    body = f"{stage.label} is due {row.due_at.isoformat()}."
+    # Said in their own time zone, as their clock shows it.
+    due = timezones.moment_words(row.due_at, timezones.person_zone(row.assignee))
+    body = f"{stage.label} is due {due}."
     if reason:
         body += f" {reason}"
-    _tell(row, [row.assignee], kinds.REVIEW_ASSIGNED, f"Review {row.entity.hrid}", body)
+    _tell(row, [row.assignee], kinds.REVIEW_ASSIGNED, f"Review {services.named(row.entity)}", body)
 
 
 def _tell(

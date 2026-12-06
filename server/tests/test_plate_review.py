@@ -89,6 +89,8 @@ def _requests(world: World) -> tuple[Entity, Entity, Entity]:
         )
         request = Entity.objects.get(pk=saved.entity.pk)
         requests.submit(editor, request, world.project, expected_revision=request.revision)
+        # Sending it pinned it, in a revision of its own (ADR 0305).
+        request.refresh_from_db()
         return request
 
     return send([str(sample.pk)]), send([str(sample.pk)]), Entity.objects.get(pk=sample.pk)

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
@@ -70,14 +71,50 @@ def family_of(edition: NotebookTemplate) -> UUID:
     return edition.original_template_id or edition.pk
 
 
+def family(root: UUID) -> QuerySet[NotebookTemplate]:
+    """Every edition of a template, the first included."""
+    return _family_editions(root)
+
+
+def edition_numbers(editions: Iterable[NotebookTemplate]) -> dict[UUID, int]:
+    """Each edition's number in its family, counted from 1 in the order they were created.
+    Every edition is counted, a draft later archived or purged too, so a number always
+    names the same edition."""
+    roots = {family_of(e) for e in editions}
+    if not roots:
+        return {}
+    numbers: dict[UUID, int] = {}
+    seen: dict[UUID, int] = defaultdict(int)
+    rows = NotebookTemplate.objects.filter(
+        Q(pk__in=roots) | Q(original_template_id__in=roots)
+    ).order_by("pk")
+    for pk, first in rows.values_list("pk", "original_template_id"):
+        # The first edition has none: it's its own family.
+        original = cast("UUID | None", first)
+        root = pk if original is None else original
+        seen[root] += 1
+        numbers[pk] = seen[root]
+    return numbers
+
+
+def current_in(project: Project, root: UUID) -> NotebookTemplate | None:
+    """The family's edition entries start from in the project, if any."""
+    return catalogue(project).filter(Q(pk=root) | Q(original_template_id=root)).first()
+
+
 class _ApprovalRevision(TypedDict):
     approval_revision: int | None
 
 
 def _approval() -> QuerySet[Revision]:
+    # Only a final signature approves it: a signed return for correction (to "recorded")
+    # or a submission is a signed review revision too, but not an approval.
     return (
         Revision.objects.filter(
-            entity_id=OuterRef("pk"), state_field=REVIEW, state_to=OuterRef(REVIEW)
+            entity_id=OuterRef("pk"),
+            state_field=REVIEW,
+            state_to=OuterRef(REVIEW),
+            state_to__in=FINAL,
         )
         .exclude(signatures=[])
         .order_by("-number")
@@ -105,15 +142,52 @@ def approved_revision(edition: NotebookTemplate) -> int | None:
     return protocols.approval_revision(edition, services.current_values(edition))
 
 
-def catalogue(project: Project) -> QuerySet[NotebookTemplate]:
-    """The current published edition per family, within the project's sharing scope."""
+def _latest_published(project: Project) -> QuerySet[NotebookTemplate]:
+    """Each family's latest published edition, within the project's sharing scope."""
     rows = NotebookTemplate.objects.alias(family=Coalesce("original_template_id", "pk"))
     latest = _approved(_family_editions(OuterRef("family"))).order_by("-pk")
     return notebook_library.available(rows, project).filter(
-        pk=Subquery(latest.values("pk")[:1]),
-        archived_at__isnull=True,
-        availability="active",
+        pk=Subquery(latest.values("pk")[:1]), archived_at__isnull=True
     )
+
+
+def catalogue(project: Project) -> QuerySet[NotebookTemplate]:
+    """The current published edition per family, within the project's sharing scope."""
+    return _latest_published(project).filter(availability="active")
+
+
+def retired_in(project: Project) -> QuerySet[NotebookTemplate]:
+    """The families retired, within the project's sharing scope: each by its latest
+    published edition, the one retired. Retiring it superseded the editions before it, so
+    no edition of the family is in use until a new one is published (ADR 0335)."""
+    return _latest_published(project).filter(availability="retired")
+
+
+def matching(q: str) -> Q:
+    """Of families' rows, those titled ``q`` or with a published edition whose ID it's in:
+    an older edition's ID finds its template. A draft's ID finds only the draft, which only
+    its staff can read."""
+    published = _approved(NotebookTemplate.objects.filter(hrid__icontains=q)).annotate(
+        root=Coalesce("original_template_id", "pk")
+    )
+    return (
+        Q(title__icontains=q)
+        | Q(hrid__icontains=q)
+        | Q(pk__in=published.values("root"))
+        | Q(original_template_id__in=published.values("root"))
+    )
+
+
+def retirements(editions: Iterable[UUID]) -> dict[UUID, Revision]:
+    """The revision that retired each of ``editions`` that's retired: when, why and by whom,
+    with the agent that acted for them."""
+    ids = set(editions)
+    if not ids:
+        return {}
+    rows = Revision.objects.filter(
+        entity_id__in=ids, state_field=AVAILABILITY, state_to="retired"
+    ).select_related("user", "agent")
+    return {row.entity_id: row for row in rows.order_by("number")}
 
 
 def _approver_role() -> Subquery:
@@ -131,8 +205,17 @@ def _approver_role() -> Subquery:
     )
 
 
+#: The review state in which the approver role reads an edition (ADR 0335).
+SUBMITTED = "submitted"
+
+
 def staff_scope(user: User | AnonymousUser) -> Q:
     """Template managers see working editions, and the approver sees submissions."""
+    return _staff_scope(user, Q(review=SUBMITTED))
+
+
+def _staff_scope(user: User | AnonymousUser, submitted: Q) -> Q:
+    """:func:`staff_scope`, with ``submitted`` saying when the approver reads an edition."""
     if not user.is_authenticated:
         return Q(pk__in=[])
     approver = Coalesce(
@@ -146,9 +229,32 @@ def staff_scope(user: User | AnonymousUser) -> Q:
             membership__project_id=OuterRef("owner_project_id"),
         )
         scope &= Q(Exists(grants.filter(role=notebook_library.TEMPLATE_MANAGER))) | (
-            Q(review="submitted") & Q(Exists(grants.filter(role=approver)))
+            submitted & Q(Exists(grants.filter(role=approver)))
         )
     return scope
+
+
+def readers_once(edition: Entity, users: Iterable[User], states: Iterable[str]) -> set[UUID]:
+    """Of ``users``, the IDs of those who'll read ``edition`` once its review is in one of
+    ``states``, by their roles in its project: the approver role reads it once it's
+    submitted, before then only its managers do (ADR 0335)."""
+    project = edition.owner_project_id
+    if SUBMITTED not in states or project is None:
+        return set()
+    from iki_server.entities import access
+
+    found: set[UUID] = set()
+    for user in users:
+        if not getattr(user, "is_active", False):
+            continue
+        if (
+            access.readable_projects(user).filter(pk=project).exists()
+            and NotebookTemplate.objects.filter(pk=edition.pk, purged_at__isnull=True)
+            .filter(_staff_scope(user, Q()))
+            .exists()
+        ):
+            found.add(user.pk)
+    return found
 
 
 def readable(user: User, model: type[Entity]) -> Q:

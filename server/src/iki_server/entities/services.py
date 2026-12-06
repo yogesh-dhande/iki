@@ -1768,6 +1768,32 @@ def current_values(entity: Model) -> dict[str, Any]:
     }
 
 
+def titles_of(entities: Sequence[Entity]) -> dict[Any, str]:
+    """Each record's display title, from its current values, by ID."""
+    from iki_spec import titles
+
+    values = current_values_of(entities)
+    types = registry.types()
+    out = {}
+    for e in entities:
+        fields = shape(e.type).fields()
+        shown = {n: to_json(fields[n], v) for n, v in values.get(e.pk, {}).items() if n in fields}
+        entity_type = types.get(e.type)
+        template = (
+            registry.effective(entity_type.qualified_name).display_title
+            if entity_type is not None
+            else None
+        )
+        out[e.pk] = titles.render(template, shown, e.hrid, fields)
+    return out
+
+
+def named(entity: Entity) -> str:
+    """How a message names a record: its ID and, where it has one, its title."""
+    title = titles_of([entity]).get(entity.pk) or entity.hrid
+    return entity.hrid if title == entity.hrid else f"{entity.hrid} · {title}"
+
+
 def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
     """:func:`current_values` for many entities, in a few queries per type, not per entity."""
     by_type: dict[str, list[Entity]] = defaultdict(list)
@@ -2021,6 +2047,7 @@ SETTING = (
     RevisionKind.STATE_CHANGED,
     RevisionKind.HELD,
     RevisionKind.HOLD_LIFTED,
+    RevisionKind.SENT,
 )
 
 

@@ -1,6 +1,8 @@
 # 0335. A notebook entry is an entity, and its requests track each sample
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-06: a protocol is made with its first version, and
+  core's starter offers its approval; working tables have text columns, and result tables
+  say their decimal mark; a note needs no method under Regulated QC)
 - Date: 2026-11-30
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
@@ -185,8 +187,13 @@ revision history. The same `NotebookDocument` field group supplies the ordered b
 for a version and an entry. A step block has an instruction and a flag that says
 whether the run requires an outcome. Checklists remain ordinary document blocks.
 
-The project chooses its protocol version review during setup. A new version pins that
-choice. In Research the author signs for authorship and can publish their own signed
+The project chooses its protocol version review during setup, from core's _Notebook
+protocol approval_ starter (ADR 0303), in Research or Regulated QC; an Org Admin can make
+either the deployment's default. A new version pins that choice. Until one is chosen, the
+Protocols page says so and links its Admins to the starter. A protocol is made with its
+first version's draft, in one request and one transaction: if either is refused, such as
+for a project that hasn't chosen, neither is made. No other path makes a protocol, so none
+is ever left without a version. In Research the author signs for authorship and can publish their own signed
 method. In Regulated QC the author submits and an independent approver signs into the
 locking Approved state. A Protocol publisher then publishes the independently approved
 version, following the separation used for specifications (ADR 0241). A publisher can
@@ -261,6 +268,42 @@ entry remains available. The controls support electronic issuance of
 traceable blank forms under [FDA data integrity guidance, question 6](https://www.fda.gov/media/119267/download)
 and [MHRA data integrity guidance, section 6.7](https://assets.publishing.service.gov.uk/media/5aa2b9ede5274a3e391e37f3/MHRA_GxP_data_integrity_guide_March_edited_Final.pdf).
 
+#### Template edition screens
+
+Editions are numbered in creation order within their family, counting every edition,
+including archived and purged ones. An edition's number therefore never changes. The
+editions list is for the owning project only, newest first. Each reader sees only the
+editions they may read: published ones, plus drafts and submitted work for their managers
+and approvers. Another project sees only the edition it can start from, so it gets no
+editions list. Every exact edition read also names the edition currently in use, if any.
+
+A template's page shows its edition number, where its review has got to and what comes
+next. A draft links to its record's page to be signed there. That page carries the
+Signatures and States sections, and signing goes to the identity provider and back. The
+latest published edition, or a legacy one, offers its managers the next edition. That
+draft starts as a copy and opens for writing. If a draft already exists, the page links to
+it instead of offering a second one. The edition in use can be retired from its page. The
+dialog sets its availability to retired with the required reason, as the States section
+does. Changing a draft returned for correction asks for the reason the server requires.
+
+The library lists each template once, by the edition that stands for it. By default it
+shows the current edition of each template in use and the drafts its reader may see. A
+filter lists the retired templates, each by the edition retired, with when, why and by
+whom. Another filter lists the archived drafts. A search of the templates in use finds
+retired ones too, marked Retired, and an earlier published edition's ID finds its
+template. A retired template's page says when, why and by whom first, and offers its
+managers a new edition. Read from a project it was shared with, a retirement doesn't name
+the person. Another project's edition is listed only where it could start entries. "From a
+template" offers only editions that can. Template editions also appear in their type's
+table, under the reading rules above, so the sidebar's count matches the list (ADR 0176).
+
+Any two editions can be compared. Each new edition gets fresh block IDs, so the comparison
+matches blocks by their content in order, then pairs blocks of the same kind that sit
+between matches as edits. It also shows changes to the title, the kind of entry it starts
+and its protocol. An entry started from a template shows the edition and revision it
+pinned. If another edition is now in use, the entry says which and links to it. There is
+no upgrade path: an entry keeps the edition it was issued from, as decided above.
+
 Benchling uses [Notebook templates and Template Collections](https://help.benchling.com/hc/en-us/articles/39939099777933-Configure-Notebook-templates-and-Template-Collections)
 to standardize how entries start. SciNote uses a [protocol repository](https://www.scinote.net/product/protocol-sop-management/)
 with versions that can be used in individual work.
@@ -301,7 +344,11 @@ Iki read, including the registry entry revision for a registered record. A file 
 an immutable version. For a worker run, Iki saves an immutable, hash-addressed snapshot
 of the run's status, times and verified artifact metadata. An entry's signature covers
 these pins as part of its document. A later target revision changes the preview's
-`newer_version_available` flag and leaves the signed notebook unchanged.
+`newer_version_available` flag and leaves the signed notebook unchanged. Pins are Iki's
+alone: one a client sends with a save is ignored, and an ordinary save leaves each record
+block unpinned. The draft says when signing waits for a signing checkpoint, even with
+nothing pending, as after a checkpoint that didn't pin, and that checkpoint needs no other
+change to go through.
 
 A mention can also be typed with @ in an entry's text. Its span names the target by ID, and
 its text is `@` with no marks, so the stored document never carries the target's name: each
@@ -408,3 +455,52 @@ or sample normalisation starter. The draft follows the project's template approv
 Only a current, approved edition can supply its working table layout and named values to
 a new entry. Rows and evidence are supplied in the entry. Notebook search includes literal
 prose, captions and attachment names, with file names filtered by the caller's current access.
+
+## Amendment of 2026-12-06 — working tables have text columns, and result tables say their decimal mark
+
+Browser QC found that a working table couldn't hold a label. A purification's
+fractions are named E2, B7 or "Superdex 75 peak B", and the only way to record them was
+to number them 2, 3, 4, losing what the bench wrote. The default first column was even
+called "Item", inviting text the table then refused.
+
+- **A working table column has a type: number, the default, or text.** A text column
+  holds labels of at most 200 characters on one line, or records chosen with @, as a
+  number column without a unit does. It has no unit, formula or planned column, and it
+  can't be another column's planned amount. A formula that names it as an amount is
+  refused at the columns, saying which column holds text; a record's field in it
+  (`fraction.concentration`) is a number, as in any column of records. Text in a
+  number column, or a number in a text column, is refused at its cell. Keeping labels
+  out of arithmetic, rather than coercing them, means a formula's result never depends
+  on how someone happened to type a label.
+- **A new table's first column, Item, is a text column.** It still takes records, so a
+  master mix's reagents can be chosen as before.
+- **Text cells are searchable as passages** (ADR 0363), as an entry's other literal text
+  is, once checkpointed. A working table's numbers aren't passages: they're bench
+  arithmetic, not captured results.
+- **Units for absorbance and centrifugation.** The working units add a molar extinction
+  coefficient, L/(mol·cm) and L/(mmol·cm); a mass one, mL/(mg·cm); and relative
+  centrifugal force, × g (UCUM `[g]`, 9.80665 m/s²). With them an A280 concentration is
+  `a280 / (epsilon * path)` in μmol/L, or that times a molar mass in mg/mL, with its
+  units checked as any other formula's are. Formulas still take decimal literals only:
+  a constant with a unit is a named value.
+- **A result table says its decimal mark.** Typed cells are read as an import's are
+  (ADR 0178): a number that reads two ways, such as 1,234, is an ambiguous problem
+  until the table says whether its numbers have a decimal point or a decimal comma. The
+  table asks in place, beside the cell, and keeps the answer as its `decimal`, so its
+  reviewers read the numbers as its author did; it's fixed once a row is submitted, as
+  its columns are. A group of thousands never starts with 0, so 0.811 reads one way
+  without asking. A working table's cells hold numbers, not text, and are shown with a
+  decimal point: a point there is always one, a comma is read where it can only be a
+  decimal comma (12,5) or thousands (1,234.5), and 1,234 is refused, saying both
+  readings.
+
+## Amendment of 2026-12-06 — a note needs no method under Regulated QC
+
+The method rule applies to experiments, as the decision says: a regulated experiment
+cites its method or writes one with the reason there is none. Version 3 of
+`iki/core.notebook_review` asked every entry for a method, notes included, and a note
+shows no Method panel, so a note under Regulated QC could never be submitted. Version 4
+asks a note only for its evidence, and the notebook review starter applies it. Entries
+pinned to version 3 keep it and its rule, as every pinned procedure is kept. A project
+that chose version 3 keeps making entries under it until its Admin applies the starter
+again.

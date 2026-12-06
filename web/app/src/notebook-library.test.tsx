@@ -38,6 +38,32 @@ function onNotebook(project: Schemas["ProjectOut"] = KINASE): void {
   answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE]));
   answer(`GET /api/v1/projects/${KINASE.id}/notebook/entries`, page([]));
   answer("GET /api/v1/notebook-protocols", page([]));
+  answer(`GET /api/v1/review-choices/${PROTOCOL_VERSION}`, choices(APPROVAL));
+}
+
+const PROTOCOL_VERSION = "iki/core.NotebookProtocolVersion";
+
+/** The project's Research protocol approval, from its starter. */
+const APPROVAL: Schemas["ReviewChoiceOut"] = {
+  entity_type: PROTOCOL_VERSION,
+  project: KINASE.id,
+  procedure: "iki/core.notebook_protocol_review@2",
+  flow: "research",
+  binding: { author: "iki/core.notebook_author", approver: "iki/core.protocol_approver" },
+  starter: "iki/core.notebook_protocol_review@1.0.0",
+  reason: null,
+  chosen_by: ALICE.id,
+  chosen_at: "2026-12-01T17:00:00Z",
+};
+
+function choices(effective: Schemas["ReviewChoiceOut"] | null): Schemas["ReviewChoicesOut"] {
+  return {
+    entity_type: PROTOCOL_VERSION,
+    default: null,
+    project: effective,
+    effective,
+    fitting: {},
+  };
 }
 
 function template(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
@@ -48,10 +74,13 @@ function template(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
     entry_kind: "experiment",
     owner_project: KINASE.id,
     family_id: TEMPLATE_ID,
+    edition: 1,
+    edit_reason_required: false,
     approved_revision: 3,
     review: "signed",
     review_flow: "research",
     availability: "active",
+    retired: null,
     can_start: true,
     revision: 3,
     protocol: null,
@@ -162,9 +191,16 @@ describe("a project's templates", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Start an entry from “Experiment”",
     });
-    // What it starts with, before it's made.
+    // What it starts with, before it's made: the edition, by its number among the
+    // template's editions.
     expect(await within(dialog).findByText("Purpose")).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { level: 3 })).toHaveTextContent(
+      `Experiment · edition ${String(template().edition)}`,
+    );
     expect(calls("GET", editionPath(TEMPLATE_ID, 3))[0]?.query.get("project_id")).toBe(KINASE.id);
+    // The folder is optional, said once.
+    const labels = [...dialog.querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels.filter((l) => l.startsWith("Folder"))).toEqual(["Folder (optional)"]);
     await user.type(
       within(dialog).getByRole("textbox", { name: /Title of the new entry/ }),
       "SPR binding, ABL1",
@@ -257,6 +293,146 @@ describe("a project's templates", () => {
   );
 });
 
+const RETIRED_WHY =
+  "ADP-Glo kit discontinued at our supplier; assay moves to Kinase-Glo Max (SOP change CC-2291).";
+
+/** Edition 2 of the kinase assay's form, retired by Alice with the lab's reason. */
+function retiredAssay(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
+  return template({
+    id: REPLACEMENT_ID,
+    hrid: "NBT-000003",
+    title: "Kinase activity assay (ADP-Glo)",
+    family_id: TEMPLATE_ID,
+    edition: 2,
+    approved_revision: 2,
+    revision: 3,
+    availability: "retired",
+    can_start: false,
+    retired: {
+      at: "2026-12-06T18:46:00Z",
+      reason: RETIRED_WHY,
+      by: { id: ALICE.id, name: ALICE.name },
+      agent: null,
+    },
+    ...overrides,
+  });
+}
+
+/** A template as its editions list gives it: without its body and sharing. */
+function editionRow(of: Schemas["NotebookTemplateOut"]): Schemas["NotebookTemplateSummary"] {
+  const summary: Partial<Schemas["NotebookTemplateOut"]> = { ...of };
+  delete summary.body;
+  delete summary.sharing;
+  return summary as Schemas["NotebookTemplateSummary"];
+}
+
+describe("a project's retired templates", () => {
+  it("lists them under Retired, each with when, by whom and why, and offers none to use", async () => {
+    onNotebook(MANAGER);
+    answer("GET /api/v1/notebook-templates", (request: { query: URLSearchParams }) =>
+      page(
+        request.query.get("show") === "retired" || request.query.get("q") === "kinase"
+          ? [retiredAssay()]
+          : [],
+      ),
+    );
+    const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/templates/`);
+    expect(await screen.findByText("No templates yet.")).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Show" }), "retired");
+    expect(await screen.findByRole("heading", { name: "Retired templates" })).toBeVisible();
+    const row = (
+      await screen.findByRole("link", { name: "Kinase activity assay (ADP-Glo)" })
+    ).closest("tr");
+    expect(row).toHaveTextContent("Retired");
+    expect(row).toHaveTextContent(`by ${ALICE.name}`);
+    expect(row).toHaveTextContent(`Reason: ${RETIRED_WHY}`);
+    expect(screen.queryByRole("button", { name: /^Use / })).not.toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ show: "retired" });
+    expect(calls("GET", "/api/v1/notebook-templates").at(-1)?.query.get("show")).toBe("retired");
+
+    // Searching those in use finds it too, marked Retired.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Show" }), "in_use");
+    expect(await screen.findByText("No templates yet.")).toBeVisible();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Find templates by ID or title" }),
+      "kinase",
+    );
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    const found = (
+      await screen.findByRole("link", { name: "Kinase activity assay (ADP-Glo)" })
+    ).closest("tr");
+    expect(found).toHaveTextContent("Retired");
+    expect(router.state.location.search).toEqual({ q: "kinase" });
+    expect(calls("GET", "/api/v1/notebook-templates").at(-1)?.query.has("show")).toBe(false);
+  });
+
+  it("says on its page when, by whom and why it was retired, and drafts a new edition", async () => {
+    onNotebook(MANAGER);
+    const retired = retiredAssay();
+    answer("GET /api/v1/notebook-templates/NBT-000003", retired);
+    const summary = editionRow(retired);
+    answer(
+      "GET /api/v1/notebook-templates/" + REPLACEMENT_ID + "/editions",
+      page([
+        { ...summary, current: false, approved_at: "2026-12-06T18:30:00Z" },
+        {
+          ...summary,
+          id: TEMPLATE_ID,
+          hrid: "NBT-000002",
+          edition: 1,
+          availability: "active",
+          retired: null,
+          current: false,
+          approved_at: "2026-12-01T17:00:00Z",
+        },
+      ]),
+    );
+    const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/templates/NBT-000003/`);
+    const card = await screen.findByRole("region", { name: /^Kinase activity assay/ });
+    expect(within(card).getByRole("heading", { level: 2 })).toHaveTextContent("Retired");
+    expect(card).toHaveTextContent(`by ${ALICE.name}.`);
+    expect(card).toHaveTextContent(`Reason: ${RETIRED_WHY}`);
+    expect(card).toHaveTextContent(
+      "No new entries start from it until a new edition is published.",
+    );
+    expect(within(card).queryByRole("button", { name: "Use template" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Retire" })).not.toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Draft a new edition" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Draft edition 3 of “Kinase activity assay (ADP-Glo)”?",
+    });
+    expect(dialog).toHaveTextContent(
+      "Edition 2 stays retired: no entries start from this template until the new edition is published.",
+    );
+  });
+
+  it("says why an earlier edition is superseded once a later one is retired", async () => {
+    onNotebook(MANAGER);
+    const retired = retiredAssay();
+    const first = template({
+      hrid: "NBT-000002",
+      title: "Kinase activity assay (ADP-Glo)",
+      can_start: false,
+    });
+    answer("GET /api/v1/notebook-templates/NBT-000002", first);
+    const summary = editionRow(retired);
+    const earlier = editionRow(first);
+    answer(
+      "GET /api/v1/notebook-templates/" + TEMPLATE_ID + "/editions",
+      page([
+        { ...summary, current: false, approved_at: "2026-12-06T18:30:00Z" },
+        { ...earlier, current: false, approved_at: "2026-12-01T17:00:00Z" },
+      ]),
+    );
+    await renderApp(`/projects/${KINASE.slug}/notebook/templates/NBT-000002/`);
+    const card = await screen.findByRole("region", { name: /^Kinase activity assay/ });
+    expect(card).toHaveTextContent(
+      "Superseded: edition 2 was retired, so no edition is in use until a new one is published.",
+    );
+    expect(within(card).getByRole("heading", { level: 2 })).toHaveTextContent("Superseded");
+  });
+});
+
 describe("a project's protocols", () => {
   it("creates a protocol with its first version, to write the method next", async () => {
     onNotebook();
@@ -269,11 +445,21 @@ describe("a project's protocols", () => {
       owner_project: KINASE.id,
       sharing: { scope: "project" as const, projects: [] },
     };
-    answer("POST /api/v1/notebook-protocols", protocol);
-    answer(
-      `POST /api/v1/notebook-protocols/${protocol.id}/versions`,
-      entity({ hrid: "NPV-000001", type: "iki/core.NotebookProtocolVersion" }),
-    );
+    answer("POST /api/v1/notebook-protocols", {
+      protocol,
+      first_version: {
+        id: "00000000-0000-7000-8000-0000000000c2",
+        hrid: "NPV-000001",
+        revision: 1,
+        protocol: protocol.id,
+        version: "1",
+        effective_from: "2026-12-06",
+        archived_at: null,
+        review: "recorded",
+        publication: "unpublished",
+        startable: false,
+      },
+    });
     const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/`);
     expect(await screen.findByText("No protocols yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "New protocol" }));
@@ -284,16 +470,47 @@ describe("a project's protocols", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/entities/NPV-000001/");
     });
+    // One request: the protocol and its first version are made together, or neither is.
     expect(calls("POST", "/api/v1/notebook-protocols")[0]?.body).toEqual({
       project: KINASE.id,
       title: protocol.title,
       sharing: { scope: "project", projects: [] },
+      first_version: {
+        version: "1",
+        effective_from: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) as string,
+        body: [],
+      },
     });
-    expect(calls("POST", `/api/v1/notebook-protocols/${protocol.id}/versions`)[0]?.body).toEqual({
-      version: "1",
-      effective_from: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) as string,
-      body: [],
+    expect(calls("POST").filter((c) => c.path.endsWith("/versions"))).toEqual([]);
+  });
+
+  it("says where an Admin chooses how protocols are approved, before anyone writes one", async () => {
+    onNotebook({ ...KINASE, can: { ...KINASE.can, manage: true } });
+    answer(`GET /api/v1/review-choices/${PROTOCOL_VERSION}`, choices(null));
+    const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/`);
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(
+      `No one has chosen how ${KINASE.name}’s protocols are approved, so a protocol can’t be written here yet.`,
+    );
+    expect(screen.getByRole("button", { name: "New protocol" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(within(note).getByRole("link", { name: "Choose how protocols are approved" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/projects/${KINASE.slug}/settings/starters/`);
     });
+  });
+
+  it("tells a scientist who chooses how protocols are approved", async () => {
+    onNotebook({ ...KINASE, can: { ...KINASE.can, manage: false } });
+    answer(`GET /api/v1/review-choices/${PROTOCOL_VERSION}`, choices(null));
+    await renderApp(`/projects/${KINASE.slug}/notebook/protocols/`);
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(
+      "A project Admin chooses it in Project settings → Starters, under Notebook protocol approval.",
+    );
+    expect(within(note).queryByRole("link")).toBeNull();
   });
 
   it("guesses each new version's label from the last", () => {
@@ -374,6 +591,7 @@ describe("a project's notebook", () => {
       revision: 3,
       edit: 3,
       pending: false,
+      needs_signing_checkpoint: false,
       body: [],
       correction: null,
     });

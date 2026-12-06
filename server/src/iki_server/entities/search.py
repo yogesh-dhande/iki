@@ -1022,12 +1022,9 @@ def queryset(
     if search.types and search.type is not None:
         raise SearchError([("#/types", "Give a `type` or `types`, not both.")])
     form = form_of(search.type)
-    # A type's table holds its subtypes' rows too.
-    from iki_server.entities import notebook_library
-
-    found = access.visible_of(user, form.model if form else Entity).exclude(
-        type__in=subtypes(notebook_library.TEMPLATE)
-    )
+    # A type's table holds its subtypes' rows too. What's found is what the counts count
+    # (ADR 0176): a template's working editions are its staff's alone, as everywhere.
+    found = access.visible_of(user, form.model if form else Entity)
     if search.type is not None and search.exact_type:
         found = found.filter(type=search.type)
     any_of: set[str] = set()
@@ -1184,6 +1181,13 @@ def looks_like_hrid(q: str) -> bool:
     return _HRID_START.fullmatch(q) is not None
 
 
+def named_by(q: str | None) -> Q | None:
+    """The records ``q`` names, if it's a whole HRID: ``prt-000018`` names PRT-000018. None
+    for other text, and for the start of an HRID, which names none whole."""
+    text = (q or "").strip()
+    return Q(hrid=text.upper()) if looks_like_hrid(text) else None
+
+
 def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | None = None) -> Q:
     """Entities matching ``q`` by HRID, title fields or notebook document.
 
@@ -1228,7 +1232,27 @@ _SALT = "iki.entities.search"
 def page(
     found: QuerySet[Entity], search: Search, cursor: str | None, limit: int
 ) -> tuple[list[Entity], str | None]:
-    """One page of the search's results, and the cursor for the next (or None)."""
+    """One page of the search's results, and the cursor for the next (or None).
+
+    A whole HRID typed (``q``) names its records, which lead the first page ahead of the
+    order asked for and aren't repeated after it: the record someone typed the ID of comes
+    first, not the newer ones that mention it, as search everything has it."""
+    named = named_by(search.q)
+    if named is None or limit < 2:
+        return _page(found, search, cursor, limit)
+    rest = found.exclude(named)
+    if cursor:
+        return _page(rest, search, cursor, limit)
+    first = list(found.filter(named).order_by("pk")[: limit - 1])
+    if not first:
+        return _page(found, search, cursor, limit)
+    rows, after = _page(rest, search, None, limit - len(first))
+    return [*first, *rows], after
+
+
+def _page(
+    found: QuerySet[Entity], search: Search, cursor: str | None, limit: int
+) -> tuple[list[Entity], str | None]:
     form = form_of(search.type)
     if search.sort and search.then:
         return _page_by_sorts(found, search, form, cursor, limit)

@@ -797,10 +797,11 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
   const typesRead = useQuery(typesQuery);
   const types = typesRead.data;
   // Whether each tube can go in this box at all, as completing will check: its project's
-  // data, say, isn't readable by the box's project.
+  // data, say, isn't readable by the box's project. Asked of the receipt's revision once no
+  // write to it is on its way: one that lands first would make that revision stale.
   const placeable = useQuery({
     ...placeableQuery(receipt.id, receipt.revision, shownBox?.id ?? "-"),
-    enabled: receipt.status === "open" && !!shownBox && putting.length > 0,
+    enabled: receipt.status === "open" && !!shownBox && putting.length > 0 && !writes.length,
   });
   const waitingFor = findBox.isPending
     ? "Finding the box and its free positions…"

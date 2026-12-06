@@ -87,6 +87,7 @@ function draft(overrides: Partial<Schemas["NotebookDraftOut"]> = {}): Schemas["N
     revision: 3,
     edit: 4,
     pending: false,
+    needs_signing_checkpoint: false,
     body: BODY,
     correction: null,
     ...overrides,
@@ -308,6 +309,11 @@ describe("a notebook entry's page", () => {
     const path = `/api/v1/notebook-templates/${TEMPLATE_ID}/revisions/4`;
     answer(`GET ${path}`, {
       id: TEMPLATE_ID,
+      hrid: "NBT-000007",
+      edition: 2,
+      // Retired since, or no longer shared: no edition of it is in use.
+      current: null,
+      retired_edition: null,
       title: "Controlled assay form",
       revision: 4,
       entry_kind: "experiment",
@@ -318,11 +324,57 @@ describe("a notebook entry's page", () => {
 
     await renderApp("/entities/NBK-000001/");
     const notebook = await screen.findByRole("region", { name: "In the notebook" });
-    expect(await within(notebook).findByText("Controlled assay form, revision 4")).toBeVisible();
+    expect(
+      await within(notebook).findByText("Controlled assay form, edition 2, revision 4"),
+    ).toBeVisible();
+    expect(notebook).toHaveTextContent("No edition of it is in use now.");
     expect(calls("GET", path)[0]?.query.get("project_id")).toBe(KINASE.id);
 
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
       "Started from template",
+    );
+  });
+
+  it("says when, by whom and why its template's latest edition was retired", async () => {
+    const pin = { record_id: TEMPLATE_ID, record_revision: 2 };
+    onEntry({
+      values: {
+        title: "PKA-P3-B Kemptide kinetics, ADP-Glo plate 1",
+        body: BODY,
+        started_from_template: [pin],
+      },
+    });
+    const path = `/api/v1/notebook-templates/${TEMPLATE_ID}/revisions/2`;
+    answer(`GET ${path}`, {
+      id: TEMPLATE_ID,
+      hrid: "NBT-000002",
+      edition: 1,
+      current: null,
+      retired_edition: {
+        id: "00000000-0000-7000-8000-00000000eb08",
+        hrid: "NBT-000003",
+        edition: 2,
+        at: "2026-12-06T18:46:00Z",
+        reason: "ADP-Glo kit discontinued at our supplier; assay moves to Kinase-Glo Max.",
+        by: { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Scientist" },
+        agent: null,
+      },
+      title: "Kinase activity assay (ADP-Glo)",
+      revision: 2,
+      entry_kind: "experiment",
+      body: [],
+      protocol: null,
+      sharing: null,
+    } satisfies Schemas["NotebookTemplateEdition"]);
+
+    await renderApp("/entities/NBK-000001/");
+    const notebook = await screen.findByRole("region", { name: "In the notebook" });
+    expect(
+      await within(notebook).findByText(/No edition of it is in use now: edition 2 was retired\./),
+    ).toBeVisible();
+    expect(notebook).toHaveTextContent("by Alice Scientist.");
+    expect(notebook).toHaveTextContent(
+      "Reason: ADP-Glo kit discontinued at our supplier; assay moves to Kinase-Glo Max.",
     );
   });
 
@@ -344,11 +396,34 @@ describe("a notebook entry's page", () => {
         },
       },
     });
+    answer(`GET /api/v1/notebook-templates/${TEMPLATE}/revisions/2`, {
+      id: TEMPLATE,
+      hrid: "NBT-000004",
+      edition: 1,
+      // Edition 2 has been published since: new entries start from it, this one keeps its own.
+      current: { id: "00000000-0000-7000-8000-00000000eb08", hrid: "NBT-000009", edition: 2 },
+      retired_edition: null,
+      title: "Experiment",
+      revision: 2,
+      entry_kind: "experiment",
+      body: [],
+      protocol: null,
+      sharing: null,
+    } satisfies Schemas["NotebookTemplateEdition"]);
     await renderApp("/entities/NBK-000001/");
     const place = await screen.findByRole("region", { name: "In the notebook" });
     expect(
-      within(place).getByRole("link", { name: "NBT-000004 · Experiment, revision 2" }),
+      await within(place).findByRole("link", {
+        name: "NBT-000004 · Experiment, edition 1, revision 2",
+      }),
     ).toHaveAttribute("href", "/entities/NBT-000004/revisions/2/");
+    expect(place).toHaveTextContent(
+      "Edition 2 is in use now: new entries start from NBT-000009. This entry keeps the edition it started from.",
+    );
+    expect(within(place).getByRole("link", { name: "NBT-000009" })).toHaveAttribute(
+      "href",
+      `/projects/${KINASE.slug}/notebook/templates/NBT-000009/`,
+    );
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
       "Started from template",
     );
@@ -726,6 +801,59 @@ describe("a notebook entry's page", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers Checkpoint now when Iki says records still need pinning, with nothing new written", async () => {
+    onEntry({
+      can: {
+        ...notebookEntry().can,
+        sign: [
+          {
+            field: "review",
+            field_label: "Review",
+            to: "signed",
+            to_label: "Signed",
+            reason: "optional",
+            allowed: true,
+            why_not: null,
+            evidence: [],
+            signatures: [
+              {
+                index: 0,
+                label: "Author",
+                meaning: "authorship",
+                meaning_label: "Authorship",
+                statement: "I wrote this entry.",
+                roles: [],
+                role_labels: ["Author"],
+                allowed: false,
+                why_not:
+                  "Save a notebook checkpoint and review its revision before signing or locking.",
+                given: null,
+                lapsed: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    // As after the editor's own checkpoint, which made a revision without pinning.
+    answer(`GET ${DRAFT}`, draft({ pending: false, needs_signing_checkpoint: true, edit: 5 }));
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 5 }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const signatures = await screen.findByRole("region", { name: "Signatures" });
+    const note = await within(signatures).findByRole("note");
+    expect(note).toHaveTextContent(
+      "A signature covers the exact revisions of the records, tables and files this entry shows. Checkpoint now to pin them, then read the revision you sign.",
+    );
+    await user.click(within(note).getByRole("button", { name: "Checkpoint now" }));
+    await waitFor(() => {
+      expect(calls("POST", CHECKPOINTS)[0]?.body).toEqual({ edit: 5, kind: "sign", reason: "" });
+    });
+    expect(
+      await screen.findByText("Checkpointed NBK-000001. Read the new revision, then sign."),
+    ).toBeInTheDocument();
+    expect(within(signatures).queryByRole("note")).toBeNull();
+  });
+
   it("shows a protocol's steps as the approved version gives them, with each outcome", async () => {
     const step = (id: string, instruction: string, required: boolean): ServerBlock => ({
       block_id: id,
@@ -1047,6 +1175,81 @@ describe("records in an entry", () => {
         ],
       });
     });
+  });
+
+  it("waits for the search of what's typed before Enter chooses, never an older list", async () => {
+    onEntry();
+    // The search for the whole ID is slow; what was found for less is already listed.
+    let release: () => void = () => undefined;
+    answer("GET /api/v1/search", (call: Sent) =>
+      call.query.get("q") === "SMP-000001"
+        ? new Promise((resolve) => {
+            release = () => {
+              resolve(searching(call));
+            };
+          })
+        : searching(call),
+    );
+    answer(`GET ${REFERENCES}`, page([]));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const empty = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.click(empty);
+    await user.keyboard("Lysed in @");
+    const list = await within(doc).findByRole("listbox", { name: "Mention a record, run or file" });
+    await within(list).findByRole("option", { name: /RIPA lysis buffer/ });
+    await user.keyboard("SMP-000001{Enter}");
+    // Nothing's chosen from what was listed before, and the list says it's searching.
+    expect(empty).toHaveTextContent("Lysed in @SMP-000001");
+    const busy = within(doc).getByRole("listbox", { name: "Mention a record, run or file" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(empty).not.toHaveAttribute("aria-activedescendant");
+    expect(within(busy).queryByRole("option", { selected: true })).toBeNull();
+    expect(within(doc).getByText(/^Searching/)).toHaveAttribute("role", "status");
+    // Its answer arrives: Enter chose the record whose ID was typed.
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(empty).toHaveTextContent("Lysed in HEK293 lysate SMP-000001");
+    });
+    expect(within(doc).queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("waits for the newer search when more is typed, and chooses from that", async () => {
+    onEntry();
+    let release: () => void = () => undefined;
+    answer("GET /api/v1/search", (call: Sent) =>
+      call.query.get("q") === "RIPA"
+        ? new Promise((resolve) => {
+            release = () => {
+              resolve(searching(call));
+            };
+          })
+        : searching(call),
+    );
+    answer(`GET ${REFERENCES}`, page([]));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const empty = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.click(empty);
+    // "lys" lists the lysate first; "RIPA" only the buffer, once it's found.
+    await user.keyboard("Lysed in @lys");
+    const list = await within(doc).findByRole("listbox", { name: "Mention a record, run or file" });
+    await waitFor(() => {
+      expect(within(list).getAllByRole("option")).toHaveLength(2);
+    });
+    await user.keyboard("{Backspace}{Backspace}{Backspace}RIPA{Enter}");
+    expect(empty).toHaveTextContent("Lysed in @RIPA");
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(empty).toHaveTextContent("Lysed in RIPA lysis buffer BUF-000002");
+    });
+    expect(empty).not.toHaveTextContent("HEK293 lysate");
   });
 
   it("says a mention's search took too long, never that nothing matches, and searches again", async () => {
