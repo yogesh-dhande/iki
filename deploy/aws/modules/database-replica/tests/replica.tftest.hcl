@@ -234,3 +234,16 @@ run "externally_administered_keys_are_read_only" {
     error_message = "No keys or aliases of the module's own."
   }
 }
+
+run "its_descriptions_are_plain_text_aws_accepts_anywhere" {
+  # Some AWS string checks (security groups' among them) refuse an apostrophe.
+  assert {
+    condition = alltrue([
+      for d in concat(
+        [aws_db_subnet_group.this.description, aws_security_group.this.description, aws_db_parameter_group.this.description],
+        [for k in aws_kms_key.logs : k.description],
+      ) : !strcontains(d, "'") && !strcontains(d, "’")
+    ])
+    error_message = "Descriptions sent to AWS should have no apostrophe."
+  }
+}

@@ -82,7 +82,7 @@ resource "aws_route_table_association" "this" {
 
 resource "aws_db_subnet_group" "this" {
   name        = local.identifier
-  description = "${var.name}: the database's read replica, with no route out of its VPC"
+  description = "${var.name}: the database read replica, with no route out of its VPC"
   subnet_ids  = aws_subnet.this[*].id
   tags        = local.tags
 }
@@ -130,7 +130,7 @@ data "aws_iam_policy_document" "logs_key" {
 
 resource "aws_kms_key" "logs" {
   for_each                = local.made_keys
-  description             = "${var.name}: the database replica's ${each.key == "logs" ? "logs" : "flow logs"}"
+  description             = "${var.name}: database replica ${each.key == "logs" ? "logs" : "flow logs"}"
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.logs_key[each.key].json
@@ -209,7 +209,7 @@ resource "aws_flow_log" "this" {
 resource "aws_db_parameter_group" "this" {
   name        = "${local.identifier}-${var.parameter_family}"
   family      = var.parameter_family
-  description = "${var.name}: the database's parameters, for its read replica"
+  description = "${var.name}: database parameters, for the read replica"
 
   dynamic "parameter" {
     for_each = var.parameters

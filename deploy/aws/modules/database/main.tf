@@ -347,7 +347,7 @@ moved {
 resource "aws_kms_key" "dr" {
   count                   = var.kms_key_arns.backup_replica == null ? 1 : 0
   provider                = aws.dr
-  description             = "${var.name}: the database's copies from ${local.region}"
+  description             = "${var.name}: database copies from ${local.region}"
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.dr_key.json
