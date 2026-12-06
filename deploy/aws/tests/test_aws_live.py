@@ -88,6 +88,10 @@ SYSTEM_NODES, RUNS_NODES = 3, 1
 #: Service Quotas' codes: VPCs per Region, and On-Demand Standard (A, C, D, H, I, M, R, T,
 #: Z) instances' vCPUs.
 VPC_QUOTA, STANDARD_VCPU_QUOTA = "L-F678F1CE", "L-1216C47A"
+#: Checks that run only when asked for, and skip otherwise without keeping the run out of
+#: deploy/live-runs.json (iki_live.unrecorded): supplied keys need keys made outside the
+#: run (IKI_AWS_LIVE_DEPLOYMENT_KEY_ARNS, deploy/aws/production/README.md).
+OPT_IN_CHECKS = frozenset({"test_supplied_keys_are_used_by_the_running_deployment"})
 #: The cluster's controllers, as the runbook installs them: (repository, chart, version).
 LOAD_BALANCER_CONTROLLER = (
     "https://aws.github.io/eks-charts",
@@ -1681,6 +1685,10 @@ def test_recovery_pauses_and_resumes_the_real_task_queue(deployment: Deployment)
     iki_live.check_recovery_mode(deployment.aws)
 
 
+def test_unfenced_database_cannot_be_offered_for_cutover(deployment: Deployment) -> None:
+    iki_live.check_database_cutover_gate(deployment.aws)
+
+
 def test_tearing_down_leaves_only_what_aws_keeps(deployment: Deployment) -> None:
     """Last: everything goes, and nothing else in the account changed; the read replica's
     log groups in the DR region too, if it had one."""
@@ -1701,7 +1709,3 @@ def replica_log_groups(aws: Aws, s: Settings) -> list[str]:
         )["logGroups"]
         found += [g["logGroupName"] for g in groups]
     return found
-
-
-def test_unfenced_database_cannot_be_offered_for_cutover(deployment: Deployment) -> None:
-    iki_live.check_database_cutover_gate(deployment.aws)

@@ -1205,8 +1205,8 @@ def lifecycle[D: Live](d: D, request: pytest.FixtureRequest) -> Iterator[D]:
     """The module fixture's body: the first inventory and the preconditions, then standing
     up (diagnosing first if it fails), the tests, and always tearing down, the run's
     summary and cost, and a record of the run in deploy/live-runs.json if every test of
-    the module passed, the teardown left nothing, and the tree was clean and unchanged
-    from start to end."""
+    the module passed (or, opt-in, skipped: ``unrecorded``), the teardown left nothing,
+    and the tree was clean and unchanged from start to end."""
     d.workdir.mkdir(parents=True, exist_ok=True)
     tree = live_runs.clean_head(REPO)
     try:
@@ -1246,6 +1246,19 @@ def lifecycle[D: Live](d: D, request: pytest.FixtureRequest) -> Iterator[D]:
             _record(d, request, tree, started, up)
 
 
+def unrecorded(defined: set[str], outcomes: Mapping[str, str], opt_in: frozenset[str]) -> list[str]:
+    """The checks that keep a run out of deploy/live-runs.json: every check the module
+    defines that didn't pass, except an opt-in one (the module's OPT_IN_CHECKS) that
+    skipped because the run didn't ask for it. An opt-in check that ran and failed still
+    counts, and one that skipped is left out of the entry's checks."""
+    return sorted(
+        name
+        for name in defined
+        if outcomes.get(name) != "passed"
+        and not (name in opt_in and outcomes.get(name) == "skipped")
+    )
+
+
 def _record(
     d: Live,
     request: pytest.FixtureRequest,
@@ -1257,15 +1270,16 @@ def _record(
     module = request.node.obj
     tests = [i for i in request.session.items if getattr(i, "module", None) is module]
     defined = {n for n in dir(module) if n.startswith("test_")}
-    outcomes = request.session.stash.get(OUTCOMES, {})
-    passed = [i.name for i in tests if outcomes.get(i.nodeid) == "passed"]
+    stashed = request.session.stash.get(OUTCOMES, {})
+    outcomes = {i.name: stashed[i.nodeid] for i in tests if i.nodeid in stashed}
+    passed = [i.name for i in tests if outcomes.get(i.name) == "passed"]
+    missing = unrecorded(defined, outcomes, getattr(module, "OPT_IN_CHECKS", frozenset()))
     why_not = None
     if tree is None:
         why_not = "the tree had changes when the run began"
     elif live_runs.clean_head(REPO) != tree:
         why_not = "the tree changed, or HEAD moved, during the run"
-    elif set(passed) != defined:
-        missing = sorted(defined - set(passed))
+    elif missing:
         why_not = f"not every check ran and passed: {', '.join(missing)}"
     if why_not:
         sys.stdout.write(f"\nNot recorded in deploy/live-runs.json: {why_not}.\n")

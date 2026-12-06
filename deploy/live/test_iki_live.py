@@ -1,6 +1,7 @@
 """The live tests' shared harness, checked offline: the token, run names, inventories, the
 skip rules and the shape of a run's life. No cloud, no credentials."""
 
+import ast
 import datetime
 import os
 import signal
@@ -515,3 +516,55 @@ def test_os_environment_is_untouched_by_the_tools(tmp_path: Path) -> None:
     tools = fake_tools(tmp_path)
     tools.token.stop()
     assert dict(os.environ) == before
+
+
+LIVE_SUITES = ["deploy/aws/tests/test_aws_live.py", "deploy/gcp/tests/test_gcp_live.py"]
+
+
+def test_a_run_is_recorded_only_when_every_check_passed_or_an_opt_in_one_skipped() -> None:
+    defined = {"test_a", "test_b", "test_keys"}
+    opt_in = frozenset({"test_keys"})
+    passing = {"test_a": "passed", "test_b": "passed"}
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "skipped"}, opt_in) == []
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "passed"}, opt_in) == []
+    # An opt-in check that ran and failed, or never ran, still keeps the run out.
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "failed"}, opt_in) == ["test_keys"]
+    assert iki_live.unrecorded(defined, passing, opt_in) == ["test_keys"]
+    # Only the checks a module names opt in: another skipped one keeps the run out.
+    skipped = {"test_a": "skipped", "test_b": "passed", "test_keys": "skipped"}
+    assert iki_live.unrecorded(defined, skipped, opt_in) == ["test_a"]
+    assert iki_live.unrecorded(defined, skipped, frozenset()) == ["test_a", "test_keys"]
+
+
+def top_level_tests(path: str) -> list[str]:
+    tree = ast.parse((iki_live.REPO / path).read_text())
+    return [
+        n.name for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")
+    ]
+
+
+@pytest.mark.parametrize("path", LIVE_SUITES)
+def test_tearing_down_is_each_live_suites_last_check(path: str) -> None:
+    """pytest runs a module's tests in the order they're defined: a check after the one that
+    tears down would find nothing to check."""
+    tests = top_level_tests(path)
+    assert tests[-1].startswith("test_tearing_down"), tests[-1]
+    assert sum(t.startswith("test_tearing_down") for t in tests) == 1
+
+
+@pytest.mark.parametrize("path", LIVE_SUITES)
+def test_a_suites_opt_in_checks_are_its_own(path: str) -> None:
+    tree = ast.parse((iki_live.REPO / path).read_text())
+    opt_in: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "OPT_IN_CHECKS" for t in node.targets
+        ):
+            opt_in = {
+                c.value
+                for c in ast.walk(node.value)
+                if isinstance(c, ast.Constant) and isinstance(c.value, str)
+            }
+    tests = top_level_tests(path)
+    assert opt_in <= set(tests), opt_in - set(tests)
+    assert not any(t.startswith("test_tearing_down") for t in opt_in)
