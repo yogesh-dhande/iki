@@ -19,3 +19,29 @@ def test_tilt_deploys_maintenance_after_database_migrations() -> None:
     ]
     (dependencies,) = [arg.value for arg in maintenance.keywords if arg.arg == "resource_deps"]
     assert "iki-migrate" in ast.literal_eval(dependencies)
+
+
+def _resource(name: str) -> ast.Call:
+    (resource,) = [
+        node
+        for node in ast.walk(ast.parse(TILTFILE.read_text()))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "k8s_resource"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == name
+    ]
+    return resource
+
+
+def test_the_worker_image_builds_without_waiting_for_the_web_pod() -> None:
+    # The worker waits for its registration token, and Tilt builds a resource's image only once
+    # the resource may start: a resource with nothing to wait for builds it beside the server's.
+    worker = _resource("iki-worker")
+    assert any(arg.arg == "resource_deps" for arg in worker.keywords)
+    early = _resource("iki-worker-image")
+    assert not any(arg.arg == "resource_deps" for arg in early.keywords)
+    text = TILTFILE.read_text()
+    assert "'name': 'iki-worker-image'" in text
+    assert "'image': 'iki-worker'," in text
