@@ -24,6 +24,7 @@ from iki_server.core.models import (
     BackupAlert,
     BackupHealth,
     DeploymentMode,
+    InstallerBackup,
     RecoveryItem,
     RecoverySession,
     UsageJournal,
@@ -110,9 +111,11 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
     reconciliation = ("iki_core", "0007_recovery_reconciliation")
     locked_backups = ("iki_core", "0008_locked_backup_health")
     backup_alerts = ("iki_core", "0009_backup_alerts")
+    installer_backups = ("iki_core", "0010_installer_backup")
     recorder = MigrationRecorder(connection)
     anchor = migration_api.anchors()[-1].key
     with connection.schema_editor() as editor:
+        editor.delete_model(InstallerBackup)
         editor.delete_model(BackupAlert)
         for field in (
             "locked_backup_at",
@@ -129,6 +132,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         editor.delete_model(DeploymentMode)
         editor.remove_field(UsageJournal, UsageJournal._meta.get_field("storage_through"))
         editor.delete_model(UsageStorageOpening)
+    recorder.record_unapplied(*installer_backups)
     recorder.record_unapplied(*backup_alerts)
     recorder.record_unapplied(*locked_backups)
     recorder.record_unapplied(*reconciliation)
@@ -139,13 +143,21 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
 
     call_command("migrate_deployment", "--no-grant")
 
-    assert {usage, mode, recovery, reconciliation, locked_backups, backup_alerts, anchor}.issubset(
-        recorder.applied_migrations()
-    )
+    assert {
+        usage,
+        mode,
+        recovery,
+        reconciliation,
+        locked_backups,
+        backup_alerts,
+        installer_backups,
+        anchor,
+    }.issubset(recorder.applied_migrations())
     assert DeploymentMode.objects.count() == 0
     assert UsageStorageOpening.objects.count() == 0
     assert list(BackupHealth.objects.values_list("locked_backup_at", flat=True)) == []
     assert BackupAlert.objects.count() == 0
+    assert InstallerBackup.objects.count() == 0
 
 
 def test_every_anchor_is_a_migration_after_the_one_before(loader: MigrationLoader) -> None:

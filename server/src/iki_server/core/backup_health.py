@@ -9,7 +9,7 @@ webhooks: once when it begins, and once when it ends (ADR 0366).
 
 import json
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Any, Literal, cast
@@ -28,7 +28,8 @@ from opentelemetry.metrics import CallbackOptions, Observation
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
 from iki_server.core import recovery
-from iki_server.core.models import BackupAlert, BackupHealth
+from iki_server.core.installer_backups import failures_since
+from iki_server.core.models import BackupAlert, BackupHealth, InstallerBackup
 from iki_server.core.recovery_files import WATERMARKS
 from iki_server.google_http import credential_request, restrict_google_session
 
@@ -88,6 +89,17 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
     ),
     "locked_files_unknown": ("warning", "Locked file replication could not be verified."),
     "locked_files_lag": ("critical", "Locked file replication exceeds {files}."),
+    "backup_point_missing": ("critical", "No recovery point has been taken yet."),
+    "backup_keys_mismatch": (
+        "critical",
+        "The latest recovery point doesn't hold the keys this deployment uses.",
+    ),
+    "backup_on_machine": (
+        "warning",
+        "Backups are on this machine's own disks: they won't survive losing it. "
+        "Add a share or bucket.",
+    ),
+    "restore_test_failed": ("critical", "The latest restore test failed."),
 }
 
 Pitr = Literal["enabled", "disabled", "unknown"]
@@ -147,6 +159,68 @@ class Targets:
 
 
 @dataclass(frozen=True)
+class InstallerTarget:
+    kind: str
+    location: str
+    on_this_machine: bool
+
+
+@dataclass(frozen=True)
+class InstallerRetention:
+    hourly: int
+    daily: int
+    weekly: int
+    monthly: int
+
+
+@dataclass(frozen=True)
+class InstallerPoint:
+    id: str
+    taken_at: datetime
+    restorable_at: datetime
+    database_bytes: int
+    files_versions: int
+    files_new_versions: int
+    files_bytes: int
+
+
+@dataclass(frozen=True)
+class InstallerRun:
+    at: datetime
+    result: str
+    stage: str | None
+    message: str | None
+
+
+@dataclass(frozen=True)
+class InstallerRestoreTest:
+    at: datetime
+    result: Literal["passed", "failed"]
+    duration_seconds: int | None
+    data_until: datetime | None
+    point_taken_at: datetime | None
+    files_checked: int | None
+    stage: str | None
+    message: str | None
+
+
+@dataclass(frozen=True)
+class InstallerBackups:
+    """How the single-machine installer backs this deployment up, as it last reported."""
+
+    target: InstallerTarget
+    every_minutes: int
+    retention: InstallerRetention
+    restore_test_every_days: int | None
+    kit_issued_at: datetime
+    latest_point: InstallerPoint | None
+    last_run: InstallerRun
+    points: int
+    oldest_point_at: datetime | None
+    last_restore_test: InstallerRestoreTest | None
+
+
+@dataclass(frozen=True)
 class Health:
     source: str
     observed_at: datetime | None
@@ -170,6 +244,9 @@ class Health:
     locked_files_lag_seconds: int | None
     checks: list[Check]
     alerts: list[Signal]
+    #: How the single-machine installer backs it up; null for other deployments, and until
+    #: the installer's backups are configured.
+    installer_backups: InstallerBackups | None = None
 
 
 @dataclass(frozen=True)
@@ -672,7 +749,9 @@ def _database(provider: str, r: _Readings) -> Check:
     label = "Database recovery point"
     target = int(r.goals.database.total_seconds())
     if provider == "installer":
-        note = "The single-machine installer doesn't back the database up yet."
+        note = (
+            "No backups are configured: run the installer's backup configure command on the server."
+        )
         return _check("database", label, "failing", note, "backups_not_configured", target=target)
     reading: dict[str, Any] = {"at": r.latest, "measured": r.latest_age, "target": target}
     if r.pitr == "disabled":
@@ -829,11 +908,244 @@ def _locked(
     return found
 
 
+def _size(count: int) -> str:
+    """ "1.2 GiB", "340 MiB": bytes, in the units the web app shows file sizes in."""
+    if count < 1024:
+        return "1 byte" if count == 1 else f"{count} bytes"
+    size, unit = float(count), "bytes"
+    for unit in ("KiB", "MiB", "GiB", "TiB"):  # noqa: B007 - the last unit reached is kept
+        size /= 1024
+        if size < 1024:
+            break
+    return f"{size:.1f} {unit}" if size < 10 else f"{size:.0f} {unit}"
+
+
+def _span(seconds: int) -> str:
+    """ "40 seconds", "3 minutes", "2 hours": how long something took, as a sentence says it."""
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= 2 * size or (unit == "minute" and seconds >= size):
+            count = seconds // size
+            return f"{count} {unit}{'' if count == 1 else 's'}"
+    return f"{seconds} second{'' if seconds == 1 else 's'}"
+
+
+def _installer() -> InstallerBackup | None:
+    return InstallerBackup.objects.filter(pk=1).first()
+
+
+def _installer_goals(goals: Targets, row: InstallerBackup | None) -> Targets:
+    """The installer's targets: a recovery point is late after its interval and half again
+    (at least 15 minutes more); a restore test, a day after its schedule."""
+    if row is None:
+        return goals
+    every = int(row.configuration["every_minutes"])
+    database = max(goals.database, timedelta(minutes=every + max(15, every // 2)))
+    days = row.configuration["restore_test"].get("every_days")
+    drill = timedelta(days=days + 1) if days else goals.drill
+    return replace(goals, database=database, drill=drill)
+
+
+def goals_now(config: dict[str, Any] | None = None) -> Targets:
+    """The targets checks are measured against now, the installer's reports included."""
+    config = settings.IKI_BACKUP_HEALTH if config is None else config
+    goals = targets(config)
+    if config.get("provider") == "installer":
+        return _installer_goals(goals, _installer())
+    return goals
+
+
+def _point(row: InstallerBackup) -> InstallerPoint | None:
+    point = row.latest_point
+    if not point:
+        return None
+    return InstallerPoint(
+        id=point["id"],
+        taken_at=_aware(point["taken_at"]),
+        restorable_at=_aware(point["restorable_at"]),
+        database_bytes=point["database"]["bytes"],
+        files_versions=point["files"]["versions"],
+        files_new_versions=point["files"]["new_versions"],
+        files_bytes=point["files"]["bytes"],
+    )
+
+
+def _restore_test(
+    passed: AuditEvent | None, failed: AuditEvent | None
+) -> InstallerRestoreTest | None:
+    """The installer's latest restore test: a failure newer than every verified drill, or
+    else the newest verified drill that an installer restore test recorded."""
+    result: Literal["passed", "failed"]
+    if failed is not None and (passed is None or failed.occurred_at > passed.occurred_at):
+        newest, result = failed, "failed"
+    elif passed is not None and "restore_test" in passed.data:
+        newest, result = passed, "passed"
+    else:
+        return None
+    test = newest.data.get("restore_test", newest.data)
+    point = test.get("point") or {}
+    return InstallerRestoreTest(
+        at=newest.occurred_at,
+        result=result,
+        duration_seconds=test.get("duration_seconds"),
+        data_until=_aware(test["data_until"]) if test.get("data_until") else None,
+        point_taken_at=_aware(point["taken_at"]) if point.get("taken_at") else None,
+        files_checked=test.get("files_checked"),
+        stage=newest.data.get("stage"),
+        message=newest.data.get("message"),
+    )
+
+
+#: What each failed restore test's stage was doing, for the check's note.
+TEST_STAGES = {
+    "choose": "choosing the recovery point",
+    "room": "checking for room to restore it",
+    "database": "restoring the database",
+    "files": "restoring the files",
+    "keys": "restoring the keys",
+    "verify": "verifying the restored copy",
+    "record": "recording the result",
+    "cleanup": "cleaning up",
+}
+
+
+def _installer_block(row: InstallerBackup, test: InstallerRestoreTest | None) -> InstallerBackups:
+    config = row.configuration
+    return InstallerBackups(
+        target=InstallerTarget(**config["target"]),
+        every_minutes=config["every_minutes"],
+        retention=InstallerRetention(**config["retention"]),
+        restore_test_every_days=config["restore_test"].get("every_days"),
+        kit_issued_at=_aware(config["kit_issued_at"]),
+        latest_point=_point(row),
+        last_run=InstallerRun(
+            at=row.last_run_at,
+            result=row.last_result,
+            stage=row.last_stage or None,
+            message=row.last_message or None,
+        ),
+        points=row.points,
+        oldest_point_at=row.oldest_point_at,
+        last_restore_test=test,
+    )
+
+
+def _installer_checks(
+    goals: Targets,
+    row: InstallerBackup,
+    now: datetime,
+    drill: tuple[datetime | None, int | None],
+    test: InstallerRestoreTest | None,
+) -> list[Check]:
+    """The installer's backups, as it reported them (ADR 0360)."""
+    point = _point(row)
+    config = row.configuration
+    target = int(goals.database.total_seconds())
+    every = spoken(timedelta(minutes=int(config["every_minutes"])))
+    checks: list[Check] = []
+
+    label = "Database recovery point"
+    if point is None:
+        code = "backup_point_missing"
+        note = "No recovery point has been taken yet: see the failed backups below."
+        checks.append(_check("database", label, "failing", note, code, target=target))
+        late = True
+    else:
+        age = _age(now, point.restorable_at) or 0
+        late = age > target
+        reading: dict[str, Any] = {"at": point.restorable_at, "measured": age, "target": target}
+        if late:
+            note = f"{_message('database_lag', goals)} One is due every {every}."
+            checks.append(_check("database", label, "failing", note, "database_lag", **reading))
+        else:
+            note = f"A recovery point is taken every {every}; this one is within its target."
+            checks.append(_check("database", label, "good", note, **reading))
+
+    label = "Files in the latest recovery point"
+    if point is None:
+        checks.append(_check("backup_files", label, "failing", "No recovery point holds them yet."))
+    else:
+        files = f"{point.files_versions:,} file version{'' if point.files_versions == 1 else 's'}"
+        note = f"{files} ({_size(point.files_bytes)}), {point.files_new_versions:,} new."
+        if late:
+            note += " The point is late, so files added since aren't in a backup."
+        reading = {"at": point.taken_at, "measured": point.files_versions, "unit": "count"}
+        checks.append(_check("backup_files", label, "failing" if late else "good", note, **reading))
+
+    label = "Keys to read it back"
+    kit = _aware(config["kit_issued_at"]).date().isoformat()
+    if point is None:
+        note = "No recovery point holds the deployment's keys yet."
+        checks.append(_check("backup_keys", label, "failing", note))
+    elif (row.latest_point or {})["keys"]["versions"] != settings.IKI_RECOVERY_KEY_VERSIONS:
+        code = "backup_keys_mismatch"
+        note = (
+            f"{_message(code, goals)} Restored, its encrypted values couldn't be read: "
+            "check that the keys weren't changed outside the installer, then take a backup."
+        )
+        checks.append(_check("backup_keys", label, "failing", note, code))
+    else:
+        note = (
+            "The latest recovery point holds the keys this deployment uses. Keep the recovery "
+            f"kit issued on {kit} off this machine: without it the backups can't be read."
+        )
+        checks.append(_check("backup_keys", label, "good", note))
+
+    since = now - BACKUP_WINDOW
+    failed = failures_since(row, since)
+    label = "Failed backups in the last 24 hours"
+    reading = {"measured": failed, "target": 0, "unit": "count"}
+    if failed:
+        note = _message("backup_failed", goals)
+        if row.last_result == "failed" and row.last_message:
+            note += f" The latest: {row.last_message}"
+        checks.append(_check("failed_backups", label, "warning", note, "backup_failed", **reading))
+    else:
+        checks.append(_check("failed_backups", label, "good", "None failed.", **reading))
+
+    label = "Copy off this machine"
+    location = config["target"]["location"]
+    if config["target"]["on_this_machine"]:
+        code = "backup_on_machine"
+        note = f"Backups go to {location}. {_message(code, goals)}"
+        checks.append(_check("backup_copy", label, "warning", note, code))
+    else:
+        checks.append(_check("backup_copy", label, "good", f"Backups go to {location}."))
+
+    drill_at, drill_age = drill
+    found = _drill(goals, drill_at, drill_age)
+    if test is not None and test.result == "failed":
+        doing = TEST_STAGES.get(test.stage or "", "running")
+        note = f"The latest restore test failed while {doing}: {test.message}"
+        found = replace(
+            found,
+            state="failing",
+            note=note,
+            alert="restore_test_failed",
+            at=test.at,
+            measured=_age(now, test.at),
+        )
+    elif test is not None and found.state == "good":
+        parts = [f"The latest restore test took {_span(test.duration_seconds or 0)}"]
+        if test.files_checked is not None:
+            plural = "" if test.files_checked == 1 else "s"
+            parts.append(f"checked {test.files_checked:,} file{plural}")
+        note = " and ".join(parts) + "."
+        if test.data_until and test.point_taken_at:
+            behind = int((test.point_taken_at - test.data_until).total_seconds())
+            note += (
+                f" The restored data reached {_span(max(0, behind))} before its point was taken."
+            )
+        found = replace(found, note=note)
+    checks.append(found)
+    return checks
+
+
 def status() -> Health:
     now = timezone.now()
     config = settings.IKI_BACKUP_HEALTH
     provider = config.get("provider", "unknown")
-    goals = targets(config)
+    installer = _installer() if provider == "installer" else None
+    goals = _installer_goals(targets(config), installer)
     row = BackupHealth.objects.filter(pk=1, configuration=_revision(config)).first()
     fresh = row is not None and now - row.observed_at <= STALE_AFTER
     freshness: Freshness = "not_collected"
@@ -876,13 +1188,19 @@ def status() -> Health:
         replication,
         lag,
     )
-    # A deployment whose provider isn't read has only what can be said without one.
-    checks = [_database(provider, readings)]
-    if provider in (*READ, "unknown"):
-        checks += [_replica(readings), _failures(readings)]
-    if provider != "installer":
-        checks.append(_files(readings))
-    checks.append(_drill(goals, drill_at, drill_age))
+    block = None
+    if installer is not None:
+        test = _restore_test(drill, AuditEvent.objects.filter(action=recovery.DRILL_FAILED).first())
+        checks = _installer_checks(goals, installer, now, (drill_at, drill_age), test)
+        block = _installer_block(installer, test)
+    else:
+        # A deployment whose provider isn't read has only what can be said without one.
+        checks = [_database(provider, readings)]
+        if provider in (*READ, "unknown"):
+            checks += [_replica(readings), _failures(readings)]
+        if provider != "installer":
+            checks.append(_files(readings))
+        checks.append(_drill(goals, drill_at, drill_age))
     copy = config.get("recoveryCopy")
     expected_window = config.get("recoveryWindowDays") or None
     locked_age = _age(now, locked_at)
@@ -924,6 +1242,7 @@ def status() -> Health:
         locked_files_lag_seconds=locked_file_lag,
         checks=checks,
         alerts=alerts,
+        installer_backups=block,
     )
 
 
@@ -940,7 +1259,7 @@ def send_alerts(now: datetime | None = None) -> int:
     from iki_server.notifications.services import notify, org_admins
 
     now = now or timezone.now()
-    goals = targets()
+    goals = goals_now()
     health = status()
     active = {signal.code: signal for signal in health.alerts}
     sent = 0

@@ -331,10 +331,19 @@ appear as can't be read, never as passing.
 A deployment with no provider integration shows each check as one Iki can't
 read. A deployment known to have no PITR can declare
 `backupHealth.provider=disabled`: its database check fails, saying point-in-time
-recovery is off. The single-machine installer declares `installer`. The page
-says it has no backups configured yet, until the installer's backup command
-arrives
-([ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md), slice 3).
+recovery is off.
+
+The single-machine installer declares `installer`
+([ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md)). Until its
+backups are configured, the database check fails and says how to configure them.
+After that, the installer reports each backup and restore test to Iki
+(`iki-server record_backup` and `record_restore_test`). The page then shows how old
+the latest recovery point is against its schedule, the files and keys it holds,
+failed backups in the last 24 hours, whether a copy is kept off the machine, and the
+latest restore test. A Backups card shows where backups go, how often, what's kept
+and when the recovery kit was issued. A failed restore test fails its check and is
+told like any other condition until a later test passes. See
+[Back up and test a restore](installer.md#back-up-and-restore-test).
 
 Iki tells Org Admins, in Iki and by email unless they turn it off, when a
 condition lasts. That is five minutes for a critical one: no PITR, an

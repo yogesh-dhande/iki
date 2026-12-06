@@ -4120,8 +4120,11 @@ export interface paths {
         get: operations["iki_server_api_protocols_list_notebook_protocols"];
         put?: never;
         /**
-         * Create a protocol
-         * @description Create the method's catalogue record. Add a version to write the method itself.
+         * Create a protocol with its first version
+         * @description Create the method's catalogue record and its first version's draft, together: if
+         *     either is refused, neither is made. The draft follows the project's chosen protocol
+         *     approval; without one, it's refused (409 `procedure_not_chosen`) and a project Admin
+         *     chooses one in its starters.
          */
         post: operations["iki_server_api_protocols_create_notebook_protocol"];
         delete?: never;
@@ -9460,7 +9463,7 @@ export interface components {
             at: string | null;
             /**
              * Key
-             * @description database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files.
+             * @description database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
              */
             key: string;
             /** Label */
@@ -9525,6 +9528,8 @@ export interface components {
             file_replication: "measured" | "unavailable" | "unknown";
             /** File Replication Lag Seconds */
             file_replication_lag_seconds: number | null;
+            /** @description How the single-machine installer backs the deployment up; null for other deployments and until its backups are configured. */
+            installer_backups: components["schemas"]["InstallerBackupsOut"] | null;
             /** Last Restore Drill At */
             last_restore_drill_at: string | null;
             /** Latest Restorable At */
@@ -9559,7 +9564,7 @@ export interface components {
             restore_drill_age_seconds: number | null;
             /**
              * Source
-             * @description aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer, whose backups aren't configured yet) or unknown.
+             * @description aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer's own backups) or unknown.
              */
             source: string;
             /** Stale After Seconds */
@@ -16812,6 +16817,138 @@ export interface components {
             /** Viewer */
             viewer: string | null;
         };
+        /** InstallerBackupsOut */
+        InstallerBackupsOut: {
+            /**
+             * Every Minutes
+             * @description How often a recovery point is taken.
+             */
+            every_minutes: number;
+            /**
+             * Kit Issued At
+             * Format: date-time
+             * @description When the recovery kit, which holds the backups' key, was issued.
+             */
+            kit_issued_at: string;
+            last_restore_test: components["schemas"]["InstallerRestoreTestOut"] | null;
+            last_run: components["schemas"]["InstallerRunOut"];
+            latest_point: components["schemas"]["InstallerPointOut"] | null;
+            /** Oldest Point At */
+            oldest_point_at: string | null;
+            /**
+             * Points
+             * @description Recovery points kept.
+             */
+            points: number;
+            /**
+             * Restore Test Every Days
+             * @description Days between scheduled restore tests; null when run only on demand.
+             */
+            restore_test_every_days: number | null;
+            /** @description How many points of each age are kept. */
+            retention: components["schemas"]["InstallerRetentionOut"];
+            target: components["schemas"]["InstallerTargetOut"];
+        };
+        /** InstallerPointOut */
+        InstallerPointOut: {
+            /** Database Bytes */
+            database_bytes: number;
+            /** Files Bytes */
+            files_bytes: number;
+            /** Files New Versions */
+            files_new_versions: number;
+            /** Files Versions */
+            files_versions: number;
+            /** Id */
+            id: string;
+            /**
+             * Restorable At
+             * Format: date-time
+             */
+            restorable_at: string;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+        };
+        /** InstallerRestoreTestOut */
+        InstallerRestoreTestOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Data Until
+             * @description How far the restored data reached.
+             */
+            data_until: string | null;
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Files Checked */
+            files_checked: number | null;
+            /** Message */
+            message: string | null;
+            /** Point Taken At */
+            point_taken_at: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "passed" | "failed";
+            /**
+             * Stage
+             * @description For a failed test, what it was doing.
+             */
+            stage: string | null;
+        };
+        /** InstallerRetentionOut */
+        InstallerRetentionOut: {
+            /** Daily */
+            daily: number;
+            /** Hourly */
+            hourly: number;
+            /** Monthly */
+            monthly: number;
+            /** Weekly */
+            weekly: number;
+        };
+        /** InstallerRunOut */
+        InstallerRunOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Message */
+            message: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "ok" | "failed";
+            /** Stage */
+            stage: string | null;
+        };
+        /** InstallerTargetOut */
+        InstallerTargetOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "disk" | "share" | "bucket";
+            /**
+             * Location
+             * @description A path or an nfs://, smb:// or s3:// location.
+             */
+            location: string;
+            /**
+             * On This Machine
+             * @description Whether losing this machine loses them.
+             */
+            on_this_machine: boolean;
+        };
         /** IntakeIn */
         IntakeIn: {
             /**
@@ -18777,8 +18914,16 @@ export interface components {
             /** Record Revision */
             record_revision: number;
         };
+        /** NotebookProtocolCreatedOut */
+        NotebookProtocolCreatedOut: {
+            /** @description Its first version's draft, which follows the project's protocol approval. */
+            first_version: components["schemas"]["ProtocolVersionSummary"];
+            protocol: components["schemas"]["NotebookProtocolOut"];
+        };
         /** NotebookProtocolIn */
         NotebookProtocolIn: {
+            /** @description The draft of its first version, made with it: its identifier, the date it takes effect and its method, which can be empty and written later. */
+            first_version: components["schemas"]["ProtocolVersionIn"];
             /**
              * Project
              * Format: uuid
@@ -50743,7 +50888,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedOut"];
+                    "application/json": components["schemas"]["NotebookProtocolCreatedOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

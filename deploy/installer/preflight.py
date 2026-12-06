@@ -55,6 +55,142 @@ class Check:
     detail: str
 
 
+@dataclass(frozen=True)
+class BackupTarget:
+    """Where backups go: a directory on this machine, an NFS or SMB share, or a bucket."""
+
+    kind: str  # disk, share or bucket
+    #: As the operator wrote it, without credentials: what Iki and the recovery kit show.
+    location: str
+    path: str = ""
+    protocol: str | None = None  # nfs or smb
+    host: str | None = None
+    endpoint: str | None = None  # https://HOST[:PORT] for a bucket
+    bucket: str | None = None
+    prefix: str = ""
+
+
+LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+HOST = rf"(?:{LABEL}\.)*{LABEL}"
+
+
+def parse_backup_target(value: str) -> BackupTarget:
+    """``/srv/iki-backup``, ``nfs://HOST/EXPORT/DIR``, ``smb://HOST/SHARE/DIR`` or
+    ``s3://HOST[:PORT]/BUCKET[/PREFIX]``. Credentials never go in it: they're in a file."""
+    if value.startswith("/"):
+        directory = Path(value)
+        if ".." in directory.parts or directory == Path("/") or "//" in value:
+            raise ValueError("Provide the backup directory as an absolute path.")
+        return BackupTarget("disk", str(directory), path=str(directory))
+    found = re.fullmatch(rf"(nfs|smb)://({HOST})(/[^\s?#@:,]+)", value)
+    if found:
+        protocol, host, path = found.groups()
+        parts = [p for p in path.split("/") if p]
+        if ".." in parts or (protocol == "smb" and not parts):
+            raise ValueError("Provide the share as nfs://HOST/EXPORT or smb://HOST/SHARE/DIR.")
+        clean = "/" + "/".join(parts)
+        return BackupTarget(
+            "share", f"{protocol}://{host.lower()}{clean}", path=clean, protocol=protocol,
+            host=host.lower(),
+        )  # fmt: skip
+    found = re.fullmatch(
+        rf"s3://({HOST})(:[0-9]{{1,5}})?/([a-z0-9][a-z0-9.-]{{1,61}}[a-z0-9])(/[^\s?#@]*)?", value
+    )
+    if found:
+        host, port, bucket, prefix = found.groups()
+        prefix = "/".join(p for p in (prefix or "").split("/") if p)
+        if ".." in prefix.split("/"):
+            raise ValueError("Provide the bucket as s3://HOST/BUCKET/PREFIX.")
+        endpoint = f"https://{host.lower()}{port or ''}"
+        location = f"s3://{host.lower()}{port or ''}/{bucket}{'/' + prefix if prefix else ''}"
+        return BackupTarget(
+            "bucket", location, host=host.lower(), endpoint=endpoint, bucket=bucket, prefix=prefix
+        )
+    if "@" in value:
+        raise ValueError("Keep credentials out of the backup target: use a credentials file.")
+    raise ValueError(
+        "Provide the backup target as a directory (/srv/iki-backup), nfs://HOST/EXPORT, "
+        "smb://HOST/SHARE/DIR or s3://HOST/BUCKET/PREFIX."
+    )
+
+
+def nearest_directory(path: Path) -> Path:
+    target = path
+    while not target.exists():
+        target = target.parent
+    return target
+
+
+def inspect_backup_target(target: BackupTarget, data_dir: Path) -> list[Check]:
+    """Read-only: the backup target as this machine sees it now. The install or backup
+    configure writes a test file and checks the room the first recovery point needs."""
+    if target.kind == "disk":
+        path = Path(target.path)
+        data = data_dir.resolve()
+        resolved = path.resolve()
+        if resolved == data or data in resolved.parents or resolved in data.parents:
+            return [Check("backup", False, "Keep backups outside Iki's data directory.")]
+        try:
+            existing = nearest_directory(resolved)
+            if not existing.is_dir():
+                return [Check("backup", False, f"{existing} is a file: choose a directory.")]
+            if (
+                existing == resolved
+                and any(
+                    p.name != "config" and not p.name.startswith(".") for p in resolved.iterdir()
+                )
+                and not (resolved / "config").is_file()
+            ):
+                return [
+                    Check("backup", False, f"{path} holds other files: choose an empty directory.")
+                ]
+            free = shutil.disk_usage(existing).free
+            same = existing.stat().st_dev == nearest_directory(data).stat().st_dev
+        except OSError:
+            return [Check("backup", False, f"Could not inspect {path}.")]
+        where = (
+            "on the same disk as Iki's data, so it won't survive that disk failing"
+            if same
+            else "on another disk than Iki's data"
+        )
+        return [
+            Check(
+                "backup",
+                True,
+                f"{path}: {free / GIB:.1f} GiB free, {where}. Copies on this machine don't "
+                "survive losing it: a share or bucket does.",
+            )
+        ]
+    checks = []
+    if target.kind == "share":
+        helper = {"nfs": "mount.nfs", "smb": "mount.cifs"}[target.protocol or ""]
+        package = "nfs-common" if target.protocol == "nfs" else "cifs-utils"
+        present = any(Path(d, helper).exists() for d in ("/usr/sbin", "/sbin"))
+        checks.append(
+            Check(
+                "backup",
+                present,
+                f"{helper} mounts the share."
+                if present
+                else f"Mounting the share needs {helper}: sudo apt install {package}",
+            )
+        )
+    try:
+        resolved_host = bool(socket.getaddrinfo(target.host or "", None, type=socket.SOCK_STREAM))
+    except (OSError, UnicodeError):
+        resolved_host = False
+    checks.append(
+        Check(
+            "backup",
+            resolved_host,
+            f"{target.host} resolves."
+            if resolved_host
+            else f"{target.host} doesn't resolve: check the backup target's name.",
+        )
+    )
+    return checks
+
+
 class PreflightParser(argparse.ArgumentParser):
     def error(self, message: str) -> Never:
         # argparse error text can include mistakenly pasted credentials.
@@ -85,6 +221,11 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--certificate", type=Path, help="PEM leaf certificate and intermediates")
     parser.add_argument("--private-key", type=Path, help="path to the unencrypted PEM private key")
     parser.add_argument("--ca-file", type=Path, help="trusted institutional CA bundle")
+    parser.add_argument(
+        "--backup-target",
+        help="where backups go: a directory, nfs://HOST/EXPORT, smb://HOST/SHARE/DIR or "
+        "s3://HOST/BUCKET/PREFIX (docs/installer.md)",
+    )
     parser.add_argument("--json", action="store_true", help="report the plan and checks as JSON")
 
 
@@ -114,6 +255,11 @@ def validate_plan(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("A provided certificate needs a certificate and private key.")
     if args.tls == "acme" and (args.certificate or args.private_key or args.ca_file):
         parser.error("Certificate files are for provided TLS.")
+    if args.backup_target is not None:
+        try:
+            parse_backup_target(args.backup_target)
+        except ValueError as error:
+            parser.error(str(error))
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -297,9 +443,16 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
                 "Use a trusted HTTPS certificate for the selected names and its matching key.",
             )
         )
+    if args.backup_target:
+        checks += inspect_backup_target(parse_backup_target(args.backup_target), args.data_dir)
     return checks
 
 
+BACKUPS = {
+    "disk": "Encrypted recovery points in a directory on this machine",
+    "share": "Encrypted recovery points on a mounted share",
+    "bucket": "Encrypted recovery points in an S3-compatible bucket",
+}
 ACCESS = {
     "organization": "Organization sign-in through OIDC or SAML",
     "personal": "One owner with a passkey",
@@ -350,6 +503,9 @@ def build_plan(
         else ("Traefik with an institution-supplied certificate"),
         "data_directory": str(args.data_dir),
         "ports": {"tcp": TCP_PORTS, "udp": UDP_PORTS},
+        "backups": BACKUPS[parse_backup_target(args.backup_target).kind]
+        if args.backup_target
+        else None,
     }
 
 
@@ -371,6 +527,8 @@ def print_plan(plan: dict[str, Any], title: str) -> None:
         print(f"  S3 origin: {plan['object_origin']}")
     print(f"  Data directory: {plan['data_directory']}")
     print(f"  Ports: TCP {', '.join(map(str, TCP_PORTS))}; UDP {', '.join(map(str, UDP_PORTS))}")
+    backups = plan.get("backups") or "Not configured: configure them before relying on Iki"
+    print(f"  Backups: {backups}")
 
 
 def main(argv: list[str] | None = None) -> int:

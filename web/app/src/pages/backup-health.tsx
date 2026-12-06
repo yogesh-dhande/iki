@@ -4,7 +4,9 @@
  * the other region, failed backups, the files' replication and the last verified restore drill,
  * each good, a warning, failing, or one Iki can't read. A deployment with no point-in-time
  * recovery, whose protection can't be read, or installed by the single-machine installer before
- * it backs anything up, says so here rather than looking healthy.
+ * its backups are configured, says so here rather than looking healthy. With the installer's
+ * backups (ADR 0360), it also says where they go, how often, how long they're kept, and how the
+ * latest restore test went.
  */
 
 import { useSuspenseQuery } from "@tanstack/react-query";
@@ -13,14 +15,21 @@ import type { ReactNode } from "react";
 import {
   atLabel,
   backupHealthQuery,
+  duration,
+  every,
+  hasTarget,
+  kept,
   overall,
   reading,
   STATE_TONE,
   tally,
   target,
+  testOutcome,
   type BackupCheck,
   type BackupHealth,
+  type InstallerBackups,
 } from "../backup-health";
+import { formatSize } from "../entities";
 import { usePageTitle } from "../layout";
 import { BACKUP_CHECK_STATE } from "../status-words";
 import { PageHeader, RelativeTime } from "../ui";
@@ -93,12 +102,19 @@ function Source({ health }: { health: BackupHealth }) {
         "backup runs, and the files bucket’s replication in Cloud Monitoring.";
       break;
     case "installer":
-      text = (
+      text = health.installer_backups ? (
+        <>
+          Backed up by the single-machine installer to{" "}
+          <code>{health.installer_backups.target.location}</code>, as it reports after each run and
+          restore test. Change where and how often on the server with{" "}
+          <code>sudo python3 -IB install.py backup configure</code>.
+        </>
+      ) : (
         <>
           <strong>No backups are configured yet.</strong> This deployment was installed with the
-          single-machine installer, which doesn’t back Iki up yet: its backups and verified restores
-          come in a later release. Until then nothing here can restore lost data: don’t keep the
-          only copy of records you must retain on this machine.
+          single-machine installer. Until its backups are configured nothing can restore lost data:
+          on the server, run <code>sudo python3 -IB install.py backup configure</code> with a disk,
+          share or bucket to back up to.
         </>
       );
       break;
@@ -166,8 +182,85 @@ function CheckRow({ check, since }: { check: BackupCheck; since: string | null |
         ) : null}
         {goal ? <span className="backup-narrow backup-check-note">Target: {goal}</span> : null}
       </td>
-      <td className="backup-wide">{goal ?? <span className="muted">None set</span>}</td>
+      <td className="backup-wide">
+        {goal ?? <span className="muted">{hasTarget(check) ? "None set" : "No target"}</span>}
+      </td>
     </tr>
+  );
+}
+
+/** Where the installer's backups go, how often, how long they're kept, and how they're tested. */
+function InstallerBackupsCard({ backups }: { backups: InstallerBackups }) {
+  const point = backups.latest_point;
+  const run = backups.last_run;
+  const test = backups.last_restore_test;
+  return (
+    <section className="card card-wide" aria-labelledby="installer-backups">
+      <h2 className="section-title" id="installer-backups">
+        Backups
+      </h2>
+      <dl className="summary">
+        <dt>Where</dt>
+        <dd>
+          <code className="backup-location">{backups.target.location}</code>,{" "}
+          {backups.target.on_this_machine
+            ? "on this machine’s own disks: they won’t survive losing it"
+            : "off this machine"}
+        </dd>
+        <dt>Schedule</dt>
+        <dd>A recovery point {every(backups.every_minutes)}</dd>
+        <dt>Keeps</dt>
+        <dd>
+          {kept(backups.retention)}
+          {backups.oldest_point_at ? (
+            <>
+              : {backups.points.toLocaleString("en-GB")} now, the oldest from{" "}
+              <When value={backups.oldest_point_at} />
+            </>
+          ) : null}
+        </dd>
+        <dt>Latest point</dt>
+        <dd>
+          {point ? (
+            <>
+              <When value={point.taken_at} />: the database ({formatSize(point.database_bytes)}) and{" "}
+              {point.files_versions.toLocaleString("en-GB")} file version
+              {point.files_versions === 1 ? "" : "s"} ({formatSize(point.files_bytes)})
+            </>
+          ) : (
+            <span className="muted">None taken yet</span>
+          )}
+        </dd>
+        {run.result === "failed" ? (
+          <>
+            <dt>Last run</dt>
+            <dd>
+              Failed <RelativeTime value={run.at} />
+              {run.message ? `: ${run.message}` : ""}
+            </dd>
+          </>
+        ) : null}
+        <dt>Restore test</dt>
+        <dd>
+          {backups.restore_test_every_days
+            ? `Every ${duration(backups.restore_test_every_days * 86400)}`
+            : "Only when run on the server"}
+          .{" "}
+          {test ? (
+            <>
+              The latest, <When value={test.at} />, {testOutcome(test)}.
+            </>
+          ) : (
+            <span className="muted">None has run yet.</span>
+          )}
+        </dd>
+        <dt>Recovery kit</dt>
+        <dd>
+          Issued <When value={backups.kit_issued_at} />. Keep it off this machine: without it the
+          backups can’t be read.
+        </dd>
+      </dl>
+    </section>
   );
 }
 
@@ -210,6 +303,9 @@ export function BackupHealthPage() {
           </table>
         </div>
       </section>
+      {health.installer_backups ? (
+        <InstallerBackupsCard backups={health.installer_backups} />
+      ) : null}
       <section className="card card-wide" aria-labelledby="backup-telling">
         <h2 className="section-title" id="backup-telling">
           How you’re told

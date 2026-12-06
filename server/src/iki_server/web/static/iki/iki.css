@@ -11035,3 +11035,8 @@ a.amendment-pill {
     margin-left: 0;
   }
 }
+
+/* Admin → Backup health: the installer's backup location wraps rather than widening a phone. */
+.backup-location {
+  overflow-wrap: anywhere;
+}
