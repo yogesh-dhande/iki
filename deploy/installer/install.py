@@ -5,7 +5,8 @@ Run as root from the extracted, verified archive. The command runs the read-only
 preflight first, then installs a pinned k3s, the production Iki chart and the chosen
 database, object storage and TLS, stages the first administrator and checks readiness.
 Each completed step is recorded, so running the same command again after an
-interruption resumes the same installation.
+interruption resumes the same installation. ``install.py upgrade``, run from the next
+release's verified package, moves the installation to that release (upgrade.py).
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ import urllib.request
 import uuid
 from base64 import b64encode, urlsafe_b64encode
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any, Never
@@ -68,6 +69,10 @@ SEAWEEDFS_UID = 1000
 TRAEFIK_WEBSECURE = 8443
 SECRET_FILE_LIMIT = 256 * 1024
 INSTALLATION_LABEL = "installer.ikisci.org/installation"
+#: A login role that can read every table and write none: the upgrade's preflight checks
+#: the candidate build against the live database through it (docs/upgrade-preflight.md).
+PREFLIGHT_ROLE = "iki_preflight"
+PREFLIGHT_SECRET = "iki-db-preflight"  # noqa: S105 - a Secret's name
 TRAEFIK = {
     "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
     "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
@@ -270,6 +275,16 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "restore-test",
         help="restore the latest recovery point into an isolated copy and verify it",
     )
+    upgrade = commands.add_parser(
+        "upgrade",
+        help="move this installation to this package's release, from a verified recovery "
+        "point; roll back if it fails",
+    )
+    upgrade.add_argument(
+        "--ca-file",
+        type=Path,
+        help="CA that signs Iki's HTTPS certificate, if the install's isn't kept in /etc/iki",
+    )
     args = parser.parse_args(argv)
     if args.command == "install":
         install.validating = True
@@ -295,6 +310,28 @@ def backup_module() -> Any:  # noqa: ANN401 - the sibling module, loaded as the 
             return found
         spec = importlib.util.spec_from_file_location(
             "iki_installer_backup", Path(__file__).resolve().with_name("backup.py")
+        )
+        if spec is None or spec.loader is None:
+            raise
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
+
+
+def upgrade_module() -> Any:  # noqa: ANN401 - the sibling module, loaded as the package allows
+    """deploy/installer/upgrade.py, which uses backup.py: imported or loaded as it is."""
+    backup_module()
+    try:
+        from . import upgrade
+
+        return upgrade
+    except ImportError:
+        found = sys.modules.get("iki_installer_upgrade")
+        if found is not None:
+            return found
+        spec = importlib.util.spec_from_file_location(
+            "iki_installer_upgrade", Path(__file__).resolve().with_name("upgrade.py")
         )
         if spec is None or spec.loader is None:
             raise
@@ -400,6 +437,41 @@ class Settings:
             acme_email=args.acme_email if args.tls == "acme" else None,
             registry_mirrors=tuple(sorted(args.registry_mirror)),
         )
+
+    def arguments(self, **files: Path | None) -> argparse.Namespace:
+        """The install options these settings came from, with the private input files left
+        out: an upgrade uses the installer's steps on the installation as it is."""
+        found = argparse.Namespace(
+            hostname=self.hostname,
+            address=[ipaddress.ip_address(a) for a in self.addresses],
+            data_dir=Path(self.data_dir),
+            access=self.access,
+            database=self.database,
+            object_store=self.object_store,
+            object_hostname=self.object_hostname,
+            tls=self.tls,
+            certificate=None,
+            private_key=None,
+            ca_file=None,
+            bucket=None if self.object_store == "bundled" else self.bucket,
+            object_endpoint=None if self.object_store == "bundled" else self.object_endpoint,
+            object_region=self.object_region,
+            object_ca_file=None,
+            object_credentials_file=None,
+            database_network=list(self.database_networks),
+            object_network=list(self.object_networks),
+            acme_server=self.acme_server or LETS_ENCRYPT,
+            acme_email=self.acme_email,
+            registry_mirror=[tuple(m) for m in self.registry_mirrors],
+            registry_ca=None,
+            backup_target=None,
+            json=False,
+        )
+        for name, path in files.items():
+            setattr(found, name, path)
+        if canonical(asdict(Settings.from_args(found))) != canonical(asdict(self)):
+            raise InstallError("The installation record's settings don't read back. Investigate.")
+        return found
 
     @property
     def data(self) -> Path:
@@ -578,7 +650,16 @@ class State:
     receipt: dict[str, str] | None = None
     #: What `backup configure` chose: the target, schedule and retention, never credentials.
     backup: dict[str, Any] | None = None
+    #: The pinned dependencies installed now: the install's, then each upgrade's.
+    dependencies: dict[str, Any] | None = None
+    #: An upgrade in progress (upgrade.py), kept so an interrupted one can be rolled back.
+    upgrade: dict[str, Any] | None = None
+    #: Each upgrade run: from and to, the result, and its receipt.
+    upgrades: list[dict[str, Any]] = field(default_factory=list)
     schema_version: int = SCHEMA_VERSION
+    #: What a later installer recorded that this one doesn't know: kept as it is, so the
+    #: previous release's installer, back after a rollback, never drops it.
+    later: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> State | None:
@@ -590,10 +671,14 @@ class State:
             raise InstallError("The installation record is unreadable.") from error
         if data.get("schema_version") != SCHEMA_VERSION:
             raise InstallError("The installation record was written by another installer version.")
-        return cls(**data)
+        known = {f.name for f in fields(cls)} - {"later"}
+        later = {k: v for k, v in data.items() if k not in known}
+        return cls(**{k: v for k, v in data.items() if k in known}, later=later)
 
     def save(self, path: Path) -> None:
-        write_private(path, json.dumps(asdict(self), indent=2).encode() + b"\n")
+        data = asdict(self)
+        data |= data.pop("later")
+        write_private(path, json.dumps(data, indent=2).encode() + b"\n")
 
     def event(self, kind: str, **detail: Any) -> None:  # noqa: ANN401 - JSON values
         self.events.append({"at": stamp(), "event": kind, **detail})
@@ -819,8 +904,34 @@ def local_volume(
 
 
 def database_cluster(
-    image: str, capacity: str, *, name: str = DATABASE_CLUSTER, namespace: str = NAMESPACE
+    image: str,
+    capacity: str,
+    *,
+    name: str = DATABASE_CLUSTER,
+    namespace: str = NAMESPACE,
+    preflight_role: bool = False,
 ) -> dict[str, Any]:
+    roles: list[dict[str, Any]] = [
+        {
+            "name": "iki_app",
+            "ensure": "present",
+            "login": True,
+            "inherit": True,
+            "passwordSecret": {"name": f"{name}-runtime-role"},
+        }
+    ]
+    if preflight_role:
+        roles.append(
+            {
+                "name": PREFLIGHT_ROLE,
+                "ensure": "present",
+                "login": True,
+                "inherit": True,
+                # Reads every table and view, writes none.
+                "inRoles": ["pg_read_all_data"],
+                "passwordSecret": {"name": f"{name}-preflight-role"},
+            }
+        )
     return {
         "apiVersion": "postgresql.cnpg.io/v1",
         "kind": "Cluster",
@@ -829,17 +940,7 @@ def database_cluster(
             "instances": 1,
             "imageName": image,
             "bootstrap": {"initdb": {"database": "iki", "owner": "iki", "dataChecksums": True}},
-            "managed": {
-                "roles": [
-                    {
-                        "name": "iki_app",
-                        "ensure": "present",
-                        "login": True,
-                        "inherit": True,
-                        "passwordSecret": {"name": f"{name}-runtime-role"},
-                    }
-                ]
-            },
+            "managed": {"roles": roles},
             "storage": {"storageClass": STORAGE_CLASS, "size": capacity},
             "resources": {
                 "requests": {"cpu": "250m", "memory": "512Mi"},
@@ -1753,6 +1854,10 @@ class Installer(ClusterTools):
         ca = self.trusted_ca()
         if ca is not None:
             detail["ca_sha256"] = sha256_bytes(ca)
+        if self.args.ca_file:
+            # Upgrades check Iki's certificate against the same CA, as this install does.
+            ca_file = read_public_file(self.args.ca_file, "CA")
+            self.owned_file(self.paths.iki_etc / "ca.pem", ca_file)
         return detail
 
     def trusted_ca(self) -> bytes | None:
@@ -1785,6 +1890,7 @@ class Installer(ClusterTools):
             self.kubectl("apply", "-f", "-", stdin=json.dumps(role).encode())
             runtime = secret("iki-db-runtime", {"uri": uri.encode()})
             self.kubectl("create", "-f", "-", stdin=json.dumps(runtime).encode())
+        self.preflight_role_secrets()
         capacity = self.capacity()
         self.apply(
             local_volume(
@@ -1795,7 +1901,7 @@ class Installer(ClusterTools):
             ),
             database_policy(),
         )
-        self.apply(database_cluster(pins["postgresql_image"], capacity))
+        self.apply(database_cluster(pins["postgresql_image"], capacity, preflight_role=True))
 
         def healthy() -> bool:
             cluster = self.get("cluster.postgresql.cnpg.io", "-n", NAMESPACE, DATABASE_CLUSTER)
@@ -1806,6 +1912,7 @@ class Installer(ClusterTools):
         self.wait_until("PostgreSQL", healthy, timeout=1800)
         for name in ("iki-db-app", "iki-db-ca"):
             self.wait_until(f"the {name} Secret", self.has_secret(name), timeout=300)
+        self.read_only_preflight_role()
         return {
             "operator": pins["version"],
             "postgresql": pins["postgresql_version"],
@@ -1826,6 +1933,44 @@ class Installer(ClusterTools):
         ):
             self.kubectl("apply", "-f", "-", stdin=json.dumps(secret(name, data)).encode())
         return {"ca_sha256": sha256_bytes(ca), "networks": list(self.settings.database_networks)}
+
+    def preflight_role_secrets(self) -> None:
+        """The read-only role's password, for CloudNativePG, and its connection, for the
+        upgrade's preflight pod. Never in a command line: kubectl reads them on stdin."""
+        if self.get("secret", "-n", NAMESPACE, PREFLIGHT_SECRET) is not None:
+            return
+        password = token(32).decode()
+        role = secret(
+            f"{DATABASE_CLUSTER}-preflight-role",
+            {"username": PREFLIGHT_ROLE.encode(), "password": password.encode()},
+            "kubernetes.io/basic-auth",
+        )
+        role["metadata"]["labels"] = {"cnpg.io/reload": "true"}
+        self.kubectl("apply", "-f", "-", stdin=json.dumps(role).encode())
+        uri = f"postgresql://{PREFLIGHT_ROLE}:{password}@{DATABASE_CLUSTER}-rw.{NAMESPACE}:5432/iki"
+        connection = secret(PREFLIGHT_SECRET, {"uri": uri.encode()})
+        self.kubectl("create", "-f", "-", stdin=json.dumps(connection).encode())
+
+    def read_only_preflight_role(self) -> None:
+        """Every transaction of the preflight role is read-only, whatever its client asks."""
+
+        def psql(sql: str) -> bytes:
+            pod = self.kubectl(
+                "-n", NAMESPACE, "get", "pods",
+                "-l", f"cnpg.io/cluster={DATABASE_CLUSTER},cnpg.io/instanceRole=primary",
+                "-o", "jsonpath={.items[0].metadata.name}",
+            ).stdout.decode().strip()  # fmt: skip
+            return self.kubectl(
+                "exec", "-n", NAMESPACE, pod, "-c", "postgres", "--",
+                "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", sql,
+            ).stdout  # fmt: skip
+
+        # A fixed role name, not input: nothing here comes from outside the installer.
+        exists = f"SELECT count(*) FROM pg_roles WHERE rolname = '{PREFLIGHT_ROLE}'"  # noqa: S608
+        self.wait_until(
+            f"the {PREFLIGHT_ROLE} role", lambda: psql(exists).strip() == b"1", timeout=300
+        )
+        psql(f"ALTER ROLE {PREFLIGHT_ROLE} SET default_transaction_read_only = on")
 
     def install_objects(self) -> dict[str, Any]:
         pins = self.dependencies["seaweedfs"]
@@ -2223,6 +2368,7 @@ class Installer(ClusterTools):
         write_private(path, payload, 0o400)
         self.state.receipt = {"path": str(path), "sha256": sha256_bytes(payload)}
         self.state.completed_at = completed
+        self.state.dependencies = self.dependencies
         self.save()
         return self.state.receipt
 
@@ -2328,6 +2474,19 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
     if state.completed_at:
         print(f"  Completed {state.completed_at}", file=out)
         print(f"  Receipt {(state.receipt or {}).get('path')}", file=out)
+        print(f"  Runs Iki {state.plan['release']['tag']}", file=out)
+        for run in state.upgrades[-5:]:
+            print(
+                f"  Upgrade {run['source']} to {run['candidate']} {run['finished_at']}: "
+                f"{run['result'].replace('_', ' ')}. Receipt {run['receipt']['path']}",
+                file=out,
+            )
+        if state.upgrade:
+            print(
+                f"  An upgrade to {state.upgrade['candidate']['tag']} didn't finish: run "
+                "install.py upgrade to roll it back.",
+                file=out,
+            )
         if state.backup:
             target = state.backup["configuration"]["target"]["location"]
             print(f"  Backups to {target}: install.py backup status", file=out)
@@ -2341,9 +2500,12 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     package = Path(__file__).resolve().parent
-    what = {"backup": "Backup", "restore-test": "Restore test", "restart": "Restart"}.get(
-        args.command, "Install"
-    )
+    what = {
+        "backup": "Backup",
+        "restore-test": "Restore test",
+        "restart": "Restart",
+        "upgrade": "Upgrade",
+    }.get(args.command, "Install")
     try:
         if args.command == "status":
             return status(Paths(), as_json=args.json)
@@ -2351,6 +2513,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return Restart(Paths()).restart()
         if args.command in {"backup", "restore-test"}:
             return int(backup_module().main(args, package))
+        if args.command == "upgrade":
+            return int(upgrade_module().main(args, package))
         installer = Installer(args, package=package)
         return installer.install()
     except InstallError as error:

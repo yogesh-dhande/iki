@@ -289,7 +289,10 @@ def package(tmp_path: Path) -> Path:
     directory = tmp_path / "package"
     directory.mkdir(exist_ok=True)
     (directory / "release.json").write_text(json.dumps(RELEASE))
-    for name in ("dependencies.json", "install.py", "preflight.py", "backup.py", "backup_pod.py"):
+    for name in (
+        "dependencies.json", "install.py", "preflight.py", "backup.py", "backup_pod.py",
+        "upgrade.py",
+    ):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     (directory / "iki-release-manifest.json").write_text(json.dumps({"commit": "c" * 40}))
     return directory

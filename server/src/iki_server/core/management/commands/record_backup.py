@@ -14,16 +14,16 @@ from iki_server.core import installer_backups
 LIMIT = 64 * 1024
 
 
-def read_report(filename: str) -> bytes:
+def read_report(filename: str, limit: int = LIMIT) -> bytes:
     try:
         if filename == "-":
-            payload = sys.stdin.buffer.read(LIMIT + 1)
+            payload = sys.stdin.buffer.read(limit + 1)
         else:
             with Path(filename).open("rb") as stream:
-                payload = stream.read(LIMIT + 1)
+                payload = stream.read(limit + 1)
     except OSError as error:
         raise CommandError("The report can't be read.") from error
-    if len(payload) > LIMIT:
+    if len(payload) > limit:
         raise CommandError("The report is too large to be one.")
     return payload
 

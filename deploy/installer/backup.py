@@ -531,13 +531,21 @@ class Backups(install.ClusterTools):
         out: IO[str] = sys.stdout,
         state: install.State | None = None,
         installing: bool = False,
+        installed: tuple[preflight.Release, dict[str, Any]] | None = None,
+        operator: str = f"{OPERATOR} backup",
     ) -> None:
+        """``installed`` is the release and pins the machine runs, when this package is
+        another's: an upgrade takes and tests its point with the build it upgrades from.
+        ``operator`` is who each point's recovery marker names."""
         self.package = package
         self.paths = paths or install.Paths()
         self.run = runner
         self.pipe = piper
         self.out = out
-        self.release, self.dependencies = preflight.read_package(package)
+        self.release, self.dependencies = installed or preflight.read_package(package)
+        self.operator = operator
+        #: The report of the latest run, as Iki was told it.
+        self.last_run: dict[str, Any] | None = None
         loaded = state or install.State.load(self.paths.state)
         if loaded is None or not (loaded.completed_at or installing):
             raise InstallError(
@@ -896,8 +904,8 @@ class Backups(install.ClusterTools):
     def install_package(self) -> None:
         """Copy this verified package where the timers run it from."""
         names = (
-            "install.py", "preflight.py", "backup.py", "backup_pod.py", "release.json",
-            "dependencies.json", "iki-release-manifest.json",
+            "install.py", "preflight.py", "backup.py", "backup_pod.py", "upgrade.py",
+            "release.json", "dependencies.json", "iki-release-manifest.json",
         )  # fmt: skip
         if self.copy.exists():
             shutil.rmtree(self.copy)
@@ -1174,7 +1182,7 @@ class Backups(install.ClusterTools):
             self.wait_for_iki()
             prepared = self.exec_web(
                 "prepare_recovery_point", "--image", self.release["server_image"],
-                "--operator", f"{OPERATOR} backup",
+                "--operator", self.operator,
             ).decode()  # fmt: skip
             found = re.findall(r"^([0-9a-f-]{36}) (\S+)$", prepared, re.MULTILINE)
             if not found:
@@ -1471,6 +1479,7 @@ class Backups(install.ClusterTools):
             report["stage"], report["message"] = result["stage"], result["message"][:1000]
             report["repository"] = self.known_points(configuration)
         self.append(self.work / "runs.json", {k: report[k] for k in report if k != "configuration"})
+        self.last_run = report
         self.deliver(report)
 
     def deliver(self, report: dict[str, Any]) -> None:

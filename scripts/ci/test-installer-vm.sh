@@ -4,9 +4,13 @@
 # Helm installs Iki and resumed, Iki's readiness, the owner's passkey sign-in, a record
 # written and read back, a no-op rerun, backups to a directory and an NFS share with
 # restore tests (one on a damaged backup, which must fail as an alert), a restart during a
-# backup that waits for it, and the record again after the restart.
+# backup that waits for it, and the record again after the restart. Then upgrades: one
+# made to fail after its migration, through the drill's fault injection, which rolls back
+# to its recovery point; one that moves to the next release; and the refusals of a rerun
+# and of an earlier release.
 #
-# The server image is built here from this commit. The guest's k3s pulls it by digest
+# The server images are built here from this commit: the installed release, under a
+# revision of its own, and the next one. The guest's k3s pulls them by digest
 # through a local HTTPS registry mirror, as an institution's mirror would serve it; every
 # other pinned input comes from its upstream. Uses KVM when this host grants it, and
 # QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
@@ -30,23 +34,51 @@ esac
 # Ubuntu 24.04, published 2026-11-23, for running QEMU where the host has none.
 qemu_base=docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 commit=$(git rev-parse HEAD)
+# The release installed first, and the next one the drill upgrades it to. The first is
+# this commit's build under a revision of its own, so the two images differ.
+previous_commit=$(printf 'Iki installer drill: the release before %s' "$commit" | sha1sum | cut -c1-40)
 version=0.0.0-dryrun.1
+next_version=0.0.0-dryrun.2
 name="iki-installer-$version"
+next_name="iki-installer-$next_version"
 owner=yogesh-dhande
 
-echo "Building the server image for linux/$arch"
-docker buildx build --platform "linux/$arch" --file server/Dockerfile \
-  --build-arg "IKI_BUILD_REVISION=$commit" --provenance=false --sbom=false \
-  --output "type=oci,dest=$work/server.tar" .
-mkdir "$work/server"
-tar -xf "$work/server.tar" -C "$work/server"
-rm "$work/server.tar"
-digest=$(python3 -IB -c 'import json, sys; (m,) = json.load(open(sys.argv[1]))["manifests"]; print(m["digest"])' \
-  "$work/server/index.json")
-echo "Server image $digest"
+# build REVISION LAYOUT: the server image as an OCI layout; prints its digest.
+build() {
+  echo "Building the server image for linux/$arch at revision $1" >&2
+  docker buildx build --platform "linux/$arch" --file server/Dockerfile \
+    --build-arg "IKI_BUILD_REVISION=$1" --provenance=false --sbom=false \
+    --output "type=oci,dest=$work/$2.tar" . >&2
+  mkdir "$work/$2"
+  tar -xf "$work/$2.tar" -C "$work/$2"
+  rm "$work/$2.tar"
+  python3 -IB -c 'import json, sys; (m,) = json.load(open(sys.argv[1]))["manifests"]; print(m["digest"])' \
+    "$work/$2/index.json"
+}
+previous_digest=$(build "$previous_commit" server)
+digest=$(build "$commit" next)
+echo "Server images $previous_digest (installed first) and $digest (the upgrade)"
+# One layout serves both, as one registry would.
+python3 -IB - "$work/server" "$work/next" <<'PY'
+import json
+import shutil
+import sys
+from pathlib import Path
 
-helm package deploy/helm/iki --version "$version" --app-version "$version" -d "$work"
-python3 -IB - "$work/manifest.json" "$version" "$commit" "$digest" <<'PY'
+into, other = Path(sys.argv[1]), Path(sys.argv[2])
+for blob in (other / "blobs" / "sha256").iterdir():
+    if not (into / "blobs" / "sha256" / blob.name).exists():
+        shutil.copyfile(blob, into / "blobs" / "sha256" / blob.name)
+index = json.loads((into / "index.json").read_text())
+index["manifests"] += json.loads((other / "index.json").read_text())["manifests"]
+(into / "index.json").write_text(json.dumps(index))
+shutil.rmtree(other)
+PY
+
+# package VERSION COMMIT DIGEST: the installer archive of that release.
+package() {
+  helm package deploy/helm/iki --version "$1" --app-version "$1" -d "$work"
+  python3 -IB - "$work/manifest-$1.json" "$1" "$2" "$3" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -60,9 +92,12 @@ Path(path).write_text(json.dumps({
     "migration_anchor": {"server_image_digest": digest},
 }))
 PY
-python3 -IB scripts/ci/package_installer.py --chart "$work/iki-$version.tgz" \
-  --manifest "$work/manifest.json" --output "$work" --repo "$owner/iki" \
-  --tag "v$version" --commit "$commit"
+  python3 -IB scripts/ci/package_installer.py --chart "$work/iki-$1.tgz" \
+    --manifest "$work/manifest-$1.json" --output "$work" --repo "$owner/iki" \
+    --tag "v$1" --commit "$2"
+}
+package "$version" "$previous_commit" "$previous_digest"
+package "$next_version" "$commit" "$digest"
 
 cd "$work"
 # The mirror's certificate, from a CA that only the guest's k3s trusts. QEMU's user
@@ -83,8 +118,10 @@ for _ in {1..50}; do
   curl -fsS --cacert mirror-ca.crt "https://127.0.0.1:$port/v2/" >/dev/null 2>&1 && break
   sleep 0.2
 done
-curl -fsS --cacert mirror-ca.crt -o /dev/null \
-  "https://127.0.0.1:$port/v2/$owner/iki-server/manifests/$digest"
+for served in "$previous_digest" "$digest"; do
+  curl -fsS --cacert mirror-ca.crt -o /dev/null \
+    "https://127.0.0.1:$port/v2/$owner/iki-server/manifests/$served"
+done
 
 base=https://cloud-images.ubuntu.com/releases/noble/release-20261017
 image="ubuntu-24.04-server-cloudimg-$arch.img"
@@ -95,16 +132,20 @@ gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg 
 awk -v image="$image" '$2 == image || $2 == "*" image' SHA256SUMS \
   | sha256sum --strict --check -
 
-python3 -IB - "$name" "$port" "$root" <<'PY'
+python3 -IB - "$name" "$port" "$root" "$next_name" <<'PY'
 import base64
 import sys
 from pathlib import Path
 
-name, port, root = sys.argv[1:]
+name, port, root, next_name = sys.argv[1:]
 root_path = Path(root)
 files = {
     "installer.tar.gz": Path(f"{name}.tar.gz"),
     "installer.tar.gz.sha256": Path(f"{name}.tar.gz.sha256"),
+    "next.tar.gz": Path(f"{next_name}.tar.gz"),
+    "next.tar.gz.sha256": Path(f"{next_name}.tar.gz.sha256"),
+    # The drill's fault injection, which no release ships, for the upgrade that must fail.
+    "drill_faults.py": root_path / "deploy/installer/drill_faults.py",
     "mirror-ca.crt": Path("mirror-ca.crt"),
     "guest.sh": root_path / "scripts/ci/installer-vm-guest.sh",
     "installer_vm_check.py": root_path / "scripts/ci/installer_vm_check.py",
@@ -118,7 +159,10 @@ with Path("user-data").open("w") as config:
             f"  - path: /var/tmp/iki-installer-drill/{filename}\n"
             f"    encoding: b64\n    content: {content}\n"
         )
-    config.write(f"runcmd:\n  - [bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}']\n")
+    config.write(
+        "runcmd:\n"
+        f"  - [bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}', {next_name}]\n"
+    )
 Path("meta-data").write_text("instance-id: iki-installer-drill\nlocal-hostname: iki-installer-drill\n")
 PY
 

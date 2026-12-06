@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Cloud-init runs this in the test guest. All certificates and names are fixtures.
-#   installer-vm-guest.sh NAME MIRROR_PORT
+#   installer-vm-guest.sh NAME MIRROR_PORT NEXT_NAME
+# NAME is the release installed first; NEXT_NAME the one the upgrade moves it to.
 set -euo pipefail
 exec > /dev/console 2>&1
 started=$SECONDS
@@ -10,6 +11,7 @@ trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl powerof
 cd /var/tmp/iki-installer-drill
 name=$1
 mirror_port=$2
+next_name=$3
 mv installer.tar.gz "$name.tar.gz"
 sha256sum --strict --check installer.tar.gz.sha256
 tar --no-same-owner -xzf "$name.tar.gz"
@@ -295,4 +297,117 @@ python3 -IB install.py status
 systemctl start iki-backup.service
 test "$(systemctl show -P Result iki-backup.service)" = success
 python3 -IB install.py backup status
+
+# --- Upgrades -----------------------------------------------------------------------------
+# The next release's archive, verified as the installed one was.
+cd /var/tmp/iki-installer-drill
+mv next.tar.gz "$next_name.tar.gz"
+sha256sum --strict --check next.tar.gz.sha256
+tar --no-same-owner -xzf "$next_name.tar.gz"
+test ! -e "$next_name/drill_faults.py"
+installed=$PWD/$name
+next=$PWD/$next_name
+image_of() { python3 -IB -c 'import json, sys; print(json.load(open(sys.argv[1]))["server_image"])' "$1/release.json"; }
+previous_image=$(image_of "$installed")
+next_image=$(image_of "$next")
+web_image() {
+  kubectl -n iki get deploy iki-web -o jsonpath='{.spec.template.spec.containers[?(@.name=="web")].image}'
+}
+audit() {
+  local pod
+  pod=$(kubectl -n iki get pods -l cnpg.io/cluster=iki-db,cnpg.io/instanceRole=primary \
+    -o jsonpath='{.items[0].metadata.name}')
+  kubectl -n iki exec "$pod" -c postgres -- psql -qtAX -d iki -c "$1"
+}
+upgrades="SELECT action || ' ' || coalesce(data->>'result', '') || ' ' ||
+  coalesce(data->>'database_restored', '-') || ' ' || jsonb_array_length(data->'attempt_events')
+  FROM iki_audit_event WHERE action LIKE 'deployment.upgrade%' ORDER BY occurred_at"
+
+step "An upgrade that fails after its migration rolls back to its recovery point"
+cp /var/tmp/iki-installer-drill/drill_faults.py "$next/"
+cd "$next"
+status=0
+IKI_INSTALLER_DRILL_FAULT=health python3 -IB install.py upgrade > ../upgrade-failed.log 2>&1 \
+  || status=$?
+cat ../upgrade-failed.log
+rm "$next/drill_faults.py"
+test "$status" = 1
+grep -F 'The installer drill failed this upgrade' ../upgrade-failed.log
+grep -F 'failed and was rolled back' ../upgrade-failed.log
+grep -F 'nothing was lost' ../upgrade-failed.log
+test "$(web_image)" = "$previous_image"
+test -z "$(audit "SELECT datname FROM pg_database WHERE datname LIKE 'iki\_%'")"
+audit "$upgrades" | tee ../audit-1.txt
+grep -E '^deployment\.upgrade_rolled_back rolled_back true [1-9]' ../audit-1.txt
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+python3 -IB - "$name" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
+assert state["plan"]["release"]["tag"] == sys.argv[1].replace("iki-installer-", "v", 1), state["plan"]
+assert state["upgrade"] is None and state["upgrades"][-1]["result"] == "rolled_back", state["upgrades"]
+receipt = json.loads(Path(state["upgrades"][-1]["receipt"]["path"]).read_text())
+upgrade = receipt["upgrade"]
+assert upgrade["failure"]["stage"] == "health" and upgrade["rollback"]["database"] == "restored"
+assert any(e["action"] == "deployment.migration_started" for e in upgrade["attempt_events"])
+print("Rolled back from point", upgrade["point"]["id"], "with", len(upgrade["attempt_events"]),
+      "attempt events kept")
+PY
+
+step "Upgrade to the next release"
+python3 -IB install.py upgrade 2>&1 | tee ../upgrade.log
+grep -E '^\[[0-9]+/[0-9]+\] .*: done in ' ../upgrade.log
+grep -F "is running at https://iki.example.org and open for changes" ../upgrade.log
+test "$(web_image)" = "$next_image"
+audit "$upgrades" | tee ../audit-2.txt
+grep -E '^deployment\.upgraded upgraded - 0$' ../audit-2.txt
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+python3 -IB - "$next_name" <<'PY'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+tag = sys.argv[1].replace("iki-installer-", "v", 1)
+state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
+assert state["plan"]["release"]["tag"] == tag and state["upgrade"] is None
+run = state["upgrades"][-1]
+assert run["result"] == "upgraded" and run["candidate"] == tag, run
+upgrade = json.loads(Path(run["receipt"]["path"]).read_text())["upgrade"]
+point = upgrade["point"]["id"]
+assert upgrade["restore_test"]["result"] == "passed" and upgrade["restore_test"]["point"]["id"] == point
+# The point the upgrade started from is in the backups, with its restore test's evidence.
+found = subprocess.run(
+    ["/var/lib/iki-installer/bin/restic", "snapshots", "--json", "--tag", f"iki-point={point}"],
+    env=os.environ | {"RESTIC_REPOSITORY": "/mnt/iki-backup",
+                      "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key"},
+    capture_output=True, check=True,
+).stdout
+parts = {tag.removeprefix("iki-part=") for s in json.loads(found) for tag in s["tags"]
+         if tag.startswith("iki-part=")}
+assert {"database", "files", "point", "evidence"} <= parts, parts
+copy = json.loads(Path("/var/lib/iki-installer/installer/release.json").read_text())
+assert copy["tag"] == tag, copy
+print("Upgraded to", tag, "from point", point, "kept as", ", ".join(sorted(parts)))
+for step in upgrade["steps"]:
+    print(f"  {step['seconds']:>5} s  {step['name']}")
+PY
+# The timers run the new release's installer.
+systemctl start iki-backup.service
+test "$(systemctl show -P Result iki-backup.service)" = success
+
+step "Rerun the upgrade, and try an earlier release: neither changes Iki"
+python3 -IB install.py upgrade 2>&1 | tee ../upgrade-again.log
+grep -F 'is already installed' ../upgrade-again.log
+cd "$installed"
+status=0
+python3 -IB install.py upgrade > ../upgrade-back.log 2>&1 || status=$?
+cat ../upgrade-back.log
+test "$status" = 1
+grep -F 'Iki never moves back to an earlier release' ../upgrade-back.log
+test "$(web_image)" = "$next_image"
+python3 -IB install.py status
 step "Installer drill passed"
