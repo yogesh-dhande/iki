@@ -185,6 +185,38 @@ custom_build(
     ],
 )
 
+# Tilt builds a resource's image only once the resource may start, and the worker waits for its
+# registration token (worker-registration, after the web pod): its image then built after
+# everything else, 8 to 12 minutes at the end of `tilt ci` (2026-12-05). This Job waits for
+# nothing, so the worker's image builds beside the server's; the worker deploys what it built.
+k8s_yaml(encode_yaml({
+    'apiVersion': 'batch/v1',
+    'kind': 'Job',
+    'metadata': {'name': 'iki-worker-image', 'namespace': 'iki'},
+    'spec': {
+        'backoffLimit': 0,
+        'template': {'spec': {
+            'restartPolicy': 'Never',
+            'automountServiceAccountToken': False,
+            'securityContext': {'runAsNonRoot': True, 'seccompProfile': {'type': 'RuntimeDefault'}},
+            'containers': [{
+                'name': 'image',
+                'image': 'iki-worker',
+                'command': ['true'],
+                'resources': {
+                    'requests': {'cpu': '10m', 'memory': '16Mi'},
+                    'limits': {'cpu': '100m', 'memory': '64Mi'},
+                },
+                'securityContext': {
+                    'allowPrivilegeEscalation': False,
+                    'capabilities': {'drop': ['ALL']},
+                },
+            }],
+        }},
+    },
+}))
+k8s_resource('iki-worker-image', labels=['iki'])
+
 k8s_yaml(helm(
     'deploy/helm/iki',
     name='iki',
