@@ -95,9 +95,13 @@ def enroll(ca: str, invitation: Path, state: Path) -> None:
     # does in Project settings: by the author alone, for a lab of one.
     members = check(api(session, "GET", f"/projects/{project['id']}/members"), 200, "members")
     mine = [m["id"] for m in members["items"] if (m["user"] or {}).get("id") == me["id"]]
-    starter = "/starters/iki/core.notebook_review"
+    name = "iki/core.notebook_review"
+    starter = f"/starters/{name}"
+    # The installed starter's version, as Project settings shows it: the preview refuses another.
+    installed = check(api(session, "GET", f"/starters?project={project['id']}"), 200, "starters")
+    [version] = [s["version"] for s in installed["items"] if s["id"] == name]
     setup = {
-        "version": "1.0.0",
+        "version": version,
         "project": project["id"],
         "flow": "author_signed",
         "role_assignments": {"iki/core.notebook_author": mine},

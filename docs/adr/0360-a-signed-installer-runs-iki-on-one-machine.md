@@ -349,3 +349,100 @@ first. The drill runs outside the pull request gate, nightly and before an
 installer change merges. It uses KVM where the host
 offers it. Without KVM it falls back to QEMU's emulation, and the drill takes
 one and a half to two hours there, so a KVM-capable host runs it much faster.
+
+## Implementation of the upgrade
+
+`install.py upgrade` runs as root from the next release's extracted package,
+verified with the same attestation and checksum as an install. It holds the
+installer's lock alone for the whole upgrade, so backups and restore tests
+wait for it. Before anything changes, it checks that the package's chart
+matches its `release.json`, that the release manifest's tag, version and
+migration anchor match the server image, and that the image comes from the
+installed image's repository. The package must be later than the installed
+release by semantic-version precedence. The same release reports that it is
+already installed, and an earlier one is refused with the advice to restore a
+point. It refuses an installation whose Helm release isn't `deployed` with the
+values the installer gave it, one without configured backups, and one with an
+external PostgreSQL. For the last, the operator's evidence and restore target
+come with a later change. Until then the operator follows
+[Upgrade preflight](../upgrade-preflight.md) and
+[Disaster recovery](../disaster-recovery.md). k3s moves forward at most one
+minor version, and a PostgreSQL major version change is refused, as the
+[PostgreSQL version guide](../postgresql-versions.md) handles it.
+
+The preflight runs the candidate's own build. The installer renders the new
+chart's migration Job with `helm template` and runs its pod spec as a
+sleeping pod, without the wait container. The pod connects as
+`iki_preflight`, a CloudNativePG managed role in `pg_read_all_data` whose
+transactions are read-only by default. New installs create the role, and an
+upgrade adds it to installations without it. The pod runs
+`deployment_preflight` with the observed source build: every web pod's image,
+and the version, build revision and plugin lock the running build reports.
+The request includes the free space in the data directory and one database's
+size of growth. A verdict other than an approval stops the upgrade with
+Iki unchanged. `intermediates_required` names the first intermediate release
+to install, and the stop is recorded as `deployment.upgrade_stopped`. The
+approval is bound to the database server's address, so an upgrade that
+restarts PostgreSQL to change components runs the preflight again afterwards.
+
+Changes then pause with read-only mode, whose earlier reason, if any, is
+restored at the end, and the maintenance and backup-health cron jobs are
+suspended. The point is taken by the backup code with the installed release's
+image and pins. Its marker names the upgrading operator, and the restore test
+of that point must pass. The point is tagged as an upgrade's. Retention
+keeps the points of the last three upgrades past its schedule, because the
+schedule keeps one point an hour and the new release's first point would
+otherwise drop it. Its evidence and the preflight report go into
+immutable one-use Secrets that the chart's `migrate.preflightSecret` and
+`migrate.recovery.evidenceSecret` name. The installer never sets the
+emergency override or `acknowledgePreflight`. Components whose pins changed
+are upgraded next with the install's own steps, k3s first. Before k3s
+restarts, the installer stops it and copies its datastore. If a later
+component fails, each one goes back to its previous pins, and k3s goes back
+with that datastore copy, as k3s documents its rollback. Then
+`helm upgrade --wait` runs, and the health check repeats the install's
+readiness checks and confirms the new image serves.
+
+A failure before the Helm upgrade reopens Iki and records
+`deployment.upgrade_stopped`. A failure from the Helm upgrade on rolls back.
+The installer scales Iki's deployments to zero, deletes its jobs and reads
+the audit events written after the point's marker. If a migration began, it
+restores the point's dump into a new database and swaps it in by renaming.
+The swap resumes from whichever rename finished. Then
+`helm rollback --no-hooks` restores the previous revision, which Helm
+keeps. `check_restore` checks the previous build's data before writes reopen.
+The point's backup and restore-test reports, which the restore removed, are
+sent again. `deployment.upgrade_rolled_back` carries the attempt's events.
+The file store needs no restore because writes were fenced throughout, so
+the restored database names only versions the store still holds. The
+installer reverts components only before the Helm upgrade. After that, the
+previous release runs on the new pins, which the release qualifies for both.
+The automatic rollback window closes when writes reopen. After that,
+returning to the old point is the separate recovery decision this ADR
+describes.
+
+`iki-server record_upgrade` audits each outcome against the database:
+
+- `deployment.upgraded` needs the latest successful deployment to be the
+  candidate, with a migration started from the report's marker.
+- A rollback or stop needs the source deployment and no migration after the
+  marker.
+
+The installation record keeps the upgrade's phase. A rerun after a crash
+finishes an upgrade that was already healthy, stops one that hadn't reached
+Helm, and otherwise finishes the rollback. A rollback that can't finish exits
+3 and leaves Iki paused. Every run writes a read-only receipt. The record
+keeps fields written by a later installer, so the previous release's timers
+don't drop them after a rollback. The drill's fault hook, `drill_faults.py`,
+is never packaged. The upgrade loads it only from beside its own script and
+only when `IKI_INSTALLER_DRILL_FAULT` names a fault.
+
+The fresh-guest drill builds two server images from one commit under different
+revisions. It installs the first, makes an upgrade to the second fail its
+health check after the migration, and checks the rollback. Iki must run the
+first image, have no leftover databases, show a `deployment.upgrade_rolled_back`
+event with a restored database and the attempt's events, and still serve the
+owner's record. The drill then upgrades successfully. It checks the new
+image, `deployment.upgraded`, the record, the point's snapshots in restic and
+the timers' installer copy. It also checks that a rerun changes nothing and
+that the earlier release's installer is refused.

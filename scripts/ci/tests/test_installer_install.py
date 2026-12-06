@@ -546,13 +546,14 @@ def test_a_failed_first_migration_on_an_external_database_stops(
 
 
 def test_runs_as_a_script_from_the_extracted_package(tmp_path: Path) -> None:
-    for name in ("install.py", "preflight.py", "backup.py", "backup_pod.py"):
+    for name in ("install.py", "preflight.py", "backup.py", "backup_pod.py", "upgrade.py"):
         (tmp_path / name).write_bytes((INSTALLER / name).read_bytes())
     for command, expected in (
         (["install", "--help"], "--bootstrap-config"),
         (["install", "--help"], "--backup-target"),
         (["backup", "configure", "--help"], "--recovery-kit-out"),
         (["restore-test", "--help"], "restore-test"),
+        (["upgrade", "--help"], "--ca-file"),
     ):
         shown = subprocess.run(  # noqa: S603 - fixed argv
             [sys.executable, "-IB", str(tmp_path / "install.py"), *command],
@@ -571,6 +572,16 @@ def test_runs_as_a_script_from_the_extracted_package(tmp_path: Path) -> None:
         timeout=60,
     )
     assert refused.returncode == 1 and "Backup stopped:" in refused.stderr
+    # The upgrade loads beside the installer, and says plainly that it can't start here.
+    upgrade = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, "-IB", str(tmp_path / "install.py"), "upgrade"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert upgrade.returncode != 0 and "Upgrade stopped:" in upgrade.stderr
+    assert "Traceback" not in upgrade.stderr
     assert not list(tmp_path.glob("__pycache__"))
 
 

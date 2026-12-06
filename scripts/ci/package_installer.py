@@ -144,6 +144,7 @@ def package_installer(
         "server_image": f"ghcr.io/{repo.split('/')[0].lower()}/iki-server@{digest}",
     }
     stock = source.parent / "stock-plugins"
+    # Named one by one: drill_faults.py, the installer drill's fault injection, never ships.
     files = {
         chart.name: chart_payload,
         "dependencies.json": lock,
@@ -152,6 +153,7 @@ def package_installer(
         "preflight.py": (source / "preflight.py").read_bytes(),
         "backup.py": (source / "backup.py").read_bytes(),
         "backup_pod.py": (source / "backup_pod.py").read_bytes(),
+        "upgrade.py": (source / "upgrade.py").read_bytes(),
         "release.json": (json.dumps(info, indent=2) + "\n").encode(),
         # The stock image's plugin lock, which the install writes for upgrade preflight.
         "stock-plugins/reconcile.py": (stock / "reconcile.py").read_bytes(),
