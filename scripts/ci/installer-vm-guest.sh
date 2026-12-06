@@ -380,12 +380,17 @@ upgrade = json.loads(Path(run["receipt"]["path"]).read_text())["upgrade"]
 point = upgrade["point"]["id"]
 assert upgrade["restore_test"]["result"] == "passed" and upgrade["restore_test"]["point"]["id"] == point
 # The point the upgrade started from is in the backups, with its restore test's evidence.
-found = subprocess.run(
-    ["/var/lib/iki-installer/bin/restic", "snapshots", "--json", "--tag", f"iki-point={point}"],
+# Read-only and lock-free, with its own cache: the backup timers may hold the repository.
+listed = subprocess.run(
+    ["/var/lib/iki-installer/bin/restic", "--no-lock", "snapshots", "--json",
+     "--tag", f"iki-point={point}"],
     env=os.environ | {"RESTIC_REPOSITORY": "/mnt/iki-backup",
-                      "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key"},
-    capture_output=True, check=True,
-).stdout
+                      "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key",
+                      "RESTIC_CACHE_DIR": "/var/tmp/iki-installer-drill/restic-cache"},
+    capture_output=True, text=True,
+)
+assert listed.returncode == 0, listed.stderr
+found = listed.stdout
 parts = {tag.removeprefix("iki-part=") for s in json.loads(found) for tag in s["tags"]
          if tag.startswith("iki-part=")}
 assert {"database", "files", "point", "evidence"} <= parts, parts
