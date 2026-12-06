@@ -307,7 +307,103 @@ class Tools:
         return self.run("kubectl", *args, **kwargs).stdout
 
     def helm(self, *args: str, timeout: float = 1800) -> None:
-        self.stream("helm", *args, log="helm.log", timeout=timeout)
+        """helm, its output in logs/helm.log. When an install or upgrade that waits fails,
+        the error goes on to say which pods never turned ready and why, and logs/rollout.log
+        keeps what the cluster said: once it's torn down, nothing else tells."""
+        try:
+            self.stream("helm", *args, log="helm.log", timeout=timeout)
+        except AssertionError as error:
+            if "--wait" not in args:
+                raise
+            namespace = args[args.index("--namespace") + 1] if "--namespace" in args else "default"
+            raise AssertionError(f"{error}\n\n{self.rollout(namespace)}") from None
+
+    def rollout(self, namespace: str) -> str:
+        """The namespace's pods that aren't ready: each one's state and the end of its logs,
+        then the namespace's latest events. The nodes, all of the namespace's workloads and
+        each unready pod described go to logs/rollout.log too."""
+        found = self.run(
+            "kubectl", "-n", namespace, "get", "pods", "-o", "json", check=False, timeout=60
+        )
+        try:
+            pods = json.loads(found.stdout)["items"]
+        except (ValueError, KeyError):
+            return f"Its pods couldn't be listed: {found.stderr.strip()[-500:]}"
+        unready = [
+            pod
+            for pod in pods
+            if pod.get("status", {}).get("phase") != "Succeeded"
+            and not any(
+                c.get("type") == "Ready" and c.get("status") == "True"
+                for c in pod.get("status", {}).get("conditions", [])
+            )
+        ]
+        commands: list[tuple[str, ...]] = [
+            ("get", "nodes", "-o", "wide"),
+            ("describe", "nodes"),
+            ("-n", namespace, "get", "deployments,replicasets,pods", "-o", "wide"),
+            ("get", "events", "-A", "--sort-by=.lastTimestamp"),
+        ]
+        lines = []
+        for pod in unready:
+            name = pod["metadata"]["name"]
+            commands.append(("-n", namespace, "describe", "pod", name))
+            status = pod.get("status", {})
+            states = [
+                f"{c['name']}: restarts {c.get('restartCount', 0)}, "
+                + ", ".join(
+                    f"{k} {v.get('reason', '')} {v.get('message', '')}".strip()
+                    for k, v in c.get("state", {}).items()
+                )
+                for c in status.get("initContainerStatuses", [])
+                + status.get("containerStatuses", [])
+            ]
+            why = [
+                " ".join(
+                    (f"{c['type']}={c.get('status')}", c.get("reason", ""), c.get("message", ""))
+                ).strip()
+                for c in status.get("conditions", [])
+                if c.get("status") != "True"
+            ]
+            logs = self.run(
+                "kubectl",
+                "-n",
+                namespace,
+                "logs",
+                name,
+                "--all-containers",
+                "--tail=20",
+                check=False,
+                timeout=60,
+            ).stdout
+            lines += [
+                f"Pod {name} ({status.get('phase')}, node {pod['spec'].get('nodeName', 'none')}):",
+                *(f"  {line}" for line in states + why),
+                *(f"  | {line}" for line in logs.splitlines()[-20:]),
+            ]
+        for args in commands:
+            try:
+                self.stream("kubectl", *args, log="rollout.log", timeout=120)
+            except Exception as error:  # whatever it says, the error above is the one raised
+                lines.append(f"kubectl {' '.join(args[:4])}: {error!r}"[:300])
+        events = self.run(
+            "kubectl",
+            "-n",
+            namespace,
+            "get",
+            "events",
+            "--sort-by=.lastTimestamp",
+            check=False,
+            timeout=60,
+        ).stdout.splitlines()
+        return "\n".join(
+            [
+                f"Not ready in {namespace}: {len(unready)} of {len(pods)} pods",
+                *lines,
+                f"Latest events in {namespace}:",
+                *events[-25:],
+            ]
+        )
 
     def exists(self, *args: str) -> bool:
         """Whether kubectl get finds it."""

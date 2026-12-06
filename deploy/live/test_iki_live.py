@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -404,6 +405,83 @@ def test_standing_up_fails_then_it_diagnoses_and_still_tears_down(tmp_path: Path
         next(life)
     assert d.done == ["inventory", "preconditions", "stand up", "diagnose", "teardown", "inventory"]
     assert not d.tools.token.dir.exists()
+
+
+FAKE_KUBECTL = """#!/usr/bin/env python3
+import json, sys
+args = sys.argv[1:]
+def condition(ready):
+    return {"type": "Ready", "status": "True" if ready else "False",
+            "reason": "" if ready else "ContainersNotReady",
+            "message": "" if ready else "containers with unready status: [web]"}
+if args[-3:] == ["pods", "-o", "json"]:
+    pods = [
+        {"metadata": {"name": "iki-web-old"}, "spec": {"nodeName": "a"},
+         "status": {"phase": "Running", "conditions": [condition(True)]}},
+        {"metadata": {"name": "iki-web-new"}, "spec": {"nodeName": "b"},
+         "status": {"phase": "Running", "conditions": [condition(False)],
+                    "containerStatuses": [{"name": "web", "restartCount": 0,
+                                           "state": {"running": {}}}]}},
+        {"metadata": {"name": "iki-migrate-x"}, "spec": {},
+         "status": {"phase": "Succeeded", "conditions": [condition(False)]}},
+    ]
+    print(json.dumps({"items": pods}))
+elif "logs" in args:
+    print("readiness check failed check=database_role problems=['owns tables']")
+elif args[-2:] == ["events", "--sort-by=.lastTimestamp"]:
+    print("Warning Unhealthy pod/iki-web-new Readiness probe failed: HTTP 503")
+else:
+    print("kubectl", *args)
+"""
+
+
+@pytest.fixture
+def failing_helm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[iki_live.Tools]:
+    """Tools whose helm fails and whose kubectl says one web pod never turned ready."""
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    (bin / "kubectl").write_text(FAKE_KUBECTL.replace("python3", sys.executable, 1))
+    (bin / "helm").write_text(
+        "#!/bin/sh\necho 'Error: UPGRADE FAILED: Progress deadline'\nexit 1\n"
+    )
+    for tool in ("kubectl", "helm"):
+        (bin / tool).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin}:{os.environ['PATH']}")
+    tools = fake_tools(tmp_path)
+    tools.mint()
+    yield tools
+    tools.stop()
+
+
+def test_a_failed_rollout_says_which_pods_never_turned_ready_and_why(
+    tmp_path: Path, failing_helm: iki_live.Tools
+) -> None:
+    tools = failing_helm
+    with pytest.raises(AssertionError) as failed:
+        tools.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    said = str(failed.value)
+    assert "UPGRADE FAILED" in said
+    assert "Not ready in iki: 1 of 3 pods" in said
+    assert "Pod iki-web-new (Running, node b):" in said
+    assert "Ready=False ContainersNotReady containers with unready status: [web]" in said
+    assert "| readiness check failed check=database_role" in said
+    assert "Readiness probe failed: HTTP 503" in said
+    assert "iki-web-old" not in said and "iki-migrate-x" not in said
+    kept = (tmp_path / "logs" / "rollout.log").read_text()
+    assert "kubectl describe nodes" in kept
+    assert "kubectl -n iki describe pod iki-web-new" in kept
+    assert "describe pod iki-web-old" not in kept
+
+
+def test_a_helm_command_that_doesnt_wait_fails_with_helms_words_alone(
+    tmp_path: Path, failing_helm: iki_live.Tools
+) -> None:
+    """check_upgrade_recovery_gate expects the hook to refuse: nothing rolled out to explain."""
+    tools = failing_helm
+    with pytest.raises(AssertionError) as failed:
+        tools.helm("upgrade", "iki", "--namespace", "iki")
+    assert "Not ready" not in str(failed.value)
+    assert not (tmp_path / "logs" / "rollout.log").exists()
 
 
 def test_a_teardown_step_that_fails_doesnt_stop_the_rest(tmp_path: Path) -> None:
