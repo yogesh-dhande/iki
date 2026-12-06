@@ -132,7 +132,9 @@ def reported() -> None:
 def shot(page: Page, name: str) -> None:
     if SHOTS:
         Path(SHOTS).mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(Path(SHOTS) / f"{name}.png"), full_page=True, caret="initial")
+        # The caret as it is, and the viewport only: WebKit styles a full page or a hidden
+        # caret with an inline style the page's CSP refuses.
+        page.screenshot(path=str(Path(SHOTS) / f"{name}.png"), caret="initial")
 
 
 def cells(page: Page, name: str) -> list[str]:
