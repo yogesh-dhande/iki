@@ -132,6 +132,8 @@ def reported() -> None:
 def shot(page: Page, name: str) -> None:
     if SHOTS:
         Path(SHOTS).mkdir(parents=True, exist_ok=True)
+        # The navigation drawer slides away when the window narrows.
+        page.wait_for_timeout(600)
         # The caret as it is, and the viewport only: WebKit styles a full page or a hidden
         # caret with an inline style the page's CSP refuses.
         page.screenshot(path=str(Path(SHOTS) / f"{name}.png"), caret="initial")
