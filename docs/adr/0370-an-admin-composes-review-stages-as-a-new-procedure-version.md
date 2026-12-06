@@ -1,6 +1,6 @@
 # 0370. An admin composes review stages as a new procedure version
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-06: a service account can't change how records are reviewed)
 - Date: 2026-12-06
 - Refines: [0301](0301-a-review-procedure-is-declared-once-and-a-type-says-what-it-needs.md),
   [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md),
@@ -87,7 +87,14 @@ them. Applying a starter later replaces the composed choice, as any choice is re
 Its records keep the composed version.
 
 **Who composes is who chooses.** A project's Admins compose its stages; an Org Admin
-composes the deployment's default. Anyone who can read the project sees the
+composes the deployment's default. Either is a person's act. Choosing, clearing or composing a
+review procedure, or applying a starter, changes a controlled procedure, and the change
+carries a person's name. A service account's own credential is refused with a 403 that
+says so, even when the account is a project's Admin. This matches how the web app treats
+it: it offers a service account no editing. An app or agent that a person lets act for
+them, by consent or delegation, acts as that person and is named beside them (ADRs 0072,
+0073). That person's roles and the app's both apply. No setup or seed automation chooses
+procedures as a service account: the first-run setup and the dev seed act as a person. Anyone who can read the project sees the
 stages and their history. Saving needs a reason, and the version the editor started
 from. When the choice changed since, saving is refused (409
 `review_composition_changed`) instead of overwriting another admin's version. A draft

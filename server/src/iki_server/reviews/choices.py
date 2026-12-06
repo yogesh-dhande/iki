@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models.functions import Now
 
@@ -30,12 +31,47 @@ if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.org.models import Project
 
-__all__ = ["MAX_REASON", "choose", "clear", "fitting", "reviewed"]
+__all__ = [
+    "MAX_REASON",
+    "PEOPLE_ONLY",
+    "PeopleOnly",
+    "choose",
+    "clear",
+    "fitting",
+    "require_person",
+    "reviewed",
+]
 
 MAX_REASON = 2000
 
 
+#: Why a service account can't change how records are reviewed.
+PEOPLE_ONLY = (
+    "Changing how records are reviewed is a person’s act, kept with their name: a service "
+    "account can’t do it. A person can let an app act for them, as far as they may, from "
+    "Account → Apps."
+)
+
+
+class PeopleOnly(PermissionDenied):
+    """A service account's own credential tried to change how records are reviewed: 403,
+    saying so. ``detail`` is what the API says."""
+
+    detail = PEOPLE_ONLY
+
+
+def require_person(user: User) -> None:
+    """Choosing, clearing or composing a review procedure is a person's act (ADR 0370):
+    in a regulated lab it's a change to a controlled procedure, attributed to whoever made
+    it. A service account's own credential is refused; an app or agent acting for a person
+    by their consent or delegation acts as that person, named beside them (ADRs 0072,
+    0073)."""
+    if user.is_service_account:
+        raise PeopleOnly(PEOPLE_ONLY)
+
+
 def _require(user: User, project: Project | None) -> None:
+    require_person(user)
     if project is None:
         permissions.require(user, Action.ORG_MANAGE)
     else:

@@ -482,6 +482,7 @@ def apply(
     """Applies what a preview returned (ADR 0207): the project's choice of procedure and
     flow for the starter's type, and the lab role grants its people need. Records already
     made keep their procedure (ADR 0302)."""
+    choices.require_person(by)
     project = Project.objects.select_for_update().get(pk=project.pk)
     permissions.forget(by)
     planned = _plan(project, qualified, version, flow, role_assignments, by, slots)
