@@ -282,8 +282,10 @@ def test_requests_on_fresh_template_edition_loads(
     cookie = session_cookie(world.users["admin"])
     templates = f"/projects/{world.project.slug}/notebook/templates/"
     for name, path, budget in (
-        ("template", f"{templates}{second.hrid}/", 9),
-        ("compare", f"{templates}{second.hrid}/compare/?from={first.hrid}", 9),
+        # What every project page reads, then the edition and its editions; comparing
+        # reads the earlier edition too.
+        ("template", f"{templates}{second.hrid}/", 10),
+        ("compare", f"{templates}{second.hrid}/compare/?from={first.hrid}", 11),
     ):
         with browser.new_context(base_url=server.url) as context:
             context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])

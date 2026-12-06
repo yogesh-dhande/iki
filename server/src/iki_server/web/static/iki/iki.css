@@ -10277,6 +10277,11 @@ a.amendment-pill {
   margin-top: 1.25rem;
 }
 
+/* Its scrolling box holds its hidden column name, which would otherwise widen the page. */
+.nb-editions .list-table-box {
+  position: relative;
+}
+
 .nb-editions tr[aria-current="page"] {
   background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
 }

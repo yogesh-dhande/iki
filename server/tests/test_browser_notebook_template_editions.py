@@ -154,8 +154,7 @@ def test_a_template_manager_drafts_compares_publishes_and_retires_an_edition(
     assert_clean(page)
 
     # The entry started from edition 1 keeps it, and says which one is in use now.
-    entry = page.context.new_page()
-    entry.goto(f"/entities/{Entity.objects.get(pk=started.entity.pk).hrid}/")
+    entry = open_as("editor", f"/entities/{Entity.objects.get(pk=started.entity.pk).hrid}/")
     place = entry.get_by_role("region", name="In the notebook")
     expect(
         place.get_by_role("link", name=f"{first.hrid} · Western blot transfer, edition 1")
@@ -165,7 +164,7 @@ def test_a_template_manager_drafts_compares_publishes_and_retires_an_edition(
         "This entry keeps the edition it started from."
     )
     assert_clean(entry)
-    entry.close()
+    entry.context.close()
 
     page.get_by_role("button", name="Retire").click()
     dialog = page.get_by_role("alertdialog", name="Retire edition 2 of “Western blot transfer”?")
