@@ -23294,7 +23294,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
             /** Reason */
@@ -26203,7 +26203,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
             /**
@@ -26292,7 +26292,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
             /** Reason */

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from api_client import problem
 from django.core.exceptions import PermissionDenied
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, migrations, transaction
 from org_world import World
 from test_api_entities import api_as, create
 from test_runs import world
@@ -21,9 +21,12 @@ from test_states import ANALYST, QA, REVIEWER, roles
 
 from iki_server.accounts.models import IdentityProvider
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import registry, states
-from iki_server.entities.models import Entity
+from iki_server.entities import registry, requests, services, states
+from iki_server.entities.models import Entity, Request, Revision, RevisionKind
+from iki_server.entities.values import shape
+from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
+from iki_server.plugins import integrity
 from iki_server.reviews import choices, pins, sync
 from iki_server.reviews.models import Choice, Procedure
 from iki_spec import procedures
@@ -404,3 +407,157 @@ def test_a_choice_that_doesnt_fit_what_its_followers_need_pins_nothing(
         "iki/core.result_review@1 can't review Case finding: its flow `record_only`"
     )
     assert not Entity.objects.filter(type=FINDING).exists()
+
+
+# --- A request, pinned as it's sent (ADR 0305) --------------------------------------------------
+
+SEQUENCING = "acme/protein.SequencingRequest"
+
+
+def genomics_core(world: World) -> Project:
+    """A sequencing core that reviews its deliverables under the fixture lab's two-person
+    SOP, and takes the world project's sequencing requests."""
+    admin = world.users["admin"]
+    core = Project.objects.create(team=world.team, name="Genomics Core", description="Short reads")
+    ProjectMembership.objects.create(project=core, user=admin, role=ProjectRole.ADMIN)
+    requests.set_intake(core, types=[SEQUENCING], from_registry=True, sources=[], by=admin)
+    choices.choose(
+        admin,
+        project=core,
+        type_name=SEQUENCING,
+        procedure=LAB,
+        flow="two_person",
+        binding={"analyst": ANALYST, "checker": QA},
+    )
+    return core
+
+
+def library(world: World) -> str:
+    made = create(
+        api_as(world, "editor"),
+        world.project,
+        {"title": "CEY652 whole-genome library, 2 x 150 bp"},
+        SEQUENCING,
+    )
+    assert made.status_code == 201, made.content
+    assert made["ETag"] == '"1"'
+    return str(made.json()["id"])
+
+
+def send(world: World, ref: str, core: Project, etag: str, reason: str = "") -> Any:
+    return api_as(world, "editor").post(
+        f"/entities/{ref}/submit",
+        {"service": str(core.pk), "reason": reason},
+        headers={"If-Match": etag},
+    )
+
+
+def everything_agrees_with_its_history() -> list[str]:
+    """What a deploy's check finds after a plugin's data migration, which reads every type's
+    records (ADR 0212): each record's values against its latest history row."""
+    return list(integrity.differences([migrations.RunPython(migrations.RunPython.noop)]))
+
+
+def test_sending_a_request_pins_it_in_a_revision_of_its_own(world: World) -> None:
+    core = genomics_core(world)
+    ref = library(world)
+    sent = send(world, ref, core, '"1"', reason="Library QC passed on the TapeStation")
+    assert sent.status_code == 200, sent.content
+    # The sender carries on from the send's revision: no false conflict.
+    assert sent["ETag"] == '"2"'
+    assert sent.json()["revision"] == 2
+    entity = Entity.objects.get(pk=ref)
+    assert entity.revision == 2
+    created, pinned = entity.revisions.order_by("number")
+    assert (created.number, created.kind) == (1, RevisionKind.CREATED)
+    assert (pinned.number, pinned.kind) == (2, RevisionKind.SENT)
+    assert pinned.user == world.users["editor"]
+    assert pinned.via == created.via
+    assert pinned.reason == "Sent to Genomics Core. Library QC passed on the TapeStation"
+    assert pinned.changed_fields == ["review_flow", "review_procedure"]
+    # Its history row holds the pin, as the record does.
+    part = shape(SEQUENCING).part_of("review_procedure")
+    kept = part.history._default_manager.filter(entity_id=ref).order_by("revision")
+    assert list(kept.values_list("revision", "review_procedure", "review_flow")) == [
+        (1, None, None),
+        (2, LAB, "two_person"),
+    ]
+    assert pin(ref) == (LAB, "two_person")
+    assert services.provenance(entity)["review_flow"] == pinned
+    # What the service was sent is the pinned revision, as its audit events say.
+    assert Request.objects.get(entity_id=ref).revision == 2
+    for action in ("request.submitted", "request.received"):
+        data = AuditEvent.objects.get(action=action, target_id=ref).data
+        assert data["revision"] == 2
+        assert data["review"] == {"procedure": LAB, "flow": "two_person"}
+    # A deploy's check of migrated records finds it agrees with its history.
+    assert everything_agrees_with_its_history() == []
+    # The pin was once written without a revision, and the check failed every plugin
+    # upgrade with a data migration on a deployment that had sent one.
+    unsent = library(world)
+    part.model._default_manager.filter(pk=unsent).update(
+        review_procedure=LAB, review_flow="two_person"
+    )
+    hrid = Entity.objects.get(pk=unsent).hrid
+    assert everything_agrees_with_its_history() == [
+        f'{hrid}\'s review_flow is "two_person", but its revision 1 holds null.',
+        f'{hrid}\'s review_procedure is "{LAB}", but its revision 1 holds null.',
+    ]
+
+
+def test_a_request_pinned_already_keeps_its_pin_and_gets_no_revision(world: World) -> None:
+    core = genomics_core(world)
+    ref = library(world)
+    editor = world.users["editor"]
+    with transaction.atomic():
+        locked = Entity.objects.select_for_update(no_key=True).get(pk=ref)
+        first, revision = pins.pin_sent(editor, locked, core)
+    assert first == pins.Pin(LAB, "two_person")
+    assert revision is not None and revision.number == 2
+    # The service chooses another way meanwhile: the request keeps the pin it has.
+    choices.choose(
+        world.users["admin"],
+        project=core,
+        type_name=SEQUENCING,
+        procedure=CORE,
+        flow="research",
+        binding=BINDING,
+    )
+    with transaction.atomic():
+        locked = Entity.objects.select_for_update(no_key=True).get(pk=ref)
+        again, none = pins.pin_sent(editor, locked, core)
+    assert (again, none) == (first, None)
+    assert Entity.objects.get(pk=ref).revision == 2
+    assert Revision.objects.filter(entity_id=ref).count() == 2
+    assert everything_agrees_with_its_history() == []
+
+
+def test_an_edit_from_before_the_send_is_refused_naming_the_send(world: World) -> None:
+    core = genomics_core(world)
+    ref = library(world)
+    admin = api_as(world, "admin")
+    read = admin.get(f"/entities/{ref}")["ETag"]
+    assert send(world, ref, core, read).status_code == 200
+    stale = admin.patch(
+        f"/entities/{ref}",
+        {"values": {"title": "CEY652 whole-genome library, 2 x 250 bp"}},
+        headers={"If-Match": read},
+    )
+    body = problem(stale, 412, "stale")
+    assert stale["ETag"] == '"2"'
+    who = world.users["editor"].get_full_name()
+    assert body["detail"] == (
+        f"{who} sent it to Genomics Core since you read it: it’s at revision 2 now. "
+        "Read it again, then make your change."
+    )
+    # Sending it again from the old revision says the same.
+    again = problem(send(world, ref, core, read), 412, "stale")
+    assert again["detail"].startswith(f"{who} sent it to Genomics Core since you read it")
+    # From the revision the send made, the edit is saved.
+    saved = admin.patch(
+        f"/entities/{ref}",
+        {"values": {"title": "CEY652 whole-genome library, 2 x 250 bp"}},
+        headers={"If-Match": '"2"'},
+    )
+    assert saved.status_code == 200, saved.content
+    assert saved["ETag"] == '"3"'

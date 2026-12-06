@@ -115,11 +115,12 @@ def stale(
     )
 
 
-def stale_revision(current: int) -> Problem:
-    """412 for a record whose revision moved on."""
+def stale_revision(current: int, happened: str | None = None) -> Problem:
+    """412 for a record whose revision moved on. ``happened``: what moved it, when that's
+    worth saying, as "Rosalind Franklin sent it to Protein Core"."""
     return stale(
         current,
-        f"Someone changed it since you read it: it’s at revision {current} now. "
+        f"{happened or 'Someone changed it'} since you read it: it’s at revision {current} now. "
         "Read it again, then make your change.",
     )
 

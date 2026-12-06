@@ -2047,6 +2047,7 @@ SETTING = (
     RevisionKind.STATE_CHANGED,
     RevisionKind.HELD,
     RevisionKind.HOLD_LIFTED,
+    RevisionKind.SENT,
 )
 
 
