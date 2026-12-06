@@ -25,8 +25,10 @@ The failure is easy to miss:
   as it is made: `failed to setup network policy`. In the live AWS test, the first web
   rollout after stand-up (turning on the read replica, ADR 0368) never finished.
   Its second new pod stayed in ContainerCreating until the rollout's deadline.
-- The agent's maps for the running pods also failed to update, so the policies may not
-  have been enforced for them.
+- The agent's maps for the running pods failed to update too. Every earlier AWS live
+  run most likely ran with Iki's network policies unenforced, and nothing noticed: no
+  check tried a connection the policies deny. Iki isn't deployed anywhere yet, so no
+  customer's deployment was exposed.
 
 The live run proved the cause. Two probe pods were made on the same node, each with a
 policy allowing DNS, one VPC address and HTTPS to public addresses. Under the policy
@@ -48,8 +50,19 @@ peers would allow every destination. Only the listed names are accepted (IPv4, I
 no longer lists the Pod Identity agent's IPv6 address.
 
 Google Cloud's root keeps the default. Its live test hasn't yet made a new pod after
-stand-up, so nothing has shown whether GKE's dataplane has the same fault. Its first
-such test settles it.
+stand-up, so nothing has shown whether GKE's dataplane has the same fault.
+
+Both clouds' live suites now prove the policies hold, through one shared check
+(`check_network_policies_hold`). It rolls the web pods out afresh after stand-up, then
+works from the newest one:
+
+- The cluster's DNS, which the policies allow, must answer.
+- A listener in a namespace no policy selects, on a port no rule allows, must not answer.
+  A pod beside the listener must reach it, to show the listener is up.
+- No pod anywhere may have been refused a network over its policies.
+
+The check deletes its namespace when it's done. A denied connection that opens, or a
+network-policy setup failure, fails the run.
 
 ## Consequences
 
@@ -61,6 +74,8 @@ such test settles it.
 - The chart's tests check that an IPv4 cluster gets no IPv6 block anywhere and loses
   none of its IPv4 blocks. They also check that AWS's production values name no IPv6
   block.
-- The live AWS test's tier-on rollout is the first web rollout after stand-up, so it
-  exercises this again. When an install or upgrade with `--wait` fails, the live
-  harness now reports which pods never turned ready and why.
+- Unenforced policies now fail a live run instead of passing unnoticed. The AWS
+  suite's tier-on rollout exercises new pods too. When an install or upgrade with
+  `--wait` fails, the live harness reports which pods never turned ready and why.
+- Google Cloud's next live run, the recovery run, is the first to run the probe there.
+  Until it passes, it's an open check.

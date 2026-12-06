@@ -473,6 +473,111 @@ def test_a_failed_rollout_says_which_pods_never_turned_ready_and_why(
     assert "describe pod iki-web-old" not in kept
 
 
+FAKE_NETPROBE_KUBECTL = """#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+mode = open(os.environ["NETPROBE_CALLS"] + ".mode").read()
+with open(os.environ["NETPROBE_CALLS"], "a") as calls:
+    calls.write(" ".join(a.splitlines()[0] if a else a for a in args) + "\\n")
+if "jsonpath={.spec.template.spec.containers[0].image}" in args:
+    print("registry.example/iki-server@sha256:" + "a" * 64)
+elif args[-4:] == ["-l", "app.kubernetes.io/component=web", "-o", "json"]:
+    def pod(name, made, phase):
+        made = {"name": name, "creationTimestamp": made}
+        return {"metadata": made, "status": {"phase": phase}}
+    print(json.dumps({"items": [
+        pod("iki-web-a", "2026-12-06T10:00:00Z", "Running"),
+        pod("iki-web-b", "2026-12-06T11:00:00Z", "Running"),
+        pod("iki-web-c", "2026-12-06T12:00:00Z", "Pending"),
+    ]}))
+elif "jsonpath={.status.podIP}" in args:
+    print("10.0.9.9")
+elif "exec" in args:
+    code = args[args.index("-c", args.index("--")) + 1]
+    if "getaddrinfo" in code:
+        print("RESOLVED")
+    elif "iki-netprobe" in args:
+        print("CONNECTED")
+    else:
+        print("CONNECTED" if mode == "open" else "BLOCKED TimeoutError")
+elif args[:3] == ["get", "events", "-A"]:
+    items = []
+    if mode == "sandbox":
+        items.append({
+            "reason": "FailedCreatePodSandBox",
+            "involvedObject": {"namespace": "iki", "name": "iki-web-x"},
+            "message": "plugin type=aws-cni failed (add): add cmd: failed to setup network policy",
+        })
+    items.append({
+        "reason": "FailedCreatePodSandBox",
+        "involvedObject": {"namespace": "iki", "name": "iki-web-y"},
+        "message": "failed to pull the pause image",
+    })
+    print(json.dumps({"items": items}))
+"""
+
+
+@pytest.fixture
+def netprobe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[iki_live.Tools]:
+    """Tools whose kubectl plays a cluster with two running web pods and a third starting;
+    the mode it's set to says whether the policies hold (enforced), don't (open), or a pod
+    was refused a network over them (sandbox)."""
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    (bin / "kubectl").write_text(FAKE_NETPROBE_KUBECTL.replace("python3", sys.executable, 1))
+    (bin / "kubectl").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin}:{os.environ['PATH']}")
+    monkeypatch.setenv("NETPROBE_CALLS", str(tmp_path / "calls"))
+    tools = fake_tools(tmp_path)
+    tools.mint()
+    yield tools
+    tools.stop()
+
+
+def calls(tmp_path: Path) -> list[str]:
+    return (tmp_path / "calls").read_text().splitlines()
+
+
+def test_network_policies_hold_when_a_fresh_web_pod_reaches_dns_and_not_the_listener(
+    tmp_path: Path, netprobe: iki_live.Tools
+) -> None:
+    (tmp_path / "calls.mode").write_text("enforced")
+    iki_live.check_network_policies_hold(netprobe)
+    made = calls(tmp_path)
+    assert made[:2] == [
+        "-n iki rollout restart deploy/iki-web",
+        "-n iki rollout status deploy/iki-web --timeout=10m",
+    ]
+    # The newest running web pod is the one probed, three times, after its DNS answered.
+    tried = [c for c in made if c.startswith("-n iki exec")]
+    assert tried and all(c.startswith("-n iki exec iki-web-b -c web") for c in tried)
+    assert [c for c in tried if c.endswith("10.0.9.9 8080")] == tried[1:] and len(tried) == 4
+    # The listener answered a pod no policy selects; the probe's namespace is gone after.
+    assert any(c.startswith("-n iki-netprobe exec client") for c in made)
+    assert made[-2].startswith("delete namespace iki-netprobe")
+    assert made[-1] == "get events -A -o json"
+
+
+def test_a_web_pod_that_reaches_a_port_no_policy_allows_fails_the_run(
+    tmp_path: Path, netprobe: iki_live.Tools
+) -> None:
+    (tmp_path / "calls.mode").write_text("open")
+    with pytest.raises(AssertionError, match="the policies aren't enforced"):
+        iki_live.check_network_policies_hold(netprobe)
+    assert any(c.startswith("delete namespace iki-netprobe") for c in calls(tmp_path))
+
+
+def test_a_pod_refused_a_network_over_its_policies_fails_the_run(
+    tmp_path: Path, netprobe: iki_live.Tools
+) -> None:
+    """Other sandbox failures (a pause image's pull) aren't this one."""
+    (tmp_path / "calls.mode").write_text("sandbox")
+    with pytest.raises(AssertionError) as failed:
+        iki_live.check_network_policies_hold(netprobe)
+    assert "iki/iki-web-x: plugin type=aws-cni failed (add)" in str(failed.value)
+    assert "iki-web-y" not in str(failed.value)
+
+
 def test_a_helm_command_that_doesnt_wait_fails_with_helms_words_alone(
     tmp_path: Path, failing_helm: iki_live.Tools
 ) -> None:

@@ -79,7 +79,7 @@ from iki_live import REPO, Iki, until
 pytestmark = pytest.mark.aws_live
 
 #: Bumped when what the suite checks changes: recorded with each passing run.
-SUITE_VERSION = "6"
+SUITE_VERSION = "7"
 EKS_VERSION = "1.37"
 #: The database's PostgreSQL major version, the module's default, asked for by name so the
 #: preconditions can check RDS offers it.
@@ -1825,6 +1825,12 @@ def replica_lag(aws: Aws, s: Settings, identifier: str) -> float | None:
         return None
     newest = max(points, key=lambda p: p["Timestamp"])["Maximum"]
     return None if newest < 0 else float(newest)
+
+
+def test_network_policies_hold_for_a_web_pod_made_after_stand_up(deployment: Deployment) -> None:
+    """A fresh web pod reaches what its policies allow and nothing they don't, and no pod
+    was refused a network over its policies (ADR 0372)."""
+    iki_live.check_network_policies_hold(deployment.aws)
 
 
 def test_recovery_pauses_and_resumes_the_real_task_queue(deployment: Deployment) -> None:

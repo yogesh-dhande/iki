@@ -1524,6 +1524,166 @@ def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:
     assert "Traceback" not in recorded, recorded
 
 
+#: Where the network policy probe's listener and its control client run: a namespace no
+#: policy selects, made and deleted by check_network_policies_hold.
+NETPROBE_NAMESPACE = "iki-netprobe"
+NETPROBE_PORT = 8080
+#: Run in a web pod: whether a TCP connection to argv[1]:argv[2] opens.
+CONNECT = (
+    "import socket, sys\n"
+    "try:\n"
+    "    socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=3).close()\n"
+    "    print('CONNECTED')\n"
+    "except OSError as error:\n"
+    "    print('BLOCKED', type(error).__name__)\n"
+)
+#: Run in a web pod: whether the cluster's DNS answers, which every Iki pod may reach.
+RESOLVE = (
+    "import socket\n"
+    "socket.getaddrinfo('kubernetes.default.svc.cluster.local', 443)\n"
+    "print('RESOLVED')\n"
+)
+
+
+def netprobe_pod(name: str, image: str, command: list[str]) -> dict[str, Any]:
+    """A pod of the probe's, in Iki's server image (the nodes have it), restricted as Iki's
+    own pods are."""
+    return {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": name, "namespace": NETPROBE_NAMESPACE, "labels": {"probe": name}},
+        "spec": {
+            "automountServiceAccountToken": False,
+            "securityContext": {
+                "runAsNonRoot": True,
+                "runAsUser": 10001,
+                "seccompProfile": {"type": "RuntimeDefault"},
+            },
+            "containers": [
+                {
+                    "name": name,
+                    "image": image,
+                    "command": command,
+                    "resources": {"requests": {"cpu": "10m", "memory": "64Mi"}},
+                    "securityContext": {
+                        "allowPrivilegeEscalation": False,
+                        "capabilities": {"drop": ["ALL"]},
+                    },
+                    **(
+                        {"readinessProbe": {"tcpSocket": {"port": NETPROBE_PORT}}}
+                        if name == "listener"
+                        else {}
+                    ),
+                }
+            ],
+        },
+    }
+
+
+def network_policy_failures(tools: Tools) -> list[str]:
+    """Events, in any namespace, of a pod refused its network because its network policies
+    couldn't be set up, as AWS's agent did for IPv6 blocks on an IPv4 cluster (ADR 0372)."""
+    events = json.loads(tools.kubectl("get", "events", "-A", "-o", "json"))["items"]
+    return [
+        f"{e['involvedObject'].get('namespace')}/{e['involvedObject'].get('name')}: "
+        f"{e.get('message', '')[:300]}"
+        for e in events
+        if e.get("reason") == "FailedCreatePodSandBox"
+        and "network policy" in e.get("message", "").lower()
+    ]
+
+
+def check_network_policies_hold(tools: Tools, attempts: int = 3) -> None:
+    """The chart's network policies are in force for a web pod made after stand-up.
+    Earlier AWS runs passed with them unenforced: the first pods of each ReplicaSet start
+    before a node's agent applies their policies, and its map writes then failed (ADR 0372).
+    So: roll the web pods out afresh; from the newest, the cluster's DNS answers (allowed)
+    and a listener in a namespace no policy selects doesn't (no rule allows its port),
+    while a pod beside the listener reaches it; and no pod anywhere was refused a network
+    over its policies."""
+    tools.kubectl("-n", "iki", "rollout", "restart", "deploy/iki-web")
+    tools.kubectl("-n", "iki", "rollout", "status", "deploy/iki-web", "--timeout=10m", timeout=660)
+    image = tools.kubectl(
+        "-n",
+        "iki",
+        "get",
+        "deploy/iki-web",
+        "-o",
+        "jsonpath={.spec.template.spec.containers[0].image}",
+    ).strip()
+    web = json.loads(
+        tools.kubectl(
+            "-n", "iki", "get", "pods", "-l", "app.kubernetes.io/component=web", "-o", "json"
+        )
+    )["items"]
+    running = [p for p in web if p["status"].get("phase") == "Running"]
+    assert running, "no web pod is running"
+    newest = max(running, key=lambda p: p["metadata"]["creationTimestamp"])["metadata"]["name"]
+
+    def in_web(*args: str) -> str:
+        out = tools.kubectl("-n", "iki", "exec", newest, "-c", "web", "--", "python", "-c", *args)
+        return str(out).strip()
+
+    def in_probe(pod: str, *args: str) -> str:
+        out = tools.kubectl("-n", NETPROBE_NAMESPACE, "exec", pod, "--", "python", "-c", *args)
+        return str(out).strip()
+
+    namespace = {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": NETPROBE_NAMESPACE}}
+    listener = netprobe_pod(
+        "listener",
+        image,
+        # The listener pod's own empty /tmp, not this machine's.
+        ["python", "-m", "http.server", str(NETPROBE_PORT), "--directory", "/tmp"],  # noqa: S108
+    )
+    client = netprobe_pod("client", image, ["python", "-c", "import time; time.sleep(3600)"])
+    try:
+        for manifest in (namespace, listener, client):
+            tools.kubectl("apply", "-f", "-", input=json.dumps(manifest))
+        tools.kubectl(
+            "-n",
+            NETPROBE_NAMESPACE,
+            "wait",
+            "--for=condition=Ready",
+            "pod/listener",
+            "pod/client",
+            "--timeout=5m",
+            timeout=330,
+        )
+        address = tools.kubectl(
+            "-n", NETPROBE_NAMESPACE, "get", "pod", "listener", "-o", "jsonpath={.status.podIP}"
+        ).strip()
+        target = (address, str(NETPROBE_PORT))
+        control = in_probe("client", CONNECT, *target)
+        assert control == "CONNECTED", (
+            f"the listener at {address} didn't answer its control: {control}"
+        )
+        resolved = in_web(RESOLVE)
+        assert resolved == "RESOLVED", f"{newest} couldn't use the cluster's DNS: {resolved}"
+        answers = [in_web(CONNECT, *target) for _ in range(attempts)]
+        opened = [a for a in answers if a == "CONNECTED"]
+        assert not opened, (
+            f"{newest} reached {address}:{NETPROBE_PORT}, which no network policy of its "
+            f"allows: the policies aren't enforced ({answers})"
+        )
+        print(  # noqa: T201 - the evidence, in the run's log
+            f"network policies hold for {newest}: DNS {resolved}; "
+            f"{address}:{NETPROBE_PORT} {answers}; from {NETPROBE_NAMESPACE}/client {control}"
+        )
+    finally:
+        tools.run(
+            "kubectl",
+            "delete",
+            "namespace",
+            NETPROBE_NAMESPACE,
+            "--ignore-not-found",
+            "--timeout=3m",
+            check=False,
+            timeout=240,
+        )
+    failures = network_policy_failures(tools)
+    assert not failures, "pods refused a network over their policies:\n" + "\n".join(failures)
+
+
 def check_recovery_mode(tools: Tools) -> None:
     """Use the production command and database to pause and release a queued task."""
     # A regular cloud install must not expose the optional autoscaler endpoint.
