@@ -72,3 +72,15 @@ PDF carries the signature manifestations and the audited export has a
 distinct file checksum. The server avoids a browser or print service in
 production. The lockfile controls changes to PDF and image encoding, so a
 new renderer version may produce different bytes from the same evidence.
+
+## Amendment: the copy reads as the app does
+
+An inspector reads the words the lab reads. The copy names the record's type, its fields
+and an enum's values by the labels the deployment's plugins give them. A state reads as
+the flow its record is pinned to names it, so a state change reads "Review changed from
+Submitted to Independently reviewed". The pinned procedure and flow read by name and
+version. A row that pins a record reads as that record at its revision. Revision kinds,
+audit actions and how a change was made read as the audit page names them. A thread's
+place reads as the Discussion section names it, such as On Section “Coating”, never by
+block ID. Times are UTC, and say so. A name the deployment no longer has reads in words.
+The pack's JSON keeps every name, so the copy's words never stand in for evidence.

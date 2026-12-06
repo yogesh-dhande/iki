@@ -155,7 +155,7 @@ function FolderField({
 }) {
   return (
     <SearchPicker
-      label="Folder (optional)"
+      label="Folder"
       help="File the new entry in one of the project’s folders, found by name."
       value={value}
       onChange={onChange}
@@ -428,6 +428,7 @@ export function StartFromDialog({
       {source ? null : (
         <SearchPicker
           label="Copy"
+          required
           help={`An entry in ${project?.name ?? "this project"}, by its ID or title.`}
           value={picked}
           onChange={(value) => {
@@ -553,7 +554,7 @@ function TemplatePreview({
   return (
     <div className="nb-start-preview">
       <h3 className="section-title">
-        {template.title} · revision {template.revision}
+        {template.title} · edition {template.edition}
       </h3>
       {template.protocol ? (
         <p className="alert alert-info" role="note">
@@ -853,6 +854,7 @@ export function ProtocolStartDialog({
       ) : (
         <SearchPicker
           label="Protocol"
+          required
           help={`One of ${project.name}’s protocols, or one shared with it.`}
           value={picked}
           onChange={setPicked}

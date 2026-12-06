@@ -110,14 +110,22 @@ def test_a_compute_admin_compares_the_fingerprint_and_approves_a_machine(
     assert shown.locator("span").count() == 11
     assert_clean(page)
 
-    # Another machine's fingerprint, pasted, is refused before anything is sent.
+    # Another machine's fingerprint, pasted: Approve can't be pressed, and says why, so
+    # nothing is sent.
     pasted = dialog.get_by_role("textbox", name="Fingerprint the machine shows (optional)")
     pasted.fill(OTHER)
-    expect(dialog.get_by_role("status").filter(has_text="match")).to_have_text("They don’t match.")
+    mismatch = (
+        "They don’t match, so it can’t be approved. Check you pasted all of it, or reject "
+        "the machine."
+    )
+    expect(dialog.get_by_role("status").filter(has_text="match")).to_have_text(mismatch)
     dialog.get_by_role("textbox", name="Why approve it?").fill(REASON)
-    dialog.get_by_role("button", name="Approve", exact=True).click()
-    expect(dialog.get_by_text("This isn’t the fingerprint Iki has.")).to_be_visible()
-    expect(pasted).to_be_focused()
+    approve = dialog.get_by_role("button", name="Approve", exact=True)
+    expect(approve).to_have_attribute("aria-disabled", "true")
+    expect(approve).to_have_accessible_description(mismatch)
+    approve.click(force=True)  # as a pointer would: nothing is sent
+    pasted.press("Enter")
+    expect(dialog).to_be_visible()
     pending.refresh_from_db()
     assert pending.admission == WorkerAdmission.PENDING
     assert_clean(page)
