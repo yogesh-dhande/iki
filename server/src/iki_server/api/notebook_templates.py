@@ -28,6 +28,7 @@ from iki_server.api.notebooks import (
     _Closed,
     _start_in_folder,
     _started,
+    stored,
 )
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.preconditions import IfMatch
@@ -372,6 +373,8 @@ def create_notebook_template(
         values["body"] = (
             notebook_templates.experiment_body() if payload.entry_kind == "experiment" else []
         )
+    else:
+        values["body"] = [stored(block) for block in payload.body]
     with _change_errors():
         saved = services.create(user, notebook_templates.TYPE, owner, values)
     template = NotebookTemplate.objects.get(pk=saved.entity.pk)

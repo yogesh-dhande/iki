@@ -4865,6 +4865,8 @@ class NotebookDraftOut(TypedDict):
     #: The draft version. Send it as edit on autosave and checkpoint.
     edit: int
     id: str
+    #: Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.
+    needs_signing_checkpoint: bool
     #: Whether autosaves are waiting for a checkpoint.
     pending: bool
     #: The current entity revision. Its ETag is the write precondition.

@@ -10,7 +10,7 @@ from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Greatest
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
-from pydantic import ConfigDict, StrictBool, StrictFloat, StrictInt, StringConstraints
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictFloat, StrictInt, StringConstraints
 
 from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
@@ -69,6 +69,32 @@ Caption = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
 
 class _Closed(Schema):
     model_config = ConfigDict(extra="forbid")
+
+
+def stored(given: BaseModel) -> dict[str, Any]:
+    """A block, or a request holding blocks, as a document stores it: an optional field
+    left out when it's null, and a required one kept, as a named value still being typed
+    keeps its null ``value``."""
+    dumped: dict[str, Any] = given.model_dump(mode="json", exclude_none=True)
+    _keep_required_nulls(given, dumped)
+    return dumped
+
+
+def _keep_required_nulls(given: object, dumped: object) -> None:
+    if isinstance(given, BaseModel) and isinstance(dumped, dict):
+        for name, field in type(given).model_fields.items():
+            value = getattr(given, name)
+            if value is None:
+                if field.is_required():
+                    dumped[name] = None
+            elif name in dumped:
+                _keep_required_nulls(value, dumped[name])
+    elif isinstance(given, list) and isinstance(dumped, list):
+        for each, out in zip(given, dumped, strict=True):
+            _keep_required_nulls(each, out)
+    elif isinstance(given, dict) and isinstance(dumped, dict):
+        for each, out in zip(given.values(), dumped.values(), strict=True):
+            _keep_required_nulls(each, out)
 
 
 class ProseSpan(_Closed):
@@ -390,6 +416,11 @@ class NotebookDraftOut(Schema):
     )
     edit: int = Field(description="The draft version. Send it as edit on autosave and checkpoint.")
     pending: bool = Field(description="Whether autosaves are waiting for a checkpoint.")
+    needs_signing_checkpoint: bool = Field(
+        description="Whether signing or locking the entry waits for a checkpoint of kind sign "
+        "or submit, even with nothing pending: it pins the record blocks, working tables and "
+        "files the signature covers. True while autosaves are pending."
+    )
     body: list[NotebookBlock]
     correction: NotebookCorrectionOut | None = Field(
         description="Set when the entry has been locked and its lock was lifted, as when "
@@ -670,7 +701,7 @@ def start_notebook_amendment(
 ) -> Any:  # noqa: ANN401 - _created's status response
     user = caller(request)
     source = _entry(request, ref)
-    body = [block.model_dump(mode="json", exclude_none=True) for block in payload.body]
+    body = [stored(block) for block in payload.body]
     try:
         saved = notebook_amendments.start(
             user,
@@ -716,6 +747,8 @@ def _draft(request: HttpRequest, entity: Entity, response: HttpResponse) -> dict
         "edit": edit,
         "body": _blocks(body),
         "pending": pending,
+        "needs_signing_checkpoint": pending
+        or locked.pk in notebook_references.awaiting_signing_checkpoint([(locked, body)]),
         "correction": correction
         and {
             **correction,
@@ -788,7 +821,7 @@ def save_notebook_draft(
     """Append the edit with its actor and changed block IDs. The entity's numbered
     revision stays fixed until checkpoint. If the draft changed, 409 includes its current
     edit number. If the entity revision changed, this answers 412 with its current ETag."""
-    body = [block.model_dump(mode="json", exclude_none=True) for block in payload.body]
+    body = [stored(block) for block in payload.body]
     return _change(
         request,
         ref,

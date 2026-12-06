@@ -658,6 +658,19 @@ async def test_notebook_working_and_file_tools_share_the_draft_contract(world: W
         )
     )
     assert attached["body"][0]["file"] == file
+    # A named value whose value isn't typed yet goes through with its null, as the
+    # document needs it (QC3-011).
+    named = {"kind": "working_values", "working_values": {"mw": {"value": None}}}
+    half = data(
+        await tool(
+            token,
+            "save_notebook_draft",
+            ref=ref,
+            revision=attached["revision"],
+            draft={"edit": attached["edit"], "body": [*attached["body"], named]},
+        )
+    )
+    assert half["body"][1]["working_values"]["mw"]["value"] is None
     working = [
         {
             "kind": "working_table",

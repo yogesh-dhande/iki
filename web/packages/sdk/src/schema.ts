@@ -18467,6 +18467,11 @@ export interface components {
              */
             id: string;
             /**
+             * Needs Signing Checkpoint
+             * @description Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.
+             */
+            needs_signing_checkpoint: boolean;
+            /**
              * Pending
              * @description Whether autosaves are waiting for a checkpoint.
              */

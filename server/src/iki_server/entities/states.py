@@ -421,14 +421,8 @@ def conditions_of(
         and notebooks.is_entry(a.entity.type)
         and any(st.signatures or st.locks for st in a.states)
     }
-    open_with_refs = {
-        a.entity.pk: a.entity
-        for a in asks
-        if not a.entity.locked
-        and notebook_references.has_blocks(notebook_bodies.get(a.entity.pk, ()))
-    }
-    uncheckpointed = open_with_refs.keys() - notebook_references.current_checkpoints(
-        list(open_with_refs.values())
+    uncheckpointed = notebook_references.awaiting_signing_checkpoint(
+        [(a.entity, notebook_bodies[a.entity.pk]) for a in asks if a.entity.pk in notebook_bodies]
     )
     capture_blockers = notebook_capture.review_blockers(user, notebook_bodies)
     held = holds.open_of(
@@ -460,10 +454,7 @@ def conditions_of(
                 if candidate.signatures or candidate.locks:
                     found[candidate.name] = (notebooks.CHECKPOINT_NEEDED, None)
         for candidate in candidates:
-            if (candidate.signatures or candidate.locks) and (
-                entity.pk in uncheckpointed
-                or notebook_references.needs_checkpoint(notebook_bodies.get(entity.pk, ()))
-            ):
+            if (candidate.signatures or candidate.locks) and entity.pk in uncheckpointed:
                 found[candidate.name] = (notebooks.CHECKPOINT_NEEDED, None)
             if entity.pk in capture_blockers and (candidate.signatures or candidate.locks):
                 found[candidate.name] = (capture_blockers[entity.pk], None)

@@ -21,6 +21,7 @@ function draft(over: Partial<Draft> = {}): Draft {
     revision: 3,
     edit: 1,
     pending: false,
+    needs_signing_checkpoint: false,
     body: [prose("b1", "Seeded 2e5 HEK293")],
     correction: null,
     ...over,
@@ -266,12 +267,16 @@ describe("autosave", () => {
     expect(window.localStorage.getItem(`iki.notebook.${ME}.${ID}`)).toBeNull();
   });
 
-  it("stops trying when Iki refuses, and says why", async () => {
+  it("says why Iki refused, sends nothing on its own, and tries again at the next change", async () => {
     answer(`GET ${DRAFT}`, draft());
-    answer(
-      `PUT ${DRAFT}`,
-      problem(409, "locked", "It’s locked by its review state, so it can’t change."),
-    );
+    let puts = 0;
+    const save = saves();
+    answer(`PUT ${DRAFT}`, (call: Sent) => {
+      puts += 1;
+      return puts === 1
+        ? problem(409, "locked", "It’s locked by its review state, so it can’t change.")
+        : save(call);
+    });
     const controller = new DraftController(ID, ME);
     await started(controller);
     typed(controller, "After signing");
@@ -281,9 +286,53 @@ describe("autosave", () => {
         message: "It’s locked by its review state, so it can’t change.",
       });
     });
-    typed(controller, "After signing, more");
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, 80));
     expect(calls("PUT", DRAFT)).toHaveLength(1);
+    // Its review lifted the lock meanwhile: the next change is sent, and saved.
+    typed(controller, "After signing, more");
+    expect(controller.getSnapshot().error).toBeNull();
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(calls("PUT", DRAFT)).toHaveLength(2);
+    expect(controller.getSnapshot().error).toBeNull();
+    expect(window.localStorage.getItem(`iki.notebook.${ME}.${ID}`)).toBeNull();
+  });
+
+  it("names the block Iki refused in plain words, never its schema's, and saves once it's put right", async () => {
+    const named: ServerBlock = {
+      block_id: "v1",
+      kind: "working_values",
+      working_values: { mw: { value: 41551, unit: "g/mol" } },
+    };
+    answer(`GET ${DRAFT}`, draft({ body: [prose("b1", "Kinase buffer"), named] }));
+    let puts = 0;
+    const save = saves();
+    answer(`PUT ${DRAFT}`, (call: Sent) => {
+      puts += 1;
+      return puts === 1
+        ? problem(422, "validation_failed", "Some values are invalid.", [
+            {
+              pointer: "#/values/body/1",
+              detail: "doesn't fit its schema at `mw`: 'value' is a required property.",
+            },
+          ])
+        : save(call);
+    });
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Kinase buffer, 50 mL");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().error).toEqual({
+        kind: "refused",
+        message: "Something in a Named working values block isn’t complete yet.",
+      });
+    });
+    typed(controller, "Kinase buffer, 50 mL, pH 7.5");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(controller.getSnapshot().error).toBeNull();
   });
 
   it("brings back what was typed before the page closed", async () => {
@@ -319,6 +368,72 @@ describe("autosave", () => {
   });
 });
 
+describe("record pins, which are Iki's", () => {
+  const SAMPLE = "00000000-0000-7000-8000-00000000a001";
+  const pinned: ServerBlock = {
+    block_id: "r1",
+    kind: "record",
+    record_id: SAMPLE,
+    record_revision: 2,
+    entry_revision: null,
+  };
+  const unpinned: ServerBlock = { block_id: "r1", kind: "record", record_id: SAMPLE };
+
+  it("never sends a pin, and drops the ones an ordinary save cleared, saving once", async () => {
+    // As after a return for correction: the entry's revision still pins the block.
+    answer(
+      `GET ${DRAFT}`,
+      draft({ body: [prose("b1", "Read at 30 min."), pinned], needs_signing_checkpoint: true }),
+    );
+    answer(`PUT ${DRAFT}`, saves({ needs_signing_checkpoint: true }));
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(controller.getSnapshot().blocks[1]).toMatchObject({ record_revision: 2 });
+    typed(controller, "Read at 30 min. ATP 100 µM.");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    typed(controller, "Read at 30 min. ATP 100 µM, fresh.");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    const sent = calls("PUT", DRAFT).map((c) => (c.body as { body: ServerBlock[] }).body[1]);
+    expect(sent).toEqual([unpinned, unpinned]);
+    const shown = controller.getSnapshot().blocks[1];
+    expect(shown?.kind === "record" && shown.record_revision).toBeFalsy();
+    expect(controller.getSnapshot().error).toBeNull();
+  });
+
+  it("doesn't count a pin as a change, nor bring back one this browser kept", async () => {
+    window.localStorage.setItem(
+      `iki.notebook.${ME}.${ID}`,
+      JSON.stringify({
+        edit: 1,
+        revision: 3,
+        base: [pinned],
+        blocks: [
+          { key: "b1", block_id: "b1", kind: "prose", prose: [{ text: "Unsaved" }], method: false },
+          { key: "r1", block_id: "r1", kind: "record", record_id: SAMPLE, record_revision: 2 },
+        ],
+        at: Date.now(),
+      }),
+    );
+    answer(`GET ${DRAFT}`, draft({ body: [prose("b1", "Saved"), unpinned] }));
+    answer(`PUT ${DRAFT}`, saves());
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    const shown = controller.getSnapshot().blocks[1];
+    expect(shown?.kind === "record" && shown.record_revision).toBeFalsy();
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect((nth(calls("PUT", DRAFT), 0).body as { body: ServerBlock[] }).body).toEqual([
+      prose("b1", "Unsaved"),
+      unpinned,
+    ]);
+  });
+});
+
 describe("checkpoints", () => {
   it("saves what's typed, then makes it a revision, and tells the page", async () => {
     answer(`GET ${DRAFT}`, draft());
@@ -337,6 +452,28 @@ describe("checkpoints", () => {
     });
     expect(controller.getSnapshot()).toMatchObject({ revision: 4, pending: false, dirty: false });
     expect(changed).toHaveBeenCalled();
+  });
+
+  it("makes a signing checkpoint with nothing pending when Iki says signing needs one", async () => {
+    answer(`GET ${DRAFT}`, draft({ needs_signing_checkpoint: true }));
+    answer(`POST /api/v1/notebook-entries/${ID}/checkpoints`, draft({ revision: 4 }));
+    const changed = vi.fn();
+    const controller = new DraftController(ID, ME, changed);
+    await started(controller);
+    expect(controller.getSnapshot()).toMatchObject({ pending: false, signingCheckpoint: true });
+    // The editor's own checkpoint has nothing new to make a revision of.
+    expect(await controller.checkpoint("checkpoint")).toBe(true);
+    expect(calls("POST", `/api/v1/notebook-entries/${ID}/checkpoints`)).toHaveLength(0);
+    expect(await controller.checkpoint("sign")).toBe(true);
+    expect(made(nth(calls("POST", `/api/v1/notebook-entries/${ID}/checkpoints`), 0))).toEqual({
+      "If-Match": '"3"',
+      edit: 1,
+      kind: "sign",
+      reason: "",
+    });
+    expect(controller.getSnapshot()).toMatchObject({ revision: 4, signingCheckpoint: false });
+    expect(changed).toHaveBeenCalled();
+    expect(calls("PUT", DRAFT)).toHaveLength(0);
   });
 
   it("checkpoints on its own after a pause in writing", async () => {
