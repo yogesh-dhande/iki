@@ -219,7 +219,8 @@ elif step == "snapshot":
     say(snapshot())
 elif step == "use":
     user, project = scientist()
-    say({"entered": enter(user, project, LATER)})
+    hrid = enter(user, project, LATER)
+    say({"entered": hrid, "entity_id": str(Entity.objects.get(hrid=hrid).pk)})
 elif step == "volumes":
     say(volumes())
 elif step == "built":

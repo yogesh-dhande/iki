@@ -49,7 +49,7 @@ cleanup() {
   if ((${#migrate_jobs[@]})); then
     kc delete job "${migrate_jobs[@]}" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   fi
-  kc delete secret -l "iki.dev/restore-drill=$suffix" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kc delete secret,networkpolicy -l "iki.dev/restore-drill=$suffix" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kc delete pod "$OPS" "$OPS2" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   for db in "$POINT_DB" "$ROLLBACK_DB" "$FAILED_DB"; do
     psql_ -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null 2>&1 || true
@@ -144,7 +144,17 @@ PY
 ) >"$work/build-v2.log" 2>&1 &
 building=$!
 
+# The scientist's files are scanned as the server scans uploads, by clamd, which takes
+# connections only from the server's own pods. This run's pods are let in too, while it runs.
+kc get networkpolicy iki-clamd -o json | jq --arg suffix "$suffix" '{
+  apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy",
+  metadata: {name: "iki-clamd-release-exercise-\($suffix)", labels: {"iki.dev/restore-drill": $suffix}},
+  spec: {podSelector: .spec.podSelector, policyTypes: ["Ingress"],
+    ingress: [{from: [{podSelector: {matchLabels: {"iki.dev/release-exercise": $suffix}}}],
+      ports: .spec.ingress[0].ports}]}
+}' | kc create -f - >/dev/null
 "$here/ops-pod.sh" "$OPS" "$v1_ref"
+kc label pod "$OPS" "iki.dev/release-exercise=$suffix" >/dev/null
 
 # 1. A scientist's stocks under 1.0.0.
 lab "$OPS" iki seed | report seeded >"$work/seeded.json"
@@ -200,6 +210,7 @@ wait "$building" || fail "1.1.0's image didn't build: $(tail -30 "$work/build-v2
 building=""
 # Its digest as the cluster names it, as for 1.0.0's: from a pod running it.
 "$here/ops-pod.sh" "$OPS2" "$v2_ref"
+kc label pod "$OPS2" "iki.dev/release-exercise=$suffix" >/dev/null
 v2_digest=$(image_of "$OPS2")
 [[ "$v2_digest" =~ ^sha256:[a-f0-9]{64}$ && "$v2_digest" != "$v1_digest" ]] ||
   fail "1.1.0's image didn't load as an image of its own"
@@ -403,11 +414,12 @@ jq -e --slurpfile before "$work/before.json" --slurpfile point "$work/point.json
   and .volumes == $before[0].volumes' "$work/after.json" >/dev/null ||
   fail "1.0.0's records or history differ: $(diff <(jq -S . "$work/before.json") <(jq -S . "$work/after.json"))"
 pass "1.0.0 is active, and its stocks, certificates, volume versions and audit history are as they were"
-python3 - "$work/audit-stream.jsonl" "$attempt" "$later" >"$work/failed-events.txt" <<'PY'
+python3 - "$work/audit-stream.jsonl" "$attempt" "$later" "$(jq -r .entity_id "$work/entered.json")" \
+  >"$work/failed-events.txt" <<'PY'
 import json
 import sys
 
-attempt, later = sys.argv[2], sys.argv[3]
+attempt, later, entity = sys.argv[2], sys.argv[3], sys.argv[4]
 events = []
 for line in open(sys.argv[1]):
     if line.startswith("{"):
@@ -419,7 +431,8 @@ wanted = {
     and e["audit_id"] == attempt,
     "its finish": lambda e: e["event"] == "deployment.migration_finished"
     and (e.get("data") or {}).get("started") == attempt,
-    f"{later}'s entry": lambda e: e["event"] == "entity.created" and e.get("target") == later,
+    f"{later}'s entry": lambda e: e["event"] == "entity.created"
+    and entity in (e.get("target_id"), e.get("target")),
     "its certificate": lambda e: e["event"] == "file.added",
 }
 for what, matches in wanted.items():
