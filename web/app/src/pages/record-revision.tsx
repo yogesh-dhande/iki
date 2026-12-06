@@ -10,7 +10,7 @@
 import type { Schemas } from "@ikisci/sdk";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { lazy, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { problemOf } from "../api";
 import {
@@ -35,11 +35,15 @@ import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
 import { NotebookDocument } from "./notebook-document";
 import { WithReferences } from "./notebook-mention";
+import { lazyPart } from "../lazy-part";
 import { isNotebookType, type ServerBlock } from "../notebook";
 import { Button, buttonClass, Loading, PageHeader, PageTitle, ProblemAlert } from "../ui";
 
 /** Where a signed entry stands (ADR 0361): loaded only for a notebook entry's revision. */
-const AmendmentStatus = lazy(() => import("./notebook-amendment-status"));
+const AmendmentStatus = lazyPart(
+  () => import("./notebook-amendment-status").then((m) => m.AmendmentStatus),
+  "Whether this is the current version couldn’t load.",
+);
 /** A revision's number from its address: a whole number from 1, or null. */
 export function revisionNumber(param: string): number | null {
   return /^[1-9][0-9]{0,14}$/.test(param) ? Number(param) : null;
