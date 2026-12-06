@@ -139,6 +139,7 @@ def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: W
     shared = response(open_target.get(route, **params))
     assert shared["sharing"] is None and not shared["can_manage"]
     assert open_target.get(f"{route}/revisions").status_code == 404
+    assert open_target.get(f"{route}/editions").status_code == 404
     assert (
         response(blocked_target.get("/notebook-templates", project_id=str(another.project.pk)))[
             "items"
@@ -175,6 +176,8 @@ def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: W
     assert run["template_start"] == entry["template_start"]
     exact = response(open_target.get(f"{route}/revisions/{approved}", **params))
     assert exact["body"] == shared["body"] and exact["sharing"] is None
+    # The edition it was started from, and that none is current once it's retired.
+    assert (exact["hrid"], exact["edition"], exact["current"]) == (created["hrid"], 1, None)
     assert open_target.get(f"{route}/revisions/1", **params).status_code == 404
     assert (
         blocked_target.get(
@@ -363,6 +366,66 @@ def test_research_author_publishes_and_a_successor_supersedes_the_edition(world:
     assert author.post(f"{ref}/start-from", payload).status_code == 409
 
 
+def test_editions_are_numbered_listed_to_who_may_read_them_and_name_the_current_one(
+    world: World,
+) -> None:
+    ready(world)
+    choose(world, "author_signed")
+    choose_template(world)
+    roles(world, editor=(MANAGER,))
+    author = Api(world.browser("editor"))
+    reader = Api(world.browser("via_team"))
+    outsider = Api(build_world("outside-").browser("editor"))
+    project = str(world.project.pk)
+    first = response(
+        author.post(
+            "/notebook-templates",
+            {"project": project, "title": "Western blot", "body": [section("Transfer")]},
+        ),
+        201,
+    )
+    ref = f"/notebook-templates/{first['id']}"
+    assert first["edition"] == 1
+    approval = publish_template(world, first["id"])
+
+    def editions(api: Api, edition: str) -> list[tuple[int, str, bool, bool]]:
+        rows = response(api.get(f"/notebook-templates/{edition}/editions"))["items"]
+        return [
+            (row["edition"], row["review"], row["current"], row["approved_at"] is not None)
+            for row in rows
+        ]
+
+    assert editions(author, first["id"]) == [(1, "signed", True, True)]
+    second = response(
+        author.post(f"{ref}/editions", {"title": "Western blot, PVDF"}, headers=seen(approval)),
+        201,
+    )
+    assert second["edition"] == 2 and second["family_id"] == first["id"]
+    # Its managers see the draft beside the edition in use; a reader sees only what's
+    # published, and can't open the draft's editions at all.
+    assert editions(author, second["id"]) == [
+        (2, "recorded", False, False),
+        (1, "signed", True, True),
+    ]
+    assert editions(reader, first["id"]) == [(1, "signed", True, True)]
+    assert reader.get(f"/notebook-templates/{second['id']}/editions").status_code == 404
+    # Another project's people never see a project's editions.
+    assert outsider.get(f"{ref}/editions").status_code == 404
+
+    publish_template(world, second["id"])
+    assert editions(reader, first["id"]) == [
+        (2, "signed", True, True),
+        (1, "signed", False, True),
+    ]
+    [listed] = response(author.get("/notebook-templates", project_id=project))["items"]
+    assert (listed["id"], listed["edition"]) == (second["id"], 2)
+    old = response(author.get(f"{ref}/revisions/{approval}"))
+    assert (old["edition"], old["current"]) == (
+        1,
+        {"id": second["id"], "hrid": second["hrid"], "edition": 2},
+    )
+
+
 def test_regulated_template_requires_independent_approval_and_supports_signed_returns(
     world: World,
 ) -> None:
@@ -392,6 +455,12 @@ def test_regulated_template_requires_independent_approval_and_supports_signed_re
     signed(world, "admin", template, "recorded", field="review", reason="Clarify the instructions.")
     returned = response(author.get(ref))
     assert returned["review"] == "recorded" and not returned["can_start"]
+    assert returned["edit_reason_required"] and not draft["edit_reason_required"]
+    # A signed return isn't an approval: its editions and the library list say so too.
+    [row] = response(author.get(f"{ref}/editions"))["items"]
+    assert (row["approved_revision"], row["approved_at"], row["current"]) == (None, None, False)
+    [listed] = response(author.get(library, project_id=project))["items"]
+    assert (listed["approved_revision"], listed["can_start"]) == (None, False)
     assert (
         author.patch(
             ref, {"body": [prompt("Analyst")]}, headers=seen(returned["revision"])
@@ -410,6 +479,7 @@ def test_regulated_template_requires_independent_approval_and_supports_signed_re
     signed(world, "admin", template, "approved", field="review")
     approved = response(author.get(ref))
     assert approved["review"] == "approved" and approved["can_start"]
+    assert not approved["edit_reason_required"]
     entry = response(author.post(f"{ref}/start-from", payload), 201)
     assert entry["template_start"] == {
         "record_id": template,

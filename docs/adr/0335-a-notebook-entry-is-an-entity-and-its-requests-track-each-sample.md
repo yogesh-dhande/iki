@@ -261,6 +261,31 @@ entry remains available. The controls support electronic issuance of
 traceable blank forms under [FDA data integrity guidance, question 6](https://www.fda.gov/media/119267/download)
 and [MHRA data integrity guidance, section 6.7](https://assets.publishing.service.gov.uk/media/5aa2b9ede5274a3e391e37f3/MHRA_GxP_data_integrity_guide_March_edited_Final.pdf).
 
+#### Template edition screens
+
+Editions are numbered in creation order within their family, counting every edition,
+including archived and purged ones. An edition's number therefore never changes. The
+editions list is for the owning project only, newest first. Each reader sees only the
+editions they may read: published ones, plus drafts and submitted work for their managers
+and approvers. Another project sees only the edition it can start from, so it gets no
+editions list. Every exact edition read also names the edition currently in use, if any.
+
+A template's page shows its edition number, where its review has got to and what comes
+next. A draft links to its record's page to be signed there. That page carries the
+Signatures and States sections, and signing goes to the identity provider and back. The
+latest published edition, or a legacy one, offers its managers the next edition. That
+draft starts as a copy and opens for writing. If a draft already exists, the page links to
+it instead of offering a second one. The edition in use can be retired from its page. The
+dialog sets its availability to retired with the required reason, as the States section
+does. Changing a draft returned for correction asks for the reason the server requires.
+
+Any two editions can be compared. Each new edition gets fresh block IDs, so the comparison
+matches blocks by their content in order, then pairs blocks of the same kind that sit
+between matches as edits. It also shows changes to the title, the kind of entry it starts
+and its protocol. An entry started from a template shows the edition and revision it
+pinned. If another edition is now in use, the entry says which and links to it. There is
+no upgrade path: an entry keeps the edition it was issued from, as decided above.
+
 Benchling uses [Notebook templates and Template Collections](https://help.benchling.com/hc/en-us/articles/39939099777933-Configure-Notebook-templates-and-Template-Collections)
 to standardize how entries start. SciNote uses a [protocol repository](https://www.scinote.net/product/protocol-sop-management/)
 with versions that can be used in individual work.

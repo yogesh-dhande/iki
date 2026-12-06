@@ -4256,7 +4256,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List a template's editions in its owning project
+         * @description Every edition of the template you may read, newest first: its published editions,
+         *     and to its Template managers its drafts, or to its approver those submitted.
+         */
+        get: operations["iki_server_api_notebook_templates_list_notebook_template_editions"];
         put?: never;
         /**
          * Draft a successor template edition
@@ -18992,15 +18997,36 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** NotebookTemplateCurrent */
+        NotebookTemplateCurrent: {
+            /** Edition */
+            edition: number;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** NotebookTemplateEdition */
         NotebookTemplateEdition: {
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            /** @description The template's edition entries start from now in the project read for, if any: this one, a newer one, or none once it's retired or no longer shared. */
+            current: components["schemas"]["NotebookTemplateCurrent"] | null;
+            /**
+             * Edition
+             * @description Its number among its template's editions.
+             */
+            edition: number;
             /**
              * Entry Kind
              * @enum {string}
              */
             entry_kind: "note" | "experiment";
+            /** Hrid */
+            hrid: string;
             /**
              * Id
              * Format: uuid
@@ -19011,6 +19037,82 @@ export interface components {
             /** Revision */
             revision: number;
             sharing: components["schemas"]["NotebookSharing"] | null;
+            /** Title */
+            title: string;
+        };
+        /** NotebookTemplateEditionRow */
+        NotebookTemplateEditionRow: {
+            /**
+             * Approved At
+             * @description When its final signature was recorded.
+             */
+            approved_at: string | null;
+            /**
+             * Approved Revision
+             * @description Revision carrying the final signature.
+             */
+            approved_revision: number | null;
+            /** Archived At */
+            archived_at: string | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "active" | "retired";
+            /** Can Manage */
+            can_manage: boolean;
+            /**
+             * Can Start
+             * @description This edition is current and meets the project's approval requirements.
+             */
+            can_start: boolean;
+            /**
+             * Current
+             * @description The edition the owning project's entries start from now: its latest published, active edition.
+             */
+            current: boolean;
+            /**
+             * Edit Reason Required
+             * @description A draft returned for correction: each edit needs a reason until it's submitted again.
+             * @default false
+             */
+            edit_reason_required: boolean;
+            /**
+             * Edition
+             * @description Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.
+             */
+            edition: number;
+            /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "note" | "experiment";
+            /**
+             * Family Id
+             * Format: uuid
+             * @description Stable ID shared by all editions of this template.
+             */
+            family_id: string;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Owner Project
+             * Format: uuid
+             */
+            owner_project: string;
+            /** Protocol */
+            protocol: string | null;
+            /** Review */
+            review: string | null;
+            /** Review Flow */
+            review_flow: string | null;
+            /** Revision */
+            revision: number;
             /** Title */
             title: string;
         };
@@ -19069,6 +19171,17 @@ export interface components {
              * @description This edition is current and meets the project's approval requirements.
              */
             can_start: boolean;
+            /**
+             * Edit Reason Required
+             * @description A draft returned for correction: each edit needs a reason until it's submitted again.
+             * @default false
+             */
+            edit_reason_required: boolean;
+            /**
+             * Edition
+             * @description Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.
+             */
+            edition: number;
             /**
              * Entry Kind
              * @enum {string}
@@ -19185,6 +19298,17 @@ export interface components {
              * @description This edition is current and meets the project's approval requirements.
              */
             can_start: boolean;
+            /**
+             * Edit Reason Required
+             * @description A draft returned for correction: each edit needs a reason until it's submitted again.
+             * @default false
+             */
+            edit_reason_required: boolean;
+            /**
+             * Edition
+             * @description Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.
+             */
+            edition: number;
             /**
              * Entry Kind
              * @enum {string}
@@ -20672,6 +20796,16 @@ export interface components {
         Page_NotebookReferenceOut_: {
             /** Items */
             items: components["schemas"]["NotebookReferenceOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[NotebookTemplateEditionRow] */
+        Page_NotebookTemplateEditionRow_: {
+            /** Items */
+            items: components["schemas"]["NotebookTemplateEditionRow"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -51043,6 +51177,83 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebook_templates_list_notebook_template_editions: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookTemplateEditionRow_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */

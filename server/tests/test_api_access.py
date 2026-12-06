@@ -3403,6 +3403,14 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     (
         "GET",
+        "/notebook-templates/{ref}/editions",
+        # Published, so every reader of its project lists it; a draft is its managers'
+        # alone (test_notebook_templates).
+        notebook_template("/editions"),
+        readers(200),
+    ),
+    (
+        "GET",
         "/notebook-templates/{ref}/revisions",
         notebook_template("/revisions"),
         readers(404, editor=200),

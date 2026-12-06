@@ -32,6 +32,7 @@ import { validateAuditSearch } from "./audit-trail";
 import {
   validateHistorySearch,
   validateNotebookSearch,
+  validateTemplateCompareSearch,
   validateTemplateSearch,
 } from "./notebook-search";
 import { validateLineageSearch } from "./lineage-search";
@@ -166,6 +167,7 @@ const ProtocolPage = lazyRouteComponent(protocolPages, "ProtocolPage");
 const templatePages = () => import("./pages/notebook-templates");
 const TemplateLibrary = lazyRouteComponent(templatePages, "TemplateLibrary");
 const TemplatePage = lazyRouteComponent(templatePages, "TemplatePage");
+const TemplateCompare = lazyRouteComponent(templatePages, "TemplateCompare");
 const EntityLineage = lazyRouteComponent(() => import("./pages/lineage"), "EntityLineage");
 const EntityViewer = lazyRouteComponent(() => import("./pages/entity-viewer"), "EntityViewer");
 const EntityComponent = lazyRouteComponent(
@@ -464,6 +466,14 @@ const projectTemplateRoute = createRoute({
   validateSearch: validateTemplateSearch,
   loader: ({ context }) => context.queryClient.query(typesQuery),
   component: TemplatePage,
+});
+
+// ?from=<HRID>: the earlier edition, compared with $ref; the one before it without.
+const projectTemplateCompareRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "notebook/templates/$ref/compare",
+  validateSearch: validateTemplateCompareSearch,
+  component: TemplateCompare,
 });
 
 const projectFoldersRoute = createRoute({
@@ -1098,6 +1108,7 @@ const routeTree = rootRoute.addChildren([
       projectProtocolRoute,
       projectTemplatesRoute,
       projectTemplateRoute,
+      projectTemplateCompareRoute,
       projectFoldersRoute,
       projectRequestsRoute,
       projectStockRoute,

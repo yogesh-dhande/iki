@@ -2351,6 +2351,19 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="List a notebook template's editions")
+    async def list_notebook_template_editions(
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List a template's editions you may read, newest first, with which is current."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-templates/{ref}/editions", ref=ref),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
     @server.tool(annotations=READ, title="List notebook template revisions")
     async def list_notebook_template_revisions(
         ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None

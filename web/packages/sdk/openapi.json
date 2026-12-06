@@ -24119,6 +24119,30 @@
         "title": "NotebookTemplateChanges",
         "type": "object"
       },
+      "NotebookTemplateCurrent": {
+        "properties": {
+          "edition": {
+            "title": "Edition",
+            "type": "integer"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "edition"
+        ],
+        "title": "NotebookTemplateCurrent",
+        "type": "object"
+      },
       "NotebookTemplateEdition": {
         "properties": {
           "body": {
@@ -24162,12 +24186,32 @@
             "title": "Body",
             "type": "array"
           },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateCurrent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The template's edition entries start from now in the project read for, if any: this one, a newer one, or none once it's retired or no longer shared."
+          },
+          "edition": {
+            "description": "Its number among its template's editions.",
+            "title": "Edition",
+            "type": "integer"
+          },
           "entry_kind": {
             "enum": [
               "note",
               "experiment"
             ],
             "title": "Entry Kind",
+            "type": "string"
+          },
+          "hrid": {
+            "title": "Hrid",
             "type": "string"
           },
           "id": {
@@ -24208,6 +24252,9 @@
         },
         "required": [
           "id",
+          "hrid",
+          "edition",
+          "current",
           "entry_kind",
           "revision",
           "title",
@@ -24216,6 +24263,172 @@
           "sharing"
         ],
         "title": "NotebookTemplateEdition",
+        "type": "object"
+      },
+      "NotebookTemplateEditionRow": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its final signature was recorded.",
+            "title": "Approved At"
+          },
+          "approved_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Revision carrying the final signature.",
+            "title": "Approved Revision"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "availability": {
+            "enum": [
+              "active",
+              "retired"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "can_start": {
+            "description": "This edition is current and meets the project's approval requirements.",
+            "title": "Can Start",
+            "type": "boolean"
+          },
+          "current": {
+            "description": "The edition the owning project's entries start from now: its latest published, active edition.",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "edit_reason_required": {
+            "default": false,
+            "description": "A draft returned for correction: each edit needs a reason until it's submitted again.",
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
+          "edition": {
+            "description": "Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.",
+            "title": "Edition",
+            "type": "integer"
+          },
+          "entry_kind": {
+            "enum": [
+              "note",
+              "experiment"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
+          },
+          "family_id": {
+            "description": "Stable ID shared by all editions of this template.",
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_project": {
+            "format": "uuid",
+            "title": "Owner Project",
+            "type": "string"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review"
+          },
+          "review_flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Flow"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "entry_kind",
+          "hrid",
+          "owner_project",
+          "revision",
+          "title",
+          "protocol",
+          "archived_at",
+          "can_manage",
+          "family_id",
+          "edition",
+          "approved_revision",
+          "review",
+          "review_flow",
+          "availability",
+          "can_start",
+          "current",
+          "approved_at"
+        ],
+        "title": "NotebookTemplateEditionRow",
         "type": "object"
       },
       "NotebookTemplateIn": {
@@ -24423,6 +24636,17 @@
             "title": "Can Start",
             "type": "boolean"
           },
+          "edit_reason_required": {
+            "default": false,
+            "description": "A draft returned for correction: each edit needs a reason until it's submitted again.",
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
+          "edition": {
+            "description": "Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.",
+            "title": "Edition",
+            "type": "integer"
+          },
           "entry_kind": {
             "enum": [
               "note",
@@ -24516,6 +24740,7 @@
           "archived_at",
           "can_manage",
           "family_id",
+          "edition",
           "approved_revision",
           "review",
           "review_flow",
@@ -24774,6 +24999,17 @@
             "title": "Can Start",
             "type": "boolean"
           },
+          "edit_reason_required": {
+            "default": false,
+            "description": "A draft returned for correction: each edit needs a reason until it's submitted again.",
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
+          "edition": {
+            "description": "Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.",
+            "title": "Edition",
+            "type": "integer"
+          },
           "entry_kind": {
             "enum": [
               "note",
@@ -24856,6 +25092,7 @@
           "archived_at",
           "can_manage",
           "family_id",
+          "edition",
           "approved_revision",
           "review",
           "review_flow",
@@ -28502,6 +28739,35 @@
           "next_cursor"
         ],
         "title": "Page[NotebookReferenceOut]",
+        "type": "object"
+      },
+      "Page_NotebookTemplateEditionRow_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookTemplateEditionRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookTemplateEditionRow]",
         "type": "object"
       },
       "Page_NotebookTemplateRevision_": {
@@ -90160,6 +90426,146 @@
       }
     },
     "/api/v1/notebook-templates/{ref}/editions": {
+      "get": {
+        "description": "Every edition of the template you may read, newest first: its published editions,\nand to its Template managers its drafts, or to its approver those submitted.",
+        "operationId": "iki_server_api_notebook_templates_list_notebook_template_editions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookTemplateEditionRow_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List a template's editions in its owning project",
+        "tags": [
+          "notebook entry templates"
+        ]
+      },
       "post": {
         "description": "Copy the latest publication or a legacy template into a separately reviewed draft.",
         "operationId": "iki_server_api_notebook_templates_create_notebook_template_edition",
