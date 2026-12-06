@@ -909,3 +909,11 @@ def test_the_installers_values_carry_key_fingerprints_not_keys() -> None:
         install.secret_fingerprints(rotated)["iki-encryption-keys"]
         != versions["iki-encryption-keys"]
     )
+
+
+def test_sizes_and_counts_read_as_people_write_them() -> None:
+    assert backup.gib(3 << 30) == "3.0 GiB"
+    assert backup.gib(73_400_320) == "70.0 MiB"
+    assert backup.gib(512) == "0.1 MiB"
+    assert backup.file_versions(1) == "1 file version"
+    assert backup.file_versions(412) == "412 file versions"

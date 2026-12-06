@@ -156,6 +156,8 @@ guest=(
   -display none -serial file:console.log -monitor none -no-reboot
 )
 echo "Booting Ubuntu 24.04 $arch (${accel[1]%%,*}) for up to $minutes minutes"
+# The guest's steps as it reaches them; its whole console follows at the end.
+tail -n +1 -F --pid=$$ console.log 2>/dev/null | grep -a --line-buffered '^== ' &
 rc=0
 if command -v "$qemu" >/dev/null && command -v cloud-localds >/dev/null; then
   "${guest[@]}" || rc=$?

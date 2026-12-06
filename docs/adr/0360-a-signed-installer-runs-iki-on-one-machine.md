@@ -329,4 +329,7 @@ installer package. Each takes the installer's lock shared, so they wait for
 an install or upgrade. The fresh-guest drill uploads a file, configures
 backups to a directory, takes a point through the timer's service, fails a
 restore test on a damaged repository and sees the alert, then moves backups
-to an NFS share and passes again.
+to an NFS share and passes again. The drill runs outside the pull request gate,
+nightly and before an installer change merges. It uses KVM where the host
+offers it. Without KVM it falls back to QEMU's emulation, and the drill takes
+one and a half to two hours there, so a KVM-capable host runs it much faster.

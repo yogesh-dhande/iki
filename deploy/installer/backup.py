@@ -92,7 +92,14 @@ LOCKED = 11
 
 
 def gib(size: float) -> str:
-    return f"{size / preflight.GIB:.1f} GiB"
+    """A size as people read it: GiB from one GiB, MiB below."""
+    if size >= preflight.GIB:
+        return f"{size / preflight.GIB:.1f} GiB"
+    return f"{max(size / (1 << 20), 0.1):.1f} MiB"
+
+
+def file_versions(count: int) -> str:
+    return f"{count} file version{'' if count == 1 else 's'}"
 
 
 # --- Options ------------------------------------------------------------------------------------
@@ -1072,7 +1079,7 @@ class Backups(install.ClusterTools):
         self.record_run(configuration, {"result": "ok", "point": point, "repository": points})
         self.say(
             f"Recovery point {point['id']}: database {gib(point['database']['bytes'])}, "
-            f"{point['files']['versions']} file versions ({point['files']['new_versions']} new), "
+            f"{file_versions(point['files']['versions'])} ({point['files']['new_versions']} new), "
             f"in {int((install.now() - started).total_seconds())} s"
         )
         return point
@@ -1465,9 +1472,8 @@ class Backups(install.ClusterTools):
         if report["result"] == "passed":
             self.say(
                 f"Restore test passed in {report['duration_seconds']} s: recovery point "
-                f"{report['point']['id']} restored, {report['files_checked']} file "
-                f"version{'' if report['files_checked'] == 1 else 's'} verified, data until "
-                f"{report['data_until']}."
+                f"{report['point']['id']} restored, {file_versions(report['files_checked'])} "
+                f"verified, data until {report['data_until']}."
             )
         else:
             self.say(
