@@ -337,3 +337,22 @@ def test_a_read_only_deployment_checks_drafts_but_saves_none(world: World) -> No
     assert check(world, draft).status_code == 200
     problem(save(world, draft), 409, "deployment_read_only")
     assert not Composition.objects.exists()
+
+
+def test_a_token_given_another_project_reads_and_changes_none_of_this_ones() -> None:
+    from org_world import build_world
+    from test_oauth import bearer
+    from test_token_reach import elsewhere, everything, token_for
+
+    world = build_world()
+    person = everything(world)
+    token = token_for(person, projects=[elsewhere(world, person)])
+    url = f"/review-compositions/{PURITY}?project={world.project.pk}"
+    assert bearer(token, "GET", url, None, None).status_code in (403, 404)
+    draft = {"label": "Regulated QC", "steps": []}
+    assert bearer(
+        token, "POST", url.replace("?", "/check?"), {"draft": draft}, None
+    ).status_code in (
+        403,
+        404,
+    )
