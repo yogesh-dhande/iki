@@ -354,7 +354,8 @@ export function Value({
       return (
         <details className="disclosure">
           <summary>{`Show its JSON (${value.length.toLocaleString()} items)`}</summary>
-          <pre className="code">
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region */}
+          <pre className="code" tabIndex={0} role="region" aria-label={`${field.label} as JSON`}>
             <code>{JSON.stringify(value, null, 2)}</code>
           </pre>
         </details>
@@ -445,8 +446,10 @@ export function Value({
       return <span className="preserve-lines">{value as string}</span>;
     case "json": {
       const text = JSON.stringify(value, null, 2);
+      // Scrolled sideways when it's wide: so reachable from the keyboard.
       const code = (
-        <pre className="code">
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region
+        <pre className="code" tabIndex={0} role="region" aria-label={`${field.label} as JSON`}>
           <code>{text}</code>
         </pre>
       );

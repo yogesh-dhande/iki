@@ -57,6 +57,16 @@ class NotebookSearchMatchOut(Schema):
     revision: int = Field(description="Open this numbered revision of the result's notebook entry.")
     block_id: UUID = Field(description="Focus this block in the numbered revision.")
     excerpt: NotebookSearchExcerptOut | None = None
+    block_kind: str | None = Field(
+        None,
+        description="The matched block's kind, as the document names it: section, prose, "
+        "checklist, step, prompt, table, image or file.",
+    )
+    section: str | None = Field(
+        None,
+        description="The heading of the section the block is in, as the entry has it; null "
+        "before its first section, or for a section without a heading.",
+    )
     row_id: UUID | None = Field(None, description="For a captured value, the table row.")
     field: str | None = Field(None, description="For a captured value, the result's field.")
     unit: str | None = Field(

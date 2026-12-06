@@ -887,7 +887,8 @@ export function NotebookEditor({
               {draft.pending && !draft.dirty ? (
                 <p className="nb-pending muted">
                   Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
-                  {String(draft.revision + 1)}: signing needs a revision.
+                  {String(draft.revision + 1)}: signing needs a revision, and search finds only
+                  what’s in one.
                 </p>
               ) : null}
               {draft.notice ? (

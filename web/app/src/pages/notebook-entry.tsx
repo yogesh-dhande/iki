@@ -362,7 +362,9 @@ function ReadOnlyEntry({
           </h2>
           <p className="nb-status">
             Revision {entity.revision}
-            {draft.data?.pending ? ", with autosaved changes not in a revision yet" : ""}
+            {draft.data?.pending
+              ? ", with autosaved changes not in a revision yet: search finds them once they’re checkpointed"
+              : ""}
           </p>
           <div className="nb-bar-actions">{actions}</div>
         </div>

@@ -5009,6 +5009,8 @@ class NotebookSearchExcerptOut(TypedDict):
 class NotebookSearchMatchOut(TypedDict):
     #: Focus this block in the numbered revision.
     block_id: str
+    #: The matched block's kind, as the document names it: section, prose, checklist, step, prompt, table, image or file.
+    block_kind: NotRequired[str | None]
     excerpt: NotRequired[NotebookSearchExcerptOut | None]
     #: For a captured value, the result's field.
     field: NotRequired[str | None]
@@ -5018,6 +5020,8 @@ class NotebookSearchMatchOut(TypedDict):
     revision: int
     #: For a captured value, the table row.
     row_id: NotRequired[str | None]
+    #: The heading of the section the block is in, as the entry has it; null before its first section, or for a section without a heading.
+    section: NotRequired[str | None]
     #: A captured quantity's displayed unit, as a UCUM code.
     unit: NotRequired[str | None]
 

@@ -1,8 +1,9 @@
 /**
- * Search everything (ADR 0176): what the ⌘K palette shows, loaded when it's first opened (or
- * once the page is idle), so the app starts without it (search-palette.tsx). It finds records, requests, runs, files,
+ * Search everything (ADR 0176): what the ⌘K palette shows, loaded when it's first opened,
+ * so the app starts without it (search-palette.tsx). It finds records, requests, runs, files,
  * comments, projects, saved views and people in every project the signed-in person can read,
- * grouped by kind, each with its project, and each group with a link to its full list.
+ * grouped by kind, each with its project, and each group with a link to its full list. A
+ * notebook entry found by what it says shows the passage, and opens where it is (ADR 0363).
  *
  * It's a combobox (WAI-ARIA's pattern): focus stays in the text box, and ↑ and ↓ move
  * the active option, which the box names with `aria-activedescendant`. ↵ opens it, ⌘↵
@@ -27,6 +28,8 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
+import { typesQuery } from "./entities";
+import { matchHref, matchPlace, Passage } from "./notebook-matches";
 import { swatchOf } from "./project-color";
 
 import {
@@ -351,6 +354,12 @@ export function Palette({
   );
 }
 
+/** Where a result opens: an entry found by what it says, at its first match. */
+function hrefOf(result: SearchResult): string {
+  const [match] = result.notebook_matches ?? [];
+  return match && result.hrid ? matchHref(result.hrid, match) : result.href;
+}
+
 /** The rows the arrows move through, in the order they're shown. */
 function rowsOf(id: string, groups: SearchGroup[], recent: SearchResult[]): Row[] {
   const rows: Row[] = recent.map((r) => ({
@@ -360,7 +369,7 @@ function rowsOf(id: string, groups: SearchGroup[], recent: SearchResult[]): Row[
   }));
   for (const g of groups) {
     for (const r of g.results) {
-      rows.push({ id: `${id}-${g.kind}-${r.id}`, href: r.href, result: r });
+      rows.push({ id: `${id}-${g.kind}-${r.id}`, href: hrefOf(r), result: r });
     }
     const shown = g.results.length;
     if (g.href && g.total !== null && (g.total > shown || g.more_than_total)) {
@@ -436,6 +445,7 @@ export function commentExcerpt(body: string, q: string, length = 110): string {
 }
 
 function ResultRow({ result, active, q }: { result: SearchResult; active: boolean; q: string }) {
+  const types = useQuery({ ...typesQuery, enabled: Boolean(result.notebook_matches?.length) }).data;
   if (result.kind === "comment" && result.comment) {
     const comment = result.comment;
     return (
@@ -464,6 +474,7 @@ function ResultRow({ result, active, q }: { result: SearchResult; active: boolea
   }
   const record = result.kind === "entity" || result.kind === "request";
   const [first, ...others] = result.projects;
+  const [match, ...more] = result.notebook_matches ?? [];
   return (
     <>
       {record && result.type ? (
@@ -504,6 +515,20 @@ function ResultRow({ result, active, q }: { result: SearchResult; active: boolea
           </kbd>
         ) : null}
       </span>
+      {match ? (
+        <span className="palette-passage">
+          <span className="palette-passage-place">
+            {matchPlace(match, types)}, revision {match.revision}:
+          </span>{" "}
+          <Passage match={match} />
+          {more.length ? (
+            <span className="palette-passage-more">
+              {" "}
+              ({more.length} more {more.length === 1 ? "match" : "matches"})
+            </span>
+          ) : null}
+        </span>
+      ) : null}
     </>
   );
 }

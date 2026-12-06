@@ -44,6 +44,7 @@ import {
 } from "../notebook-tables";
 import { SearchPicker } from "../search-picker";
 import { Button, ConfirmDialog, Loading, ProblemAlert, useMessages } from "../ui";
+import { cellAnchor } from "../notebook-matches";
 import { useEntryContext } from "./notebook-context";
 
 /** How long typing stops before the table is checked: shortened in tests. */
@@ -468,7 +469,10 @@ export function ResultTableView({
               return (
                 <tr key={row.id}>
                   {table.columns.map((column, index) => (
-                    <td key={column.field}>{cellText(row.cells[index])}</td>
+                    // A captured value a search found opens at its cell (notebook-matches.tsx).
+                    <td key={column.field} id={cellAnchor(row.id, column.field)}>
+                      {cellText(row.cells[index])}
+                    </td>
                   ))}
                   {capture ? (
                     <td>
