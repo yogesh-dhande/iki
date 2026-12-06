@@ -36,6 +36,7 @@ import {
   type ServerBlock,
 } from "../notebook";
 import { useDraft } from "../notebook-draft";
+import { retiredWhen } from "../notebook-library";
 import { SearchPicker } from "../search-picker";
 import {
   Badge,
@@ -528,6 +529,11 @@ function TemplateOrigin({
             {current.hrid}
           </Link>
           . This entry keeps the edition it started from.
+        </span>
+      ) : exact?.retired_edition ? (
+        <span className="cell-meta">
+          No edition of it is in use now: edition {exact.retired_edition.edition} was retired.{" "}
+          {retiredWhen(exact.retired_edition)} Reason: {exact.retired_edition.reason}
         </span>
       ) : exact && !current ? (
         <span className="cell-meta">No edition of it is in use now.</span>

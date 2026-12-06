@@ -10450,6 +10450,22 @@ a.amendment-pill {
   margin-top: 0.35rem;
 }
 
+/* A retired template says when, by whom and why first: the reason as it was given. */
+.nb-retired-when,
+.nb-retired-label {
+  font-weight: 600;
+}
+
+.nb-publishing p:has(.nb-retired-label) {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* In the library, a retired template's when and why, under its ID. */
+.nb-retired-row {
+  overflow-wrap: anywhere;
+}
+
 /* A template's editions, under its blank form. */
 .nb-editions {
   margin-top: 1.25rem;

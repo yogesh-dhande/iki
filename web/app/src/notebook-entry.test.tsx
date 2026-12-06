@@ -313,6 +313,7 @@ describe("a notebook entry's page", () => {
       edition: 2,
       // Retired since, or no longer shared: no edition of it is in use.
       current: null,
+      retired_edition: null,
       title: "Controlled assay form",
       revision: 4,
       entry_kind: "experiment",
@@ -331,6 +332,49 @@ describe("a notebook entry's page", () => {
 
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
       "Started from template",
+    );
+  });
+
+  it("says when, by whom and why its template's latest edition was retired", async () => {
+    const pin = { record_id: TEMPLATE_ID, record_revision: 2 };
+    onEntry({
+      values: {
+        title: "PKA-P3-B Kemptide kinetics, ADP-Glo plate 1",
+        body: BODY,
+        started_from_template: [pin],
+      },
+    });
+    const path = `/api/v1/notebook-templates/${TEMPLATE_ID}/revisions/2`;
+    answer(`GET ${path}`, {
+      id: TEMPLATE_ID,
+      hrid: "NBT-000002",
+      edition: 1,
+      current: null,
+      retired_edition: {
+        id: "00000000-0000-7000-8000-00000000eb08",
+        hrid: "NBT-000003",
+        edition: 2,
+        at: "2026-12-06T18:46:00Z",
+        reason: "ADP-Glo kit discontinued at our supplier; assay moves to Kinase-Glo Max.",
+        by: { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Scientist" },
+        agent: null,
+      },
+      title: "Kinase activity assay (ADP-Glo)",
+      revision: 2,
+      entry_kind: "experiment",
+      body: [],
+      protocol: null,
+      sharing: null,
+    } satisfies Schemas["NotebookTemplateEdition"]);
+
+    await renderApp("/entities/NBK-000001/");
+    const notebook = await screen.findByRole("region", { name: "In the notebook" });
+    expect(
+      await within(notebook).findByText(/No edition of it is in use now: edition 2 was retired\./),
+    ).toBeVisible();
+    expect(notebook).toHaveTextContent("by Alice Scientist.");
+    expect(notebook).toHaveTextContent(
+      "Reason: ADP-Glo kit discontinued at our supplier; assay moves to Kinase-Glo Max.",
     );
   });
 
@@ -358,6 +402,7 @@ describe("a notebook entry's page", () => {
       edition: 1,
       // Edition 2 has been published since: new entries start from it, this one keeps its own.
       current: { id: "00000000-0000-7000-8000-00000000eb08", hrid: "NBT-000009", edition: 2 },
+      retired_edition: null,
       title: "Experiment",
       revision: 2,
       entry_kind: "experiment",

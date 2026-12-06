@@ -9,7 +9,7 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
-import { NOTEBOOK } from "./entities";
+import { formatDateTime, NOTEBOOK } from "./entities";
 import { PROTOCOL_PUBLICATION } from "./status-words";
 
 export type Protocol = Schemas["NotebookProtocolOut"];
@@ -145,15 +145,20 @@ export function versionStatus(version: ProtocolVersionRow, today: string): strin
 
 // --- Templates ---------------------------------------------------------------------------
 
+/** Which of the library's templates to list: those in use with the drafts, the retired ones,
+ * or the archived drafts. */
+export type TemplateShow = "in_use" | "retired" | "archived";
+
 export interface TemplateFilter {
   q: string;
-  archived: boolean;
+  show: TemplateShow;
 }
 
-/** The project's templates and those shared with it. */
+/** The project's templates and those shared with it: by default each in use, as its current
+ * edition, and the drafts; a search of those finds retired ones too. */
 export function templatesQuery(
   projectId: string,
-  filter: TemplateFilter = { q: "", archived: false },
+  filter: TemplateFilter = { q: "", show: "in_use" },
 ) {
   return queryOptions({
     queryKey: [...LIBRARY, "templates", projectId, filter],
@@ -165,7 +170,7 @@ export function templatesQuery(
               query: {
                 project_id: projectId,
                 ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
-                ...(filter.archived ? { archived: true } : {}),
+                ...(filter.show !== "in_use" ? { show: filter.show } : {}),
                 ...page,
               },
             },
@@ -225,20 +230,39 @@ export function templateStatus(
   return "Draft";
 }
 
+export type TemplateRetired = NonNullable<TemplateRow["retired"]>;
+
+/** When a template edition was retired and by whom, in a sentence: "Retired on 6 Dec 2026,
+ * 10:46 PST by Alice Scientist." Who isn't said where it's read from a project it's shared
+ * with. */
+export function retiredWhen(retired: TemplateRetired): string {
+  const who = retired.by ? ` by ${retired.by.name}` : "";
+  const via = retired.agent ? ` through ${retired.agent}` : "";
+  return `Retired on ${formatDateTime(retired.at)}${who}${via}.`;
+}
+
 /**
  * What publishing a template edition takes, as far as it's got: in a research project its
  * author signs and publishes it alone; under Regulated QC its author signs and submits it,
  * and an approver who didn't write it signs its approval, which publishes it, or returns it.
  */
-export function templatePublishing(template: TemplateRow, current?: TemplateEditionRow): string {
+export function templatePublishing(
+  template: TemplateRow,
+  current?: TemplateEditionRow,
+  /** A later edition that was retired, superseding this one with it. */
+  retiredLater?: TemplateEditionRow,
+): string {
   const research = template.review_flow === "research";
   if (template.archived_at) return "Archived: it isn’t used, and can be restored.";
   if (template.availability === "retired") {
-    return "Retired: no new entries start from it. Entries started from it keep it.";
+    return "No new entries start from it until a new edition is published. Entries started from it keep it.";
   }
   if (template.approved_revision !== null) {
     if (current && current.id !== template.id) {
       return `Superseded by edition ${String(current.edition)}: new entries start from that. Entries started from this one keep it.`;
+    }
+    if (retiredLater && retiredLater.edition > template.edition) {
+      return `Superseded: edition ${String(retiredLater.edition)} was retired, so no edition is in use until a new one is published. Entries started from this one keep it.`;
     }
     return research
       ? "Published by its author: entries start from this edition."

@@ -311,6 +311,61 @@ def test_requests_on_fresh_template_edition_loads(
             assert not any("/revisions" in request for request in asked), asked
 
 
+def test_requests_on_fresh_retired_template_loads(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """The library's Retired templates read the list once; a retired template's page reads
+    it and then its editions, once each, and says why it was retired with no other read: its
+    retirement comes with it (ADR 0335)."""
+    from test_browser_notebook_template_editions import RETIRED_WHY, grant, kinase_assay
+    from test_notebook_templates import MANAGER, choose_template
+
+    from iki_server.entities import states
+
+    notebook(world)
+    choose_template(world)
+    grant(world, "admin", MANAGER)
+    _, retired = kinase_assay(world, "admin")
+    retired.refresh_from_db()
+    states.set_state(
+        world.users["admin"],
+        retired,
+        "availability",
+        "retired",
+        expected_revision=retired.revision,
+        reason=RETIRED_WHY,
+    )
+    cookie = session_cookie(world.users["admin"])
+    templates = f"/projects/{world.project.slug}/notebook/templates/"
+    for name, path, budget in (
+        # What every project page reads, then the list.
+        ("retired", f"{templates}?show=retired", 9),
+        # What every project page reads, then the edition and its editions.
+        ("template", f"{templates}{retired.hrid}/", 10),
+    ):
+        with browser.new_context(base_url=server.url) as context:
+            context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+            page = context.new_page()
+            main = page.get_by_role("main")
+            contents = {
+                "retired": main.get_by_role("row", name=re.compile("Kinase activity assay")),
+                "template": main.get_by_text(f"Reason: {RETIRED_WHY}"),
+            }
+            tab = page.get_by_role("navigation", name="Notebook").get_by_role(
+                "link", name="Templates"
+            )
+            asked = measured(page, path, contents[name], tab)
+            sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
+            for request, count in sorted(asked.items()):
+                sys.stdout.write(f"  {count} × {request}\n")
+            assert asked.total() <= budget, (name, asked)
+            assert all(count == 1 for count in asked.values()), (name, asked)
+            assert sum("/notebook-templates" in request for request in asked) == (
+                1 if name == "retired" else 2
+            ), asked
+            assert not any("/revisions" in request for request in asked), asked
+
+
 def test_requests_on_a_fresh_compute_workers_load(
     browser: Browser, server: Server, world: World
 ) -> None:

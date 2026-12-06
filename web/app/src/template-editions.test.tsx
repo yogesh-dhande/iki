@@ -93,6 +93,7 @@ function template(overrides: Partial<Template> = {}): Template {
     review: "signed",
     review_flow: "research",
     availability: "active",
+    retired: null,
     can_start: true,
     revision: 3,
     protocol: null,

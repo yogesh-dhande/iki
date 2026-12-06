@@ -4213,7 +4213,10 @@ export interface paths {
         };
         /**
          * List notebook templates
-         * @description List the current publication of each available template and local drafts visible to you.
+         * @description List the project's template library, one row for each template: by default the
+         *     current edition of each one in use, and the drafts visible to you; with ``show``, the
+         *     retired templates, each by the edition retired, or the archived drafts. Finding templates
+         *     in use by ``q`` finds retired ones too, marked by their ``availability``.
          */
         get: operations["iki_server_api_notebook_templates_list_notebook_templates"];
         put?: never;
@@ -19513,6 +19516,8 @@ export interface components {
             id: string;
             /** Protocol */
             protocol: string | null;
+            /** @description When none is current because its latest published edition was retired: that edition, and when, why and by whom it was retired. */
+            retired_edition: components["schemas"]["NotebookTemplateRetiredEdition"] | null;
             /** Revision */
             revision: number;
             sharing: components["schemas"]["NotebookSharing"] | null;
@@ -19586,6 +19591,8 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** @description A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published. */
+            retired: components["schemas"]["NotebookTemplateRetired"] | null;
             /** Review */
             review: string | null;
             /** Review Flow */
@@ -19686,6 +19693,8 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** @description A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published. */
+            retired: components["schemas"]["NotebookTemplateRetired"] | null;
             /** Review */
             review: string | null;
             /** Review Flow */
@@ -19726,6 +19735,57 @@ export interface components {
             sharing?: components["schemas"]["NotebookSharing"] | null;
             /** Title */
             title?: string | null;
+        };
+        /** NotebookTemplateRetired */
+        NotebookTemplateRetired: {
+            /**
+             * Agent
+             * @description The app or agent that retired it for them, if one did. Null when read from a project it's shared with.
+             */
+            agent: string | null;
+            /**
+             * At
+             * Format: date-time
+             * @description When it was retired.
+             */
+            at: string;
+            /** @description Who retired it. Null when read from a project it's shared with. */
+            by: components["schemas"]["PersonRef"] | null;
+            /**
+             * Reason
+             * @description Why, as its Template manager gave it.
+             */
+            reason: string;
+        };
+        /** NotebookTemplateRetiredEdition */
+        NotebookTemplateRetiredEdition: {
+            /**
+             * Agent
+             * @description The app or agent that retired it for them, if one did. Null when read from a project it's shared with.
+             */
+            agent: string | null;
+            /**
+             * At
+             * Format: date-time
+             * @description When it was retired.
+             */
+            at: string;
+            /** @description Who retired it. Null when read from a project it's shared with. */
+            by: components["schemas"]["PersonRef"] | null;
+            /** Edition */
+            edition: number;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reason
+             * @description Why, as its Template manager gave it.
+             */
+            reason: string;
         };
         /** NotebookTemplateRevision */
         NotebookTemplateRevision: {
@@ -19813,6 +19873,8 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** @description A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published. */
+            retired: components["schemas"]["NotebookTemplateRetired"] | null;
             /** Review */
             review: string | null;
             /** Review Flow */
@@ -51416,7 +51478,7 @@ export interface operations {
                 /** @description Items per page. */
                 limit?: number;
                 q?: string;
-                archived?: boolean;
+                show?: "in_use" | "retired" | "archived";
             };
             header?: never;
             path?: never;
