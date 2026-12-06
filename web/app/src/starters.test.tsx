@@ -281,6 +281,35 @@ describe("a plugin's starter", () => {
     });
   });
 
+  it("draws its card once what it shows is read, so nothing moves under the pointer", async () => {
+    onStarters();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    answer(`GET /api/v1/entity-types/${SEARCH_RESULT}/flow`, async () => {
+      await held;
+      return withDefault(SEARCH_RESULT, "research");
+    });
+    await renderApp("/projects/assay-core/settings/starters/");
+    // The starter and its members are read, its flow isn't yet: no card, rather than one
+    // whose diagram arrives later and pushes its parts down.
+    await waitFor(() => {
+      expect(calls("GET", `/api/v1/entity-types/${SEARCH_RESULT}/flow`)).toHaveLength(1);
+    });
+    expect(screen.getByText("Loading starters")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Proteomics search results" })).toBeNull();
+    release();
+    const card = await starterCard();
+    // Drawn whole: its flow, and the members who can play its parts.
+    expect(within(card).getByRole("list", { name: "Review’s states" })).toBeInTheDocument();
+    expect(within(card).queryByText("Loading its flow")).toBeNull();
+    expect(within(card).queryByText("Loading members")).toBeNull();
+    expect(
+      within(card).getAllByRole("group", { name: /^Members who hold/ }).length,
+    ).toBeGreaterThan(0);
+  });
+
   it("needs someone for every step, with the steps the procedure keeps apart signed apart", () => {
     const roles = { analyst: LAB_ANALYST, reviewer: LAB_REVIEWER, qa: LAB_QA };
     const three = { [LAB_ANALYST]: ["a"], [LAB_REVIEWER]: ["b"], [LAB_QA]: ["c"] };

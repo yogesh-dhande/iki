@@ -8,7 +8,7 @@
  */
 
 import { isApiError } from "@ikisci/sdk";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useMemo, useState, type SubmitEvent } from "react";
 
@@ -46,6 +46,7 @@ export function ProjectStarters() {
   const project = useProject();
   usePageTitle(`Starters · ${project.name}`);
   const starters = useQuery(startersQuery(project.id));
+  const ready = useCardsRead(project, starters.data);
   return (
     <div className="columns">
       <section className="card card-wide starter-intro">
@@ -60,14 +61,16 @@ export function ProjectStarters() {
           </Link>
         </p>
       </section>
-      {starters.isPending ? <Loading label="Loading starters" /> : null}
+      {starters.isPending || (starters.data && !ready) ? (
+        <Loading label="Loading starters" />
+      ) : null}
       {starters.error ? <ProblemAlert problem={problemOf(starters.error)} /> : null}
       {starters.data?.length === 0 ? (
         <section className="card card-wide">
           <p className="empty">No starters are installed. A plugin that offers one adds it here.</p>
         </section>
       ) : null}
-      {starters.data?.map((s) =>
+      {(ready ? starters.data : undefined)?.map((s) =>
         project.can.manage && !project.archived ? (
           <ProcedureStarterCard key={s.id} starter={s} project={project} />
         ) : (
@@ -75,6 +78,30 @@ export function ProjectStarters() {
         ),
       )}
     </div>
+  );
+}
+
+/**
+ * Whether what the cards draw from has been read: each governed type's flows, and for its
+ * Admins the members and lab roles they choose from. The cards are drawn once it has, in
+ * one pass, so nothing on the page moves under the pointer as one card's flow diagram, role
+ * pickers or members arrive after another's.
+ */
+function useCardsRead(project: Project, starters: readonly Starter[] | undefined): boolean {
+  const manages = project.can.manage && !project.archived;
+  const types = [...new Set((starters ?? []).flatMap((s) => s.types.slice(0, 1)))];
+  const read = starters !== undefined;
+  const flows = useQueries({
+    queries: types.map((type) => ({
+      ...typeFlowQuery(type, { project: project.id }),
+      enabled: read,
+    })),
+  });
+  const roles = useQuery({ ...labRolesQuery, enabled: read });
+  const members = useQuery({ ...membersQuery(project.id), enabled: read && manages });
+  // Settled either way: a card says what it couldn't read where it would draw it.
+  return (
+    read && flows.every((f) => !f.isPending) && !roles.isPending && (!manages || !members.isPending)
   );
 }
 
