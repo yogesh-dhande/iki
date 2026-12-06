@@ -94,6 +94,13 @@ run "connections_need_tls_and_are_logged" {
     error_message = "Every connection should use TLS."
   }
   assert {
+    condition = toset([
+      for p in aws_db_parameter_group.this.parameter : p.apply_method
+      if contains(["rds.force_ssl", "ssl_min_protocol_version"], p.name)
+    ]) == toset(["pending-reboot"])
+    error_message = "RDS reads the TLS parameters back as pending-reboot: asked for otherwise, every plan changes the group."
+  }
+  assert {
     condition     = contains([for p in aws_db_parameter_group.this.parameter : "${p.name}=${p.value}"], "log_connections=receipt,authentication,authorization")
     error_message = "Connections should be logged."
   }

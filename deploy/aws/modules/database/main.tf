@@ -185,9 +185,12 @@ resource "aws_vpc_security_group_ingress_rule" "clients" {
 # module) is given too, so the two never differ.
 locals {
   parameters = [
-    # TLS 1.2 or later for every connection.
-    { name = "rds.force_ssl", value = "1", apply_method = "immediate" },
-    { name = "ssl_min_protocol_version", value = "TLSv1.2", apply_method = "immediate" },
+    # TLS 1.2 or later for every connection. Both are RDS's defaults already, and RDS reads
+    # them back as pending-reboot whatever they were set with: asked for as immediate, every
+    # plan would change the group again (and teardown's, which may change only deletion
+    # protection, would be refused).
+    { name = "rds.force_ssl", value = "1", apply_method = "pending-reboot" },
+    { name = "ssl_min_protocol_version", value = "TLSv1.2", apply_method = "pending-reboot" },
     # Who connected, from where, and for how long.
     { name = "log_connections", value = local.major == "18" ? "receipt,authentication,authorization" : "1", apply_method = "immediate" },
     { name = "log_disconnections", value = "1", apply_method = "immediate" },

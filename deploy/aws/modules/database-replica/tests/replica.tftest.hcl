@@ -34,7 +34,7 @@ variables {
   source_arn       = "arn:aws:rds:eu-west-1:123456789012:db:iki-test"
   parameter_family = "postgres18"
   parameters = [
-    { name = "rds.force_ssl", value = "1", apply_method = "immediate" },
+    { name = "rds.force_ssl", value = "1", apply_method = "pending-reboot" },
     { name = "log_connections", value = "receipt,authentication,authorization", apply_method = "immediate" },
     { name = "shared_preload_libraries", value = "pg_stat_statements,pgaudit", apply_method = "pending-reboot" },
   ]
