@@ -318,6 +318,14 @@ function retiredAssay(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
   });
 }
 
+/** A template as its editions list gives it: without its body and sharing. */
+function editionRow(of: Schemas["NotebookTemplateOut"]): Schemas["NotebookTemplateSummary"] {
+  const summary: Partial<Schemas["NotebookTemplateOut"]> = { ...of };
+  delete summary.body;
+  delete summary.sharing;
+  return summary as Schemas["NotebookTemplateSummary"];
+}
+
 describe("a project's retired templates", () => {
   it("lists them under Retired, each with when, by whom and why, and offers none to use", async () => {
     onNotebook(MANAGER);
@@ -362,7 +370,7 @@ describe("a project's retired templates", () => {
     onNotebook(MANAGER);
     const retired = retiredAssay();
     answer("GET /api/v1/notebook-templates/NBT-000003", retired);
-    const { body: _body, sharing: _sharing, ...summary } = retired;
+    const summary = editionRow(retired);
     answer(
       "GET /api/v1/notebook-templates/" + REPLACEMENT_ID + "/editions",
       page([
@@ -407,8 +415,8 @@ describe("a project's retired templates", () => {
       can_start: false,
     });
     answer("GET /api/v1/notebook-templates/NBT-000002", first);
-    const { body: _body, sharing: _sharing, ...summary } = retired;
-    const { body: _b, sharing: _s, ...earlier } = first;
+    const summary = editionRow(retired);
+    const earlier = editionRow(first);
     answer(
       "GET /api/v1/notebook-templates/" + TEMPLATE_ID + "/editions",
       page([
