@@ -5,6 +5,7 @@ which pins the block to the sample's revision; once the sample changes, the bloc
 newer version exists and links to both. The sample's page lists the entry under "Mentioned
 in". Each page passes axe and fits a phone's width."""
 
+import json
 import re
 from typing import Any
 
@@ -26,6 +27,7 @@ from test_browser import (  # noqa: F401 - fixtures
 from test_browser_notebook import document, entry, fits_a_phone, notebook, section, text
 from test_signatures import signed
 
+from iki_server.entities import notebooks
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity
 
@@ -184,3 +186,140 @@ def test_an_author_adds_a_record_block_from_the_slash_menu(open_as: Any, world: 
     expect(block.get_by_role("link", name=lysate.hrid)).to_be_visible()
     expect(doc.get_by_role("status").first).to_have_text(re.compile(r"^Saved at "))
     assert_clean(page)
+
+
+def test_an_author_corrects_a_returned_entry_with_a_pinned_record_and_signs_it_again(
+    open_as: Any, world: World
+) -> None:
+    """Review returns an entry whose record block its submission pinned. Each correction
+    saves, the first leaving the block unpinned and the next sent without the old pin, and
+    a new checkpoint pins it again for the signature (QC3-002)."""
+    notebook(world, "regulated_qc")
+    made_sample = entities.create(
+        world.users["admin"],
+        SAMPLE,
+        world.project,
+        {"label": "PKA-P3-B kinase", "concentration": 0.5},
+    )
+    kinase = Entity.objects.get(pk=made_sample.entity.pk)
+    made = entry(
+        world,
+        "PKA activity, plate 3",
+        [
+            section("Plate 3"),
+            text("Read at 30 min with the ADP-Glo reagent."),
+            {"kind": "record", "record_id": str(kinase.pk)},
+        ],
+        protocol_id="SOP-KIN-004",
+        protocol_revision="3",
+    )
+    edit, _, _ = notebooks.draft(made)
+    notebooks.checkpoint(
+        world.users["editor"], made, "submit", revision=made.revision, edit=edit, reason=""
+    )
+    signed(world, "editor", str(made.pk), "submitted", field="review")
+    signed(
+        world,
+        "admin",
+        str(made.pk),
+        "recorded",
+        field="review",
+        reason="State the ATP concentration used in the assay.",
+    )
+    assert notebooks.draft(made)[1][2]["record_revision"] == kinase.revision
+
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    doc: Locator = document(page, made.title)
+    panel = doc.get_by_role("region", name="Returned to Draft")
+    expect(panel).to_contain_text("“State the ATP concentration used in the assay.”.")
+    reading = doc.get_by_role("textbox", name="Text").filter(has_text="ADP-Glo")
+    reading.click()
+    page.keyboard.press("End")
+    page.keyboard.type(" ATP 100 µM.")
+    status = doc.get_by_role("status").first
+    expect(status).to_have_text("Not saved: give a reason for your changes")
+    panel.get_by_role("textbox", name="Your reason for these changes").fill(
+        "Added the ATP concentration review asked for"
+    )
+    panel.get_by_role("button", name="Save with this reason").click()
+    expect(status).to_have_text(re.compile(r"^Saved at "))
+    # The next save is the one that sent the old pin, and was refused.
+    reading.click()
+    page.keyboard.press("End")
+    page.keyboard.type(" Fresh ATP stock.")
+    expect(status).to_have_text(re.compile(r"^Saved at "))
+    expect(doc.get_by_role("alert")).to_have_count(0)
+    saved = notebooks.draft(made)[1]
+    assert saved[1]["prose"][0]["text"].endswith("ATP 100 µM. Fresh ATP stock.")
+    assert saved[2]["record_revision"] is None
+    assert_clean(page)
+
+    # Signing needs the block pinned again: the Signatures card's checkpoint does it.
+    signatures = page.get_by_role("region", name="Signatures")
+    note = signatures.get_by_role("note")
+    note.get_by_text("Your latest writing is autosaved but isn’t in a revision yet.").wait_for()
+    note.get_by_role("button", name="Checkpoint now").click()
+    page.get_by_text(f"Checkpointed {made.hrid}. Read the new revision, then sign.").wait_for()
+    expect(note).to_have_count(0)
+    expect(signatures.get_by_role("button", name=re.compile("^Sign: ")).first).to_be_enabled()
+    again = signed(world, "editor", str(made.pk), "submitted", field="review").signature
+    assert again is not None
+    body = json.loads(again.content)["values"]["body"]
+    assert body[2]["record_revision"] == kinase.revision
+    assert_clean(page)
+    fits_a_phone(page)
+
+
+def test_after_the_editors_checkpoint_the_signatures_card_pins_records_for_signing(
+    open_as: Any, world: World
+) -> None:
+    """The editor's own checkpoint makes a revision without pinning record blocks. The
+    Signatures card says signing still needs them pinned, even after a reload with nothing
+    new written, and its checkpoint opens Sign with no other change (QC3-005)."""
+    notebook(world)
+    made_sample = entities.create(
+        world.users["admin"],
+        SAMPLE,
+        world.project,
+        {"label": "ABL1-A lysate", "concentration": 1.25},
+    )
+    lysate = Entity.objects.get(pk=made_sample.entity.pk)
+    made = entry(
+        world,
+        "Western blot of ABL1",
+        [
+            section("Blot"),
+            text("Loaded 20 µg per lane."),
+            {"kind": "record", "record_id": str(lysate.pk)},
+        ],
+    )
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    doc: Locator = document(page, made.title)
+    doc.get_by_role("textbox", name="Text").filter(has_text="20 µg").click()
+    page.keyboard.press("End")
+    page.keyboard.type(" Transferred at 100 V for 60 min.")
+    expect(doc.get_by_role("status").first).to_have_text(re.compile(r"^Saved at "))
+    doc.get_by_role("button", name="Checkpoint now", exact=True).click()
+    page.get_by_text(re.compile(r"^Saved revision \d+\.$")).wait_for()
+    expect(
+        doc.get_by_role("button", name="Checkpoint now: nothing new to checkpoint")
+    ).to_be_visible()
+
+    page.reload()
+    document(page, made.title)
+    signatures = page.get_by_role("region", name="Signatures")
+    note = signatures.get_by_role("note")
+    expect(note).to_contain_text(
+        "A signature covers the exact revisions of the records, tables and files this entry "
+        "shows. Checkpoint now to pin them, then read the revision you sign."
+    )
+    assert_clean(page)
+    note.get_by_role("button", name="Checkpoint now").click()
+    page.get_by_text(f"Checkpointed {made.hrid}. Read the new revision, then sign.").wait_for()
+    expect(note).to_have_count(0)
+    expect(signatures.get_by_role("button", name=re.compile("^Sign: ")).first).to_be_enabled()
+    pinned = signed(world, "editor", str(made.pk), "signed", field="review").signature
+    assert pinned is not None
+    assert json.loads(pinned.content)["values"]["body"][2]["record_revision"] == lysate.revision
+    assert_clean(page)
+    fits_a_phone(page)

@@ -47,6 +47,7 @@ from iki_server.api.notebooks import (
     NotebookFileAttach,
     NotebookStartFromIn,
     NotebookWorkingPreview,
+    stored,
 )
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.preconditions import etag
@@ -1765,7 +1766,7 @@ def build() -> MCPServer:
                 "POST",
                 path("/notebook-entries/{ref}/amendments", ref=ref),
                 if_match=f'"{revision}"',
-                body=addendum.model_dump(mode="json", exclude_none=True),
+                body=stored(addendum),
             )
         )
 
@@ -1781,7 +1782,7 @@ def build() -> MCPServer:
                 "PUT",
                 path("/notebook-entries/{ref}/draft", ref=ref),
                 if_match=f'"{revision}"',
-                body=draft.model_dump(mode="json", exclude_none=True),
+                body=stored(draft),
             )
         )
 
@@ -2118,7 +2119,9 @@ def build() -> MCPServer:
 
     @server.tool(annotations=ADD, title="Create a notebook protocol")
     async def create_notebook_protocol(protocol: NotebookProtocolIn) -> CallToolResult:
-        """Create the method's catalogue record. Draft a version to define the method."""
+        """Create the method's catalogue record with its first version's draft, together:
+        if either is refused, neither is made. Write the method in the draft's body.
+        A person submits and approves it by electronic signature in Iki."""
         return answer(
             await call("POST", "/notebook-protocols", body=protocol.model_dump(mode="json"))
         )

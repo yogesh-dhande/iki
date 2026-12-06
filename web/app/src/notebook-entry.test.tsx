@@ -87,6 +87,7 @@ function draft(overrides: Partial<Schemas["NotebookDraftOut"]> = {}): Schemas["N
     revision: 3,
     edit: 4,
     pending: false,
+    needs_signing_checkpoint: false,
     body: BODY,
     correction: null,
     ...overrides,
@@ -753,6 +754,59 @@ describe("a notebook entry's page", () => {
     expect(
       await screen.findByText("Checkpointed NBK-000001. Read the new revision, then sign."),
     ).toBeInTheDocument();
+  });
+
+  it("offers Checkpoint now when Iki says records still need pinning, with nothing new written", async () => {
+    onEntry({
+      can: {
+        ...notebookEntry().can,
+        sign: [
+          {
+            field: "review",
+            field_label: "Review",
+            to: "signed",
+            to_label: "Signed",
+            reason: "optional",
+            allowed: true,
+            why_not: null,
+            evidence: [],
+            signatures: [
+              {
+                index: 0,
+                label: "Author",
+                meaning: "authorship",
+                meaning_label: "Authorship",
+                statement: "I wrote this entry.",
+                roles: [],
+                role_labels: ["Author"],
+                allowed: false,
+                why_not:
+                  "Save a notebook checkpoint and review its revision before signing or locking.",
+                given: null,
+                lapsed: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    // As after the editor's own checkpoint, which made a revision without pinning.
+    answer(`GET ${DRAFT}`, draft({ pending: false, needs_signing_checkpoint: true, edit: 5 }));
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 5 }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const signatures = await screen.findByRole("region", { name: "Signatures" });
+    const note = await within(signatures).findByRole("note");
+    expect(note).toHaveTextContent(
+      "A signature covers the exact revisions of the records, tables and files this entry shows. Checkpoint now to pin them, then read the revision you sign.",
+    );
+    await user.click(within(note).getByRole("button", { name: "Checkpoint now" }));
+    await waitFor(() => {
+      expect(calls("POST", CHECKPOINTS)[0]?.body).toEqual({ edit: 5, kind: "sign", reason: "" });
+    });
+    expect(
+      await screen.findByText("Checkpointed NBK-000001. Read the new revision, then sign."),
+    ).toBeInTheDocument();
+    expect(within(signatures).queryByRole("note")).toBeNull();
   });
 
   it("shows a protocol's steps as the approved version gives them, with each outcome", async () => {

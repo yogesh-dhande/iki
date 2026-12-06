@@ -786,13 +786,76 @@ def test_regulated_qc_pins_new_evidence_after_a_return(world: World) -> None:
     assert all(check.ok for signature in (submitted, again) for check in signing.verify(signature))
 
 
+def test_a_returned_entry_with_a_pinned_record_block_saves_each_correction(
+    world: World,
+) -> None:
+    """Returned for correction, an entry's record block is still pinned as it was submitted.
+    The first save leaves it unpinned, as any ordinary save does; an editor still holding
+    the old pin sends it with the next, and Iki ignores it rather than refusing the save
+    (QC3-002). A new submission checkpoint pins it again, with nothing else to save."""
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    author = Api(world.browser("editor"))
+    plate = make(world, title="PKA-P3-B plate readings")
+    entry = make(
+        world,
+        title="PKA activity, plate 3",
+        protocol_id="SOP-KIN-004",
+        protocol_revision="3",
+        body=[prose("Read at 30 min."), {"kind": "record", "record_id": plate["id"]}],
+    )
+    url = draft_path(entry)
+    submitted = checkpoint(author, url, response(author.get(url + "/draft")), "submit")
+    assert submitted["needs_signing_checkpoint"] is False
+    signed(world, "editor", entry["id"], "submitted", field="review")
+    signed(
+        world,
+        "admin",
+        entry["id"],
+        "recorded",
+        field="review",
+        reason="State the ATP concentration used in the assay.",
+    )
+    returned = response(author.get(url + "/draft"))
+    held = returned["body"][1]
+    assert (held["record_revision"], returned["needs_signing_checkpoint"]) == (1, True)
+
+    why = "Added the ATP concentration"
+    first = response(
+        save(author, url, returned, [prose("Read at 30 min. ATP 100 µM."), held], reason=why)
+    )
+    assert first["body"][1]["record_revision"] is None
+    # The editor's copy still says revision 1, as this browser read it after the return.
+    second = response(
+        save(author, url, first, [prose("Read at 30 min. ATP 100 µM, fresh."), held], reason=why)
+    )
+    assert second["edit"] == first["edit"] + 1
+    assert second["body"][1]["record_revision"] is None
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "editor", entry["id"], "submitted", field="review")
+
+    again = response(
+        author.post(
+            url + "/checkpoints",
+            {"edit": second["edit"], "kind": "submit", "reason": why},
+            headers=seen(second["revision"]),
+        )
+    )
+    assert again["body"][1]["record_revision"] == 1
+    assert again["needs_signing_checkpoint"] is False
+    resubmitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert resubmitted is not None
+    assert json.loads(resubmitted.content)["values"]["body"][0]["prose"][0]["text"] == (
+        "Read at 30 min. ATP 100 µM, fresh."
+    )
+
+
 def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World) -> None:
     from test_notebook_protocols import (
         APPROVER,
         PUBLISHER,
         approve,
-        draft,
-        family,
+        protocol,
         publish,
         run_url,
         start_with,
@@ -812,7 +875,7 @@ def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World
         flow="approval",
         binding={"author": AUTHOR, "approver": APPROVER},
     )
-    version = draft(world, family(world), "1", body=[step("Record the display", required=True)])
+    version = protocol(world, "1", body=[step("Record the display", required=True)])[1]
     approve(world, version)
     response(publish(world, version))
     entry = response(start_with(world, version), 201)

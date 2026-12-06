@@ -1,6 +1,7 @@
 # 0340. A review stage can be assigned to an eligible person
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-06: a reviewer is anyone who'll read the record at their
+  stage, and review notifications name the record and its due time)
 - Date: 2026-12-02
 - Refines: [0126](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md),
   [0301](0301-a-review-procedure-is-declared-once-and-a-type-says-what-it-needs.md),

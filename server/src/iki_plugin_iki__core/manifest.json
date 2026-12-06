@@ -12427,6 +12427,35 @@
       }
     },
     "starters": {
+      "iki/core.notebook_protocol_review": {
+        "plugin": "iki/core",
+        "name": "notebook_protocol_review",
+        "version": "1.0.0",
+        "label": "Notebook protocol approval",
+        "governs": "iki/core.NotebookProtocolVersion",
+        "procedure": "iki/core.notebook_protocol_review@2",
+        "flows": [
+          "research",
+          "regulated_qc"
+        ],
+        "description": "Choose how each version of the project's protocols is approved before entries run it.",
+        "suggested": "research",
+        "summaries": {
+          "research": "The author signs the method, then publishes it for entries to run.",
+          "regulated_qc": "The author submits the method, an independent approver signs its approval, and a Protocol publisher publishes it."
+        },
+        "slots": {
+          "author": {
+            "minimum": "editor",
+            "role": "iki/core.notebook_author"
+          },
+          "approver": {
+            "minimum": "viewer",
+            "role": "iki/core.protocol_approver"
+          }
+        },
+        "file": "starters/notebook_protocol_review.yaml"
+      },
       "iki/core.notebook_review": {
         "plugin": "iki/core",
         "name": "notebook_review",

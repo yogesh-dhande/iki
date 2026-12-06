@@ -907,8 +907,8 @@ export function NotebookEditor({
               {draft.error?.kind === "refused" ? (
                 <div className="alert alert-error" role="alert">
                   <p>
-                    {draft.error.message} What you wrote is kept in this browser, and saved once the
-                    entry can change again.
+                    Your latest changes aren’t saved. {draft.error.message} They’re kept in this
+                    browser: Iki tries again when you next change the entry, or choose Try again.
                   </p>
                   <Button
                     onClick={() => {

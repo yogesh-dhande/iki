@@ -86,7 +86,10 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
     assert problem(invalid, 422, "validation_failed")["errors"] == [
         {"parameter": "revision", "detail": "Omit the revision when requesting the draft."}
     ]
-    problem(save(author, url, initial, [{**block, "record_revision": 1}]), 422, "validation_failed")
+    # Pins are Iki's to set: one a client sends is ignored, never stored.
+    forged = response(save(author, url, initial, [{**block, "record_revision": 1}]))
+    assert forged["body"][0]["record_revision"] is None
+    initial = forged
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
         begin(world, "editor", entry["id"], "signed", field="review")
     response(author.patch(target_url, {"values": {"title": "Updated assay"}}, headers=seen(1)))
@@ -114,6 +117,65 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
     assert pinned["target"]["pinned"] and pinned["target"]["newer_version_available"]
     (old,) = author.every(url + "/references", revision=1)
     assert old["target"]["title"] == "Later assay" and not old["target"]["pinned"]
+
+
+def test_a_signing_checkpoint_pins_record_blocks_when_nothing_else_is_pending(
+    world: World,
+) -> None:
+    """The editor's own checkpoint makes the writing a revision without pinning its record
+    blocks. The draft then says signing still waits for a signing checkpoint, which goes
+    through with nothing pending, and signing is open right after it (QC3-005)."""
+    author = Api(world.browser("editor"))
+    target = make(world, title="ABL1-A lysate, 1.25 mg/mL")
+    entry = make(world, title="Western blot of ABL1", body=[ref("record", target["id"])])
+    url = draft_path(entry)
+    first = response(author.get(url + "/draft"))
+    assert first["needs_signing_checkpoint"] is True
+    saved = response(
+        save(
+            author,
+            url,
+            first,
+            [*first["body"], {"kind": "prose", "prose": [{"text": "Loaded 20 µg per lane."}]}],
+        )
+    )
+    made = checkpoint(author, url, saved)
+    assert made["pending"] is False
+    assert made["body"][0]["record_revision"] is None
+    assert made["needs_signing_checkpoint"] is True
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "editor", entry["id"], "signed", field="review")
+
+    pinned = checkpoint(author, url, made, "sign")
+    assert pinned["revision"] == made["revision"] + 1
+    assert pinned["body"][0]["record_revision"] == 1
+    assert pinned["needs_signing_checkpoint"] is False
+    assert response(author.get(url + "/draft"))["needs_signing_checkpoint"] is False
+    assert signed(world, "editor", entry["id"], "signed", field="review").signature is not None
+
+
+def test_an_entry_without_blocks_to_pin_needs_no_signing_checkpoint(world: World) -> None:
+    author = Api(world.browser("editor"))
+    entry = make(
+        world,
+        title="Plate reader lamp hours, December",
+        body=[{"kind": "prose", "prose": [{"text": "Lamp at 1,412 h."}]}],
+    )
+    url = draft_path(entry)
+    assert response(author.get(url + "/draft"))["needs_signing_checkpoint"] is False
+    assert signed(world, "editor", entry["id"], "signed", field="review").signature is not None
+
+
+def test_a_new_entry_ignores_pins_its_creator_sends(world: World) -> None:
+    author = Api(world.browser("editor"))
+    target = make(world, title="ABL1-A lysate, 1.25 mg/mL")
+    entry = make(
+        world,
+        title="Western blot of ABL1",
+        body=[{**ref("record", target["id"]), "record_revision": 1, "entry_revision": 1}],
+    )
+    (block,) = response(author.get(draft_path(entry) + "/draft"))["body"]
+    assert (block["record_revision"], block.get("entry_revision")) == (None, None)
 
 
 def test_mentions_require_both_records_and_only_backlink_the_checkpoint(world: World) -> None:

@@ -1,6 +1,7 @@
 # 0370. An admin composes review stages as a new procedure version
 
-- Status: Accepted (amended 2026-12-06: a service account can't change how records are reviewed)
+- Status: Accepted (amended 2026-12-06: a service account can't change how records are reviewed; a
+  regulated flow's last step is an independent approval, whoever's role signs it)
 - Date: 2026-12-06
 - Refines: [0301](0301-a-review-procedure-is-declared-once-and-a-type-says-what-it-needs.md),
   [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md),

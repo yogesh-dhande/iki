@@ -94,6 +94,7 @@ function draft(overrides: Partial<Schemas["NotebookDraftOut"]> = {}): Schemas["N
     revision: 3,
     edit: 4,
     pending: false,
+    needs_signing_checkpoint: false,
     body: [REACTIONS, MIX],
     correction: null,
     ...overrides,

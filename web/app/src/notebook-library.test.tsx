@@ -38,6 +38,32 @@ function onNotebook(project: Schemas["ProjectOut"] = KINASE): void {
   answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE]));
   answer(`GET /api/v1/projects/${KINASE.id}/notebook/entries`, page([]));
   answer("GET /api/v1/notebook-protocols", page([]));
+  answer(`GET /api/v1/review-choices/${PROTOCOL_VERSION}`, choices(APPROVAL));
+}
+
+const PROTOCOL_VERSION = "iki/core.NotebookProtocolVersion";
+
+/** The project's Research protocol approval, from its starter. */
+const APPROVAL: Schemas["ReviewChoiceOut"] = {
+  entity_type: PROTOCOL_VERSION,
+  project: KINASE.id,
+  procedure: "iki/core.notebook_protocol_review@2",
+  flow: "research",
+  binding: { author: "iki/core.notebook_author", approver: "iki/core.protocol_approver" },
+  starter: "iki/core.notebook_protocol_review@1.0.0",
+  reason: null,
+  chosen_by: ALICE.id,
+  chosen_at: "2026-12-01T17:00:00Z",
+};
+
+function choices(effective: Schemas["ReviewChoiceOut"] | null): Schemas["ReviewChoicesOut"] {
+  return {
+    entity_type: PROTOCOL_VERSION,
+    default: null,
+    project: effective,
+    effective,
+    fitting: {},
+  };
 }
 
 function template(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
@@ -271,11 +297,21 @@ describe("a project's protocols", () => {
       owner_project: KINASE.id,
       sharing: { scope: "project" as const, projects: [] },
     };
-    answer("POST /api/v1/notebook-protocols", protocol);
-    answer(
-      `POST /api/v1/notebook-protocols/${protocol.id}/versions`,
-      entity({ hrid: "NPV-000001", type: "iki/core.NotebookProtocolVersion" }),
-    );
+    answer("POST /api/v1/notebook-protocols", {
+      protocol,
+      first_version: {
+        id: "00000000-0000-7000-8000-0000000000c2",
+        hrid: "NPV-000001",
+        revision: 1,
+        protocol: protocol.id,
+        version: "1",
+        effective_from: "2026-12-06",
+        archived_at: null,
+        review: "recorded",
+        publication: "unpublished",
+        startable: false,
+      },
+    });
     const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/`);
     expect(await screen.findByText("No protocols yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "New protocol" }));
@@ -286,16 +322,47 @@ describe("a project's protocols", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/entities/NPV-000001/");
     });
+    // One request: the protocol and its first version are made together, or neither is.
     expect(calls("POST", "/api/v1/notebook-protocols")[0]?.body).toEqual({
       project: KINASE.id,
       title: protocol.title,
       sharing: { scope: "project", projects: [] },
+      first_version: {
+        version: "1",
+        effective_from: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) as string,
+        body: [],
+      },
     });
-    expect(calls("POST", `/api/v1/notebook-protocols/${protocol.id}/versions`)[0]?.body).toEqual({
-      version: "1",
-      effective_from: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) as string,
-      body: [],
+    expect(calls("POST").filter((c) => c.path.endsWith("/versions"))).toEqual([]);
+  });
+
+  it("says where an Admin chooses how protocols are approved, before anyone writes one", async () => {
+    onNotebook({ ...KINASE, can: { ...KINASE.can, manage: true } });
+    answer(`GET /api/v1/review-choices/${PROTOCOL_VERSION}`, choices(null));
+    const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/`);
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(
+      `No one has chosen how ${KINASE.name}’s protocols are approved, so a protocol can’t be written here yet.`,
+    );
+    expect(screen.getByRole("button", { name: "New protocol" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(within(note).getByRole("link", { name: "Choose how protocols are approved" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/projects/${KINASE.slug}/settings/starters/`);
     });
+  });
+
+  it("tells a scientist who chooses how protocols are approved", async () => {
+    onNotebook({ ...KINASE, can: { ...KINASE.can, manage: false } });
+    answer(`GET /api/v1/review-choices/${PROTOCOL_VERSION}`, choices(null));
+    await renderApp(`/projects/${KINASE.slug}/notebook/protocols/`);
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(
+      "A project Admin chooses it in Project settings → Starters, under Notebook protocol approval.",
+    );
+    expect(within(note).queryByRole("link")).toBeNull();
   });
 
   it("guesses each new version's label from the last", () => {
@@ -376,6 +443,7 @@ describe("a project's notebook", () => {
       revision: 3,
       edit: 3,
       pending: false,
+      needs_signing_checkpoint: false,
       body: [],
       correction: null,
     });

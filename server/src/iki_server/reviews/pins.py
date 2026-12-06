@@ -198,10 +198,17 @@ def chosen(project: Project, type_name: str) -> Choice | None:
 
 
 def _not_chosen(project: Project, type_name: str) -> ProcedureNotChosen:
+    from iki_server.setup import starters
+
     label = registry.types()[type_name].label
+    lineage = _lineage(type_name)
+    offered = sorted(
+        {f"“{s.label}”" for s, _ in starters.declared().values() if s.governs in lineage}
+    )
+    where = f", from {' or '.join(offered)}" if offered else ""
     return ProcedureNotChosen(
         f"{label} has no review procedure in {project.name}. A project Admin chooses one "
-        "in Project settings → Starters."
+        f"in Project settings → Starters{where}."
     )
 
 

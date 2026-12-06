@@ -1,6 +1,7 @@
 # 0335. A notebook entry is an entity, and its requests track each sample
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-06: a protocol is made with its first version, and
+  core's starter offers its approval; a note needs no method under Regulated QC)
 - Date: 2026-11-30
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
@@ -185,8 +186,13 @@ revision history. The same `NotebookDocument` field group supplies the ordered b
 for a version and an entry. A step block has an instruction and a flag that says
 whether the run requires an outcome. Checklists remain ordinary document blocks.
 
-The project chooses its protocol version review during setup. A new version pins that
-choice. In Research the author signs for authorship and can publish their own signed
+The project chooses its protocol version review during setup, from core's _Notebook
+protocol approval_ starter (ADR 0303), in Research or Regulated QC; an Org Admin can make
+either the deployment's default. A new version pins that choice. Until one is chosen, the
+Protocols page says so and links its Admins to the starter. A protocol is made with its
+first version's draft, in one request and one transaction: if either is refused, such as
+for a project that hasn't chosen, neither is made. No other path makes a protocol, so none
+is ever left without a version. In Research the author signs for authorship and can publish their own signed
 method. In Regulated QC the author submits and an independent approver signs into the
 locking Approved state. A Protocol publisher then publishes the independently approved
 version, following the separation used for specifications (ADR 0241). A publisher can
@@ -326,7 +332,11 @@ Iki read, including the registry entry revision for a registered record. A file 
 an immutable version. For a worker run, Iki saves an immutable, hash-addressed snapshot
 of the run's status, times and verified artifact metadata. An entry's signature covers
 these pins as part of its document. A later target revision changes the preview's
-`newer_version_available` flag and leaves the signed notebook unchanged.
+`newer_version_available` flag and leaves the signed notebook unchanged. Pins are Iki's
+alone: one a client sends with a save is ignored, and an ordinary save leaves each record
+block unpinned. The draft says when signing waits for a signing checkpoint, even with
+nothing pending, as after a checkpoint that didn't pin, and that checkpoint needs no other
+change to go through.
 
 A mention can also be typed with @ in an entry's text. Its span names the target by ID, and
 its text is `@` with no marks, so the stored document never carries the target's name: each
