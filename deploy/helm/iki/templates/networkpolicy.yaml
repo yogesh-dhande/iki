@@ -41,7 +41,7 @@ spec:
         - { protocol: TCP, port: 53 }
     {{- with $egress.database.to }}
     - to:
-        {{- toYaml . | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" . "path" "networkPolicy.egress.database.to") | nindent 8 }}
       ports:
         {{- range $egress.database.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -49,7 +49,7 @@ spec:
     {{- end }}
     {{- if and .Values.otel.endpoint $egress.otel.to }}
     - to:
-        {{- toYaml $egress.otel.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" $egress.otel.to "path" "networkPolicy.egress.otel.to") | nindent 8 }}
       ports:
         {{- range $egress.otel.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -79,7 +79,7 @@ spec:
       ports: [{ protocol: TCP, port: {{ $clam.port }} }]
     {{- end }}
     {{- with $egress.externalScanner }}
-    {{- toYaml . | nindent 4 }}
+    {{- include "iki.egressRules" (dict "ctx" $ "rules" . "path" "networkPolicy.egress.externalScanner") | nindent 4 }}
     {{- end }}
 {{- end }}
 {{- if $clam.enabled }}
@@ -109,7 +109,7 @@ spec:
       ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
     {{- with $egress.signatureUpdates.to }}
     - to:
-        {{- toYaml . | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" . "path" "networkPolicy.egress.signatureUpdates.to") | nindent 8 }}
       ports:
         {{- range $egress.signatureUpdates.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -133,7 +133,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml . | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" . "path" "networkPolicy.egress.identityProvider.to") | nindent 8 }}
       ports:
         {{- range $egress.identityProvider.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -159,7 +159,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml $egress.objectStorage.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" $egress.objectStorage.to "path" "networkPolicy.egress.objectStorage.to") | nindent 8 }}
       ports:
         {{- range $egress.objectStorage.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -184,7 +184,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml $egress.podIdentity.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" $egress.podIdentity.to "path" "networkPolicy.egress.podIdentity.to") | nindent 8 }}
       ports:
         {{- range $egress.podIdentity.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -206,7 +206,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml $egress.clientMetadataDocuments.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" $egress.clientMetadataDocuments.to "path" "networkPolicy.egress.clientMetadataDocuments.to") | nindent 8 }}
       ports:
         {{- range $egress.clientMetadataDocuments.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -228,7 +228,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml $egress.webhooks.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" $egress.webhooks.to "path" "networkPolicy.egress.webhooks.to") | nindent 8 }}
       ports:
         {{- range $egress.webhooks.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -252,7 +252,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml $egress.email.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" $egress.email.to "path" "networkPolicy.egress.email.to") | nindent 8 }}
       ports:
         {{- range $egress.email.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -335,7 +335,7 @@ spec:
         - { protocol: TCP, port: 53 }
     {{- with include "iki.serverPeers" . | fromJsonArray }}
     - to:
-        {{- toYaml . | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" . "path" "networkPolicy.egress.server.to") | nindent 8 }}
       ports:
         {{- range $egress.server.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -351,7 +351,7 @@ spec:
         - { protocol: TCP, port: {{ .Values.egressProxy.port }} }
     {{- end }}
     {{- with $egress.workers }}
-    {{- toYaml . | nindent 4 }}
+    {{- include "iki.egressRules" (dict "ctx" $ "rules" . "path" "networkPolicy.egress.workers") | nindent 4 }}
     {{- end }}
 {{- end }}
 {{- if .Values.egressProxy.enabled }}
@@ -379,7 +379,7 @@ spec:
   {{- with $egress.egressProxy.to }}
   egress:
     - to:
-        {{- toYaml . | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" . "path" "networkPolicy.egress.egressProxy.to") | nindent 8 }}
       ports:
         {{- range $egress.egressProxy.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -424,6 +424,6 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml .Values.networkPolicy.egress.backupProvider.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" .Values.networkPolicy.egress.backupProvider.to "path" "networkPolicy.egress.backupProvider.to") | nindent 8 }}
       ports: [{ protocol: TCP, port: 443 }]
 {{- end }}

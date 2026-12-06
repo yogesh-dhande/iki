@@ -785,6 +785,11 @@ egressProxy:
 
 networkPolicy:
   enabled: true
+  # The cluster's IP families. Address blocks of the other family are left out of
+  # every rule: an IPv4-only cluster's network policy agent may refuse a policy that
+  # names IPv6 blocks (AWS's does, and then gives no new pod a network: ADR 0372).
+  # deploy/aws sets [IPv4], as its EKS clusters are.
+  ipFamilies: [IPv4, IPv6]
   # Peers allowed to reach the web pods, typically your ingress controller.
   # An empty list admits no in-cluster traffic (port-forwards still work).
   ingressFrom: []

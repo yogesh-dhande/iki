@@ -83,12 +83,15 @@ output "helm_values" {
     # merge, not a conditional: a conditional would make enabled the string "false".
     vmTier = merge({ enabled = local.vm_tier }, local.vm_tier ? { owner = var.name, region = var.region } : {})
     networkPolicy = {
+      # EKS clusters here are IPv4: AWS's network policy agent refuses the chart's IPv6
+      # blocks and then gives no new pod a network (ADR 0372).
+      ipFamilies = ["IPv4"]
       # The ALB sends to web pods' addresses from its own, in its subnets.
       ingressFrom = [for c in(var.internal ? module.network.private_subnet_cidrs : module.network.public_subnet_cidrs) : { ipBlock = { cidr = c } }]
       egress = merge({
         database = { to = [for c in module.network.database_subnet_cidrs : { ipBlock = { cidr = c } }] }
         # Pods with an AWS role reach the node's Pod Identity agent for its credentials.
-        podIdentity = { to = [{ ipBlock = { cidr = "169.254.170.23/32" } }, { ipBlock = { cidr = "fd00:ec2::23/128" } }] }
+        podIdentity = { to = [{ ipBlock = { cidr = "169.254.170.23/32" } }] }
         # S3 at its gateway endpoint's ranges alone. Backend workers and run pods reach
         # it too, and may reach no wider block (ADR 0155).
         # Local RDS PrivateLink and the replica region's CloudWatch public API.

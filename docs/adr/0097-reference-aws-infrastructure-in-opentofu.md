@@ -1,6 +1,6 @@
 # 0097. Reference AWS infrastructure in OpenTofu
 
-- Status: Accepted (amended 2026-12-05: losing a region loses at most 30 minutes of data; the master user signs in with IAM tokens alone, [0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md))
+- Status: Accepted (amended 2026-12-05: losing a region loses at most 30 minutes of data; the master user signs in with IAM tokens alone, [0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md); its network policies name IPv4 blocks alone, [0372](0372-network-policies-name-only-the-clusters-ip-families.md))
 - Date: 2026-11-16
 - Refines: [0014](0014-kubernetes-only-deployment.md)
 

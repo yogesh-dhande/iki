@@ -1,6 +1,6 @@
 # 0155. Workers and runs reach only the server, object storage and the egress proxy
 
-- Status: Accepted
+- Status: Accepted (refined by [0372](0372-network-policies-name-only-the-clusters-ip-families.md): rules name only the cluster's IP families)
 - Date: 2026-11-19
 - Refines: [0053](0053-runs-reach-the-internet-through-an-egress-proxy.md)
 
