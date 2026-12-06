@@ -224,6 +224,12 @@ clear_vpc() {
   done
 }
 
+# The VPC CNI's detached interfaces for this cluster (clear_cni_interfaces.py). One that
+# won't delete yet is left for the destroy's retry.
+clear_cni_interfaces() {
+  python3 deploy/aws/scripts/clear_cni_interfaces.py "$deployment" || true
+}
+
 state=$(tofu -chdir="$root" state list 2>/dev/null || true)
 if [[ -n $state ]]; then
   if grep -q '^module\.database\.aws_db_instance\.this$' <<<"$state"; then
@@ -257,10 +263,18 @@ if [[ -n $state ]]; then
 
   log "deploy/aws/production"
   clear_vpc
+  # The nodes first, then the interfaces the VPC CNI left detached as they went (only
+  # its own, tagged for this cluster): one left would hold its subnet until the destroy
+  # timed out.
+  if grep -q '^module\.cluster\.aws_eks_node_group\.this' <<<"$state"; then
+    apply_production_plan --destroy -destroy -target=module.cluster.aws_eks_node_group.this
+  fi
+  clear_cni_interfaces
   if ! apply_production_plan --destroy -destroy; then
     # The cluster's network interfaces take minutes to be let go after its nodes are.
     sleep 120
     clear_vpc
+    clear_cni_interfaces
     apply_production_plan --destroy -destroy
   fi
 fi
