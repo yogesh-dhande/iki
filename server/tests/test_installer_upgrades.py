@@ -207,7 +207,7 @@ def test_an_upgrade_that_stopped_before_changing_iki_is_recorded(
          "report"),
         ({"candidate": {"tag": "v0.5.0", "server_image": SOURCE}}, "report"),
         ({"candidate": {"tag": "0.5.0", "server_image": CANDIDATE}}, "candidate.tag"),
-        ({"source": {"tag": "v0.4.2", "server_image": "ghcr.io/x/iki-server:0.4.2"}},
+        ({"source": {"tag": "v0.4.2", "server_image": "registry.example.org/lab/iki-server:0.4.2"}},
          "source.server_image"),
         ({"stage": "elsewhere"}, "stage"),
     ],

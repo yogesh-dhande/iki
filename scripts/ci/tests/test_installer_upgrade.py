@@ -438,7 +438,7 @@ def test_a_package_whose_chart_or_manifest_doesnt_match_its_release_is_refused(
 
 def test_another_publishers_build_is_refused(machine: Machine) -> None:
     release = json.loads((machine.package / "release.json").read_bytes())
-    release["server_image"] = "ghcr.io/someone-else/iki-server@sha256:" + "c" * 64
+    release["server_image"] = "registry.example.org/another-lab/iki-server@sha256:" + "c" * 64
     (machine.package / "release.json").write_text(json.dumps(release))
     manifest = json.loads((machine.package / "iki-release-manifest.json").read_bytes())
     (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
