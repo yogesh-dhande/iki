@@ -248,10 +248,10 @@ def _why_not(me: User, project: Any, type_name: str) -> str | None:  # noqa: ANN
     if compose.can_edit(me, project):
         return None
     if project is None:
-        return "Only an Org Admin changes the deployment's default review stages."
+        return "Only an Org Admin changes the deployment’s default review stages."
     if project.archived_at is not None:
         return f"{project.name} is archived. Restore it to change how it reviews."
-    return f"Only {project.name}'s Admins change how its records are reviewed."
+    return f"Only {project.name}’s Admins change how its records are reviewed."
 
 
 def composition(me: User, project: Any, type_name: str) -> dict[str, Any]:  # noqa: ANN401 - a Project or None

@@ -532,9 +532,9 @@ STEP_WORDS = {
     "created the record.",
     "parallel-authorship": "A submission is signed by whoever made the record alone. Give it "
     "a step of its own.",
-    "parallel-maker": "Its signers review someone else's work, so say whom they must be "
+    "parallel-maker": "Its signers review someone else’s work, so say whom they must be "
     "someone other than.",
-    "return-after-approval": "An approval or release can't be followed by a return for "
+    "return-after-approval": "An approval or release can’t be followed by a return for "
     "correction: the step before this one approves.",
     "regulated-release": "This is a regulated flow, so its last step is a QA approval whose "
     "signer is someone other than whoever created or edited the record and everyone who "
@@ -608,7 +608,7 @@ def check(
         if step.can_return and i == 0:
             out.append(
                 Problem(
-                    "The first step can't return the record: it's still being recorded.",
+                    "The first step can’t return the record: it’s still being recorded.",
                     "return-first",
                     i,
                 )
@@ -636,7 +636,7 @@ def check(
     # The pairing with the type, and every type that follows it (ADR 0301).
     name = procedure.qualified_name
     for sentence in pins.misfits(type_name, procedure, [base_flow]):
-        text = sentence.replace(f"{name} can't review ", "This flow can't review ")
+        text = sentence.replace(f"{name} can't review ", "This flow can’t review ")
         out.append(Problem(_plain(text, words), "misfit"))
     if not out and project is not None:
         out.extend(_staffing(project, procedure, base_flow, type_name, built))
@@ -675,7 +675,7 @@ def _staffing(
         out.append(
             Problem(
                 f"Not enough different people in {project.name} hold these roles for each "
-                "step's signer to be someone other than those they must be. Give the roles "
+                "step’s signer to be someone other than those they must be. Give the roles "
                 "to more members on the Members tab, or ask for fewer different people.",
                 "cant-staff",
             )
@@ -727,7 +727,7 @@ def save(
     reason = reason.strip()
     if not reason:
         raise Refused(
-            "Say why you're changing it: a change to a review procedure is kept with its reason.",
+            "Say why you’re changing it: a change to a review procedure is kept with its reason.",
             field="reason",
         )
     if len(reason) > choices.MAX_REASON:
@@ -751,7 +751,7 @@ def save(
         version = _next_version(project, type_name)
         built = check(type_name, project, base, now.flow, binding, draft, version=version)
         if built.problems or built.procedure is None:
-            raise CompositionInvalid(built.problems or [Problem("It can't be saved.", "")])
+            raise CompositionInvalid(built.problems or [Problem("It can’t be saved.", "")])
         procedure = built.procedure
         before = draft_of(base, now.flow, binding)
         changes = describe_changes(before, draft, lab_roles.labels(), base, now.flow)
@@ -876,17 +876,17 @@ def describe_changes(
         if _apart(a, label_of) != _apart(b, label_of):
             apart = _apart(b, label_of)
             out.append(
-                f"“{b.label}”'s signer must now be someone other than "
+                f"“{b.label}”’s signer must now be someone other than "
                 + (", ".join(apart[:-1]) + " and " + apart[-1] if len(apart) > 1 else apart[0])
                 + "."
                 if apart
-                else f"“{b.label}”'s signer no longer needs to be someone else."
+                else f"“{b.label}”’s signer no longer needs to be someone else."
             )
         if a.can_return != b.can_return:
             out.append(
-                f"“{b.label}”'s signers can now return the record for correction."
+                f"“{b.label}”’s signers can now return the record for correction."
                 if b.can_return
-                else f"“{b.label}”'s signers can no longer return the record for correction."
+                else f"“{b.label}”’s signers can no longer return the record for correction."
             )
     if base is not None and base_flow is not None:
         kept = {s.key for s in after.steps}

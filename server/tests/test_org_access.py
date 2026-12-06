@@ -190,6 +190,12 @@ CASES: list[Case] = [
     ("project_settings", "GET", project_url("settings/"), row(OK)),
     ("project_starters", "GET", project_url("settings/starters/"), row(OK)),
     (
+        "project_review_stages",
+        "GET",
+        project_url("settings/review-stages/acme/protein.PurityCheck/"),
+        row(OK),
+    ),
+    (
         "project_import",
         "GET",
         project_url("imports/01a1c452-a14b-7195-acd0-4b6ba266a654/"),

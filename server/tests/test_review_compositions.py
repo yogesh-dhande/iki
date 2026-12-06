@@ -317,10 +317,23 @@ def test_who_composes_follows_who_chooses(world: World) -> None:
     draft = with_parallel_review(read(world)["draft"])
     viewer = read(world, "viewer")
     assert not viewer["can_edit"]
-    assert viewer["why_not"] == "Only Kinase Atlas's Admins change how its records are reviewed."
+    assert viewer["why_not"] == "Only Kinase Atlas’s Admins change how its records are reviewed."
     assert check(world, draft, who="editor").status_code == 403
     assert save(world, draft, who="editor").status_code == 403
     # The deployment's default is an Org Admin's, with no default chosen yet.
     default = read(world, "org_admin", project=False)
     assert default["current"] is None and not default["can_edit"]
     assert save(world, draft, who="admin", project=False).status_code == 403
+
+
+def test_a_read_only_deployment_checks_drafts_but_saves_none(world: World) -> None:
+    from django.core.management import call_command
+
+    regulated(world)
+    draft = with_parallel_review(read(world)["draft"])
+    call_command(
+        "read_only_mode", "enable", "--reason", "Validation window", "--operator", "Release eng"
+    )
+    assert check(world, draft).status_code == 200
+    problem(save(world, draft), 409, "deployment_read_only")
+    assert not Composition.objects.exists()

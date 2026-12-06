@@ -15,6 +15,7 @@ import pytest
 from org_world import World
 from playwright.sync_api import Page, expect
 from test_browser import (  # noqa: F401 - fixtures
+    PAGE_ERRORS,
     _orm_beside_playwright,
     assert_clean,
     browser,
@@ -134,7 +135,7 @@ def test_moving_qa_before_the_review_shows_why_it_cant_be_saved(open_as: Any, wo
     expect(problem).to_be_visible()
     name = moved.get_by_role("textbox", name="Step name")
     expect(name).to_have_attribute("aria-invalid", "true")
-    expect(steps.get_by_text(re.compile("problem to fix before saving"))).to_be_visible()
+    expect(steps.get_by_text(re.compile("problems? to fix before saving"))).to_be_visible()
     assert_clean(page)
     fits(page)
 
@@ -142,8 +143,15 @@ def test_moving_qa_before_the_review_shows_why_it_cant_be_saved(open_as: Any, wo
     steps.get_by_role("button", name="Save version 1").click()
     expect(name).to_be_focused()
     assert not Composition.objects.exists()
-    # Moving it back puts it right.
+    # Moving it back isn't enough: QA was no longer kept apart from the reviewer, who signed
+    # after it. Saying so again puts it right.
     steps.get_by_role("button", name="Move down: QA released").click()
+    released = steps.get_by_role("listitem").filter(has=page.get_by_text("Step 4 of 4"))
+    expect(released.get_by_text(re.compile("^This is a regulated flow"))).to_be_visible()
+    released.get_by_role("checkbox", name="Whoever signed Independently reviewed").check()
     expect(steps.get_by_text("As Iki will enforce it.")).to_be_visible()
     expect(page.get_by_text(re.compile("^This is a regulated flow"))).to_have_count(0)
+    # Chromium and WebKit log the refusal the test expects as a failed load: that, and
+    # nothing else, is left out of the errors assert_clean looks for.
+    PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 409" not in e]
     assert_clean(page)
