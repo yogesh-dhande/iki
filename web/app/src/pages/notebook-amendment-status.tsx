@@ -15,6 +15,7 @@ import {
   type AmendmentVersion,
 } from "../amendments";
 import { type Entity } from "../entities";
+import { AMENDMENT_ANCHOR } from "../notebook-matches";
 import { buttonClass } from "../ui";
 import { ExactVersion, hridOf, PendingVersion, useChain } from "./notebook-amendments";
 
@@ -78,6 +79,8 @@ export function AmendmentStatus({ entity, at }: { entity: Entity; at?: number })
           ? "alert alert-info amendment-status"
           : "alert alert-warning amendment-status"
       }
+      // What a search for an amendment's reason opens on (notebook-matches.tsx).
+      id={AMENDMENT_ANCHOR}
       role="note"
       aria-labelledby={titleId}
     >

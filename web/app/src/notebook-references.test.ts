@@ -87,6 +87,47 @@ describe("offering what to mention", () => {
     ]);
   });
 
+  it("puts the record whose ID or whole name is typed first, ahead of what was used lately", () => {
+    const ENTRY = result("00000000-0000-7000-8000-000000000006", "Protein expression", {
+      hrid: "PRT-000018",
+    });
+    const ADDENDUM = result("00000000-0000-7000-8000-000000000007", "Addendum citing PRT-000018", {
+      hrid: "NBK-000006",
+      projects: [HERE],
+    });
+    const recent = answer("", [], [ADDENDUM]);
+    // Iki found the addendum first, and it was used lately and is in the project.
+    const found = answer("PRT-000018", [ADDENDUM, ENTRY]);
+    expect(rankChoices(found, recent, HERE.id).map((c) => c.hrid)).toEqual([
+      "PRT-000018",
+      "NBK-000006",
+    ]);
+    // A whole name too, in any case.
+    const named = answer("protein ladder", [LYSATE, LADDER]);
+    expect(rankChoices(named, answer("", [], [LYSATE]), HERE.id)[0]?.title).toBe("Protein ladder");
+    // Part of an ID: what was used lately orders them.
+    const part = answer("PRT-0000", [ENTRY, ADDENDUM]);
+    expect(rankChoices(part, recent, HERE.id).map((c) => c.hrid)).toEqual([
+      "NBK-000006",
+      "PRT-000018",
+    ]);
+  });
+
+  it("never offers the entry it's typed in", () => {
+    const SELF = result("00000000-0000-7000-8000-000000000008", "HEK293 lysis, day 2", {
+      hrid: "NBK-000011",
+      projects: [HERE],
+    });
+    const recent = answer("", [], [SELF, LADDER]);
+    expect(rankChoices(recent, recent, HERE.id, 8, SELF.id).map((c) => c.title)).toEqual([
+      "Protein ladder",
+    ]);
+    const found = answer("NBK-000011", [SELF, LYSATE]);
+    expect(rankChoices(found, recent, HERE.id, 8, SELF.id).map((c) => c.title)).toEqual([
+      "HEK293 lysate",
+    ]);
+  });
+
   it("offers what was used lately, the project's first, before anything's typed", () => {
     const recent = answer("", [], [LYSATE, PLASMID]);
     expect(rankChoices(recent, recent, HERE.id).map((c) => c.title)).toEqual([

@@ -55,7 +55,18 @@ class NotebookSearchResultOut(Schema):
 
 class NotebookSearchMatchOut(Schema):
     revision: int = Field(description="Open this numbered revision of the result's notebook entry.")
-    block_id: UUID = Field(description="Focus this block in the numbered revision.")
+    block_id: UUID | None = Field(
+        description="Focus this block in the numbered revision; null for a note the entry "
+        "shows above its document: an amendment's or a return's reason."
+    )
+    note: Literal["deviation", "skip", "amendment", "return"] | None = Field(
+        None,
+        description="Set when the match is what the entry says beside its document: what was "
+        "done in place of a protocol step and why (deviation), why one was skipped (skip), "
+        "why it amends a released entry (amendment), or why a review returned it for "
+        "correction (return), opened at the revision that recorded it, or for a step's "
+        "outcome or an amendment's reason, the entry's latest.",
+    )
     excerpt: NotebookSearchExcerptOut | None = None
     block_kind: str | None = Field(
         None,

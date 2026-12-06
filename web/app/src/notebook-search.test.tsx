@@ -15,7 +15,15 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { queryClient } from "./api";
 import { entity, field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
 import type { ServerBlock } from "./notebook";
-import { leadIn, matchPlace, type NotebookMatch } from "./notebook-matches";
+import {
+  AMENDMENT_ANCHOR,
+  blockAnchor,
+  leadIn,
+  matchHref,
+  matchPlace,
+  REASON_ANCHOR,
+  type NotebookMatch,
+} from "./notebook-matches";
 import { openSearch, type SearchResult } from "./search";
 import { SearchPalette } from "./search-palette";
 import { answer, page } from "./test-server";
@@ -148,6 +156,24 @@ describe("where a match is", () => {
     // Without its type, the field as the server names it.
     expect(matchPlace({ ...IN_TABLE, section: null })).toBe(
       "purity of SMP-000012, in a result table",
+    );
+  });
+
+  it("says what an entry says beside its document, and opens where it shows", () => {
+    const step = { ...IN_PROSE, block_kind: "step", section: "Lysis" };
+    expect(matchPlace({ ...step, note: "deviation" })).toBe(
+      "Deviation from a protocol step in “Lysis”",
+    );
+    expect(matchPlace({ ...step, note: "skip", section: null })).toBe("Skipped protocol step");
+    expect(blockAnchor({ ...step, note: "skip" })).toBe(`block-${String(IN_PROSE.block_id)}`);
+    const beside = { ...IN_PROSE, block_id: null, block_kind: null, section: null };
+    expect(matchPlace({ ...beside, note: "amendment" })).toBe("Reason for the amendment");
+    expect(blockAnchor({ ...beside, note: "amendment" })).toBe(AMENDMENT_ANCHOR);
+    expect(matchPlace({ ...beside, note: "return" })).toBe(
+      "Reason for returning it for correction",
+    );
+    expect(matchHref("NBK-000004", { ...beside, revision: 6, note: "return" })).toBe(
+      `/entities/NBK-000004/revisions/6/#${REASON_ANCHOR}`,
     );
   });
 });

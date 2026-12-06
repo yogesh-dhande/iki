@@ -7,6 +7,7 @@ passage and opens where it is. Each page passes axe, has targets of at least 24 
 fits a phone's width and doesn't shift as it loads."""
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from org_world import World
@@ -22,9 +23,17 @@ from test_browser import (  # noqa: F401 - fixtures
     server,
     world,
 )
-from test_browser_notebook import entry, fits_a_phone, notebook, section, text
+from test_browser_notebook import (
+    entry,
+    fits_a_phone,
+    notebook,
+    protocol_entry,
+    section,
+    text,
+)
 
 from iki_plugin_iki__core.models import NotebookEntry
+from iki_server.entities import protocols
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
@@ -137,3 +146,59 @@ def test_search_everything_shows_an_entry_s_passage_and_opens_where_it_is(
     assert_clean(page)
     page.keyboard.press("Enter")
     landed(page, made)
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_deviation_is_found_and_opens_on_its_step(
+    open_as: Any, world: World, color_scheme: str, browser_name: str
+) -> None:
+    """QA searches the notebook for what a scientist did in place of a protocol step: the
+    deviation is found, and opens on that step at the revision that recorded it, with its
+    outcome shown (QC3-012)."""
+    notebook(world)
+    made = protocol_entry(world, recorded=False)
+    editor = world.users["editor"]
+    run = protocols.run_at(editor, made, made.revision)
+    assert run is not None
+    thaw, count = (UUID(row["block_id"]) for row in run.steps)
+    number = protocols.record_step(editor, made, thaw, "done", "", revision=made.revision)
+    number = protocols.record_step(
+        editor,
+        made,
+        count,
+        "done_with_deviation",
+        "Hemocytometer FAC-1182 cracked",
+        "Counted on the Countess 3 automated counter",
+        revision=number,
+    )
+    slug = world.project.slug
+    page = open_as("viewer", f"/projects/{slug}/notebook/?q=countess", color_scheme)
+    matches = page.get_by_role("list", name=f"Found in {made.hrid}")
+    link = found(matches.get_by_role("link"))
+    expect(link).to_have_count(1)
+    expect(link).to_contain_text(f"Deviation from a protocol step in “Passage”, revision {number}")
+    expect(link.locator("mark")).to_have_text("Countess")
+    at_least_24(link)
+    no_shift(page, browser_name)
+    assert_clean(page)
+    fits_a_phone(page)
+    at_least_24(link)
+
+    link.click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text(made.hrid)
+    step = page.locator(".nb-block-found")
+    expect(step).to_have_count(1)
+    expect(step).to_contain_text("Count with trypan blue")
+    expect(step).to_be_focused()
+    assert f"/revisions/{number}/#block-" in page.url
+    # The revision it opens shows what was done instead, on that step.
+    expect(step).to_contain_text("Counted on the Countess 3 automated counter")
+    assert_clean(page)
+    fits_a_phone(page)
+
+    # Why, too: the same step, found by the reason given.
+    page.goto(f"/projects/{slug}/notebook/?q=FAC-1182")
+    link = found(page.get_by_role("list", name=f"Found in {made.hrid}").get_by_role("link"))
+    expect(link.locator("mark")).to_have_text("FAC-1182")
+    link.click()
+    expect(page.locator(".nb-block-found")).to_contain_text("Count with trypan blue")

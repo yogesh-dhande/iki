@@ -3,9 +3,14 @@
 Notebook search finds phrases in an entry's sections and values captured in
 its result tables
 ([ADR 0363](adr/0363-notebook-search-opens-the-section-at-its-revision.md)).
-It reads a projection of each entry's latest numbered snapshot. A checkpoint
-writes the projection in its own transaction, and so does a capture into a
-snapshot that is already numbered. The projection is derived data. Iki can
+It also finds what the entry says beside its document: what was done in place
+of a protocol step and why, why a step was skipped, why the entry amends a
+released one, and why a review returned it for correction. It reads a
+projection of each entry's latest numbered snapshot, with those notes as the
+entry says them now. A checkpoint writes the projection in its own
+transaction, and so does a capture into a snapshot that is already numbered.
+Recording a step's outcome, starting an amendment and returning an entry for
+correction update its notes in their own transactions too. The projection is derived data. Iki can
 discard it and rebuild it from the entry's history and capture pins without
 changing either.
 
@@ -27,7 +32,8 @@ kubectl -n iki exec deploy/iki-web -c web -- iki-server index_notebook_search --
   upgrade. On a new deployment there is nothing to backfill.
 - **After a release changes what the projection holds.** The release notes
   say so. Projections built by the older layout still answer searches until
-  they are rebuilt.
+  they are rebuilt. Layout 3 adds the notes above: until a plain run rebuilds
+  an entry built by an earlier layout, its deviations and reasons aren't found.
 - **After an import or repair that wrote notebook history directly**, without
   Iki's ordinary writer. Use `--all`.
 
@@ -56,8 +62,8 @@ You can stop the command and run it again at any time:
 The command pauses while Iki is in recovery mode. It runs in read-only mode
 because the projection isn't lab data. Purged entries have nothing to index.
 
-`--verify` changes nothing. It compares each projection with what a rebuild
-would read now. It lists the entries that differ, and you can rebuild them
+`--verify` changes nothing. It compares each projection, notes included,
+with what a rebuild would read now. It lists the entries that differ, and you can rebuild them
 with `--all`.
 
 ## Output

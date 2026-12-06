@@ -15,6 +15,7 @@ import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
 import { ENTITIES, type EntityType, type FieldDef } from "./entities";
+import { exactFirst } from "./exact-first";
 import { registriesQuery } from "./registries";
 
 export type LabList = Schemas["ListOut"];
@@ -325,16 +326,22 @@ export function isOptionRef(ref: { code?: string | null } | undefined): boolean 
   return Boolean(ref?.code);
 }
 
-/** Options whose label or code has `text` in it, in any case, in the list's order. */
+/** Options whose label or code has `text` in it, in any case: the one whose code or whole
+ * label is `text` first, then in the list's order. */
 export function matching<T extends { label: string; code: string }>(
   options: readonly T[],
   text: string,
 ): T[] {
   const wanted = text.trim().toLocaleLowerCase();
   if (!wanted) return [...options];
-  return options.filter(
-    (o) =>
-      o.label.toLocaleLowerCase().includes(wanted) || o.code.toLocaleLowerCase().includes(wanted),
+  return exactFirst(
+    options.filter(
+      (o) =>
+        o.label.toLocaleLowerCase().includes(wanted) || o.code.toLocaleLowerCase().includes(wanted),
+    ),
+    text,
+    (o) => o.code,
+    (o) => o.label,
   );
 }
 

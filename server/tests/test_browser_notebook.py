@@ -684,6 +684,10 @@ def test_an_admin_chooses_protocol_approval_and_a_scientists_protocol_is_approve
     note.get_by_role("link", name="Choose how protocols are approved").click()
     page.wait_for_url(re.compile(rf"/projects/{slug}/settings/starters/$"))
     card = page.get_by_role("region", name="Notebook protocol approval")
+    card.get_by_role("list", name="Review’s states", exact=True).wait_for()
+    # Drawn in one pass: nothing on it moves under the pointer as its parts arrive.
+    if browser_name == "chromium":
+        assert page.evaluate(SHIFTS) == 0
     card.get_by_role("radio", name=re.compile("^Independent approval")).check()
     card.get_by_role("list", name="Review’s states", exact=True).wait_for()
     card.get_by_role("group", name="Author", exact=True).get_by_role(

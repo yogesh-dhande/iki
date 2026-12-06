@@ -44,6 +44,7 @@ from iki_server.api.pagination import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
     PageParams,
+    named_first,
     page,
     page_by,
     page_sorted,
@@ -3450,7 +3451,7 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
         run=filters.run,
     )
     with _searching(parameters=True):
-        result = page(search.queryset(me, wanted), filters)
+        result = named_first(search.queryset(me, wanted), filters, search.named_by(filters.q), page)
         result["items"] = _search_out(me, result["items"], wanted)
     return result
 
