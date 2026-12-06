@@ -61,7 +61,7 @@ def notebook(world: World, flow: str = "author_signed") -> None:
         world.users["admin"],
         project=world.project,
         type_name=notebooks.ENTRY,
-        procedure="iki/core.notebook_review@3",
+        procedure="iki/core.notebook_review@4",
         flow=flow,
         binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
     )

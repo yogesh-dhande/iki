@@ -168,8 +168,17 @@ def _approver_role() -> Subquery:
     )
 
 
+#: The review state in which the approver role reads an edition (ADR 0335).
+SUBMITTED = "submitted"
+
+
 def staff_scope(user: User | AnonymousUser) -> Q:
     """Template managers see working editions, and the approver sees submissions."""
+    return _staff_scope(user, Q(review=SUBMITTED))
+
+
+def _staff_scope(user: User | AnonymousUser, submitted: Q) -> Q:
+    """:func:`staff_scope`, with ``submitted`` saying when the approver reads an edition."""
     if not user.is_authenticated:
         return Q(pk__in=[])
     approver = Coalesce(
@@ -183,9 +192,32 @@ def staff_scope(user: User | AnonymousUser) -> Q:
             membership__project_id=OuterRef("owner_project_id"),
         )
         scope &= Q(Exists(grants.filter(role=notebook_library.TEMPLATE_MANAGER))) | (
-            Q(review="submitted") & Q(Exists(grants.filter(role=approver)))
+            submitted & Q(Exists(grants.filter(role=approver)))
         )
     return scope
+
+
+def readers_once(edition: Entity, users: Iterable[User], states: Iterable[str]) -> set[UUID]:
+    """Of ``users``, the IDs of those who'll read ``edition`` once its review is in one of
+    ``states``, by their roles in its project: the approver role reads it once it's
+    submitted, before then only its managers do (ADR 0335)."""
+    project = edition.owner_project_id
+    if SUBMITTED not in states or project is None:
+        return set()
+    from iki_server.entities import access
+
+    found: set[UUID] = set()
+    for user in users:
+        if not getattr(user, "is_active", False):
+            continue
+        if (
+            access.readable_projects(user).filter(pk=project).exists()
+            and NotebookTemplate.objects.filter(pk=edition.pk, purged_at__isnull=True)
+            .filter(_staff_scope(user, Q()))
+            .exists()
+        ):
+            found.add(user.pk)
+    return found
 
 
 def readable(user: User, model: type[Entity]) -> Q:

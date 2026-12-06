@@ -9,7 +9,7 @@ isn't a zone, it's UTC. Pages name the zone they used, so no time is ambiguous.
 """
 
 import re
-from datetime import UTC, tzinfo
+from datetime import UTC, datetime, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.http import HttpRequest
@@ -39,3 +39,16 @@ def viewer_zone(request: HttpRequest) -> tzinfo:
 
 def zone_name(zone: tzinfo) -> str:
     return "UTC" if zone is UTC else str(zone)
+
+
+def person_zone(user: object) -> tzinfo:
+    """The zone what Iki tells someone gives times in: their browser's when they last
+    signed in (``User.time_zone``), else UTC."""
+    return zone_named(getattr(user, "time_zone", "")) or UTC
+
+
+def moment_words(moment: datetime, zone: tzinfo) -> str:
+    """A time as a clock in ``zone`` shows it, named with the zone: ``10 Dec 2026, 23:59
+    PST``. It's in a message people read later, so its zone is always said."""
+    local = moment.astimezone(zone)
+    return f"{local.day} {local:%b %Y, %H:%M} {local.tzname() or zone_name(zone)}"

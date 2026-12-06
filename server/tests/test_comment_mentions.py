@@ -34,7 +34,8 @@ def test_mentions_warn_without_granting_and_the_recipient_can_reply(world: World
     problem(outsider.get(path), 404, "not_found")
     note = viewer.every("/notifications")[0]
     assert note["kind"] == MENTION and note["comment_thread"] == thread["id"]
-    assert "Review question" not in str(note)
+    # It quotes the comment as it reads now (ADR 0362, amended 2026-12-06).
+    assert note["body"] == "“Review question”"
     target = f"/notifications/{note['id']}/reply"
     problem(outsider.post(target, {"body": "Not mine"}), 404, "not_found")
     replied = response(viewer.post(target, {"body": "A reply from the inbox"}), 201)
@@ -68,7 +69,7 @@ def test_recipient_preferences_and_repeated_edit_mentions(world: World) -> None:
         if email.extra_headers["Message-ID"].startswith(f"<iki-{mailed.pk}@")
     ]
     assert email.to == [world.users["admin"].email]
-    assert "Review question" not in email.body
+    assert "“Review question”" in email.body
     messages = path + "/messages"
     first = editor.every(messages)[0]
     response(

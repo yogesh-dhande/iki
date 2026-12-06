@@ -1,6 +1,7 @@
 # 0370. An admin composes review stages as a new procedure version
 
-- Status: Accepted (amended 2026-12-06: a service account can't change how records are reviewed)
+- Status: Accepted (amended 2026-12-06: a service account can't change how records are reviewed; a
+  regulated flow's last step is an independent approval, whoever's role signs it)
 - Date: 2026-12-06
 - Refines: [0301](0301-a-review-procedure-is-declared-once-and-a-type-says-what-it-needs.md),
   [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md),
@@ -116,3 +117,13 @@ with the procedure's full definition.
   members sign it. Each project that follows it is checked when its Admin composes its own.
 - Assignment stage keys for parallel stages use a dot (`reviewed.1`). A state name can't
   contain one.
+
+## Amendment of 2026-12-06 — the last step is an independent approval, whoever's role signs it
+
+The rule above calls the last step of a regulated flow a QA approval. What Iki checks is
+an approval signature whose signer is independent of the record's creator, its editors
+and everyone who signed it earlier; it doesn't check which lab role signs it, since a
+role is the lab's to name and no role is QA by kind. An admin can add a step after QA
+releases a record, and that step is then the approval the rule asks for. The editor, the
+validator's messages and the API say what's checked, and the page names the flow's last
+step and asks for it to be the step that releases records, signed by the role that does.
