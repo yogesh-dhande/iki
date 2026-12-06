@@ -35,7 +35,7 @@ def _resource(name: str) -> ast.Call:
     return resource
 
 
-def test_the_worker_image_builds_without_waiting_for_the_web_pod() -> None:
+def test_the_worker_image_builds_without_waiting_for_the_web_pod_given_the_cpus() -> None:
     # The worker waits for its registration token, and Tilt builds a resource's image only once
     # the resource may start: a resource with nothing to wait for builds it beside the server's.
     worker = _resource("iki-worker")
@@ -45,3 +45,13 @@ def test_the_worker_image_builds_without_waiting_for_the_web_pod() -> None:
     text = TILTFILE.read_text()
     assert "'name': 'iki-worker-image'" in text
     assert "'image': 'iki-worker'," in text
+    # Only where Docker has the CPUs to build both images while the cluster starts: on a
+    # 4-CPU runner both builds beside the cluster's start kept Shibboleth from being ready.
+    (gate,) = [
+        node
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, ast.If)
+        and node.lineno < early.lineno <= (node.end_lineno or node.lineno)
+    ]
+    assert ast.unparse(gate.test) == "build_cpus >= 16"
+    assert "docker info --format '{{.NCPU}}'" in text

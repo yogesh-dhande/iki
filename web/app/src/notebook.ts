@@ -537,6 +537,11 @@ const KIND_LABEL: Record<BlockKind, string> = {
   working_values: "Named working values",
 };
 
+/** A block's kind as people read it: Section, Text, Result table. */
+export function blockKindLabel(kind: string): string {
+  return (KIND_LABEL as Record<string, string | undefined>)[kind] ?? "Block";
+}
+
 function clip(text: string, length = 48): string {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > length ? `${one.slice(0, length - 1).trimEnd()}…` : one;

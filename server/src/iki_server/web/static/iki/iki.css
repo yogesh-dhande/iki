@@ -5458,6 +5458,113 @@ input[type="file"]::file-selector-button {
   margin-left: auto;
 }
 
+/* --- Where a search found its words in a notebook entry (notebook-matches.tsx, ADR 0363) -- */
+
+/* What matched, in a passage: always the server's plain text. */
+.search-passage mark {
+  padding: 0 0.1em;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* In the palette, a line under the entry's own. */
+.palette-option:has(.palette-passage) {
+  flex-wrap: wrap;
+  row-gap: calc(2rem / 13);
+  padding-block: calc(6rem / 13);
+}
+
+.palette-passage {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: calc(17rem / 13);
+  color: var(--muted);
+  font-size: calc(12rem / 13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-passage .search-passage {
+  color: var(--text);
+}
+
+/* Under an entry in a project's notebook: one link a match, wrapping as it needs, no wider
+   than a line reads well or a phone's screen shows (the table scrolls sideways beyond it). */
+.search-matches {
+  display: grid;
+  max-width: min(60ch, calc(100vw - 4.5rem));
+  white-space: normal;
+  gap: calc(2rem / 13);
+  margin: calc(4rem / 13) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-match {
+  display: inline-block;
+  min-height: 24px;
+  padding-block: calc(3rem / 13);
+  color: var(--text);
+  font-size: calc(12.5rem / 13);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.search-match:hover .search-match-place {
+  text-decoration: underline;
+}
+
+.search-match-place,
+.search-match-result {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* In a grid's cell, one line, the link cut short as the cell's other text is, with how
+   many more beside it: the link is as wide as what shows of it. */
+.grid-found {
+  display: flex;
+  align-items: baseline;
+  gap: calc(6rem / 13);
+  min-width: 0;
+}
+
+.grid-found > .search-match {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit;
+}
+
+.grid-found > .cell-meta {
+  flex: none;
+}
+
+/* The block a search match opened, on its entry's revision. */
+.nb-block.nb-block-found {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+}
+
+td.nb-cell-found {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+tr.nb-cell-found > td:not(.nb-cell-found) {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+
+td.nb-cell-found:focus-visible,
+.nb-block.nb-block-found:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .palette-note:not(:empty) {
   padding: calc(22rem / 13) calc(16rem / 13);
   text-align: center;
@@ -5519,6 +5626,15 @@ input[type="file"]::file-selector-button {
     padding-left: calc(17rem / 13);
   }
 
+  /* Up to three lines of a passage, so what matched shows on a narrow screen too. */
+  .palette-passage {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    white-space: normal;
+  }
+
   .palette-keys,
   .palette-enter {
     display: none;
@@ -5533,6 +5649,15 @@ input[type="file"]::file-selector-button {
 @media (forced-colors: active) {
   .palette-modal {
     border: 2px solid CanvasText;
+  }
+
+  .search-passage mark {
+    background: Mark;
+    color: MarkText;
+  }
+
+  .nb-block.nb-block-found {
+    border-left-color: Highlight;
   }
 
   .palette-option[aria-selected="true"] {

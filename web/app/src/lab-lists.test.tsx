@@ -732,6 +732,53 @@ describe("a list's page", () => {
     expect(await screen.findByText(/Saved Gel filtration/)).toBeVisible();
   });
 
+  it("tells a colleague's change from a category's label read after the dialog opened", async () => {
+    onList({ can: { curate: true } });
+    // The categories the options name are read after the options: here, after the dialog opens.
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answer(`GET /api/v1/lists/${CATEGORY}/options`, async ({ query }: Sent) => {
+      if (query.getAll("id").length) await held;
+      return optionPage([CHROMATOGRAPHY], query);
+    });
+    const described = { ...SEC, label: "Gel filtration", description: "Superdex 200", revision: 3 };
+    answer(`PATCH ${OPTIONS}/sec`, (call: { headers: Headers }) => {
+      if (call.headers.get("If-Match") !== '"1"') return described;
+      // A colleague relabelled it meanwhile, and nothing else.
+      onOptions([PROTEIN_A, { ...SEC, revision: 2, label: "Gel filtration" }, DIALYSIS]);
+      return problem(412, "stale", "It changed since you read it: it’s at revision 2 now.");
+    });
+    const { user } = await renderApp(PAGE);
+    await user.click(await screen.findByRole("button", { name: "Change Size exclusion" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Size exclusion" });
+    await user.type(within(dialog).getByRole("textbox", { name: /^Description/ }), "Superdex 200");
+    await user.type(within(dialog).getByRole("textbox", { name: /^Reason/ }), "Which column");
+    release();
+    // Its category reads as its label once that's read, in the open dialog too.
+    const category = within(dialog).getByRole("combobox", { name: /^Category/ });
+    await waitFor(() => {
+      expect(category).toHaveDisplayValue("Chromatography");
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Label now has its new value.");
+    expect(alert).not.toHaveTextContent("Category");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `${OPTIONS}/sec`)).toHaveLength(2);
+    });
+    const second = calls("PATCH", `${OPTIONS}/sec`)[1];
+    expect(second?.headers.get("If-Match")).toBe('"2"');
+    expect(second?.body).toEqual({
+      description: "Superdex 200",
+      values: {},
+      reason: "Which column",
+    });
+  });
+
   it("reorders the list by its buttons, saying where each went, with a reason", async () => {
     onList({ can: { curate: true } });
     answer(`PUT /api/v1/lists/${METHOD}/order`, [SEC, PROTEIN_A, DIALYSIS]);

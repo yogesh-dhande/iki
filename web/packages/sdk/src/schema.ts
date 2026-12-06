@@ -18737,6 +18737,11 @@ export interface components {
              * @description Focus this block in the numbered revision.
              */
             block_id: string;
+            /**
+             * Block Kind
+             * @description The matched block's kind, as the document names it: section, prose, checklist, step, prompt, table, image or file.
+             */
+            block_kind?: string | null;
             excerpt?: components["schemas"]["NotebookSearchExcerptOut"] | null;
             /**
              * Field
@@ -18755,6 +18760,11 @@ export interface components {
              * @description For a captured value, the table row.
              */
             row_id?: string | null;
+            /**
+             * Section
+             * @description The heading of the section the block is in, as the entry has it; null before its first section, or for a section without a heading.
+             */
+            section?: string | null;
             /**
              * Unit
              * @description A captured quantity's displayed unit, as a UCUM code.
