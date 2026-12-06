@@ -325,11 +325,23 @@ interrupted test.
 
 systemd timers run backups (hourly by default, catching up after downtime)
 and the restore test (weekly by default) from a verified copy of the
-installer package. Each takes the installer's lock shared, so they wait for
-an install or upgrade. The fresh-guest drill uploads a file, configures
-backups to a directory, takes a point through the timer's service, fails a
-restore test on a damaged repository and sees the alert, then moves backups
-to an NFS share and passes again. The drill runs outside the pull request gate,
-nightly and before an installer change merges. It uses KVM where the host
+installer package. Each holds the installer's lock shared while it runs, so
+it waits for an install or upgrade. An installer command waits up to an hour
+for a running backup or restore test instead of cutting it off. Meanwhile, a
+marker beside the lock holds back jobs that would start, and
+`install.py restart` uses the same wait. A lock's holder is read from
+`/proc/locks`, because trying a lock to find out would make a job starting at
+that moment find it taken. A failed backup after a good one exits 75, and the
+unit's `RestartForceExitStatus` runs it again five minutes later. A shutdown
+records a failure, and the timer's `OnBootSec` takes a point soon after the
+machine starts. A report Iki couldn't take is queued and sent before the next
+one, so Backup health counts every failed run.
+
+The fresh-guest drill uploads a file, configures backups to a directory, takes
+a point through the timer's service, fails a restore test on a damaged
+repository and sees the alert, then moves backups to an NFS share and passes
+again. It restarts Iki during a backup and checks that the backup finished
+first. The drill runs outside the pull request gate, nightly and before an
+installer change merges. It uses KVM where the host
 offers it. Without KVM it falls back to QEMU's emulation, and the drill takes
 one and a half to two hours there, so a KVM-capable host runs it much faster.

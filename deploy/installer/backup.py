@@ -24,6 +24,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -261,8 +262,12 @@ def mount_unit(target: preflight.BackupTarget, credentials: Path | None) -> str:
     )
 
 
-def service_unit(description: str, command: str, timeout: str, mount: str | None) -> str:
+def service_unit(
+    description: str, command: str, timeout: str, mount: str | None, retry: bool = False
+) -> str:
     requires = f"RequiresMountsFor={MOUNTPOINT}\n" if mount else ""
+    # A run that fails after a good one exits RETRY, and systemd runs it again shortly.
+    again = f"RestartForceExitStatus={RETRY}\nRestartSec={RETRY_AFTER}\n" if retry else ""
     return (
         "[Unit]\n"
         f"Description={description}\n"
@@ -279,15 +284,19 @@ def service_unit(description: str, command: str, timeout: str, mount: str | None
         f"TimeoutStartSec={timeout}\n"
         "PrivateTmp=yes\n"
         "UMask=0077\n"
+        f"{again}"
     )
 
 
-def timer_unit(description: str, calendar: str, delay: str) -> str:
+def timer_unit(description: str, calendar: str, delay: str, after_boot: str = "") -> str:
+    # A run that a shutdown cut off is taken again soon after the machine starts.
+    boot = f"OnBootSec={after_boot}\n" if after_boot else ""
     return (
         "[Unit]\n"
         f"Description={description}\n\n"
         "[Timer]\n"
         f"OnCalendar={calendar}\n"
+        f"{boot}"
         # A machine that was off takes its missed point when it starts.
         "Persistent=true\n"
         f"RandomizedDelaySec={delay}\n\n"
@@ -430,13 +439,16 @@ def json_line(output: bytes, *keys: str) -> dict[str, Any]:
 def locked(
     lock: Path, *, shared: bool = False, busy: str, wait: float = 0, interval: float = 10
 ) -> Iterator[None]:
-    """Hold ``lock``, waiting up to ``wait`` seconds for whoever holds it."""
+    """Hold ``lock``, waiting up to ``wait`` seconds for whoever holds it. Shared, it also
+    waits while an installer command waits for it, so jobs can't keep that command out."""
     lock.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
     deadline = time.monotonic() + wait
     try:
         while True:
             try:
+                if shared and install.pending(lock):
+                    raise BlockingIOError
                 fcntl.flock(fd, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
@@ -450,6 +462,23 @@ def locked(
 
 #: How long a scheduled point or test waits for an install, upgrade or configure to finish.
 WAIT_FOR_INSTALLER = 3600
+#: The exit status that has systemd run a failed backup again after RETRY_AFTER: EX_TEMPFAIL.
+RETRY = 75
+RETRY_AFTER = "5min"
+#: How long a backup waits for Iki and its database to be ready, as after a restart.
+WAIT_FOR_IKI = 1200
+#: Reports Iki couldn't take yet, kept to send with the next.
+UNSENT_KEPT = 50
+
+
+class RetrySoonError(InstallError):
+    """The run failed after a good one: systemd tries again after RETRY_AFTER."""
+
+    exit_code = RETRY
+
+
+class StoppedError(InstallError):
+    """The run was stopped from outside: the machine shutting down, or its service stopping."""
 
 
 class StageError(InstallError):
@@ -1029,10 +1058,10 @@ class Backups(install.ClusterTools):
         command = f"{self.copy / 'install.py'}"
         units = {
             "iki-backup.service": service_unit(
-                "Iki recovery point", f"{command} backup run", "6h", mount
+                "Iki recovery point", f"{command} backup run", "6h", mount, retry=True
             ),
             "iki-backup.timer": timer_unit(
-                "Take Iki recovery points", EVERY[configuration.every][1], "120"
+                "Take Iki recovery points", EVERY[configuration.every][1], "120", "10min"
             ),
             "iki-restore-test.service": service_unit(
                 "Iki restore test", f"{command} restore-test", "12h", mount
@@ -1061,8 +1090,32 @@ class Backups(install.ClusterTools):
             locked(self.at("/run/iki-backup.lock"), busy="A backup is already running."),
         ):
             self.verify_package()
-            self.run_backup()
+
+            def stop(signum: int, frame: object) -> None:
+                raise StoppedError(
+                    "The backup was stopped before it finished, by the machine shutting down "
+                    "or its service stopping."
+                )
+
+            previous = signal.signal(signal.SIGTERM, stop)
+            try:
+                self.run_backup()
+            except StageError as error:
+                if self.retry_soon():
+                    raise RetrySoonError(f"{error} Trying again in five minutes.") from None
+                raise
+            finally:
+                signal.signal(signal.SIGTERM, previous)
         return 0
+
+    def retry_soon(self) -> bool:
+        """Whether systemd runs this failed backup again shortly: only under systemd, and
+        only after a run that worked, so a lasting fault is one failure per point."""
+        runs: list[dict[str, Any]] = []
+        with contextlib.suppress(FileNotFoundError, ValueError):
+            runs = json.loads((self.work / "runs.json").read_bytes())
+        before = runs[-2] if len(runs) > 1 else None
+        return bool(os.environ.get("INVOCATION_ID")) and (before or {}).get("result") != "failed"
 
     def run_backup(self) -> dict[str, Any]:
         configuration = self.configuration
@@ -1084,12 +1137,26 @@ class Backups(install.ClusterTools):
         )
         return point
 
+    def wait_for_iki(self) -> None:
+        """Iki and its database ready, as they are again a few minutes after a restart."""
+        wait = f"--timeout={WAIT_FOR_IKI}s"
+        self.kubectl(
+            "-n", NAMESPACE, "wait", "--for=condition=Available",
+            f"deploy/{install.RELEASE}-web", wait, timeout=WAIT_FOR_IKI + 60,
+        )  # fmt: skip
+        self.kubectl(
+            "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
+            "-l", f"cnpg.io/cluster={install.DATABASE_CLUSTER},cnpg.io/instanceRole=primary",
+            wait, timeout=WAIT_FOR_IKI + 60,
+        )  # fmt: skip
+
     def backup_point(self, configuration: Configuration) -> dict[str, Any]:
         point_id = f"{install.now().strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(2)}"
         tags = ["--tag", f"iki-point={point_id}", "--host", self.state.installation_id]
         with stage("target"):
             self.restic(configuration, "cat", "config")
         with stage("database"):
+            self.wait_for_iki()
             prepared = self.exec_web(
                 "prepare_recovery_point", "--image", self.release["server_image"],
                 "--operator", f"{OPERATOR} backup",
@@ -1389,12 +1456,28 @@ class Backups(install.ClusterTools):
             report["stage"], report["message"] = result["stage"], result["message"][:1000]
             report["repository"] = self.known_points(configuration)
         self.append(self.work / "runs.json", {k: report[k] for k in report if k != "configuration"})
-        try:
-            self.exec_web("record_backup", "--report", "-", stdin=json.dumps(report).encode())
-        except InstallError as error:
-            # Iki may be the thing that's down: the host's record and the failed unit remain,
-            # and Backup health fails its recovery point check once the point is late.
-            self.say(f"Could not record the backup in Iki: {error}")
+        self.deliver(report)
+
+    def deliver(self, report: dict[str, Any]) -> None:
+        """Send Iki this run's report, after any it couldn't take before: Iki may be what was
+        down, and every failed run still counts in Backup health."""
+        queue = self.work / "unsent.json"
+        reports: list[dict[str, Any]] = []
+        with contextlib.suppress(FileNotFoundError, ValueError):
+            reports = list(json.loads(queue.read_bytes()))
+        reports.append(report)
+        while reports:
+            try:
+                self.exec_web(
+                    "record_backup", "--report", "-", stdin=json.dumps(reports[0]).encode()
+                )
+            except InstallError as error:
+                # Backup health fails its recovery point check meanwhile, once it's late.
+                install.write_private(queue, json.dumps(reports[-UNSENT_KEPT:]).encode())
+                self.say(f"Could not record the backup in Iki yet, so the next run will: {error}")
+                return
+            reports.pop(0)
+        queue.unlink(missing_ok=True)
 
     def append(self, path: Path, entry: dict[str, Any]) -> None:
         entries: list[dict[str, Any]] = []
@@ -2102,9 +2185,10 @@ def main(args: argparse.Namespace, package: Path) -> int:
     if args.command == "restore-test":
         return Backups(package=package).test()
     if args.backup_command == "configure":
+        # A running backup or restore test holds the installer's lock shared until it ends.
         with (
-            locked(paths.lock, busy="Another installer command is running."),
-            locked(paths.at("/run/iki-backup.lock"), busy="A backup is running.", wait=3600),
+            install.exclusive(paths.lock),
+            locked(paths.at("/run/iki-backup.lock"), busy="A backup is running."),
             locked(paths.at("/run/iki-restore-test.lock"), busy="A restore test is running."),
         ):
             return Backups(package=package).configure(args)

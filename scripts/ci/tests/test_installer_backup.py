@@ -6,11 +6,16 @@ from __future__ import annotations
 
 import argparse
 import bz2
+import fcntl
 import io
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
@@ -186,12 +191,20 @@ def test_shares_mount_encrypted_and_without_programs_or_devices() -> None:
     assert "What=nas.lab:/volume1/iki" in nfs and "Type=nfs" in nfs and "hard" in nfs
 
 
-def test_timers_catch_up_after_the_machine_was_off() -> None:
-    timer = backup.timer_unit("Take Iki recovery points", backup.EVERY["1h"][1], "120")
+def test_timers_catch_up_after_the_machine_was_off_and_a_failed_backup_runs_again_soon() -> None:
+    timer = backup.timer_unit("Take Iki recovery points", backup.EVERY["1h"][1], "120", "10min")
     assert "OnCalendar=*-*-* *:00:00" in timer and "Persistent=true" in timer
-    service = backup.service_unit("Iki recovery point", "/x/install.py backup run", "6h", "m.mount")
+    # A point a shutdown cut off is taken again soon after the machine starts.
+    assert "OnBootSec=10min" in timer
+    service = backup.service_unit(
+        "Iki recovery point", "/x/install.py backup run", "6h", "m.mount", retry=True
+    )
     assert "RequiresMountsFor=/mnt/iki-backup" in service
     assert "ExecStart=/usr/bin/python3 -IB /x/install.py backup run" in service
+    assert "RestartForceExitStatus=75\nRestartSec=5min\n" in service
+    test = backup.service_unit("Iki restore test", "/x/install.py restore-test", "12h", None)
+    assert "Restart" not in test
+    assert "OnBootSec" not in backup.timer_unit("Run Iki's restore test", "Sun 03:30", "1800")
 
 
 Reply = Any
@@ -917,3 +930,183 @@ def test_sizes_and_counts_read_as_people_write_them() -> None:
     assert backup.gib(512) == "0.1 MiB"
     assert backup.file_versions(1) == "1 file version"
     assert backup.file_versions(412) == "412 file versions"
+
+
+# --- Restarts, and runs that are cut off ------------------------------------------------------
+
+
+def hold(lock: Path, *, shared: bool = False) -> int:
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+    return fd
+
+
+def running_backup(run: Path, job: str = "iki-backup.lock") -> list[int]:
+    """A backup or restore test as the timers run one: the installer's lock shared, its own
+    alone."""
+    return [hold(run / "iki-installer.lock", shared=True), hold(run / job)]
+
+
+def finish_later(fds: list[int], order: list[str], lock: Path) -> threading.Thread:
+    def finish() -> None:
+        time.sleep(0.3)
+        # The timer starts the next backup meanwhile: it waits for the installer command.
+        try:
+            with backup.locked(lock, shared=True, busy="waits"):
+                order.append("another backup started")
+        except install.InstallError:
+            order.append("another backup waited")
+        order.append("backup finished")
+        for fd in fds:
+            os.close(fd)
+
+    thread = threading.Thread(target=finish)
+    thread.start()
+    return thread
+
+
+def test_an_installer_command_waits_for_the_running_backup_and_none_starts_meanwhile(
+    tmp_path: Path,
+) -> None:
+    run = tmp_path / "run"
+    lock = run / "iki-installer.lock"
+    order: list[str] = []
+    thread = finish_later(running_backup(run), order, lock)
+    shown = io.StringIO()
+    with install.exclusive(lock, interval=0.05, out=shown):
+        order.append("upgrade")
+    thread.join()
+    assert order == ["another backup waited", "backup finished", "upgrade"]
+    assert "Waiting for the backup that is running to finish, for up to 60 minutes" in (
+        shown.getvalue()
+    )
+    assert not (run / install.PENDING).exists()
+    # With no command waiting, the next backup starts.
+    with backup.locked(lock, shared=True, busy="waits"):
+        pass
+
+
+def test_a_job_running_too_long_is_named_and_another_installer_command_refused_at_once(
+    tmp_path: Path,
+) -> None:
+    run = tmp_path / "run"
+    lock = run / "iki-installer.lock"
+    test = running_backup(run, "iki-restore-test.lock")
+    with (
+        pytest.raises(install.InstallError) as late,
+        install.exclusive(lock, wait=0.2, interval=0.05, out=io.StringIO()),
+    ):
+        pass
+    assert "The restore test has run for over" in str(late.value)
+    assert "journalctl -u iki-restore-test.service" in str(late.value)
+    assert not (run / install.PENDING).exists()
+    for fd in test:
+        os.close(fd)
+    other = hold(lock)
+    started = time.monotonic()
+    with (
+        pytest.raises(install.InstallError, match="Another installer command is running"),
+        install.exclusive(lock, interval=0.05),
+    ):
+        pass
+    assert time.monotonic() - started < 3
+    os.close(other)
+
+
+def test_restart_waits_for_the_backup_then_restarts_k3s_and_waits_for_iki(tmp_path: Path) -> None:
+    host = Host()
+    order: list[str] = []
+
+    def restarted(command: tuple[str, ...], stdin: bytes | None) -> str:
+        order.append("restart")
+        return ""
+
+    host.on("systemctl", "restart", "k3s.service")(restarted)
+    host.on("get", "node")(
+        json.dumps({"status": {"conditions": [{"type": "Ready", "status": "True"}]}})
+    )
+    paths = install.Paths(tmp_path / "root")
+    state(tmp_path).save(paths.state)
+    run = paths.lock.parent
+    thread = finish_later(running_backup(run), order, paths.lock)
+    shown = io.StringIO()
+    assert install.Restart(paths, host, shown).restart() == 0
+    thread.join()
+    assert order == ["another backup waited", "backup finished", "restart"]
+    assert host.ran("wait", "--for=condition=Ready", "cnpg.io/cluster=iki-db")
+    assert host.ran("rollout", "status", "deploy/iki-web")
+    assert shown.getvalue().splitlines()[-1] == "Iki is running again."
+
+
+def test_restart_needs_a_completed_installation(tmp_path: Path) -> None:
+    with pytest.raises(install.InstallError, match="no completed Iki installation"):
+        install.Restart(install.Paths(tmp_path / "root"), Host()).restart()
+
+
+def unattended(subject: backup.Backups, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``backup run`` as the timer runs it."""
+    monkeypatch.setattr(subject, "verify_package", lambda: None)
+    monkeypatch.setenv("INVOCATION_ID", "0f3c9a")
+
+
+def test_a_backup_that_fails_after_a_good_one_runs_again_soon_and_both_are_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    unattended(subject, monkeypatch)
+    assert subject.take() == 0
+    working = cluster.rules[[w for w, _ in cluster.rules].index(("prepare_recovery_point",))][1]
+    cluster.on("prepare_recovery_point")((1, ""))
+    with pytest.raises(backup.RetrySoonError) as first:
+        subject.take()
+    assert first.value.exit_code == backup.RETRY == 75
+    assert "Trying again in five minutes" in str(first.value)
+    # A lasting fault is one failure a point, not a retry loop.
+    with pytest.raises(backup.StageError):
+        subject.take()
+    cluster.on("prepare_recovery_point")(working)
+    assert subject.take() == 0
+    # Run by hand, a failure is the operator's to act on.
+    monkeypatch.delenv("INVOCATION_ID")
+    cluster.on("prepare_recovery_point")((1, ""))
+    with pytest.raises(backup.StageError) as by_hand:
+        subject.take()
+    assert not isinstance(by_hand.value, backup.RetrySoonError)
+    assert [r["result"] for r in cluster.reports] == ["ok", "failed", "failed", "ok", "failed"]
+    # Before each point, Iki and its database are ready, as after a restart.
+    assert cluster.ran("wait", "--for=condition=Available", "deploy/iki-web")
+
+
+def test_a_backup_a_shutdown_cuts_off_is_reported_once_iki_is_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    unattended(subject, monkeypatch)
+    before = signal.getsignal(signal.SIGTERM)
+
+    def shutdown(command: tuple[str, ...], stdin: bytes | None) -> str:
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(1)
+        return "73400320"
+
+    cluster.on("SELECT pg_database_size('iki')")(shutdown)
+    cluster.on("record_backup")((1, ""))  # Iki is going down too.
+    with pytest.raises(install.InstallError, match="stopped before it finished"):
+        subject.take()
+    assert signal.getsignal(signal.SIGTERM) is before
+    assert "Could not record the backup in Iki yet, so the next run will" in output(subject)
+    assert (subject.work / "unsent.json").exists()
+
+    cluster.on("SELECT pg_database_size('iki')")("73400320")
+    cluster.on("record_backup")(cluster.record)
+    assert subject.take() == 0
+    assert [(r["result"], r.get("stage")) for r in cluster.reports] == [
+        ("failed", "database"), ("ok", None),
+    ]  # fmt: skip
+    assert "machine shutting down" in cluster.reports[0]["message"]
+    assert not (subject.work / "unsent.json").exists()

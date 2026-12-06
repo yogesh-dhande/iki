@@ -281,7 +281,27 @@ is lost: an hour by default. The files are copied once per version: each
 point adds only the versions written since the last. Retention keeps the
 newest point always, and the database copies and file versions that any
 kept point needs. A machine that was off takes its missed point when it
-starts.
+starts, and every machine takes one ten minutes after it starts, in case a
+shutdown cut the last one off.
+
+A backup that fails after one that worked runs again five minutes later, for
+a moment when Iki or the target was briefly unavailable. Each failed attempt
+still counts in Backup health. If Iki itself couldn't take a run's report, the
+next run delivers it.
+
+### Restart Iki without cutting off a backup
+
+Restart k3s and Iki through the installer, for example after maintenance:
+
+```bash
+sudo python3 -IB install.py restart
+```
+
+A backup or restore test that is running finishes first, and none starts
+until Iki is running again. The installer waits up to an hour, and says so.
+Installs, upgrades and `backup configure` wait in the same way. Restarting
+k3s with `systemctl` instead cuts off a running backup, which then counts as
+a failed one.
 
 ### Keep the recovery kit
 

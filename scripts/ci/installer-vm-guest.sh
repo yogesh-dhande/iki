@@ -262,12 +262,30 @@ for kit in /root/drill/kits/disk.txt /root/drill/kits/nfs.txt; do
   fi
 done
 
-step "Restart k3s and read the record back"
-systemctl restart k3s
-until kubectl get node iki >/dev/null 2>&1; do sleep 5; done
-kubectl wait --for=condition=Ready node/iki --timeout=900s
-kubectl -n iki rollout status deploy/iki-web --timeout=1200s
-kubectl -n iki wait --for=condition=Ready pod -l cnpg.io/cluster=iki-db --timeout=1200s
+step "Restart k3s while a backup runs: it finishes first; read the record back"
+# Whether a process holds a lock, read from /proc/locks as the installer does: trying it
+# would make the backup find it taken.
+lock_held() {
+  local dev ino
+  read -r dev ino < <(stat -c '%d %i' "$1" 2>/dev/null) || return 1
+  grep -qE " $(printf '%02x:%02x' $((dev >> 8 & 0xfff)) $(((dev & 0xff) | (dev >> 12 & 0xfff00)))):$ino " \
+    /proc/locks
+}
+restarted=$(date +%s)
+systemctl start --no-block iki-backup.service
+for _ in {1..300}; do
+  if lock_held /run/iki-backup.lock; then break; fi
+  sleep 1
+done
+lock_held /run/iki-backup.lock
+python3 -IB install.py restart 2>&1 | tee ../restart.log
+grep -F 'Waiting for the backup that is running to finish' ../restart.log
+grep -Fx 'Iki is running again.' ../restart.log
+test "$(systemctl show -P Result iki-backup.service)" = success
+if journalctl --no-pager -u iki-backup.service --since "@$restarted" | grep -F 'Failed with result'; then
+  echo "A backup failed around the restart."
+  exit 1
+fi
 for _ in {1..120}; do
   if curl -fsS --cacert /root/drill/ca.crt https://iki.example.org/healthz/ready >/dev/null; then break; fi
   sleep 10

@@ -139,6 +139,9 @@ ExecStart=/usr/local/bin/k3s server
 class InstallError(Exception):
     """A step failed. The message says what to correct; secrets never appear in it."""
 
+    #: The command's exit status.
+    exit_code = 1
+
 
 class InstallParser(argparse.ArgumentParser):
     #: Set while the installer checks the combination of options: its messages name
@@ -260,6 +263,9 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     backup_commands.add_parser("run", help="take a recovery point now")
     backup_status = backup_commands.add_parser("status", help="report the backups")
     backup_status.add_argument("--json", action="store_true", help="report as JSON")
+    commands.add_parser(
+        "restart", help="restart k3s and Iki, once a running backup or restore test finishes"
+    )
     commands.add_parser(
         "restore-test",
         help="restore the latest recovery point into an isolated copy and verify it",
@@ -593,17 +599,96 @@ class State:
         self.events.append({"at": stamp(), "event": kind, **detail})
 
 
+#: The scheduled jobs that hold the installer's lock shared while they run, by their own
+#: lock beside it: an installer command waits for them rather than cutting them off.
+SCHEDULED = {"iki-backup.lock": "backup", "iki-restore-test.lock": "restore test"}
+#: Where a waiting installer command says so, and the jobs that would start meanwhile wait.
+PENDING = "iki-installer.pending"
+#: How long an installer command waits for a running backup or restore test.
+WAIT_FOR_SCHEDULED = 3600
+
+
+def held(lock: Path) -> bool:
+    """Whether a process holds ``lock``. Read from /proc/locks: trying the lock to find out
+    would make a job starting at that moment find it taken."""
+    try:
+        found = lock.stat()
+        table = Path("/proc/locks").read_text()
+    except FileNotFoundError:
+        return False
+    device = f"{os.major(found.st_dev):02x}:{os.minor(found.st_dev):02x}:{found.st_ino}"
+    return re.search(rf"\s{re.escape(device)}\s", table) is not None
+
+
+def pending(lock: Path) -> bool:
+    """Whether an installer command is waiting for the lock: jobs starting now wait for it."""
+    try:
+        pid = int((lock.parent / PENDING).read_text().strip())
+        os.kill(pid, 0)
+    except (FileNotFoundError, ValueError, ProcessLookupError):
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def running_job(lock: Path) -> str | None:
+    """The backup or restore test that holds the installer's lock shared, if one does."""
+    return next((job for name, job in SCHEDULED.items() if held(lock.parent / name)), None)
+
+
 @contextlib.contextmanager
-def exclusive(lock: Path) -> Iterator[None]:
+def exclusive(
+    lock: Path,
+    *,
+    wait: float = WAIT_FOR_SCHEDULED,
+    interval: float = 10,
+    out: IO[str] | None = None,
+) -> Iterator[None]:
+    """Hold the installer's lock alone. A backup or restore test that is running finishes
+    first, up to ``wait`` seconds: an install, upgrade or restart never cuts one off, and
+    none starts while this command waits or runs."""
     lock.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    marker = lock.parent / PENDING
+    job: str | None = None
+    deadline = 0.0
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise InstallError("Another installer command is running on this machine.") from None
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                pass
+            if job is None:
+                # A job takes the installer's lock a moment before its own: look twice.
+                job = running_job(lock)
+                if job is None:
+                    time.sleep(1)
+                    job = running_job(lock)
+                if job is None:
+                    raise InstallError("Another installer command is running on this machine.")
+                write_private(marker, f"{os.getpid()}\n".encode())
+                deadline = time.monotonic() + wait
+                print(
+                    f"Waiting for the {job} that is running to finish, for up to "
+                    f"{int(wait // 60)} minutes ...",
+                    file=out or sys.stdout,
+                    flush=True,
+                )
+            elif time.monotonic() >= deadline:
+                unit = "iki-backup" if job == "backup" else "iki-restore-test"
+                raise InstallError(
+                    f"The {job} has run for over {int(wait // 60)} minutes. Try again once "
+                    f"it finishes: journalctl -u {unit}.service shows it."
+                )
+            time.sleep(interval)
         yield
     finally:
+        if job is not None:
+            with contextlib.suppress(FileNotFoundError, ValueError):
+                if int(marker.read_text().strip()) == os.getpid():
+                    marker.unlink()
         os.close(fd)
 
 
@@ -2191,6 +2276,42 @@ def operator() -> str:
     return os.environ.get("SUDO_USER") or os.environ.get("USER") or "root"
 
 
+class Restart(ClusterTools):
+    """`install.py restart`: k3s and Iki restarted once no backup or restore test runs."""
+
+    def __init__(
+        self, paths: Paths, runner: Runner = run_command, out: IO[str] = sys.stdout
+    ) -> None:
+        self.paths, self.run, self.out = paths, runner, out
+
+    def restart(self) -> int:
+        if os.geteuid() != 0 and self.paths.root == Path("/"):
+            raise InstallError("Run the restart as root, for example with sudo.")
+        state = State.load(self.paths.state)
+        if state is None or not state.completed_at:
+            raise InstallError("This machine has no completed Iki installation to restart.")
+        with exclusive(self.paths.lock, out=self.out):
+            print("Restarting k3s and Iki ...", file=self.out, flush=True)
+            self.run("systemctl", "restart", "k3s.service", timeout=900)
+
+            def node_ready() -> bool:
+                node = self.get("node", NODE)
+                conditions = (node or {}).get("status", {}).get("conditions", [])
+                return any(c["type"] == "Ready" and c["status"] == "True" for c in conditions)
+
+            self.wait_until("the k3s node", node_ready, timeout=1200)
+            self.kubectl(
+                "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
+                "-l", f"cnpg.io/cluster={DATABASE_CLUSTER}", "--timeout=1200s", timeout=1260,
+            )  # fmt: skip
+            self.kubectl(
+                "-n", NAMESPACE, "rollout", "status", f"deploy/{RELEASE}-web",
+                "--timeout=1200s", timeout=1260,
+            )  # fmt: skip
+            print("Iki is running again.", file=self.out)
+        return 0
+
+
 def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
     state = State.load(paths.state)
     if state is None:
@@ -2220,10 +2341,14 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     package = Path(__file__).resolve().parent
-    what = {"backup": "Backup", "restore-test": "Restore test"}.get(args.command, "Install")
+    what = {"backup": "Backup", "restore-test": "Restore test", "restart": "Restart"}.get(
+        args.command, "Install"
+    )
     try:
         if args.command == "status":
             return status(Paths(), as_json=args.json)
+        if args.command == "restart":
+            return Restart(Paths()).restart()
         if args.command in {"backup", "restore-test"}:
             return int(backup_module().main(args, package))
         installer = Installer(args, package=package)
@@ -2235,7 +2360,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "Completed steps are recorded. Correct the cause and run the same command again.",
                 file=sys.stderr,
             )
-        return 1
+        return error.exit_code
     except (OSError, ValueError, KeyError) as error:
         print(f"{what} stopped: {type(error).__name__}", file=sys.stderr)
         return 2
