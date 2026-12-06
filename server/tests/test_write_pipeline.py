@@ -5,7 +5,8 @@ Every change to an entity is planned by its operation, checked by
 :func:`~iki_server.entities.pipeline.commit`, so a save's rules hold whichever operation
 makes it (ADR 0035, ADR 0127). This holds the server's code to it: no other module
 reaches for the pipeline's writers, makes a revision, or bumps an entity's revision,
-but those that restore or insert in bulk what the pipeline can't, each said why. And a
+but those that restore or insert in bulk what the pipeline can't, each said why; nor writes
+a type's tables, whose values change only with a revision and its history row. And a
 registry entry's change reaches the records holding it only as the pipeline commits it
 (ADR 0281).
 """
@@ -28,8 +29,16 @@ WRITES = frozenset(
 #: SQL that writes a revision, or an entity's revision number.
 SQL = ("insert into iki_revision", "update iki_revision", "update iki_entity set revision")
 
-#: Modules that write revisions themselves, and why the pipeline can't for them.
+#: A type's tables, as code reaches them: its records' (``part.model``), its entries'
+#: (``form.entry_model``) and their history (``part.history``).
+TABLES = frozenset({"model", "entry_model", "history"})
+
+#: Modules that write revisions, or a type's tables, themselves, and why the pipeline
+#: can't for them.
 ALLOWED = {
+    # The pipeline's own writer of a list's rows (ADR 0137), which a bundle's restore
+    # shares.
+    "iki_server/entities/values.py": "writes a list's rows for the pipeline",
     # A bundle's restore (ADR 0096) puts back the revisions a record had where it came
     # from, as they were, numbers, authors and times included: it writes nothing new, and
     # checks what it restores against the rules after.
@@ -63,6 +72,23 @@ def _root(node: ast.expr) -> str:
             return node.id if isinstance(node, ast.Name) else ""
 
 
+def _table(node: ast.expr) -> bool:
+    """Whether a method chain reaches a type's table through its manager:
+    ``part.model._default_manager.filter(...)``."""
+    while isinstance(node, ast.Call | ast.Attribute):
+        if isinstance(node, ast.Call):
+            node = node.func
+            continue
+        if (
+            node.attr == "_default_manager"
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr in TABLES
+        ):
+            return True
+        node = node.value
+    return False
+
+
 def _writes(tree: ast.AST) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
     for node in ast.walk(tree):
@@ -80,6 +106,10 @@ def _writes(tree: ast.AST) -> list[tuple[int, str]]:
                     found.append((node.lineno, f"Revision.{func.attr}"))
                 elif root == "Entity" and any(k.arg == "revision" for k in node.keywords):
                     found.append((node.lineno, "sets an entity's revision"))
+                elif _table(func.value):
+                    # A record's values change only with a revision and a history row: a
+                    # deploy's check finds one that didn't (ADR 0305).
+                    found.append((node.lineno, f"writes a type's table ({func.attr})"))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             text = " ".join(node.value.lower().split())
             if any(s in text for s in SQL):
@@ -135,11 +165,16 @@ def test_the_check_finds_each_way_of_writing_one(tmp_path: Path) -> None:
         "Entity.objects.filter(pk=pk).update(revision=2)\n"
         'cursor.execute("INSERT INTO  iki_revision (id) VALUES (%s)", [pk])\n'
         "Entity.objects.filter(pk=pk).update(archived_at=None)\n"
-        "Revision.objects.filter(entity_id=pk).first()\n",
+        "Revision.objects.filter(entity_id=pk).first()\n"
+        "part.model._default_manager.filter(pk=pk).update(review_flow='research')\n"
+        "form.entry_model._default_manager.bulk_update(entries, ['label'])\n"
+        "part.history._default_manager.create(entity_id=pk, revision=2)\n"
+        "part.model._default_manager.filter(pk=pk).values('review_flow').first()\n"
+        "model._default_manager.filter(pk=pk).update(secret=token)\n",
         encoding="utf-8",
     )
     found = _outside(tmp_path)["iki_server/bad.py"]
-    assert sorted({line for line, _ in found}) == [1, 2, 3, 4, 5, 6]
+    assert sorted({line for line, _ in found}) == [1, 2, 3, 4, 5, 6, 9, 10, 11]
 
 
 def test_only_the_pipeline_fans_an_entrys_change_out() -> None:

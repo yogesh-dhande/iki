@@ -35174,7 +35174,8 @@
               "moved",
               "state_changed",
               "held",
-              "hold_lifted"
+              "hold_lifted",
+              "sent"
             ],
             "title": "Kind",
             "type": "string"
@@ -42162,7 +42163,8 @@
               "moved",
               "state_changed",
               "held",
-              "hold_lifted"
+              "hold_lifted",
+              "sent"
             ],
             "title": "Kind",
             "type": "string"
@@ -42351,7 +42353,8 @@
               "moved",
               "state_changed",
               "held",
-              "hold_lifted"
+              "hold_lifted",
+              "sent"
             ],
             "title": "Kind",
             "type": "string"

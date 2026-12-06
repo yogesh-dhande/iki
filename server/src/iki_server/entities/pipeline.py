@@ -888,6 +888,11 @@ _EVENTS = {
     RevisionKind.HOLD_LIFTED: "entity.hold_lifted",
 }
 
+#: Revisions told by their operation's own event, not an entity event: a request's send
+#: (ADR 0305) is ``request.submitted`` and ``request.received``, which name the revision it
+#: sent and its pin.
+_TOLD_APART = frozenset({RevisionKind.SENT})
+
 #: Inside :func:`quietly`: changes too many to tell of one by one.
 _quiet: ContextVar[bool] = ContextVar("iki_entities_quiet", default=False)
 
@@ -943,7 +948,9 @@ def _announce(
         "actor": events.actor_data(user),
         "agent": agent_data(revision.agent),
     }
-    emit(_EVENTS[RevisionKind(revision.kind)], data, project=entity.owner_project)
+    kind = RevisionKind(revision.kind)
+    if kind not in _TOLD_APART:
+        emit(_EVENTS[kind], data, project=entity.owner_project)
     # And the calculations reading what it changed (ADR 0310). The triggers it fires are
     # matched with its notifications, as it's told of (:func:`_tell`).
     calculations.changed(entity, revision, user, registered=registered)

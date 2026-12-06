@@ -354,7 +354,8 @@ class Request(models.Model):
         "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     submitted_at = models.DateTimeField(db_default=Now())
-    #: The request's revision when it was sent.
+    #: The request's revision the service was sent: its latest once sending wrote what it
+    #: writes, so for one pinned as it's sent, its ``sent`` revision (ADR 0305).
     revision = models.PositiveIntegerField()
 
     class Meta:
@@ -551,6 +552,9 @@ class RevisionKind(models.TextChoices):
     HELD = "held", "Put on hold"
     #: Its hold lifted (ADR 0321), with the reason.
     HOLD_LIFTED = "hold_lifted", "Hold lifted"
+    #: A request sent to a service, pinned to the service's choice of how its deliverables
+    #: are reviewed (ADR 0305): its ``review_procedure`` and ``review_flow`` set.
+    SENT = "sent", "Sent"
 
 
 class Revision(models.Model):
