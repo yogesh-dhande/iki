@@ -1517,6 +1517,16 @@ export function WorkingTableInput({
                               }
                             }}
                             onKeyDown={(event) => {
+                              // This text's records are still being found: Enter waits for
+                              // them, never taking the last text's still on show.
+                              if (
+                                picking &&
+                                !search.settled &&
+                                (event.key === "Enter" || event.key === "Tab")
+                              ) {
+                                event.preventDefault();
+                                return;
+                              }
                               if (picking && choices.length) {
                                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                                   event.preventDefault();

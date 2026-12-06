@@ -5559,8 +5559,20 @@ tr.nb-cell-found > td:not(.nb-cell-found) {
   background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
 }
 
+/* A reason a search found: why a review returned the entry, why it amends another. */
+.row-reason.search-found {
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding-inline-start: calc(10rem / 13);
+}
+
+.amendment-status.search-found {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
 td.nb-cell-found:focus-visible,
-.nb-block.nb-block-found:focus-visible {
+.nb-block.nb-block-found:focus-visible,
+.search-found:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -5658,6 +5670,11 @@ td.nb-cell-found:focus-visible,
 
   .nb-block.nb-block-found {
     border-left-color: Highlight;
+  }
+
+  .row-reason.search-found,
+  .amendment-status.search-found {
+    outline: 2px solid Highlight;
   }
 
   .palette-option[aria-selected="true"] {

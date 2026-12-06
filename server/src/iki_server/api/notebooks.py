@@ -33,7 +33,7 @@ from iki_server.api.entities import (
     _searching,
     _title,
 )
-from iki_server.api.pagination import PageParams, page, page_by, page_sorted
+from iki_server.api.pagination import PageParams, named_first, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
@@ -59,6 +59,7 @@ from iki_server.entities import (
     protocols,
     services,
 )
+from iki_server.entities import search as entity_search
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
 from iki_server.entities.values import Invalid, RowProblems, ids_in, problems_of, shape, to_json
 from iki_server.org.models import Project
@@ -1734,10 +1735,12 @@ def list_notebook_entries(
     user = caller(request)
     target = _notebook_project(request, project_id)
     with _searching():
-        result = page_by(
+        # The entry whose whole ID was typed first, then the most recently edited.
+        result = named_first(
             _entries_in(user, target, filters).select_related("created_by"),
             filters,
-            by=("-edited_at", "-pk"),
+            entity_search.named_by(filters.q),
+            lambda found, params: page_by(found, params, by=("-edited_at", "-pk")),
         )
         entries = result["items"]
         matches = notebook_search.previews(user, filters.q, entries, project=target.pk)

@@ -15,6 +15,7 @@ import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
 import { ENTITIES, formatSize, searchEntities } from "../entities";
+import { exactFirst } from "../exact-first";
 import { required, useForm } from "../forms";
 import {
   complete,
@@ -105,7 +106,13 @@ function recordsQuery(projectId: string, typed: string) {
         ),
       );
       return {
-        items: found.items.map((e) => ({ id: e.id, hrid: e.hrid, title: e.title })),
+        // The one whose ID or name is what's typed first, then the latest changed.
+        items: exactFirst(
+          found.items,
+          q,
+          (e) => e.hrid,
+          (e) => e.title,
+        ).map((e) => ({ id: e.id, hrid: e.hrid, title: e.title })),
         more: Boolean(found.next_cursor),
       };
     },

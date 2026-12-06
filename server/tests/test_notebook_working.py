@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from api_client import Api, problem, seen
@@ -28,9 +28,9 @@ from test_spreadsheet_imports import SAMPLE, proteins
 from test_states import roles
 
 from iki_plugin_iki__core.models import NotebookEntry
-from iki_server.entities import notebooks
+from iki_server.entities import notebook_search, notebooks
 from iki_server.entities import services as entities
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, NotebookSearchDocument, NotebookSearchPassage
 from iki_server.org.services import Refused
 from iki_server.signatures import services as signing
 from iki_spec import units
@@ -545,3 +545,15 @@ def test_a_text_cell_is_found_by_search_once_checkpointed(world: World) -> None:
     assert match["excerpt"]["match"].casefold() == "75 peak b"
     # Numbers aren't text: a working table's A280 isn't a passage.
     assert reader.every("/entities", q="0.53", project=str(world.project.pk)) == []
+    # The projection is what a rebuild reads; one an older layout built is rebuilt, its
+    # text cells and notes with it.
+    pk = UUID(entry["id"])
+    assert notebook_search.verify(pk)
+    NotebookSearchPassage.objects.filter(document_id=pk).delete()
+    NotebookSearchDocument.objects.filter(entity_id=pk).update(version=3)
+    assert notebook_search.awaiting([pk]) == [pk]
+    assert not notebook_search.verify(pk)
+    notebook_search.rebuild(pk)
+    assert notebook_search.verify(pk)
+    [hit] = reader.every("/entities", q="75 peak b", project=str(world.project.pk))
+    assert hit["notebook_matches"][0]["block_kind"] == "working_table"

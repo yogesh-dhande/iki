@@ -16,6 +16,7 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
+import { exactFirst } from "./exact-first";
 import type { Matches } from "./search-picker";
 import { ENTITIES, isA, NOTEBOOK, type EntityType } from "./entities";
 import {
@@ -1308,13 +1309,14 @@ export function templateEditionQuery(project: string, edition: Schemas["Notebook
 
 /** The protocol version an entry started from and each step's outcome (ADR 0335): kept
  * under ENTITIES, as recording an outcome makes a revision of the entry. */
-export function protocolRunQuery(id: string) {
+/** The protocol an entry was run from and its steps' outcomes: now, or at `revision`. */
+export function protocolRunQuery(id: string, revision?: number) {
   return queryOptions({
-    queryKey: [...ENTITIES, "protocol-run", id],
+    queryKey: [...ENTITIES, "protocol-run", id, ...(revision === undefined ? [] : [revision])],
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/notebook-entries/{ref}/protocol-run", {
-          params: { path: { ref: id } },
+          params: { path: { ref: id }, query: revision === undefined ? {} : { revision } },
           signal,
         }),
       ),
@@ -1399,7 +1401,12 @@ export function entryPickerQuery(
         }),
       ),
     select: (page): Matches<PickedEntry> => ({
-      items: page.items.filter(keep).map((row) => ({ id: row.id, row })),
+      items: exactFirst(
+        page.items.filter(keep),
+        typed,
+        (row) => row.hrid,
+        (row) => row.title,
+      ).map((row) => ({ id: row.id, row })),
       more: Boolean(page.next_cursor),
     }),
   });

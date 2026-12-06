@@ -87,6 +87,6 @@ $$;
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_entities", "0046_notebook_search_backfill")]
+    dependencies = [("iki_entities", "0047_notebook_search_notes")]
 
     operations = [migrations.RunSQL(PASSAGES, PREVIOUS)]
