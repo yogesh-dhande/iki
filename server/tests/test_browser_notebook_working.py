@@ -31,6 +31,7 @@ from test_browser import (  # noqa: F401 - fixtures
 from test_browser_notebook import document, entry, fits_a_phone, notebook, text
 from test_notebook_entries import fixture_file
 
+from iki_server.entities import notebooks
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, NotebookCapture, NotebookCaptureRow
 
@@ -310,3 +311,36 @@ def test_an_entry_doesnt_move_as_its_file_blocks_details_arrive(open_as: Any, wo
     expect(block.get_by_role("link", name=plate.name)).to_be_visible()
     page.evaluate("() => new Promise((done) => requestAnimationFrame(() => done(null)))")
     assert grid.bounding_box() == before, f"The table was at {before}, then {grid.bounding_box()}."
+
+
+def test_a_named_value_typed_name_first_saves_as_it_goes(open_as: Any, world: World) -> None:
+    """An author names a value before typing it: the entry saves with the value blank, and
+    again once it's typed, never stopping to say it couldn't (QC3-011)."""
+    notebook(world)
+    made = entry(world, "Kinase buffer, 50 mL", [text("HEPES 50 mM, pH 7.5.")])
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    doc: Locator = document(page, made.title)
+    doc.get_by_role("textbox", name="Text").last.click()
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("/named")
+    menu = doc.get_by_role("listbox", name="Add a block")
+    expect(menu.get_by_role("option")).to_have_text([re.compile(r"^Named values")])
+    page.keyboard.press("Enter")
+    name = doc.get_by_role("textbox", name="Name, value 1")
+    expect(name).to_be_focused()
+    page.keyboard.type("mw")
+    status = doc.get_by_role("status").first
+    expect(status).to_have_text(SAVED)
+    expect(doc.get_by_role("alert")).to_have_count(0)
+    assert notebooks.draft(made)[1][-1]["working_values"]["mw"]["value"] is None
+    assert_clean(page)
+
+    doc.get_by_role("textbox", name="Value of mw").click()
+    page.keyboard.type("41551")
+    expect(status).to_have_text("Saving…")
+    expect(status).to_have_text(SAVED)
+    expect(doc.get_by_role("alert")).to_have_count(0)
+    assert notebooks.draft(made)[1][-1]["working_values"]["mw"]["value"] == 41551
+    assert_clean(page)
+    fits_a_phone(page)

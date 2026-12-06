@@ -1,8 +1,8 @@
 /**
  * The notebook drafts being written on this page, by entry ID: what the rest of a record's
- * page asks before signing (ADR 0335). A pending autosave blocks signing until it's
- * checkpointed, so the Signatures card offers "Checkpoint now" through this, without
- * loading the editor itself.
+ * page asks before signing (ADR 0335). A pending autosave, or a record block not yet
+ * pinned, blocks signing until a signing checkpoint, so the Signatures card offers
+ * "Checkpoint now" through this, without loading the editor itself.
  */
 
 import { useSyncExternalStore } from "react";
@@ -12,6 +12,8 @@ export interface LiveState {
   pending: boolean;
   /** Typed and not yet saved. */
   dirty: boolean;
+  /** Signing waits for a signing checkpoint, even with nothing pending (Iki says). */
+  signingCheckpoint: boolean;
   checkpointing: boolean;
 }
 
@@ -39,7 +41,12 @@ export function registerDraft(id: string, draft: LiveDraft): () => void {
   };
 }
 
-const NONE: LiveState = { pending: false, dirty: false, checkpointing: false };
+const NONE: LiveState = {
+  pending: false,
+  dirty: false,
+  signingCheckpoint: false,
+  checkpointing: false,
+};
 const noop = () => () => undefined;
 
 /** The entry's draft being written on this page, and its state, if it is. */

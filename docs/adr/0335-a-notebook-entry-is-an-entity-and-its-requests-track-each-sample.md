@@ -326,7 +326,11 @@ Iki read, including the registry entry revision for a registered record. A file 
 an immutable version. For a worker run, Iki saves an immutable, hash-addressed snapshot
 of the run's status, times and verified artifact metadata. An entry's signature covers
 these pins as part of its document. A later target revision changes the preview's
-`newer_version_available` flag and leaves the signed notebook unchanged.
+`newer_version_available` flag and leaves the signed notebook unchanged. Pins are Iki's
+alone: one a client sends with a save is ignored, and an ordinary save leaves each record
+block unpinned. The draft says when signing waits for a signing checkpoint, even with
+nothing pending, as after a checkpoint that didn't pin, and that checkpoint needs no other
+change to go through.
 
 A mention can also be typed with @ in an entry's text. Its span names the target by ID, and
 its text is `@` with no marks, so the stored document never carries the target's name: each

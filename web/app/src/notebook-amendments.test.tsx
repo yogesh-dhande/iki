@@ -88,6 +88,7 @@ function onEntry(shown: Schemas["EntityOut"]): void {
     revision: shown.revision,
     edit: shown.revision,
     pending: false,
+    needs_signing_checkpoint: false,
     body: BODY,
     correction: null,
   });

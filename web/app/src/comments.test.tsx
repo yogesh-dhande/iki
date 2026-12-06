@@ -512,6 +512,7 @@ function onEntry(threads: CommentThread[]): void {
     revision: 3,
     edit: 4,
     pending: true,
+    needs_signing_checkpoint: true,
     body: [
       ...BODY,
       { block_id: null, kind: "prose", prose: [{ text: "Not saved yet" }], method: false },

@@ -22602,6 +22602,11 @@
             "title": "Id",
             "type": "string"
           },
+          "needs_signing_checkpoint": {
+            "description": "Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.",
+            "title": "Needs Signing Checkpoint",
+            "type": "boolean"
+          },
           "pending": {
             "description": "Whether autosaves are waiting for a checkpoint.",
             "title": "Pending",
@@ -22618,6 +22623,7 @@
           "revision",
           "edit",
           "pending",
+          "needs_signing_checkpoint",
           "body",
           "correction"
         ],
