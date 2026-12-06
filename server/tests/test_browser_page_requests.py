@@ -448,6 +448,39 @@ def test_requests_on_fresh_review_list_loads(
             assert asked.total() <= budget, asked
 
 
+def test_requests_on_fresh_review_stages_loads(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """A type's review stages (ADR 0370) read the stages once, the lab roles once, and
+    check the steps as they are once, for the preview, before they're shown; a reader who
+    can't change them reads the flow drawn instead of checking anything. The deployment's
+    default reads the same."""
+    from test_browser_review_assignments import PURITY, lab
+
+    lab(world)
+    project = f"/projects/{world.project.slug}/settings/review-stages/{PURITY}/"
+    for who, path, shown, budget in (
+        ("admin", project, "As Iki will enforce it.", 9),
+        ("viewer", project, "Only Kinase Atlas’s Admins change how its records are reviewed.", 9),
+        ("org_admin", f"/admin/review-procedures/stages/{PURITY}/", "No review is chosen", 7),
+    ):
+        with browser.new_context(base_url=server.url) as context:
+            cookie = session_cookie(world.users[who])
+            context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+            page = context.new_page()
+            contents = page.get_by_role("main").get_by_text(shown, exact=False).first
+            heading = page.get_by_role("heading", level=1)
+            asked = measured(page, path, contents, heading)
+            sys.stdout.write(f"\n{who} {path}: {asked.total()} API requests\n")
+            for request, count in sorted(asked.items()):
+                sys.stdout.write(f"  {count} × {request}\n")
+            assert all(count == 1 for count in asked.values()), asked
+            assert sum("/review-compositions/" in r for r in asked) == (
+                2 if who == "admin" else 1
+            ), asked
+            assert asked.total() <= budget, asked
+
+
 def lab_record(world: World) -> Any:
     """Another of Editor's purity checks, in the lab `lab` set up."""
     from iki_server.entities import services as entities

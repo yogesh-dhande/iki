@@ -11,6 +11,9 @@ refer to several projects' records. [ADR 0340](../adr/0340-a-review-stage-can-be
    roles that can sign it, its rule in words (`rule`) and its `history`: who
    named whom, moved it, flagged it or decided it, when and why. The record's
    `GET /entities/{ref}/page` includes the same answer as `review_assignments`.
+   A stage signed in parallel with others is a stage of its own, keyed by its state
+   and its signature's place: `reviewed`, then `reviewed.1`. The same person can't
+   be named for two of them. [ADR 0370](../adr/0370-an-admin-composes-review-stages-as-a-new-procedure-version.md)
 2. Open the picker using `GET /entities/{ref}/review-assignments/{stage}/eligible`.
    The paginated list supports the `q` search parameter and contains IDs, names
    and email addresses. The server filters out people who fail the stage's

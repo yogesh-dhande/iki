@@ -334,9 +334,18 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
     for at, signing in enumerate(signings):
         entity, change = signing.entity, signing.change
         owner = requests.field_project(entity, change.field)
-        stage = assignments.decision_stage(change)
-        assigned = review_assignments.get((entity.pk, stage)) if stage is not None else None
-        assignment_refusal = assignments.refusal(assigned, user)
+        # Each signature's assignment: a parallel stage's are one each (ADR 0370).
+        assignment_refusals = [
+            assignments.refusal_of(
+                [
+                    held
+                    for seat in assignments.decision_seats(change, index)
+                    if (held := review_assignments.get((entity.pk, seat))) is not None
+                ],
+                user,
+            )
+            for index in range(len(change.signatures))
+        ]
         counted: dict[int, Signature] = {}
         lapsed: dict[int, str] = {}
         for s in signing.given:
@@ -407,7 +416,7 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
                 is not None
             ):
                 why = destination[0]
-            elif assignment_refusal is not None:
+            elif (assignment_refusal := assignment_refusals[index]) is not None:
                 why = assignment_refusal
             elif cant is not None:
                 why = cant
@@ -672,7 +681,7 @@ def begin(
                 change,
                 slot.index,
                 _signed_on(user, locked, change),
-                assignments.for_decision(locked, change),
+                assignments.for_decision(locked, change, slot.index, user=user),
             ),
             reason=reason,
             return_to=return_to[:2000],
@@ -934,7 +943,7 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
         change = changes.find(locked, s.field, s.state)
     except Refused as refused:
         raise Failure("refused", str(refused)) from None
-    assignment = assignments.for_decision(locked, change, lock=True)
+    assignment = assignments.for_decision(locked, change, s.index, lock=True, user=user)
     on = _signed_on(user, locked, change)
     if (
         s.index >= len(change.signatures)
