@@ -242,7 +242,7 @@ jobs:
   release-exercise:
     name: Nightly release exercise
     runs-on: ubuntu-24.04
-    # dev-ci's bring-up and checks have taken 40 minutes on a slow runner, the exercise ten.
+    # dev-ci's bring-up and checks have taken 40 minutes on a slow runner, the exercise about five (258 seconds on the test VM).
     timeout-minutes: 75
     permissions:
       contents: read
