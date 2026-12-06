@@ -4691,7 +4691,7 @@ def give_lab_roles(
 #: Core's result review, whose slots the shared lab roles play (ADRs 0301, 0304).
 RESULT_REVIEW = "iki/core.result_review@1"
 NOTEBOOK_ENTRY = "iki/core.NotebookEntry"
-NOTEBOOK_REVIEW = "iki/core.notebook_review@3"
+NOTEBOOK_REVIEW = "iki/core.notebook_review@4"
 #: Which notebook roles bind the review procedure's slots (ADR 0304).
 NOTEBOOK_ROLES = {
     "author": "iki/core.notebook_author",

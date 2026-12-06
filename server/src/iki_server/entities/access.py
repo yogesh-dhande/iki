@@ -486,6 +486,22 @@ def readers(entity: Entity, users: Iterable[Any]) -> set[Any]:
     return found | ({pk for row in grants for pk in row} & together)
 
 
+def readers_once(
+    entity: Entity, users: Iterable[Any], field: str, states: Iterable[str]
+) -> set[Any]:
+    """Of ``users``, the IDs of those who'll read ``entity`` once its ``field`` is in one of
+    ``states``, whether or not they read it now: whom a review stage that comes then can
+    be assigned to (ADR 0340). Who reads a record doesn't change with its state, but for
+    a template edition, which its approver reads only once it's submitted (ADR 0335)."""
+    from iki_server.entities import notebook_library, notebook_templates
+
+    people = list(users)
+    found = readers(entity, people)
+    if registry.is_a(entity.type, notebook_library.TEMPLATE) and field == notebook_templates.REVIEW:
+        found |= notebook_templates.readers_once(entity, people, states)
+    return found
+
+
 def can_read(user: Any, entity: Entity) -> bool:  # noqa: ANN401
     if entity.registry_id is not None:
         return visible_entries(user).filter(pk=entity.pk).exists()

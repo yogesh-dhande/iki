@@ -43,7 +43,7 @@ def world() -> World:
     return world
 
 
-def choose(world: World, flow: str, project: Project | None = None, *, version: int = 3) -> None:
+def choose(world: World, flow: str, project: Project | None = None, *, version: int = 4) -> None:
     choices.choose(
         world.users["admin"],
         project=project or world.project,
@@ -665,15 +665,62 @@ def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
         ),
     ],
 )
-def test_regulated_qc_checks_method_and_evidence_on_plain_entries(
+def test_regulated_qc_checks_method_and_evidence_on_experiments(
     world: World, fields: dict[str, Any], refusal: str
 ) -> None:
     ready(world, second_factor_provider())
     choose(world, "regulated_qc")
-    entry = make(world, title="Plain notebook entry", **fields)
-    assert entry["values"]["entry_kind"] == "note"
+    entry = make(world, title="ABL1 kinase assay, plate 3", entry_kind="experiment", **fields)
     with pytest.raises(Refused, match=refusal):
         begin(world, "editor", entry["id"], "submitted", field="review")
+
+
+def test_regulated_qc_asks_a_note_for_evidence_and_no_method(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    note = make(
+        world,
+        title="Plate reader lamp hours check, Dec",
+        body=[prose("Lamp at 1,812 hours; the vendor replaces it at 2,000.")],
+    )
+    assert note["values"]["entry_kind"] == "note"
+    submitted = signed(world, "editor", note["id"], "submitted", field="review").signature
+    assert submitted is not None
+    assert all(check.ok for check in signing.verify(submitted))
+    signed(world, "admin", note["id"], "reviewed", field="review")
+    signed(world, "viewer", note["id"], "released", field="review")
+
+    # A note still records what it observed before it's submitted.
+    empty = make(world, title="Freezer B alarm test", body=[section("Observations")])
+    with pytest.raises(Refused, match="Record observations"):
+        begin(world, "editor", empty["id"], "submitted", field="review")
+    # An experiment is still asked for its method.
+    experiment = make(
+        world,
+        title="ABL1 kinase assay, plate 3",
+        entry_kind="experiment",
+        body=[prose("Read at 340 nm.")],
+    )
+    with pytest.raises(Refused, match="no established method"):
+        begin(world, "editor", experiment["id"], "submitted", field="review")
+
+
+def test_a_note_made_under_version_3_keeps_its_method_rule(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc", version=3)
+    older = make(
+        world, title="Plate reader lamp hours check, Nov", body=[prose("Lamp at 1,640 hours.")]
+    )
+    # The project moves to version 4; the note keeps the version it was made under.
+    choose(world, "regulated_qc")
+    newer = make(
+        world, title="Plate reader lamp hours check, Dec", body=[prose("Lamp at 1,812 hours.")]
+    )
+    assert older["values"]["review_procedure"] == "iki/core.notebook_review@3"
+    assert newer["values"]["review_procedure"] == "iki/core.notebook_review@4"
+    with pytest.raises(Refused, match="no established method"):
+        begin(world, "editor", older["id"], "submitted", field="review")
+    assert signed(world, "editor", newer["id"], "submitted", field="review").signature
 
 
 def test_research_witnesses_plain_entries_without_method_or_evidence(world: World) -> None:

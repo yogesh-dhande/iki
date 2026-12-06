@@ -79,6 +79,9 @@ class User(AbstractBaseUser):
         default=True, help_text="Inactive users can't sign in, and their sessions end at once."
     )
     date_joined = models.DateTimeField(default=timezone.now)
+    #: The time zone of the browser they last signed in with, an IANA name such as
+    #: ``America/Los_Angeles``: what their notifications give times in. UTC when empty.
+    time_zone = models.CharField(max_length=64, blank=True, default="")
 
     #: Set while the identity provider manages this person over SCIM.
     provisioned_at = models.DateTimeField(null=True, blank=True)

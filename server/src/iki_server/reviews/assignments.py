@@ -28,6 +28,7 @@ from iki_server.realtime import events
 from iki_server.reviews import pins
 from iki_server.reviews.models import Assignment
 from iki_server.signatures.models import Signature
+from iki_server.web import timezones
 from iki_spec import procedures
 from iki_spec.model import State
 
@@ -184,12 +185,19 @@ def _author(entity: Entity, field: str) -> UUID | None:
 
 
 def candidates(plan: Plan, stage: State) -> QuerySet[User]:
+    """The people who hold a role that signs ``stage``. Someone Iki has no name for can't
+    sign, since a signature shows it, so they're left out once they've signed in without
+    one; before their first sign-in, which brings their name, they're offered by email."""
     roles = Q()
     for role in stage.set_by:
         roles |= Q(pk__in=people.nameable(plan.project, role).values("pk"))
     if not roles:
         return User.objects.none()
-    return people.nameable(plan.project).filter(roles).exclude(name__regex=r"^\s*$")
+    return (
+        people.nameable(plan.project)
+        .filter(roles)
+        .exclude(name__regex=r"^\s*$", last_login__isnull=False)
+    )
 
 
 def _refusals(
@@ -211,8 +219,17 @@ def _refusals(
 
 
 def eligible(entity: Entity, plan: Plan, stage: State, users: Iterable[User]) -> list[User]:
+    """Of ``users``, those who can sign ``stage`` when the record gets to it: who'll read it
+    then (a template's approver reads it only once it's submitted), and meets the stage's
+    maker and independence rules."""
     users = list(users)
-    readers = access.readers(entity, users)
+    came_from = {
+        s
+        for key, sources in plan.sources.items()
+        if plan.state_of(key) == stage.name
+        for s in sources
+    }
+    readers = access.readers_once(entity, users, plan.field, came_from)
     qualified = [user for user in users if user.pk in readers]
     return [
         user
@@ -315,7 +332,7 @@ def assign(
             row,
             [previous],
             kinds.REVIEW_UNASSIGNED,
-            f"Your review of {entity.hrid} was reassigned",
+            f"Your review was reassigned: {services.named(entity)}",
             reason,
             actor=user,
         )
@@ -439,7 +456,7 @@ def changed(entity: Entity, revision: Revision) -> None:
                 row,
                 [row.assigned_by],
                 kinds.REVIEW_COMPLETED,
-                f"{entity.hrid} completed {stage.label}",
+                f"{stage.label} completed on {services.named(entity)}",
                 "",
                 actor=revision.user,
             )
@@ -594,17 +611,19 @@ def _invalidate(row: Assignment, plan: Plan, actor: User | None, reason: str) ->
         row,
         recipients,
         kinds.REVIEW_REASSIGNMENT_NEEDED,
-        f"{row.entity.hrid} needs a substitute reviewer",
+        f"A substitute reviewer is needed for {services.named(row.entity)}",
         reason,
     )
 
 
 def _ready(row: Assignment, stage: State, *, actor: User | None, reason: str = "") -> None:
     _audit("review.assignment_ready", row, actor=actor)
-    body = f"{stage.label} is due {row.due_at.isoformat()}."
+    # Said in their own time zone, as their clock shows it.
+    due = timezones.moment_words(row.due_at, timezones.person_zone(row.assignee))
+    body = f"{stage.label} is due {due}."
     if reason:
         body += f" {reason}"
-    _tell(row, [row.assignee], kinds.REVIEW_ASSIGNED, f"Review {row.entity.hrid}", body)
+    _tell(row, [row.assignee], kinds.REVIEW_ASSIGNED, f"Review {services.named(row.entity)}", body)
 
 
 def _tell(

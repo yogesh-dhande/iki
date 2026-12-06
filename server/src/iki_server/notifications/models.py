@@ -43,6 +43,11 @@ class Notification(models.Model):
     comment_thread = models.ForeignKey(
         "iki_entities.CommentThread", null=True, on_delete=models.CASCADE, related_name="+"
     )
+    #: A mention's message. Its text isn't copied here: the notification quotes it as it
+    #: reads when it's shown or emailed, so an edit or a deletion shows there too (ADR 0362).
+    comment_message = models.ForeignKey(
+        "iki_entities.CommentMessage", null=True, on_delete=models.CASCADE, related_name="+"
+    )
     #: How many records it's about: more than one once several are told of together.
     count = models.PositiveIntegerField(default=1)
     actor = models.ForeignKey(

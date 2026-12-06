@@ -157,7 +157,8 @@ class CompositionOut(Schema):
     can_edit: bool
     why_not: str | None = Field(description="Why the caller can't compose it, if they can't.")
     regulated: bool = Field(
-        description="It's a regulated flow: its last step stays an independent QA approval."
+        description="It's a regulated flow: its last step stays an approval by someone "
+        "independent of whoever created, edited or signed the record before."
     )
     open_label: str | None = Field(description="The state records start in, such as Recorded.")
     current: CompositionCurrentOut | None = Field(
