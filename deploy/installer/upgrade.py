@@ -400,6 +400,7 @@ class Upgrade(install.ClusterTools):
     def backups(self, *, installed: bool = True) -> Any:  # noqa: ANN401 - backup.Backups
         """The backups, taking points with the build the machine runs, or the new one."""
         if installed and self._backups is not None:
+            self._backups.out = self.out  # The upgrade's log, once it has one.
             return self._backups
         found = backup.Backups(
             package=self.package,

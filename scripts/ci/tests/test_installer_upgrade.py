@@ -869,3 +869,35 @@ def test_a_failed_component_upgrade_puts_k3s_and_the_component_back(
     [told] = machine.told
     assert told["stage"] == "components" and "webhook never became ready" in told["message"]
     assert [c["component"] for c in told["changes"]] == ["k3s", "cert-manager"]
+
+
+def state_settings(subject: upgrade.Upgrade) -> dict[str, Any]:
+    return dict(subject.state.settings)
+
+
+def test_the_installers_own_steps_run_on_the_installation_as_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The upgrade reuses the install's steps, built from the installation record: the
+    settings read back as they were, and the CA the install kept checks Iki's certificate."""
+    paths = installation(
+        tmp_path, "--registry-mirror", "ghcr.io=https://mirror.kinase-lab.example.org"
+    )
+    subject = upgrade.Upgrade(
+        argparse.Namespace(ca_file=None),
+        package=candidate_package(tmp_path),
+        paths=paths,
+        runner=Host(),
+        out=io.StringIO(),
+    )
+    (paths.iki_etc).mkdir(parents=True, exist_ok=True)
+    (paths.iki_etc / "ca.pem").write_text("the institution's CA")
+    steps = subject.installer()
+    assert install.canonical(asdict(steps.settings)) == install.canonical(state_settings(subject))
+    assert steps.state is subject.state
+    assert steps.args.ca_file == paths.iki_etc / "ca.pem" and steps.args.certificate is None
+    assert steps.release["tag"] == "v0.5.0"
+    state = subject.state
+    state.settings["hostname"] = "Iki.Kinase-Lab.example.org"
+    with pytest.raises(install.InstallError, match="don't read back"):
+        install.Settings(**state.settings).arguments()

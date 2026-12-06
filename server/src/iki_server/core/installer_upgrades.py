@@ -38,7 +38,9 @@ ATTEMPT_EVENTS = 100
 Tag = Annotated[str, StringConstraints(pattern=r"^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")]
 Image = Annotated[str, StringConstraints(max_length=300, pattern=r"^[^\s@]+@sha256:[a-f0-9]{64}$")]
 Version = Annotated[str, StringConstraints(min_length=1, max_length=80, pattern=r"^\S+$")]
-Stage = Literal["check", "preflight", "pause", "point", "restore_test", "components", "iki", "health"]
+Stage = Literal[
+    "check", "preflight", "pause", "point", "restore_test", "components", "iki", "health"
+]
 
 
 class _Strict(BaseModel):
@@ -152,11 +154,14 @@ def record_upgrade(report: UpgradeReport) -> AuditEvent:
     digest = finished.data["candidate"]["image_digest"] if finished else None
     if report.result != "upgraded" and digest != report.source.digest:
         raise UpgradeError("Iki's latest deployment isn't the release the upgrade started from.")
-    if report.result != "upgraded" and marker is not None:
-        if AuditEvent.objects.filter(
+    migrated = (
+        marker is not None
+        and AuditEvent.objects.filter(
             action__in=(recovery.STARTED, recovery.BYPASSED), occurred_at__gte=marker.occurred_at
-        ).exists():
-            raise UpgradeError("A migration began after the recovery point: it wasn't restored.")
+        ).exists()
+    )
+    if report.result != "upgraded" and migrated:
+        raise UpgradeError("A migration began after the recovery point: it wasn't restored.")
     if report.result == "upgraded":
         assert marker is not None and report.point is not None  # noqa: S101 - validated
         started = (

@@ -59,13 +59,15 @@ def point(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[AuditEvent, 
 
 def migrate(image: str, evidence: Path) -> AuditEvent:
     """What the chart's migration Job records around the migration."""
-    started = recovery.authorize(filename=str(evidence), image=image, override_reason="", operator="")
+    started = recovery.authorize(
+        filename=str(evidence), image=image, override_reason="", operator=""
+    )
     assert started is not None
     recovery.finish(started, image)
     return started
 
 
-def report(marker: AuditEvent, result: str = "upgraded", **extra: Any) -> dict[str, Any]:  # noqa: ANN401
+def report(marker: AuditEvent, result: str = "upgraded", **extra: Any) -> dict[str, Any]:
     started = timezone.now() - timedelta(minutes=14)
     found: dict[str, Any] = {
         "schema_version": 1,
