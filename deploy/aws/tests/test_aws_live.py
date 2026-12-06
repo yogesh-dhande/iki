@@ -167,7 +167,12 @@ class Deployment(iki_live.Live):
 
 def run_teardown(aws: Aws, s: Settings) -> None:
     """teardown.sh, and once more if it fails: it skips what's gone, so a second run
-    finishes what a passing failure (an API's hiccup, a slow network interface) stopped."""
+    finishes what a passing failure (an API's hiccup, a slow network interface) stopped.
+    If setting up stopped before the production root was initialized, nothing of it was
+    made, and teardown.sh, which reads that root, can't run: only the bootstrap goes."""
+    if not (s.workdir / "deploy/aws/production/.terraform").is_dir():
+        tear_down_bootstrap(aws, s)
+        return
     for attempt in (1, 2):
         try:
             aws.stream(
@@ -182,6 +187,46 @@ def run_teardown(aws: Aws, s: Settings) -> None:
         except AssertionError:
             if attempt == 2:
                 raise
+
+
+def tear_down_bootstrap(aws: Aws, s: Settings) -> None:
+    """deploy/aws/bootstrap destroyed as teardown.sh --bootstrap does it: the state bucket,
+    which OpenTofu keeps (prevent_destroy), forgotten, the rest destroyed (its key scheduled
+    for deletion), then the bucket emptied of every version and deleted."""
+    boot = "-chdir=deploy/aws/bootstrap"
+    if aws.run("tofu", boot, "state", "list", check=False).stdout.strip():
+        aws.run("tofu", boot, "state", "rm", "aws_s3_bucket.state", check=False)
+        aws.tofu(
+            "bootstrap",
+            "destroy",
+            "-input=false",
+            "-auto-approve",
+            "-var",
+            f"name={s.name}",
+            "-var",
+            f"region={s.region}",
+            log="teardown.log",
+        )
+    bucket = f"{s.name}-tofu-state-{aws.account()}"
+    if aws.run("aws", "s3api", "head-bucket", "--bucket", bucket, check=False).returncode:
+        return
+    while True:
+        listed = aws.aws_json("s3api", "list-object-versions", "--bucket", bucket) or {}
+        objects = [
+            {"Key": o["Key"], "VersionId": o["VersionId"]}
+            for o in [*(listed.get("Versions") or []), *(listed.get("DeleteMarkers") or [])]
+        ][:1000]
+        if not objects:
+            break
+        aws.aws(
+            "s3api",
+            "delete-objects",
+            "--bucket",
+            bucket,
+            "--delete",
+            json.dumps({"Objects": objects, "Quiet": True}),
+        )
+    aws.aws("s3api", "delete-bucket", "--bucket", bucket)
 
 
 def build_names(aws: Aws, s: Settings) -> dict[str, str]:
@@ -538,6 +583,8 @@ def check_preconditions(aws: Aws, s: Settings, before: Inventory) -> None:
         )["InstanceTypeOfferings"]
         missing = set(s.zones) - {o["Location"] for o in offered}
         assert not missing, f"{kind} isn't offered in {sorted(missing)}: set IKI_AWS_ZONES"
+    # What the variables look up, looked up before anything is made.
+    kubernetes_version(aws)
 
 
 def variables(
@@ -593,17 +640,14 @@ def replica_variable(s: Settings) -> dict[str, Any]:
 
 def kubernetes_version(aws: Aws) -> str:
     """Use the example's version, which matches the autoscaler's Kubernetes minor."""
-    versions = aws.aws_json(
-        "eks",
-        "describe-cluster-versions",
-        "--cluster-versions",
-        EKS_VERSION,
-        "--version-status",
-        "STANDARD_SUPPORT",
-    )["clusterVersions"]
-    assert any(row["clusterVersion"] == EKS_VERSION for row in versions), (
-        f"EKS {EKS_VERSION} must be available in standard support."
-    )
+    # EKS takes one filter at a time: the version asked for, whose status says the rest.
+    versions = aws.aws_json("eks", "describe-cluster-versions", "--cluster-versions", EKS_VERSION)[
+        "clusterVersions"
+    ]
+    assert any(
+        row["clusterVersion"] == EKS_VERSION and row.get("versionStatus") == "STANDARD_SUPPORT"
+        for row in versions
+    ), f"EKS {EKS_VERSION} must be available in standard support: {versions}"
     return EKS_VERSION
 
 

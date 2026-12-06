@@ -407,7 +407,11 @@ def test_then_on_starts_without_the_tier(tmp_path: Path) -> None:
 def test_the_variables_have_the_tier_only_when_asked() -> None:
     class Versions:
         def aws_json(self, *args: str, region: str | None = None) -> Any:
-            return {"clusterVersions": [{"clusterVersion": live.EKS_VERSION}]}
+            return {
+                "clusterVersions": [
+                    {"clusterVersion": live.EKS_VERSION, "versionStatus": "STANDARD_SUPPORT"}
+                ]
+            }
 
     s = dataclasses.replace(SETTINGS, dr_zones=("us-west-2a", "us-west-2b"))
     off = live.variables(s, Versions(), "key", "cert", "203.0.113.7/32", replica=False)  # type: ignore[arg-type]
@@ -463,3 +467,108 @@ def test_the_replicas_log_groups_left_in_the_dr_region_are_found(tmp_path: Path)
         "/aws/vpc/iki-test-x-dr/flow-logs",
     ]
     assert live.replica_log_groups(FakeDeploymentAws(tmp_path, {}), SETTINGS) == []
+
+
+class FakeEks(FakeDeploymentAws):
+    """EKS's versions, as describe-cluster-versions lists the one asked for."""
+
+    def __init__(self, workdir: Path, status: str) -> None:
+        super().__init__(workdir, {})
+        self.status = status
+
+    def aws_json(self, *args: str, region: str | None = None) -> Any:
+        self.calls.append(args)
+        assert args[:2] == ("eks", "describe-cluster-versions"), args
+        asked = args[args.index("--cluster-versions") + 1]
+        return {"clusterVersions": [{"clusterVersion": asked, "versionStatus": self.status}]}
+
+
+def test_the_clusters_version_is_looked_up_with_one_filter_eks_accepts(tmp_path: Path) -> None:
+    aws = FakeEks(tmp_path, "STANDARD_SUPPORT")
+    assert live.kubernetes_version(aws) == live.EKS_VERSION
+    # EKS refuses a request with more than one of its filters (--version-status among them).
+    assert aws.calls == [("eks", "describe-cluster-versions", "--cluster-versions", "1.37")]
+
+
+def test_a_version_out_of_standard_support_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="standard support"):
+        live.kubernetes_version(FakeEks(tmp_path, "EXTENDED_SUPPORT"))
+
+
+class FakeBootstrap(FakeDeploymentAws):
+    """The bootstrap's state and its bucket's versions, as the CLI and OpenTofu see them."""
+
+    def __init__(self, workdir: Path, state: str, pages: list[dict[str, Any]] | None) -> None:
+        super().__init__(workdir, {})
+        self.state = state
+        #: Each listing of the bucket's versions in turn; None when there's no bucket.
+        self.pages = pages
+
+    def run(self, *argv: str, check: bool = True, **_: Any) -> Any:
+        self.calls.append(argv)
+        if argv[1:3] == ("-chdir=deploy/aws/bootstrap", "state") and argv[3] == "list":
+            return SimpleNamespace(returncode=0, stdout=self.state, stderr="")
+        if argv[1:3] == ("s3api", "head-bucket"):
+            return SimpleNamespace(returncode=254 if self.pages is None else 0, stdout="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def stream(self, *argv: str, **_: Any) -> None:
+        self.calls.append(argv)
+
+    def account(self) -> str:
+        return "000000000000"
+
+    def aws_json(self, *args: str, region: str | None = None) -> Any:
+        self.calls.append(args)
+        assert args[:2] == ("s3api", "list-object-versions") and self.pages, args
+        return self.pages.pop(0)
+
+    def aws(self, *args: str, region: str | None = None, **_: Any) -> str:
+        self.calls.append(args)
+        return ""
+
+
+def test_a_run_stopped_before_the_production_root_tears_down_only_the_bootstrap(
+    tmp_path: Path,
+) -> None:
+    s = dataclasses.replace(SETTINGS, workdir=tmp_path)
+    page = {
+        "Versions": [{"Key": "production/terraform.tfstate", "VersionId": "v1"}],
+        "DeleteMarkers": [{"Key": "production/terraform.tfstate", "VersionId": "m1"}],
+    }
+    aws = FakeBootstrap(tmp_path, "aws_kms_key.state\naws_s3_bucket.state\n", [page, {}])
+    live.run_teardown(aws, s)
+    boot = "-chdir=deploy/aws/bootstrap"
+    bucket = "iki-test-x-tofu-state-000000000000"
+    assert not any("teardown.sh" in c[0] for c in aws.calls)
+    forget = ("tofu", boot, "state", "rm", "aws_s3_bucket.state")
+    names = ("-var", "name=iki-test-x", "-var", "region=us-east-1")
+    destroy = ("tofu", "bootstrap", "destroy", "-input=false", "-auto-approve", *names)
+    assert aws.calls.index(forget) < aws.calls.index(destroy)
+    deleted = [c for c in aws.calls if c[:2] == ("s3api", "delete-objects")]
+    assert [json.loads(c[-1]) for c in deleted] == [
+        {
+            "Objects": [
+                {"Key": "production/terraform.tfstate", "VersionId": "v1"},
+                {"Key": "production/terraform.tfstate", "VersionId": "m1"},
+            ],
+            "Quiet": True,
+        }
+    ]
+    assert aws.calls[-1] == ("s3api", "delete-bucket", "--bucket", bucket)
+
+
+def test_a_bootstrap_already_gone_is_left_alone(tmp_path: Path) -> None:
+    aws = FakeBootstrap(tmp_path, "", None)
+    live.run_teardown(aws, dataclasses.replace(SETTINGS, workdir=tmp_path))
+    assert not any(c[:2] == ("tofu", "bootstrap") for c in aws.calls)
+    assert not any(c[0] in ("s3api",) for c in aws.calls)
+
+
+def test_once_the_production_root_is_initialized_teardown_sh_tears_it_all_down(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "deploy/aws/production/.terraform").mkdir(parents=True)
+    aws = FakeBootstrap(tmp_path, "aws_s3_bucket.state\n", [])
+    live.run_teardown(aws, dataclasses.replace(SETTINGS, workdir=tmp_path))
+    assert aws.calls == [("deploy/aws/scripts/teardown.sh", "iki-test-x", "--bootstrap", "--purge")]
