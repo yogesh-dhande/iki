@@ -60,7 +60,10 @@ class NotificationOut(Schema):
     )
     kind_label: str = Field(description="What people's settings call its kind.")
     title: str
-    body: str
+    body: str = Field(
+        description="What it says beneath its title. A mention quotes the start of the "
+        "comment as it reads now (ADR 0362)."
+    )
     path: str = Field(description="Where it leads in Iki (a path on this site), or empty.")
     project: NotificationProject | None
     comment_thread: UUID | None = Field(
@@ -179,7 +182,7 @@ class WatchIn(Schema):
 def _inbox(request: HttpRequest) -> QuerySet[Notification]:
     user = caller(request)
     require_scope(user, "read")
-    return services.inbox(user).select_related("project", "actor", "agent")
+    return services.inbox(user).select_related("project", "actor", "agent", "comment_message")
 
 
 def _mine(request: HttpRequest, notification_id: UUID) -> Notification:
@@ -200,7 +203,7 @@ def _out(user: Any, notifications: list[Notification]) -> list[dict[str, Any]]: 
                 "kind": n.kind,
                 "kind_label": kind.label if kind is not None else n.kind,
                 "title": n.title,
-                "body": n.body,
+                "body": services.body_of(n),
                 "path": n.path,
                 "project": n.project,
                 "comment_thread": n.comment_thread_id,

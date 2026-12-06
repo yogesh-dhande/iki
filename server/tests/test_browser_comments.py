@@ -114,9 +114,13 @@ def test_a_question_is_asked_answered_from_the_inbox_and_resolved(
     told = Notification.objects.filter(recipient=world.users["viewer"])
     assert list(told.values_list("kind", flat=True)) == ["comment.mentioned"]
     inbox = open_as("viewer", "/notifications/", color_scheme)
-    reply = inbox.get_by_role("button", name="Reply: You were mentioned in a comment")
+    mentioned = f"You were mentioned on {record.hrid} · Lysozyme C"
+    # It names the record and quotes the question, as it reads now.
+    told_row = inbox.get_by_role("listitem").filter(has_text=mentioned)
+    expect(told_row).to_contain_text(f"“@{viewer} {QUESTION}”")
+    reply = inbox.get_by_role("button", name=f"Reply: {mentioned}")
     reply.click()
-    answer = inbox.get_by_role("textbox", name="Reply to: You were mentioned in a comment")
+    answer = inbox.get_by_role("textbox", name=f"Reply to: {mentioned}")
     expect(answer).to_be_focused()
     inbox.keyboard.type("Mature chain: the 18-residue signal peptide is cleaved. <b>Not</b> HTML.")
     inbox.keyboard.press("ControlOrMeta+Enter")
@@ -124,7 +128,7 @@ def test_a_question_is_asked_answered_from_the_inbox_and_resolved(
     assert_clean(inbox)
     fits_a_phone(inbox)
     inbox.set_viewport_size({"width": 1280, "height": 900})
-    inbox.get_by_role("link", name=re.compile("You were mentioned in a comment")).click()
+    inbox.get_by_role("link", name=re.compile(re.escape(mentioned))).click()
     thread = discussion(inbox).get_by_role("article", name="On the record")
     expect(thread.get_by_role("heading", name="On the record")).to_be_focused()
     expect(thread).to_contain_text("<b>Not</b> HTML.")

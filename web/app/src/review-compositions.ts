@@ -233,3 +233,15 @@ export function problemsByPlace(problems: readonly CompositionProblem[]): {
   }
   return { flow, step, stage };
 }
+
+/** What a regulated flow's last step must be, naming it: Iki checks that it's an
+ * independent approval, not which role signs it. */
+export function regulatedWords(composition: Pick<Composition, "draft">): string {
+  const last = composition.draft?.steps.at(-1)?.label;
+  const step = last ? `its last step, “${last}”,` : "its last step";
+  return (
+    `It’s a regulated flow: ${step} is an approval by someone other than whoever created, ` +
+    "edited or signed the record before. Make it the step that releases records, signed by " +
+    "the role that does, such as QA."
+  );
+}

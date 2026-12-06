@@ -118,3 +118,13 @@ inspection copy must freeze both record and discussion evidence.
 
 Each pull request has a UI follow-up section with the response fields and
 actions the web app needs.
+
+## Amendment of 2026-12-06 — a mention names its record and quotes the comment
+
+A mention's notification said only "You were mentioned in a comment", so its reader
+couldn't tell which record or what was asked without opening it. It now names the record
+by its ID and title and quotes the first 200 characters of the comment, as GitHub and
+Slack do. The quote isn't copied into the notification: it's read from the message when
+the inbox shows it or the email is sent, under the same access checks, so an edit shows
+there and a deleted comment shows as deleted. Realtime payloads still carry no comment
+text, and an installation that keeps details out of email (ADR 0030) sends none.

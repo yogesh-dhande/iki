@@ -37,7 +37,7 @@ Projects choose how notebook entries, including experiments, are signed. Their
 review choices bind the author, reviewer and QA slots to the core notebook roles.
 
 ```sh
-iki starter preview iki/core.notebook_review --version 1.0.0 \
+iki starter preview iki/core.notebook_review --version 1.1.0 \
   --flow author_signed --project "$PROJECT" \
   --role "iki/core.notebook_author=$AUTHOR"
 ```

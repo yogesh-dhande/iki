@@ -14,7 +14,7 @@ from django.utils import timezone
 from iki_server.audit import log as audit
 from iki_server.core import recovery_receipts
 from iki_server.core.models import RecoveryItem, RecoveryKind, RecoveryOutcome
-from iki_server.notifications import kinds
+from iki_server.notifications import kinds, services
 from iki_server.notifications.kinds import Kind
 from iki_server.notifications.models import Delivery, Notification
 from iki_server.setup.models import Installation
@@ -64,7 +64,7 @@ def message(notification: Notification) -> EmailMultiAlternatives:
         "notification": notification,
         "title": title,
         # A type's notification's body is written from the record's values: Iki shows it.
-        "body": "" if declared else notification.body,
+        "body": "" if declared else services.body_of(notification),
         "description": kind.description if declared and kind is not None else "",
         "who": who(notification),
         # Core's bodies say which project themselves.
@@ -108,7 +108,7 @@ def send_email(notification_id: str) -> str:
     with transaction.atomic():
         notification = (
             Notification.objects.select_for_update(of=("self",))
-            .select_related("recipient", "project", "entity", "actor", "agent")
+            .select_related("recipient", "project", "entity", "actor", "agent", "comment_message")
             .filter(pk=notification_id)
             .first()
         )

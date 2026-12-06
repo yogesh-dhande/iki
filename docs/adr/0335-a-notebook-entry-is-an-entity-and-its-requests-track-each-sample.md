@@ -1,7 +1,7 @@
 # 0335. A notebook entry is an entity, and its requests track each sample
 
 - Status: Accepted (amended 2026-12-06: a protocol is made with its first version, and
-  core's starter offers its approval)
+  core's starter offers its approval; a note needs no method under Regulated QC)
 - Date: 2026-11-30
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
@@ -443,3 +443,14 @@ or sample normalisation starter. The draft follows the project's template approv
 Only a current, approved edition can supply its working table layout and named values to
 a new entry. Rows and evidence are supplied in the entry. Notebook search includes literal
 prose, captions and attachment names, with file names filtered by the caller's current access.
+
+## Amendment of 2026-12-06 — a note needs no method under Regulated QC
+
+The method rule applies to experiments, as the decision says: a regulated experiment
+cites its method or writes one with the reason there is none. Version 3 of
+`iki/core.notebook_review` asked every entry for a method, notes included, and a note
+shows no Method panel, so a note under Regulated QC could never be submitted. Version 4
+asks a note only for its evidence, and the notebook review starter applies it. Entries
+pinned to version 3 keep it and its rule, as every pinned procedure is kept. A project
+that chose version 3 keeps making entries under it until its Admin applies the starter
+again.

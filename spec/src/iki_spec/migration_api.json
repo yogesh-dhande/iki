@@ -6,7 +6,7 @@
       "migration": "0001_iki_0_1",
       "after": {
         "iki__core": "0018_notebookentry_history_amendment_and_more",
-        "iki_accounts": "0009_service_account_email_constraint",
+        "iki_accounts": "0010_user_time_zone",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",
@@ -14,7 +14,7 @@
         "iki_entities": "0046_notebook_search_backfill",
         "iki_files": "0015_registration_recovery",
         "iki_graph": "0004_used_edges",
-        "iki_notifications": "0003_comment_mentions",
+        "iki_notifications": "0004_comment_message",
         "iki_oauth": "0005_delegations",
         "iki_org": "0009_team_membership_role",
         "iki_plugins": "0008_sql_uuidv7",
