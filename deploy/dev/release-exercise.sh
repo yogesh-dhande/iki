@@ -414,12 +414,12 @@ jq -e --slurpfile before "$work/before.json" --slurpfile point "$work/point.json
   and .volumes == $before[0].volumes' "$work/after.json" >/dev/null ||
   fail "1.0.0's records or history differ: $(diff <(jq -S . "$work/before.json") <(jq -S . "$work/after.json"))"
 pass "1.0.0 is active, and its stocks, certificates, volume versions and audit history are as they were"
-python3 - "$work/audit-stream.jsonl" "$attempt" "$later" "$(jq -r .entity_id "$work/entered.json")" \
+python3 - "$work/audit-stream.jsonl" "$attempt" "$later" "$(jq -r .certificate_id "$work/entered.json")" \
   >"$work/failed-events.txt" <<'PY'
 import json
 import sys
 
-attempt, later, entity = sys.argv[2], sys.argv[3], sys.argv[4]
+attempt, later, certificate = sys.argv[2], sys.argv[3], sys.argv[4]
 events = []
 for line in open(sys.argv[1]):
     if line.startswith("{"):
@@ -431,9 +431,10 @@ wanted = {
     and e["audit_id"] == attempt,
     "its finish": lambda e: e["event"] == "deployment.migration_finished"
     and (e.get("data") or {}).get("started") == attempt,
-    f"{later}'s entry": lambda e: e["event"] == "entity.created"
-    and entity in (e.get("target_id"), e.get("target")),
-    "its certificate": lambda e: e["event"] == "file.added",
+    # Records' changes are their revisions, in the database; what the stream holds of the
+    # scientist's work under 1.1.0 is the certificate's upload.
+    f"{later}'s certificate": lambda e: e["event"] == "file.added"
+    and e.get("target_id") == certificate,
 }
 for what, matches in wanted.items():
     found = [e["audit_id"] for e in events if matches(e)]

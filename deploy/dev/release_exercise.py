@@ -220,7 +220,9 @@ elif step == "snapshot":
 elif step == "use":
     user, project = scientist()
     hrid = enter(user, project, LATER)
-    say({"entered": hrid, "entity_id": str(Entity.objects.get(hrid=hrid).pk)})
+    entity = Entity.objects.get(hrid=hrid)
+    row: Any = apps.get_model(APP, "CompoundStock")._default_manager.get(pk=entity.pk)
+    say({"entered": hrid, "entity_id": str(entity.pk), "certificate_id": str(row.certificate_id)})
 elif step == "volumes":
     say(volumes())
 elif step == "built":
