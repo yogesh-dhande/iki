@@ -381,24 +381,32 @@ point = upgrade["point"]["id"]
 assert upgrade["restore_test"]["result"] == "passed" and upgrade["restore_test"]["point"]["id"] == point
 # The point the upgrade started from is in the backups, with its restore test's evidence.
 # Read-only and lock-free, with its own cache: the backup timers may hold the repository.
-listed = subprocess.run(
-    ["/var/lib/iki-installer/bin/restic", "--no-lock", "snapshots", "--json",
-     "--tag", f"iki-point={point}"],
-    env=os.environ | {"RESTIC_REPOSITORY": "/mnt/iki-backup",
-                      "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key",
-                      "RESTIC_CACHE_DIR": "/var/tmp/iki-installer-drill/restic-cache"},
-    capture_output=True, text=True,
-)
-assert listed.returncode == 0, listed.stderr
-found = listed.stdout
-parts = {tag.removeprefix("iki-part=") for s in json.loads(found) for tag in s["tags"]
+def restic(*args):
+    ran = subprocess.run(
+        ["/var/lib/iki-installer/bin/restic", "--no-lock", *args],
+        env=os.environ | {"RESTIC_REPOSITORY": "/mnt/iki-backup",
+                          "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key",
+                          "RESTIC_CACHE_DIR": "/var/tmp/iki-installer-drill/restic-cache"},
+        capture_output=True, text=True,
+    )
+    assert ran.returncode == 0, ran.stderr
+    return ran.stdout
+
+found = json.loads(restic("snapshots", "--json", "--tag", f"iki-point={point}"))
+parts = {tag.removeprefix("iki-part="): s["id"] for s in found for tag in s["tags"]
          if tag.startswith("iki-part=")}
-assert {"database", "files", "point", "evidence"} <= parts, parts
+assert {"database", "point", "evidence"} <= parts.keys(), parts
 # Retention keeps it past the new release's first point, taken within the same hour.
-assert any("iki-keep=upgrade" in s["tags"] for s in json.loads(found)), found
+assert any("iki-keep=upgrade" in s["tags"] for s in found), found
+# Its files are archived once per version: the archives it names, its own or earlier
+# points', are all still there.
+named = json.loads(restic("dump", parts["point"], "/run/iki-backup/point/point.json"))
+archives = {s["id"] for s in json.loads(restic("snapshots", "--json", "--tag", "iki-part=files"))}
+assert named["files"]["snapshots"] and set(named["files"]["snapshots"]) <= archives, named
 copy = json.loads(Path("/var/lib/iki-installer/installer/release.json").read_text())
 assert copy["tag"] == tag, copy
-print("Upgraded to", tag, "from point", point, "kept as", ", ".join(sorted(parts)))
+print("Upgraded to", tag, "from point", point, "kept as", ", ".join(sorted(parts)),
+      "with", len(named["files"]["snapshots"]), "file archive(s)")
 for step in upgrade["steps"]:
     print(f"  {step['seconds']:>5} s  {step['name']}")
 PY
