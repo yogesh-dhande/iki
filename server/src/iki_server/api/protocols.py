@@ -8,7 +8,7 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse
-from ninja import Field, Query, Router, Schema
+from ninja import Field, Query, Router, Schema, Status
 from pydantic import field_serializer
 
 from iki_plugin_iki__core.models import NotebookProtocol
@@ -52,12 +52,6 @@ VersionLabel = Annotated[str, Field(min_length=1, max_length=100)]
 Reason = Annotated[str, Field(max_length=2000)]
 
 
-class NotebookProtocolIn(_Closed):
-    project: UUID
-    title: str = Field(min_length=1, max_length=200)
-    sharing: NotebookSharing | None = None
-
-
 class NotebookProtocolPatch(_Closed):
     title: str | None = Field(None, min_length=1, max_length=200)
     sharing: NotebookSharing | None = Field(
@@ -84,6 +78,16 @@ class ProtocolVersionIn(_Closed):
     )
     body: list[ProtocolBlock] = Field(
         max_length=200, description="Ordered method blocks. Omit block IDs for new blocks."
+    )
+
+
+class NotebookProtocolIn(_Closed):
+    project: UUID
+    title: str = Field(min_length=1, max_length=200)
+    sharing: NotebookSharing | None = None
+    first_version: ProtocolVersionIn = Field(
+        description="The draft of its first version, made with it: its identifier, the date "
+        "it takes effect and its method, which can be empty and written later."
     )
 
 
@@ -125,6 +129,13 @@ class ProtocolVersionOut(ProtocolVersionSummary):
         description="The revision of the final authorship or approval signature. Entries pin it."
     )
     body: list[ProtocolBlock]
+
+
+class NotebookProtocolCreatedOut(Schema):
+    protocol: NotebookProtocolOut
+    first_version: ProtocolVersionSummary = Field(
+        description="Its first version's draft, which follows the project's protocol approval."
+    )
 
 
 class ProtocolStepIn(_Closed):
@@ -248,18 +259,38 @@ def list_notebook_protocols(
     return result
 
 
-@router.post("/notebook-protocols", response={201: CreatedOut}, summary="Create a protocol")
+@router.post(
+    "/notebook-protocols",
+    response={201: NotebookProtocolCreatedOut},
+    summary="Create a protocol with its first version",
+)
 def create_notebook_protocol(
     request: HttpRequest, payload: NotebookProtocolIn, response: HttpResponse
-) -> Any:  # noqa: ANN401 - _created's status response
-    """Create the method's catalogue record. Add a version to write the method itself."""
+) -> Status[dict[str, Any]]:
+    """Create the method's catalogue record and its first version's draft, together: if
+    either is refused, neither is made. The draft follows the project's chosen protocol
+    approval; without one, it's refused (409 `procedure_not_chosen`) and a project Admin
+    chooses one in its starters."""
     user = caller(request)
     owner = project(user, payload.project, Action.PROJECT_EDIT)
     with _change_errors():
-        saved = services.create(
-            user, protocols.PROTOCOL, owner, payload.model_dump(mode="json", exclude={"project"})
+        family, first = protocols.create(
+            user,
+            owner,
+            payload.model_dump(mode="json", exclude={"project", "first_version"}),
+            payload.first_version.model_dump(mode="json", exclude_none=True),
         )
-    return _created(user, saved, response)
+    stored = NotebookProtocol.objects.get(pk=family.entity.pk)
+    version = Entity.objects.get(pk=first.entity.pk)
+    values = services.values_at(version, version.revision)
+    response["Location"] = f"/api/v1/notebook-protocols/{stored.pk}"
+    return Status(
+        201,
+        {
+            "protocol": _family_out(stored, show_sharing=True),
+            "first_version": _summary(version, values, None),
+        },
+    )
 
 
 @router.get(

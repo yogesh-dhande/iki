@@ -1,0 +1,18 @@
+apiVersion: iki/v1
+kind: Starter
+name: notebook_protocol_review
+version: 1.0.0
+label: Notebook protocol approval
+description: Choose how each version of the project's protocols is approved before entries run it.
+governs: NotebookProtocolVersion
+procedure: iki/core.notebook_protocol_review@2
+flows: [research, regulated_qc]
+suggested: research
+summaries:
+  research: The author signs the method, then publishes it for entries to run.
+  regulated_qc: >-
+    The author submits the method, an independent approver signs its approval, and a
+    Protocol publisher publishes it.
+slots:
+  author: { minimum: editor, role: iki/core.notebook_author }
+  approver: { minimum: viewer, role: iki/core.protocol_approver }
