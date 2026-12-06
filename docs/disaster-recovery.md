@@ -428,8 +428,9 @@ bulk change or a bad migration:
    ```
 
 4. Hand the restored instance to OpenTofu, which puts back what a restore
-   doesn't carry over (monitoring, logs' export, the master password in
-   Secrets Manager):
+   doesn't carry over (monitoring, logs' export). Its master user comes with
+   it, still a member of `rds_iam`, so it signs in with IAM tokens as before
+   ([ADR 0371](adr/0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md)):
 
    ```console
    tofu state rm module.database.aws_db_instance.this
@@ -586,13 +587,16 @@ plans retain the restored database and adopted bucket.
 
 ```console
 deploy/aws/scripts/recover-secrets.sh iki-production iki-production-r1 "$(out database_address)"
-deploy/aws/scripts/create-database-roles.sh iki-production-r1 "$(out database_master_secret_arn)"
+deploy/aws/scripts/create-database-roles.sh iki-production-r1
 out external_secrets | kubectl apply -f -
 ```
 
 The first copies each secret from its replica into the new deployment's,
-pointing the database's at the new host. The second finds the roles
-already there, with their passwords, and stores this region's RDS CA.
+pointing the database's at the new host. The second signs in as the master
+with an IAM token, since the restored database kept the master's `rds_iam`
+grant. It finds the roles already there, with their passwords, and stores
+this region's RDS CA. Your identity needs `rds-db:connect` on the new
+deployment's `database_master_user_arn` output.
 
 ### 6. The cluster's controllers and Iki
 
@@ -641,6 +645,51 @@ direction, in a planned window, with step 1 fencing the current one, and step 3 
 has one. The
 lost region's old resources stay until you delete them; they're protected
 from deletion until you lift that.
+
+## Signing in as the database's master user
+
+RDS's master user signs in with IAM tokens alone
+([ADR 0371](adr/0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md)).
+No password of it is kept anywhere: not in Secrets Manager, OpenTofu's state
+or a vault. A stored master password is a standing credential to protect,
+rotate and audit, and RDS refuses to make a read replica of a database whose
+master password it manages itself. Iki uses the master only to create its
+two roles.
+
+To sign in as the master, allow your IAM identity `rds-db:connect` on the
+`database_master_user_arn` output, then connect from inside the cluster,
+which is the only place the database admits connections from, with a token
+as the password:
+
+```console
+aws rds generate-db-auth-token --hostname "$(out database_address)" \
+  --port 5432 --username iki_admin
+```
+
+A token lasts 15 minutes, and CloudTrail records the IAM policy change that
+allowed it. Signing in with it isn't recorded there; the database's own
+connection log records it.
+
+If the master can no longer sign in with a token, for example because
+someone revoked its `rds_iam` membership, an operator with AWS rights takes
+it back by setting a new master password. RDS also restores the master's
+privileges when its password is set
+([Master user account privileges](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.MasterAccounts.html)).
+CloudTrail records the change as `ModifyDBInstance` (without the password),
+and the database's events record the reset:
+
+1. Run `deploy/aws/scripts/create-database-roles.sh <deployment>`. If the
+   master no longer has `rds_iam`, it sets a one-time password held only in
+   its memory, grants `rds_iam` again, and shows the password no longer
+   signs in. It then checks the roles.
+2. If you need a session as the master yourself while it lacks `rds_iam`,
+   set a password with `aws rds modify-db-instance --apply-immediately`.
+   Pass it with `--cli-input-json file://…`, from a file only you can read,
+   so it never appears on a command line. Sign in, then run step 1 so the
+   master signs in with tokens alone again. Treat the password as spent:
+   step 1 makes it useless.
+
+Record who did it, when and why. The CloudTrail event is the evidence.
 
 ## Drills
 

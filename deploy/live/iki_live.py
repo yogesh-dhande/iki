@@ -1011,8 +1011,9 @@ def check_aws_read_replica(
 ) -> None:
     """The database's read replica as RDS describes it (ADR 0368): replicating from the
     database, encrypted with the key its replicated backups in the same Region use,
-    reachable by no one, refusing deletion; within 5 minutes by its ReplicaLag; and the
-    replicated backups still beside it, since recovery falls back to them."""
+    reachable by no one, refusing deletion, its master signing in with IAM tokens; within
+    5 minutes by its ReplicaLag; and the replicated backups still beside it, since recovery
+    falls back to them."""
     assert replica["ReadReplicaSourceDBInstanceIdentifier"] == database["DBInstanceArn"], replica
     assert replica["StorageEncrypted"], replica
     assert replica["KmsKeyId"] == backups["KmsKeyId"], (replica["KmsKeyId"], backups["KmsKeyId"])
@@ -1021,6 +1022,9 @@ def check_aws_read_replica(
     assert replica["DeletionProtection"], replica
     assert replica["DBInstanceClass"] == database["DBInstanceClass"], replica
     assert replica["EngineVersion"] == database["EngineVersion"], replica
+    # Its master, once promoted, signs in as the database's does: with IAM tokens (ADR 0371).
+    assert replica["IAMDatabaseAuthenticationEnabled"], replica
+    assert replica["MasterUsername"] == database["MasterUsername"], replica
     # Monitored and logged as the database is, with its own key for Performance Insights.
     assert replica["PerformanceInsightsEnabled"], replica
     assert replica["PerformanceInsightsKMSKeyId"] == replica["KmsKeyId"], replica

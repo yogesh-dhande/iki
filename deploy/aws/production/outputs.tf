@@ -155,9 +155,9 @@ output "database_security_group_id" {
   value       = module.database.security_group_id
 }
 
-output "database_master_secret_arn" {
-  description = "RDS's master user's password, for creating Iki's two roles once (the runbook)."
-  value       = module.database.master_secret_arn
+output "database_master_user_arn" {
+  description = "What an operator's IAM identity is allowed rds-db:connect on to sign in as RDS's master user with a token (ADR 0371), as create-database-roles.sh does."
+  value       = module.database.master_user_arn
 }
 
 output "cluster_name" {

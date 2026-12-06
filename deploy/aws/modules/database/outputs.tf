@@ -18,14 +18,14 @@ output "arn" {
   value       = aws_db_instance.this.arn
 }
 
+output "master_user_arn" {
+  description = "The master user as IAM names it, for rds-db:connect: it signs in only with IAM tokens (ADR 0371)."
+  value       = "arn:${local.partition}:rds-db:${local.region}:${local.account}:dbuser:${aws_db_instance.this.resource_id}/${aws_db_instance.this.username}"
+}
+
 output "kms_key_arn" {
   description = "The database key, used to encrypt the AWS Backup source vault."
   value       = local.database_key_arn
-}
-
-output "master_secret_arn" {
-  description = "The Secrets Manager secret RDS keeps the master user's password in. Only the bootstrap that creates Iki's roles reads it."
-  value       = one(aws_db_instance.this.master_user_secret[*].secret_arn)
 }
 
 output "security_group_id" {

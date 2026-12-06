@@ -23,7 +23,6 @@ module "external_keys" {
   keys = {
     storage              = var.kms_key_arns.storage
     performance_insights = var.kms_key_arns.performance_insights
-    master_secret        = var.kms_key_arns.master_secret
     logs                 = var.kms_key_arns.logs
   }
 }
@@ -35,12 +34,11 @@ module "external_backup_key" {
 }
 
 locals {
-  managed_database_key  = one(aws_kms_key.database[*].arn)
-  database_key_arn      = var.kms_key_arns.storage == null ? local.managed_database_key : module.external_keys.arns["storage"]
-  insights_key_arn      = var.kms_key_arns.performance_insights == null ? local.managed_database_key : module.external_keys.arns["performance_insights"]
-  master_secret_key_arn = var.kms_key_arns.master_secret == null ? local.managed_database_key : module.external_keys.arns["master_secret"]
-  logs_key_arn          = var.kms_key_arns.logs == null ? aws_kms_key.logs[0].arn : module.external_keys.arns["logs"]
-  backup_key_arn        = var.kms_key_arns.backup_replica == null ? aws_kms_key.dr[0].arn : module.external_backup_key.arns["backup_replica"]
+  managed_database_key = one(aws_kms_key.database[*].arn)
+  database_key_arn     = var.kms_key_arns.storage == null ? local.managed_database_key : module.external_keys.arns["storage"]
+  insights_key_arn     = var.kms_key_arns.performance_insights == null ? local.managed_database_key : module.external_keys.arns["performance_insights"]
+  logs_key_arn         = var.kms_key_arns.logs == null ? aws_kms_key.logs[0].arn : module.external_keys.arns["logs"]
+  backup_key_arn       = var.kms_key_arns.backup_replica == null ? aws_kms_key.dr[0].arn : module.external_backup_key.arns["backup_replica"]
 }
 
 data "aws_iam_policy_document" "account_key" {
@@ -75,14 +73,14 @@ data "aws_iam_policy_document" "account_key" {
   }
 }
 
-# Data, snapshots, Performance Insights and the master password's secret.
+# Data, snapshots and Performance Insights.
 moved {
   from = aws_kms_key.database
   to   = aws_kms_key.database[0]
 }
 
 resource "aws_kms_key" "database" {
-  count                   = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null || var.kms_key_arns.master_secret == null ? 1 : 0
+  count                   = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null ? 1 : 0
   description             = "${var.name}: the database"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -96,7 +94,7 @@ moved {
 }
 
 resource "aws_kms_alias" "database" {
-  count         = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null || var.kms_key_arns.master_secret == null ? 1 : 0
+  count         = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null ? 1 : 0
   name          = "alias/${var.name}-database"
   target_key_id = aws_kms_key.database[0].key_id
 }
@@ -245,6 +243,13 @@ resource "aws_iam_role_policy_attachment" "monitoring" {
   policy_arn = "arn:${local.partition}:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
 }
 
+# Only the database's creation reads it; it's never stored.
+ephemeral "aws_secretsmanager_random_password" "master" {
+  count               = var.restore_from == null ? 1 : 0
+  password_length     = 64
+  exclude_punctuation = true
+}
+
 resource "aws_db_instance" "this" {
   identifier     = var.name
   engine         = "postgres"
@@ -253,11 +258,15 @@ resource "aws_db_instance" "this" {
   # A restore brings the database, its roles and its master user with it.
   db_name = var.restore_from == null ? "iki" : null
 
-  # The master user only creates Iki's two roles (ADR 0025): its password lives in
-  # Secrets Manager, where RDS rotates it, and never in OpenTofu's state.
-  username                      = var.restore_from == null ? "iki_admin" : null
-  manage_master_user_password   = true
-  master_user_secret_kms_key_id = local.master_secret_key_arn
+  # The master user only creates Iki's two roles (ADR 0025) and signs in with IAM tokens
+  # alone (ADR 0371): no password of it is kept anywhere. RDS needs one to create the
+  # database, so it gets a random one that's written once and never stored, in state or
+  # plan; create-database-roles.sh sets another, held only in its memory, to grant the
+  # master rds_iam. RDS can't make a read replica (ADR 0368) of a database whose
+  # master password it manages in Secrets Manager. A restore keeps its source's master.
+  username            = var.restore_from == null ? "iki_admin" : null
+  password_wo         = var.restore_from == null ? ephemeral.aws_secretsmanager_random_password.master[0].random_password : null
+  password_wo_version = var.restore_from == null ? 1 : null
 
   storage_type          = "gp3"
   allocated_storage     = var.allocated_storage_gib
@@ -315,8 +324,10 @@ resource "aws_db_instance" "this" {
 
   lifecycle {
     # How the database began, which a later apply mustn't redo: replacing it would
-    # lose it (and deletion protection refuses).
-    ignore_changes = [restore_to_point_in_time, db_name, username]
+    # lose it (and deletion protection refuses). Its first password too: setting one
+    # later would reset the master's privileges, and a restored database has none to
+    # set (ADR 0371).
+    ignore_changes = [restore_to_point_in_time, db_name, username, password_wo_version]
   }
 }
 

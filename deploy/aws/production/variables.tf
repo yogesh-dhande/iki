@@ -173,7 +173,6 @@ variable "deployment_key_arns" {
   type = object({
     database                      = optional(string)
     database_performance_insights = optional(string)
-    database_master_secret        = optional(string)
     database_logs                 = optional(string)
     database_backup_replica       = optional(string)
     database_replica_logs         = optional(string)

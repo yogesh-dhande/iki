@@ -57,6 +57,7 @@ import datetime
 import ipaddress
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -102,6 +103,10 @@ CLUSTER_AUTOSCALER = ("https://kubernetes.github.io/autoscaler", "cluster-autosc
 EXTERNAL_DNS = ("https://kubernetes-sigs.github.io/external-dns", "external-dns", "1.23.0")
 #: Iki's secrets External Secrets copies in (not iki-run-secrets: with no plugin secrets,
 #: its JSON object is empty, and External Secrets makes no Secret of nothing).
+#: RDS's master user, which signs in with IAM tokens alone (ADR 0371).
+MASTER_USER = "iki_admin"
+#: How long the read replica may take to replay past the master's rds_iam grant.
+READ_REPLICA_GRANT_WAIT_SECONDS = 600
 SECRETS = (
     "iki-secret-key",
     "iki-encryption-keys",
@@ -598,6 +603,30 @@ def check_preconditions(aws: Aws, s: Settings, before: Inventory) -> None:
     # What the variables look up, and what AWS must offer and allow, before anything is made.
     kubernetes_version(aws)
     check_capacity(aws, s)
+    check_permissions(aws, s)
+
+
+#: What the run does as the role beyond making the deployment: the master's one-time
+#: password and IAM sign-in (create-database-roles.sh, ADR 0371), and the password RDS
+#: makes the database with.
+SIGN_IN_ACTIONS = ("rds-db:connect", "rds:ModifyDBInstance", "secretsmanager:GetRandomPassword")
+
+
+def check_permissions(aws: Aws, s: Settings) -> None:
+    """The role may do what the run will ask of it as the master, as IAM's policy simulator
+    says; a deny policy that has fired (a budget's) says no here, before anything's made."""
+    found = aws.aws_json(
+        "iam",
+        "simulate-principal-policy",
+        "--policy-source-arn",
+        s.role_arn,
+        "--action-names",
+        *SIGN_IN_ACTIONS,
+    )["EvaluationResults"]
+    denied = {
+        r["EvalActionName"]: r["EvalDecision"] for r in found if r["EvalDecision"] != "allowed"
+    }
+    assert not denied and len(found) == len(SIGN_IN_ACTIONS), f"{s.role_arn} may not: {denied}"
 
 
 def check_capacity(aws: Aws, s: Settings) -> None:
@@ -1170,12 +1199,7 @@ def stand_up(d: Deployment) -> None:
 
     # 4. Secrets and the database's roles.
     aws.run("sh", "-c", aws.output("put_secrets"), timeout=300)
-    aws.run(
-        "deploy/aws/scripts/create-database-roles.sh",
-        s.name,
-        aws.output("database_master_secret_arn"),
-        timeout=900,
-    )
+    aws.run("deploy/aws/scripts/create-database-roles.sh", s.name, timeout=1500)
     aws.kubectl("apply", "-f", "-", input=aws.output("external_secrets"))
     iki_live.wait_for_secrets(aws, SECRETS)
 
@@ -1385,6 +1409,23 @@ def test_the_database_is_reached_privately_and_over_verified_tls(deployment: Dep
     assert db["DBSubnetGroup"]["VpcId"] == aws.output("vpc_id")
 
 
+def test_the_master_signs_in_with_an_iam_token_alone(deployment: Deployment) -> None:
+    """No password of RDS's master user is kept anywhere (ADR 0371): RDS manages none in
+    Secrets Manager, and the master, a member of rds_iam, signs in with IAM tokens (which
+    RDS puts first for rds_iam's members, whatever their password). create-database-roles.sh
+    showed its one-time password refused once it granted rds_iam."""
+    aws, s = deployment.aws, deployment.settings
+    db = aws.aws_json("rds", "describe-db-instances", "--db-instance-identifier", s.name)[
+        "DBInstances"
+    ][0]
+    assert "MasterUserSecret" not in db, db.get("MasterUserSecret")
+    assert db["IAMDatabaseAuthenticationEnabled"] and db["MasterUsername"] == MASTER_USER, db
+    answer = as_master(
+        aws, s, "SELECT current_user, pg_has_role(current_user, 'rds_iam', 'member');"
+    )
+    assert answer == f"{MASTER_USER}|t", answer
+
+
 def test_the_setup_link_opens_the_wizard(deployment: Deployment, iki: Iki) -> None:
     iki_live.check_setup_link(deployment.aws, iki, deployment.settings.host)
 
@@ -1501,7 +1542,6 @@ def test_supplied_keys_are_used_by_the_running_deployment(deployment: Deployment
     observed = {
         "database": database.get("KmsKeyId"),
         "database_performance_insights": database.get("PerformanceInsightsKMSKeyId"),
-        "database_master_secret": database["MasterUserSecret"].get("KmsKeyId"),
     }
     if "database_backup_replica" in expected:
         (replica,) = (
@@ -1593,7 +1633,113 @@ def test_the_regional_recovery_tier_turns_on_in_the_running_deployment(
     assert not deployment.replica_on, "then-on starts without the tier"
     turn_the_replica_on(deployment)
     check_the_tier(deployment)
+    check_the_replica_has_the_masters_grant(deployment)
     iki_live.check_backup_health(deployment.aws, "aws", require_lag=True, read_replica=True)
+
+
+def check_the_replica_has_the_masters_grant(deployment: Deployment) -> None:
+    """The master signs in with an IAM token alone (ADR 0371), and the replica will let it
+    once promoted: nothing reaches the replica to sign in before then (ADR 0368), but it
+    replays the database's WAL, catalogs and all, so once its replay passes the point the
+    master was found a member of rds_iam, it has the grant too, and the promoted replica
+    and a database restored from it sign in the same way."""
+    aws, s = deployment.aws, deployment.settings
+    member, lsn = as_master(
+        aws, s, "SELECT pg_has_role(current_user, 'rds_iam', 'member'), pg_current_wal_lsn();"
+    ).split("|")
+    assert member == "t", "the master isn't a member of rds_iam: it would sign in with a password"
+    assert re.fullmatch(r"[0-9A-F]+/[0-9A-F]+", lsn), lsn
+    passed = f"SELECT count(*) FROM pg_stat_replication WHERE replay_lsn >= '{lsn}'::pg_lsn;"  # noqa: S608 - an LSN, checked
+    until(
+        f"the read replica replaying past {lsn}, where the master has rds_iam",
+        lambda: as_master(aws, s, passed) != "0",
+        READ_REPLICA_GRANT_WAIT_SECONDS,
+        every=20,
+    )
+
+
+def as_master(aws: Aws, s: Settings, sql: str) -> str:
+    """psql's unaligned answer to sql, run in a pod as RDS's master user signing in with an
+    IAM token, the only way it can (ADR 0371). The token goes to the pod in a Secret,
+    deleted after, never on a command line."""
+    host = aws.output("database_address")
+    token = aws.run(
+        "aws",
+        "rds",
+        "generate-db-auth-token",
+        "--hostname",
+        host,
+        "--port",
+        "5432",
+        "--username",
+        MASTER_USER,
+        "--region",
+        s.region,
+    ).stdout.strip()
+    pod, image = "iki-live-as-master", "public.ecr.aws/docker/library/postgres:17"
+    secret = {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {"name": pod, "namespace": "iki"},
+        "type": "Opaque",
+        "stringData": {"PGPASSWORD": token},
+    }
+    spec = {
+        "spec": {
+            "automountServiceAccountToken": False,
+            "securityContext": {
+                "runAsNonRoot": True,
+                "runAsUser": 70,
+                "seccompProfile": {"type": "RuntimeDefault"},
+            },
+            "volumes": [{"name": "ca", "secret": {"secretName": "iki-database-ca"}}],
+            "containers": [
+                {
+                    "name": pod,
+                    "image": image,
+                    "command": ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                    "envFrom": [{"secretRef": {"name": pod}}],
+                    "env": [
+                        {"name": "PGHOST", "value": host},
+                        {"name": "PGUSER", "value": MASTER_USER},
+                        {"name": "PGDATABASE", "value": "iki"},
+                        {"name": "PGSSLMODE", "value": "verify-full"},
+                        {"name": "PGSSLROOTCERT", "value": "/ca/ca.crt"},
+                    ],
+                    "volumeMounts": [{"name": "ca", "mountPath": "/ca", "readOnly": True}],
+                    "securityContext": {
+                        "allowPrivilegeEscalation": False,
+                        "readOnlyRootFilesystem": True,
+                        "capabilities": {"drop": ["ALL"]},
+                    },
+                }
+            ],
+        }
+    }
+    try:
+        aws.kubectl("apply", "-f", "-", input=json.dumps(secret))
+        aws.kubectl(
+            "-n",
+            "iki",
+            "run",
+            pod,
+            "--restart=Never",
+            "--quiet",
+            f"--image={image}",
+            f"--overrides={json.dumps(spec)}",
+        )
+
+        def finished() -> str:
+            phase = aws.kubectl("-n", "iki", "get", "pod", pod, "-o", "jsonpath={.status.phase}")
+            return phase if phase in ("Succeeded", "Failed") else ""
+
+        phase = until(f"psql as the master ({sql})", finished, 180, every=3)
+        answer = aws.kubectl("-n", "iki", "logs", pod).strip()
+        assert phase == "Succeeded", f"psql as the master failed: {answer}"
+        return answer
+    finally:
+        aws.run("kubectl", "-n", "iki", "delete", "pod", pod, "--ignore-not-found", check=False)
+        aws.run("kubectl", "-n", "iki", "delete", "secret", pod, "--ignore-not-found", check=False)
 
 
 def check_the_tier(deployment: Deployment) -> None:

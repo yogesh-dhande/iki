@@ -74,7 +74,6 @@ module "database" {
   kms_key_arns = {
     storage              = try(local.supplied_keys.database, null)
     performance_insights = var.deployment_key_arns.database_performance_insights
-    master_secret        = var.deployment_key_arns.database_master_secret
     logs                 = var.deployment_key_arns.database_logs
     backup_replica       = var.deployment_key_arns.database_backup_replica
   }

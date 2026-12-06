@@ -20,7 +20,9 @@ carry singleton key and alias addresses into indexed state entries
 without changing the AWS resources. With a supplied ARN, OpenTofu reads
 key metadata and leaves key, policy, and alias lifecycle with the owner.
 For independent recovery copies, the recovery account can supply both
-its vault key and its S3 key through the same pattern.
+its vault key and its S3 key through the same pattern. There's no role
+for the database's master password: no password of the master is kept
+([ADR 0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md)).
 
 Use a saved OpenTofu plan for changes. Check the deployment identity's
 access to describe each supplied key before applying the plan. Inspect

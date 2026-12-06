@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -720,3 +721,115 @@ def test_the_production_root_is_initialized_with_its_variables_in_place(tmp_path
     init = ("tofu", "production", "init", "-input=false", "-lockfile=readonly")
     assert aws.calls == [(*init, "-backend-config=backend.hcl")]
     assert aws.tfvars == [configuration]
+
+
+class FakePolicy(FakeDeploymentAws):
+    """IAM's policy simulator, deciding each action as ``decisions`` says (allowed if absent)."""
+
+    def __init__(self, workdir: Path, decisions: dict[str, str]) -> None:
+        super().__init__(workdir, {})
+        self.decisions = decisions
+
+    def aws_json(self, *args: str, region: str | None = None) -> Any:
+        self.calls.append(args)
+        assert args[:2] == ("iam", "simulate-principal-policy")
+        actions = args[args.index("--action-names") + 1 :]
+        return {
+            "EvaluationResults": [
+                {"EvalActionName": a, "EvalDecision": self.decisions.get(a, "allowed")}
+                for a in actions
+            ]
+        }
+
+
+def test_the_role_must_be_allowed_to_sign_in_as_the_master(tmp_path: Path) -> None:
+    aws = FakePolicy(tmp_path, {})
+    live.check_permissions(aws, SETTINGS)
+    (asked,) = aws.calls
+    assert asked[asked.index("--policy-source-arn") + 1] == SETTINGS.role_arn
+    assert set(asked[asked.index("--action-names") + 1 :]) == {
+        "rds-db:connect",
+        "rds:ModifyDBInstance",
+        "secretsmanager:GetRandomPassword",
+    }
+    # A budget's deny policy that has fired, or a role without IAM sign-in, stops it first.
+    for action in live.SIGN_IN_ACTIONS:
+        with pytest.raises(AssertionError, match=action):
+            live.check_permissions(FakePolicy(tmp_path, {action: "explicitDeny"}), SETTINGS)
+
+
+class FakeMaster(FakeDeploymentAws):
+    """psql as the master in a pod: each SQL answered from ``answers`` in turn, and the
+    Secret and pod recorded."""
+
+    def __init__(self, workdir: Path, answers: list[str], phase: str = "Succeeded") -> None:
+        super().__init__(workdir, {})
+        self.answers, self.phase = answers, phase
+        self.secrets: list[dict[str, Any]] = []
+        self.sql: list[str] = []
+
+    def output(self, name: str) -> str:
+        assert name == "database_address"
+        return "db.example.internal"
+
+    def kubectl(self, *args: str, input: str | None = None, **_: Any) -> str:
+        self.calls.append(("kubectl", *args))
+        if args[:3] == ("apply", "-f", "-"):
+            assert input is not None
+            self.secrets.append(json.loads(input))
+        elif "run" in args:
+            spec = json.loads(next(a for a in args if a.startswith("--overrides="))[12:])
+            self.sql.append(spec["spec"]["containers"][0]["command"][-1])
+        elif "get" in args:
+            return self.phase
+        elif "logs" in args:
+            return self.answers.pop(0) + "\n"
+        return ""
+
+    def run(self, *argv: str, check: bool = True, **_: Any) -> Any:
+        self.calls.append(argv)
+        token = "iam-token" if argv[:3] == ("aws", "rds", "generate-db-auth-token") else ""
+        return SimpleNamespace(returncode=0, stdout=token + "\n", stderr="")
+
+
+def test_the_master_is_asked_with_an_iam_token_through_a_secret(tmp_path: Path) -> None:
+    aws = FakeMaster(tmp_path, ["iki_admin|t"])
+    assert live.as_master(aws, SETTINGS, "SELECT 1;") == "iki_admin|t"
+    (secret,) = aws.secrets
+    assert secret["stringData"] == {"PGPASSWORD": "iam-token"}
+    # The token reaches the pod through the Secret alone, never a command line.
+    assert not any("iam-token" in " ".join(c) for c in aws.calls if c[0] == "kubectl")
+    token_call = next(c for c in aws.calls if c[:3] == ("aws", "rds", "generate-db-auth-token"))
+    assert token_call[token_call.index("--username") + 1] == "iki_admin"
+    # The pod and its Secret go afterwards.
+    deleted = [c[4:6] for c in aws.calls if c[:4] == ("kubectl", "-n", "iki", "delete")]
+    assert deleted == [("pod", "iki-live-as-master"), ("secret", "iki-live-as-master")]
+
+
+def test_a_failed_sign_in_as_the_master_fails_and_still_cleans_up(tmp_path: Path) -> None:
+    aws = FakeMaster(tmp_path, ['psql: FATAL:  PAM authentication failed for user "iki_admin"'])
+    aws.phase = "Failed"
+    with pytest.raises(AssertionError, match="PAM authentication failed"):
+        live.as_master(aws, SETTINGS, "SELECT 1;")
+    assert any(
+        c[4:5] == ("secret",) for c in aws.calls if c[:4] == ("kubectl", "-n", "iki", "delete")
+    )
+
+
+def test_the_replica_has_the_masters_grant_once_it_replays_past_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    aws = FakeMaster(tmp_path, ["t|0/3000060", "0", "1"])
+    live.check_the_replica_has_the_masters_grant(deployment_with(aws, tmp_path, "then-on"))
+    assert "pg_has_role(current_user, 'rds_iam', 'member')" in aws.sql[0]
+    assert (
+        aws.sql[1:]
+        == ["SELECT count(*) FROM pg_stat_replication WHERE replay_lsn >= '0/3000060'::pg_lsn;"] * 2
+    )
+
+
+def test_a_master_without_rds_iam_fails_the_replica_check(tmp_path: Path) -> None:
+    aws = FakeMaster(tmp_path, ["f|0/3000060"])
+    with pytest.raises(AssertionError, match="rds_iam"):
+        live.check_the_replica_has_the_masters_grant(deployment_with(aws, tmp_path, "then-on"))

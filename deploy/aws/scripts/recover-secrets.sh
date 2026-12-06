@@ -69,4 +69,4 @@ for name in secret-key encryption-keys bundle-signing-key database database-migr
   copied=$((copied + 1))
 done
 
-echo "Done: $copied copied. Next: create-database-roles.sh $deployment <database_master_secret_arn>."
+echo "Done: $copied copied. Next: create-database-roles.sh $deployment."

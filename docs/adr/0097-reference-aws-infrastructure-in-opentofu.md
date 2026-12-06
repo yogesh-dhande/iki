@@ -1,6 +1,6 @@
 # 0097. Reference AWS infrastructure in OpenTofu
 
-- Status: Accepted (amended 2026-12-05: losing a region loses at most 30 minutes of data)
+- Status: Accepted (amended 2026-12-05: losing a region loses at most 30 minutes of data; the master user signs in with IAM tokens alone, [0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md))
 - Date: 2026-11-16
 - Refines: [0014](0014-kubernetes-only-deployment.md)
 
@@ -99,8 +99,10 @@ values. A script (`deploy/aws/scripts/put-secrets.sh`) generates them
 (Django's secret key, the encryption keys, the bundle signing key, the
 database roles' passwords) and writes them straight to Secrets Manager;
 `make check-infra` fails if any module writes a secret's value. Secrets
-are replicated to the DR region with a key there. RDS
-keeps its master password in Secrets Manager itself and rotates it. The
+are replicated to the DR region with a key there. No password of RDS's
+master user is kept: it signs in with IAM tokens alone (amended by
+[0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md); RDS
+can't make a read replica of a database whose master password it manages). The
 state is still encrypted, with OpenTofu's state encryption and a KMS key,
 and stored in a versioned S3 bucket with S3 locking.
 

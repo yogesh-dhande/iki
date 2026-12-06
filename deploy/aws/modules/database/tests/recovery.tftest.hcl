@@ -79,6 +79,12 @@ run "recovering_from_the_promoted_read_replica" {
     condition     = aws_db_instance.this.db_subnet_group_name == aws_db_subnet_group.this.name && aws_db_instance.this.multi_az && aws_db_instance.this.deletion_protection
     error_message = "Restored into this deployment's own subnets, and as protected as a new one."
   }
+  assert {
+    # A restore keeps its source's master and its rds_iam grant: setting a password would
+    # reset the master's privileges (ADR 0371).
+    condition     = aws_db_instance.this.password_wo_version == null && aws_db_instance.this.manage_master_user_password != true && aws_db_instance.this.iam_database_authentication_enabled
+    error_message = "A restored database keeps its source's master, signing in with IAM tokens."
+  }
 }
 
 run "recovering_it_restores_the_lost_database_from_its_copied_backups" {
@@ -151,5 +157,9 @@ run "a_later_apply_without_restore_from_keeps_the_restored_database" {
   assert {
     condition     = one(aws_db_instance.this.restore_to_point_in_time).source_db_instance_automated_backups_arn == "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop"
     error_message = "The database should be the one restored, not one made new."
+  }
+  assert {
+    condition     = aws_db_instance.this.password_wo_version == null
+    error_message = "Nor should its master be given a password: it keeps its source's, and its rds_iam grant."
   }
 }

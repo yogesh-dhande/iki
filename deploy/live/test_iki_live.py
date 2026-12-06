@@ -48,8 +48,15 @@ REPLICA = {
     "PerformanceInsightsKMSKeyId": DR_KEY,
     "MonitoringInterval": 30,
     "EnabledCloudwatchLogsExports": ["postgresql", "upgrade"],
+    "IAMDatabaseAuthenticationEnabled": True,
+    "MasterUsername": "iki_admin",
 }
-SOURCE = {"DBInstanceArn": SOURCE_ARN, "DBInstanceClass": "db.t4g.small", "EngineVersion": "18.1"}
+SOURCE = {
+    "DBInstanceArn": SOURCE_ARN,
+    "DBInstanceClass": "db.t4g.small",
+    "EngineVersion": "18.1",
+    "MasterUsername": "iki_admin",
+}
 BACKUPS = {"KmsKeyId": DR_KEY, "Status": "replicating"}
 
 
@@ -74,6 +81,9 @@ def test_the_live_aws_check_accepts_a_read_replica_as_adr_0368_promises() -> Non
         ),
         ({**REPLICA, "MonitoringInterval": 0}, BACKUPS),
         ({**REPLICA, "EnabledCloudwatchLogsExports": ["postgresql"]}, BACKUPS),
+        # Its master, once promoted, couldn't sign in with an IAM token (ADR 0371).
+        ({**REPLICA, "IAMDatabaseAuthenticationEnabled": False}, BACKUPS),
+        ({**REPLICA, "MasterUsername": "postgres"}, BACKUPS),
         (
             {
                 **REPLICA,

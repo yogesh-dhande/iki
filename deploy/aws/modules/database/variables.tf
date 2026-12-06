@@ -177,7 +177,6 @@ variable "kms_key_arns" {
   type = object({
     storage              = optional(string)
     performance_insights = optional(string)
-    master_secret        = optional(string)
     logs                 = optional(string)
     backup_replica       = optional(string)
   })

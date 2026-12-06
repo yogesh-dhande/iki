@@ -25,7 +25,7 @@ PROTECTED_DATA = {
     "aws_s3_bucket",
     "aws_s3_bucket_server_side_encryption_configuration",
 }
-DATABASE_KEYS = ("kms_key_id", "master_user_secret_kms_key_id", "performance_insights_kms_key_id")
+DATABASE_KEYS = ("kms_key_id", "performance_insights_kms_key_id")
 #: The databases whose deletion protection a teardown turns off: the database, and its read
 #: replica in the DR region (database_replica).
 DATABASES = (
