@@ -1,4 +1,4 @@
-"""Each product seed must leave its own evidence in the seeded project."""
+"""Each product check must leave its own evidence in the projects the checks ran in."""
 
 import runpy
 from pathlib import Path
@@ -23,7 +23,7 @@ def missing() -> str:
 def test_plasmid_and_oligo_seeds_require_distinct_outcomes(monkeypatch: pytest.MonkeyPatch) -> None:
     atlas = Project.objects.create(team=Team.objects.create(name="Lab"), name="Atlas")
     user = User.objects.create_user("scientist@example.com")
-    monkeypatch.setenv("IKI_SEED_PROJECT", str(atlas.pk))
+    monkeypatch.setenv("IKI_SEED_PROJECTS", str(atlas.pk))
 
     def run(number: int, action: str, **params: str) -> ActionRun:
         return ActionRun.objects.create(
@@ -66,16 +66,37 @@ def test_plasmid_and_oligo_seeds_require_distinct_outcomes(monkeypatch: pytest.M
 
 
 @pytest.mark.django_db
-def test_strain_stock_is_required_in_the_seeded_project(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_strain_stock_is_required_in_the_checks_projects(monkeypatch: pytest.MonkeyPatch) -> None:
     team = Team.objects.create(name="Lab")
     atlas = Project.objects.create(team=team, name="Atlas")
     previous = Project.objects.create(team=team, name="Previous run")
-    monkeypatch.setenv("IKI_SEED_PROJECT", str(atlas.pk))
+    monkeypatch.setenv("IKI_SEED_PROJECTS", str(atlas.pk))
     kind = "iki/strains.GlycerolStock"
     Entity.objects.create(type=kind, owner_project=previous, hrid="GST-001")
     Entity.objects.create(type="iki/strains.StrainIsolate", owner_project=atlas, hrid="ISO-001")
-    message = f"{atlas.name}: expected at least 1 {kind}, found 0"
+    message = f"the checks' projects: expected at least 1 {kind}, found 0"
     assert message in missing()
 
     Entity.objects.create(type=kind, owner_project=atlas, hrid="GST-002")
     assert message not in missing()
+
+
+@pytest.mark.django_db
+def test_evidence_counts_across_the_projects_the_checks_ran_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each check runs in a project of its own, in a team of its own: what two left counts
+    # together, and a project they didn't run in doesn't.
+    one = Project.objects.create(team=Team.objects.create(name="One"), name="Atlas one")
+    two = Project.objects.create(team=Team.objects.create(name="Two"), name="Atlas two")
+    other = Project.objects.create(team=one.team, name="Not a check's")
+    monkeypatch.setenv("IKI_SEED_PROJECTS", f"{one.pk},{two.pk}")
+    kind = "iki/equipment.Booking"
+    message = f"the checks' projects: expected at least 3 {kind}, found 2"
+    Entity.objects.create(type=kind, owner_project=one, hrid="BKG-001")
+    Entity.objects.create(type=kind, owner_project=two, hrid="BKG-002")
+    Entity.objects.create(type=kind, owner_project=other, hrid="BKG-003")
+    assert message in missing()
+
+    Entity.objects.create(type=kind, owner_project=two, hrid="BKG-004")
+    assert "Booking" not in missing()
