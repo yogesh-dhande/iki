@@ -2,8 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-12-04
-- Amended: 2026-12-06 — deviations, amendment reasons and return reasons are searchable
-  (see Amendment)
+- Amended: 2026-12-06 — deviations, amendment reasons and return reasons are searchable,
+  and so are a working table's text cells (see the Amendments)
 - Refines: [0037](0037-entity-search.md),
   [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md)
 - Builds on: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
@@ -282,3 +282,14 @@ layout is now 3. A plain run of `index_notebook_search` rebuilds projections an
 earlier layout built, notes included, and `--verify` compares the notes with
 what the entry says now. As before, the rollout fallback reads only passages: an
 entry awaiting its first projection is found by its notes once it's built.
+
+## Amendment of 2026-12-06 — a working table's text cells are passages
+
+A working table can now hold text, such as a fraction's name (ADR 0335's
+amendment of this date). Each text cell is a searchable passage of its own,
+numbered after its block's own parts in row and column order, and opens on the
+table's block like any passage. A working table's numbers aren't passages: they're
+bench arithmetic, not captured results. The passage function changes for this, so
+the layout is now 4: a plain run of `index_notebook_search` rebuilds projections
+layouts 1 to 3 built, their text cells and notes included, and the rollout
+fallback finds text cells as it finds other passages.

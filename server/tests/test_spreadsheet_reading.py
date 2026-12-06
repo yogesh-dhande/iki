@@ -5,7 +5,9 @@ parsed; and each cell read as the field its column maps to."""
 import codecs
 import datetime as dt
 import io
+import random
 import zipfile
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -299,7 +301,7 @@ def test_a_number_that_reads_two_ways_is_flagged_until_the_sheets_locale_is_said
     # would be the ambiguity itself.
     assert ambiguous(PURITY, "1,234") == (
         "reads as 1\xa0234 with a decimal point, and 1.234 with a decimal comma: say which "
-        "the sheet's numbers have."
+        "decimal mark the numbers have."
     )
     assert "decimal" in ambiguous(PURITY, "1.234")
     assert "decimal" in ambiguous(CONCENTRATION, "2,500 mg/mL")
@@ -315,6 +317,87 @@ def test_a_number_that_reads_two_ways_is_flagged_until_the_sheets_locale_is_said
     assert (
         cells.convert(PURITY, Column(0, "purity", decimal="point").under(locale), "1,234") == 1234
     )
+
+
+def _written(value: Decimal, mark: str, *, grouped: bool) -> str:
+    """``value`` as a person writes it with a decimal ``mark``, its thousands grouped or not."""
+    sign = "-" if value < 0 else ""
+    whole, _, fraction = f"{abs(value):f}".partition(".")
+    if grouped:
+        whole = f"{int(whole):,}"
+        if mark == "comma":
+            whole = whole.replace(",", ".")
+    point = "." if mark == "point" else ","
+    return sign + whole + (point + fraction if fraction else "")
+
+
+# What labs type: absorbances, volumes, masses, concentrations and counts, from a
+# thousandth to millions, with as many decimals as instruments give.
+_RANDOM = random.Random(178)  # noqa: S311 - test data, the same each run
+TYPED = sorted(
+    {
+        Decimal("0.811"),
+        Decimal("1.214"),
+        Decimal("12.345"),
+        Decimal("1234.5"),
+        Decimal("12.5"),
+        Decimal("0.05"),
+        Decimal("-0.5"),
+        Decimal("250"),
+        Decimal("13000"),
+        *(
+            Decimal(_RANDOM.randrange(1, 10**digits)).scaleb(-places)
+            for digits in range(1, 9)
+            for places in range(4)
+            for _ in range(6)
+        ),
+    }
+)
+
+
+@pytest.mark.parametrize("mark", cells.DECIMALS)
+@pytest.mark.parametrize("grouped", [False, True])
+def test_a_typed_number_reads_as_its_decimal_mark_says(mark: str, grouped: bool) -> None:
+    # Said once, a mark reads each number as it's written, grouped or not.
+    for value in TYPED:
+        text = _written(value, mark, grouped=grouped)
+        assert read(PURITY, text, decimal=mark) == float(value), text
+
+
+@pytest.mark.parametrize("mark", cells.DECIMALS)
+@pytest.mark.parametrize("grouped", [False, True])
+def test_a_typed_number_is_never_misread_before_its_mark_is_said(mark: str, grouped: bool) -> None:
+    # Until it's said, a number reads as written, or it's flagged as reading two ways:
+    # never as another number.
+    for value in TYPED:
+        text = _written(value, mark, grouped=grouped)
+        try:
+            assert read(PURITY, text) == float(value), text
+        except cells.Ambiguous:
+            other = "comma" if mark == "point" else "point"
+            assert read(PURITY, text, decimal=other) != float(value), text
+
+
+def test_a_number_starting_with_zero_reads_one_way() -> None:
+    # Thousands never start 0,…: 0.811 and 0,811 are decimals however the sheet writes.
+    for text, value in (("0.811", 0.811), ("0,811", 0.811), ("-0.500", -0.5), ("0.250", 0.25)):
+        assert read(PURITY, text) == value
+    # A point there can only be a decimal point, whichever mark is said, but a sheet with
+    # decimal points doesn't write a comma there.
+    assert read(PURITY, "0.811", decimal="point") == read(PURITY, "0.811", decimal="comma")
+    assert read(PURITY, "0,811", decimal="comma") == 0.811
+    assert "With a decimal comma it would be 0.811" in wrong(PURITY, "0,811", decimal="point")
+    # Others read two ways until the mark is said, and then as it says.
+    for text, point, comma in (
+        ("1.214", 1.214, 1214),
+        ("12.345", 12.345, 12345),
+        ("1,234", 1234, 1.234),
+    ):
+        assert "decimal mark" in ambiguous(PURITY, text)
+        assert read(PURITY, text, decimal="point") == point
+        assert read(PURITY, text, decimal="comma") == comma
+    assert read(PURITY, "1,234.5") == read(PURITY, "1.234,5") == 1234.5
+    assert read(PURITY, "12,5") == 12.5
 
 
 def test_choices_read_as_the_sheet_spells_them() -> None:

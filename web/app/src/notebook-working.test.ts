@@ -14,8 +14,15 @@ import {
   nameFrom,
   nameProblem,
   numberOf,
+  numberProblem,
   parseFormula,
   previewOf,
+  readsTwoWays,
+  newWorkingTable,
+  columnKind,
+  takesRecords,
+  textOf,
+  cellText,
   shownDifference,
   shownNumber,
   suggest,
@@ -156,10 +163,34 @@ describe("names and cells", () => {
     ["2.5e3", 2500],
     ["", null],
     ["12 µL", undefined],
-    ["1,000,000", undefined],
+    // A point is always a decimal point: the table shows its numbers with one.
+    ["0.811", 0.811],
+    ["1.214", 1.214],
+    ["12.345", 12.345],
+    // A comma is a decimal comma where it can only be one, and between thousands where
+    // it can only be that.
+    ["0,811", 0.811],
+    ["12,5", 12.5],
+    ["1,234.5", 1234.5],
+    ["1,000,000", 1000000],
+    // And refused where it could be either: 1,234 is 1234 or 1.234.
+    ["1,234", undefined],
+    ["-12,500", undefined],
+    ["1.234,5", undefined],
     ["abc", undefined],
   ])("reads %j as %s", (typed, value) => {
     expect(numberOf(typed)).toBe(value);
+  });
+
+  it("says why a number that reads two ways isn't taken", () => {
+    expect(readsTwoWays("1,234")).toBe(true);
+    expect(readsTwoWays("0,811")).toBe(false);
+    expect(numberProblem("1,234")).toBe(
+      "“1,234” reads as 1234 or 1.234: type it without the comma, or with a decimal point.",
+    );
+    expect(tableProblem(DILUTION, { [`${ROW_B}:final`]: "1,250" }, new Map(), UNITS)).toBe(
+      "Final concentration, row 2: “1,250” reads as 1250 or 1.250: type it without the comma, or with a decimal point.",
+    );
   });
 
   it("shows numbers to six significant digits and differences signed", () => {
@@ -293,6 +324,70 @@ describe("what holds a table back from saving", () => {
     ],
   ])("is %s", (_, table, message) => {
     expect(tableProblem(table, {}, new Map(), UNITS)).toContain(message);
+  });
+
+  it("keeps a text column's labels out of formulas, and text out of number columns", () => {
+    const labelled: WorkingTable = {
+      ...DILUTION,
+      columns: [{ name: "fraction", label: "Fraction", type: "text" }, ...DILUTION.columns],
+      rows: [{ id: ROW_A, cells: { fraction: "E2", final: 50 } }],
+    };
+    expect(tableProblem(labelled, {}, new Map(), UNITS)).toBeNull();
+    const named = (formula: string): WorkingTable => ({
+      ...labelled,
+      columns: labelled.columns.map((c) => (c.name === "stock_volume" ? { ...c, formula } : c)),
+    });
+    expect(tableProblem(named("fraction * 2"), {}, new Map(), UNITS)).toBe(
+      "Stock volume’s formula: Fraction holds text, which a formula can’t calculate with. Name a record’s field in it (fraction.field), or a number column.",
+    );
+    expect(tableProblem(named("sum(final, fraction)"), {}, new Map(), UNITS)).toContain(
+      "Fraction holds text",
+    );
+    // A record's field, in a text column, is a number a formula can use.
+    expect(tableProblem(named("fraction.concentration * 2"), {}, new Map(), UNITS)).toBeNull();
+    expect(unknownNames("fraction / 2", labelled, new Set())).toContain("Fraction holds text");
+    expect(
+      tableProblem(
+        { ...labelled, rows: [{ id: ROW_A, cells: { final: "fifty" } }] },
+        {},
+        new Map(),
+        UNITS,
+      ),
+    ).toBe("Final concentration, row 1: enter a number, not text.");
+    expect(
+      tableProblem(
+        { ...labelled, rows: [{ id: ROW_A, cells: { fraction: 2 } }] },
+        {},
+        new Map(),
+        UNITS,
+      ),
+    ).toBe("Fraction, row 1: it holds text, not a number.");
+    const unit = {
+      ...labelled,
+      columns: labelled.columns.map((c) => (c.name === "fraction" ? { ...c, unit: "mL" } : c)),
+    };
+    expect(tableProblem(unit, {}, new Map(), UNITS)).toBe(
+      "Fraction holds text: give it no unit, formula or planned column.",
+    );
+    const planned = {
+      ...labelled,
+      columns: labelled.columns.map((c) =>
+        c.name === "taken" ? { ...c, planned: "fraction", unit: null } : c,
+      ),
+    };
+    expect(tableProblem(planned, {}, new Map(), UNITS)).toBe(
+      "Taken: choose a number column for the planned amount, not Fraction.",
+    );
+  });
+
+  it("starts a table with a text label column, which takes records too", () => {
+    const [item, amount] = newWorkingTable().columns;
+    expect(item && columnKind(item)).toBe("text");
+    expect(item && takesRecords(item)).toBe(true);
+    expect(amount && columnKind(amount)).toBe("typed");
+    expect(textOf("  E2\n(250 mM)\t ")).toBe("E2 (250 mM)");
+    expect(textOf("x".repeat(250))).toHaveLength(200);
+    expect(cellText("E2")).toBe("E2");
   });
 
   it("holds text that isn't a number yet, and a column a named value also names", () => {

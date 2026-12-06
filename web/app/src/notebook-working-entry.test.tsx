@@ -261,13 +261,18 @@ describe("a working table", () => {
     // Escape leaves a cell as it was.
     await user.keyboard("99{Escape}");
     expect(cell(table, 2, "Amount")).toHaveTextContent("");
+    // The first column is a label: it takes text as typed.
     await waitFor(() => {
-      expect(savedTable()?.rows.map((r) => r.cells)).toEqual([{ amount: 12 }, {}, {}]);
+      expect(savedTable()?.rows.map((r) => r.cells)).toEqual([{ amount: 12 }, { item: "abc" }, {}]);
     });
-    // Text that isn't a number is held, and says so, until it is one.
     expect(cell(table, 2, "Item")).toHaveTextContent("abc");
-    expect(cell(table, 2, "Item")).toHaveAccessibleDescription(
-      "Enter a number, or type @ to choose a record.",
+    // Text that isn't a number is held in a number column, and says so, until it is one.
+    await user.click(cell(table, 3, "Amount"));
+    await user.keyboard("1,234");
+    await user.click(cell(table, 1, "Item"));
+    expect(cell(table, 3, "Amount")).toHaveTextContent("1,234");
+    expect(cell(table, 3, "Amount")).toHaveAccessibleDescription(
+      "“1,234” reads as 1234 or 1.234: type it without the comma, or with a decimal point.",
     );
     const rows = savedTable()?.rows ?? [];
     expect(new Set(rows.map((r) => r.id)).size).toBe(3);

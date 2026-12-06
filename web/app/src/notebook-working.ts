@@ -1,9 +1,9 @@
 /**
  * Working tables and named values in a notebook entry (ADR 0335, 62v): the bench arithmetic
  * an entry records but that isn't data, such as a dilution series or a master mix. Named
- * columns with units, rows kept by their own IDs, cells that hold a number or a record, a
- * column calculated by a formula from its row and from values named in the entry, and an
- * actual amount beside its planned one, with the difference.
+ * columns with units, rows kept by their own IDs, cells that hold a number, a label or a
+ * record, a column calculated by a formula from its row and from values named in the entry,
+ * and an actual amount beside its planned one, with the difference.
  *
  * Iki calculates: the editor sends its tables to the server's preview, which runs the same
  * arithmetic a signature checks, and copies what it calculated into the document. What's
@@ -121,15 +121,47 @@ export function nameFrom(label: string, taken: ReadonlySet<string> = new Set()):
 
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-/** A cell's number from what's typed: null for nothing, undefined for what isn't one. A
- * comma for the decimal point, as many labs write it, reads as one. */
+/** A comma with three digits after it and none before them that start with 0: 1,234 is
+ * 1234 with a comma between thousands, or 1.234 with a decimal comma. */
+const TWO_WAYS = /^[+-]?[1-9]\d{0,2},\d{3}$/;
+/** Thousands apart by commas, with or without a decimal point: 12,345,678 or 1,234.5. */
+const GROUPED = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
+
+function typedNumber(text: string): string {
+  return text.trim().replace(/−/g, "-");
+}
+
+/** A cell's number from what's typed: null for nothing, undefined for what isn't one, or
+ * reads two ways. A working table shows its numbers with a decimal point, so a point is
+ * always one: 1.234 is 1.234. A comma is a decimal comma where it can only be one, as in
+ * 12,5 and 0,811, and is between thousands where it can only be that, as in 1,234.5. */
 export function numberOf(text: string): number | null | undefined {
-  const t = text.trim().replace(/−/g, "-");
+  const t = typedNumber(text);
   if (!t) return null;
-  const plain = /^[+-]?\d+,\d+$/.test(t) ? t.replace(",", ".") : t.replace(/[\s_]/g, "");
+  if (TWO_WAYS.test(t)) return undefined;
+  const plain = GROUPED.test(t)
+    ? t.replace(/,/g, "")
+    : /^[+-]?\d+,\d+$/.test(t)
+      ? t.replace(",", ".")
+      : t.replace(/[\s_]/g, "");
   if (!DECIMAL.test(plain)) return undefined;
   const value = Number(plain);
   return Number.isFinite(value) ? value : undefined;
+}
+
+/** Whether what's typed reads as two numbers, as 1,234 does. */
+export function readsTwoWays(text: string): boolean {
+  return TWO_WAYS.test(typedNumber(text));
+}
+
+/** Why what's typed for a number isn't one, said for its cell. */
+export function numberProblem(text: string): string {
+  const t = typedNumber(text);
+  if (TWO_WAYS.test(t)) {
+    const [whole, part] = t.split(",");
+    return `“${t}” reads as ${whole ?? ""}${part ?? ""} or ${whole ?? ""}.${part ?? ""}: type it without the comma, or with a decimal point.`;
+  }
+  return `“${t}” isn’t a number.`;
 }
 
 export function isRecord(cell: WorkingCell | undefined): cell is { record_id: string } {
@@ -155,29 +187,44 @@ export function shownDifference(value: number): string {
 export function cellText(cell: WorkingCell | undefined, recordName?: (id: string) => string) {
   if (cell == null) return "";
   if (typeof cell === "number") return String(cell);
+  if (typeof cell === "string") return cell;
   return recordName ? recordName(cell.record_id) : "";
 }
 
 // --- Columns ---------------------------------------------------------------------------------
 
-/** What a column holds: what's typed, a formula's result, or an actual amount beside the
- * planned one in another column. */
-export type ColumnKind = "typed" | "formula" | "actual";
+/** What a column holds: numbers typed in, text (labels such as a fraction's name), a
+ * formula's result, or an actual amount beside the planned one in another column. */
+export type ColumnKind = "typed" | "text" | "formula" | "actual";
 
 export function columnKind(column: WorkingColumn): ColumnKind {
+  if (column.type === "text") return "text";
   return column.formula ? "formula" : column.planned ? "actual" : "typed";
 }
 
-/** Whether a column's cells can hold a record: typed, with no unit. */
+/** Whether a column's cells can hold a record: text, or numbers typed with no unit. */
 export function takesRecords(column: WorkingColumn): boolean {
-  return columnKind(column) === "typed" && !column.unit;
+  const kind = columnKind(column);
+  return kind === "text" || (kind === "typed" && !column.unit);
 }
 
-/** A new table: a column for what's measured out and one for how much, and three rows. */
+/** Text as a text cell keeps it: on one line, at most 200 characters. */
+export const MAX_TEXT = 200;
+export function textOf(text: string): string {
+  return (
+    text
+      // eslint-disable-next-line no-control-regex -- line breaks and tabs, pasted, are spaces
+      .replace(/[\x00-\x1f\x7f-\x9f]+/g, " ")
+      .trim()
+      .slice(0, MAX_TEXT)
+  );
+}
+
+/** A new table: a label for what's measured out, a column for how much, and three rows. */
 export function newWorkingTable(): WorkingTable {
   return {
     columns: [
-      { name: "item", label: "Item" },
+      { name: "item", label: "Item", type: "text" },
       { name: "amount", label: "Amount" },
     ],
     rows: [0, 1, 2].map(() => ({ id: newRowId(), cells: {} })),
@@ -498,6 +545,22 @@ export function formulaProblem(text: string): { message: string; at: number } | 
   }
 }
 
+function textInFormula(column: WorkingColumn): string {
+  return `${column.label} holds text, which a formula can’t calculate with. Name a record’s field in it (${column.name}.field), or a number column.`;
+}
+
+/** The text column a formula names as an amount, which Iki would refuse, or undefined. */
+function textNamed(formula: string, columns: readonly WorkingColumn[]): WorkingColumn | undefined {
+  let parsed: Formula;
+  try {
+    parsed = parseFormula(formula);
+  } catch {
+    return undefined;
+  }
+  const { names } = namesIn(parsed);
+  return columns.find((c) => columnKind(c) === "text" && names.has(c.name));
+}
+
 /** What a formula names that its table and entry don't have: said before Iki calculates. */
 export function unknownNames(
   formula: string,
@@ -513,9 +576,11 @@ export function unknownNames(
   const columns = new Map(table.columns.map((c) => [c.name, c]));
   const { names, fields } = namesIn(parsed);
   for (const name of names) {
-    if (!columns.has(name) && !entryNames.has(name)) {
+    const column = columns.get(name);
+    if (!column && !entryNames.has(name)) {
       return `Nothing in the table or the entry is named ${name}.`;
     }
+    if (column && columnKind(column) === "text") return textInFormula(column);
   }
   for (const [name] of fields) {
     const column = columns.get(name);
@@ -594,7 +659,10 @@ export function suggest(
     .map((c): Suggestion => ({
       insert: c.name,
       label: c.name,
-      detail: `Column: ${c.label}${c.unit ? ` (${unitText(c.unit, context.units)})` : ""}`,
+      detail:
+        columnKind(c) === "text"
+          ? `Text column: ${c.label}, for its records’ fields`
+          : `Column: ${c.label}${c.unit ? ` (${unitText(c.unit, context.units)})` : ""}`,
       kind: "column",
     }));
   const values = context.values
@@ -674,7 +742,11 @@ export function valuesProblem(values: readonly NamedValue[], names: ReadonlyMap<
     const problem = nameProblem(name);
     if (problem) return `${which}: ${problem}`;
     if ((names.get(name) ?? 0) > 1) return `Another named value in the entry is ${which}.`;
-    if (numberOf(v.value) === undefined) return `Enter a number for ${which}.`;
+    if (numberOf(v.value) === undefined) {
+      return readsTwoWays(v.value)
+        ? `${which}: ${numberProblem(v.value)}`
+        : `Enter a number for ${which}.`;
+    }
   }
   return null;
 }
@@ -701,9 +773,14 @@ export function tableProblem(
     seen.add(column.name);
     if (names.has(column.name)) return `${label}: a named value is ${column.name} too.`;
     if ((column.unit ?? "").length > 80) return `${label}: the unit is too long.`;
+    if (columnKind(column) === "text" && (column.unit || column.formula || column.planned)) {
+      return `${label} holds text: give it no unit, formula or planned column.`;
+    }
     if (column.formula) {
       const wrong = formulaProblem(column.formula);
       if (wrong) return `${label}’s formula: ${wrong.message}`;
+      const text = textNamed(column.formula, columns);
+      if (text) return `${label}’s formula: ${textInFormula(text)}`;
     }
   }
   for (const column of columns) {
@@ -711,6 +788,9 @@ export function tableProblem(
     const planned = columns.find((c) => c.name === column.planned);
     if (!planned || planned.name === column.name) {
       return `${column.label}: choose the column with its planned amount.`;
+    }
+    if (columnKind(planned) === "text") {
+      return `${column.label}: choose a number column for the planned amount, not ${planned.label}.`;
     }
     if (!sameKind(column.unit, planned.unit, units)) {
       return `${column.label} and ${planned.label} need units of one kind to compare.`;
@@ -723,6 +803,12 @@ export function tableProblem(
       if (column && isRecord(cell) && !takesRecords(column)) {
         return `${column.label}, row ${String(r + 1)}: enter a number, not a record.`;
       }
+      if (column && typeof cell === "string" && columnKind(column) !== "text") {
+        return `${column.label}, row ${String(r + 1)}: enter a number, not text.`;
+      }
+      if (column && typeof cell === "number" && columnKind(column) === "text") {
+        return `${column.label}, row ${String(r + 1)}: it holds text, not a number.`;
+      }
     }
   }
   for (const [key, text] of Object.entries(typed ?? {})) {
@@ -730,7 +816,10 @@ export function tableProblem(
     const r = rows.findIndex((row) => row.id === rowId);
     const column = byName.get(name ?? "");
     if (r < 0 || !column || !text.trim()) continue;
-    return `Enter a number in ${column.label}, row ${String(r + 1)}: “${text.trim()}” isn’t one.`;
+    const where = `${column.label}, row ${String(r + 1)}`;
+    return readsTwoWays(text)
+      ? `${where}: ${numberProblem(text)}`
+      : `Enter a number in ${where}: “${text.trim()}” isn’t one.`;
   }
   return null;
 }

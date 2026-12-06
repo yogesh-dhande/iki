@@ -270,7 +270,8 @@ class Unit:
 _SUPERSCRIPTS = str.maketrans("+-0123456789", "⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 #: Where UCUM's print symbol isn't how labs write it: its [IU] prints as German "i.U.", and
 #: its unified atomic mass unit (u) is the dalton, which biochemists write Da and kDa.
-_SYMBOLS = {"[IU]": "IU", "[iU]": "IU", "u": "Da"}
+#: How labs write units whose UCUM print symbol they don't: a centrifuge's RCF as × g, not gn.
+_SYMBOLS = {"[IU]": "IU", "[iU]": "IU", "u": "Da", "[g]": "× g"}
 _TERM = re.compile(r"(?P<unit>.*?)(?P<exponent>[+-]?\d+)?(?P<note>\{[^}]*\})?")
 
 
@@ -436,6 +437,13 @@ COMMON_UNITS: tuple[tuple[str, ...], ...] = (
     ("kJ/mol", "kcal/mol"),
     ("kJ", "J", "kcal", "cal"),
     ("m2", "cm2", "mm2"),
+    # After areas, which they convert to as a mole is a number: a molar extinction
+    # coefficient ε (M⁻¹·cm⁻¹, or mM⁻¹·cm⁻¹ as NADH's 6.22 is given), and a mass one, the
+    # absorbance of 1 mg/mL over 1 cm.
+    ("L/(mol.cm)", "L/(mmol.cm)"),
+    ("mL/(mg.cm)",),
+    # A centrifuge's relative centrifugal force, as a multiple of standard gravity: × g.
+    ("[g]",),
     ("mL/min", "uL/min"),
     ("%", "[ppm]", "[ppb]"),
 )
