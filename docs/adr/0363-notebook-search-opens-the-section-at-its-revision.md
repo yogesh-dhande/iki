@@ -2,6 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-12-04
+- Amended: 2026-12-06 — deviations, amendment reasons and return reasons are searchable
+  (see Amendment)
 - Refines: [0037](0037-entity-search.md),
   [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md)
 - Builds on: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
@@ -27,7 +29,8 @@ editable cells and the records they produced can have different values.
 case-insensitive phrase within a notebook section's searchable text. Text
 spans in one passage are joined in order so formatting does not interrupt a
 phrase. Section headings, literal prose, checklist text, instructions,
-prompt text, captions and readable attachment names are searchable. A match
+prompt text, captions and readable attachment names are searchable. So is
+what an entry says about its work beside its document (see Amendment). A match
 stays within one text passage or value. Reference labels loaded for display
 and file contents stay outside this search.
 
@@ -230,3 +233,52 @@ a `mark`, never as markup. A link opens the revision at `#block-<id>`, or a
 captured value at `#cell-<row>-<field>`, which the revision page scrolls to,
 focuses and marks; a value's pinned result is a link of its own. The editor and
 the entry page say that autosaved changes are searchable once checkpointed.
+
+## Amendment of 2026-12-06 — what an entry says beside its document is searchable
+
+QA looks for deviations and for why entries were corrected as often as for what
+they record: "which runs deviated at the incubation step", "which entries were
+returned for a fraction mix-up". Those words aren't in the document. A protocol
+step's outcome is the entry's own value (ADR 0335), an amendment's reason is set
+when the amendment starts (ADR 0361), and a return's reason is kept with the
+state change that returned the entry (ADR 0126). Search now finds them too.
+
+**What's searchable.** Four notes, each a passage of its own:
+
+- a step done with a deviation: what was done in its place, and why;
+- a skipped step: why;
+- an amendment: why it amends the released entry;
+- a return for correction: the reason given with the signed return, one for each
+  return in the entry's history.
+
+They're the entry's as it is now: a step's current outcome, not one it replaced,
+whose history keeps it. Other reasons in the history, such as an edit's or a
+withdrawn signature's, aren't searched.
+
+**Access.** Each note is matched through the same caller-scoped predicate as the
+document, and is shown to whoever can open what shows it:
+
+- a step's outcome and a return's reason to whoever may read the entry, as its
+  page and its history show them;
+- an amendment's reason only to whoever may also read the entry it amends, as the
+  amendment's link to it shows it (ADR 0361). Otherwise it contributes neither a
+  match nor an excerpt.
+
+**Where a match opens.** Like a passage, at a revision and a place on it:
+
+- a step's outcome on its step's block at the entry's latest revision, whose
+  page shows each step's outcome as it was then;
+- an amendment's reason on the amendment, at the entry's latest revision;
+- a return's reason on the reason, at the revision that returned it.
+
+A match says which of the four it is (`note`), and has no block when it's shown
+above the document.
+
+**The projection.** The notes are kept beside the passages and values of the
+entry's projection, one row each, with a trigram index on their text. Every
+revision that can change them — a step's outcome, an amendment, a state change —
+rewrites them in its own transaction, as a checkpoint rewrites the passages. The
+layout is now 3. A plain run of `index_notebook_search` rebuilds projections an
+earlier layout built, notes included, and `--verify` compares the notes with
+what the entry says now. As before, the rollout fallback reads only passages: an
+entry awaiting its first projection is found by its notes once it's built.

@@ -89,6 +89,29 @@ def page_by[M: Model](
     return {"items": rows, "next_cursor": next_cursor}
 
 
+def named_first[M: Model](
+    queryset: QuerySet[M],
+    params: PageParams,
+    named: Q | None,
+    paged: Callable[[QuerySet[M], PageParams], dict[str, Any]],
+) -> dict[str, Any]:
+    """``paged``'s page of ``queryset``, with the rows ``named`` picks out leading the first
+    page, ahead of the list's own order, and left out of every page after it: the record
+    whose whole ID was typed comes first, as search everything has it. With nothing named,
+    ``paged``'s page as it is."""
+    if named is None or params.limit < 2:
+        return paged(queryset, params)
+    rest = queryset.exclude(named)
+    if params.cursor:
+        return paged(rest, params)
+    first = list(queryset.filter(named).order_by("pk")[: params.limit - 1])
+    if not first:
+        return paged(queryset, params)
+    result = paged(rest, params.model_copy(update={"limit": params.limit - len(first)}))
+    result["items"] = [*first, *result["items"]]
+    return result
+
+
 def page_union(
     querysets: Iterable[QuerySet[Any]], params: PageParams, *, by: tuple[str, ...]
 ) -> dict[str, Any]:

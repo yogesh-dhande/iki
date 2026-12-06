@@ -1156,6 +1156,45 @@ class NotebookSearchPassage(models.Model):
         ]
 
 
+class NotebookSearchNote(models.Model):
+    """What an entry says about its work beside its document (ADR 0363): what was done in
+    place of a protocol step and why, why one was skipped, why the entry amends a released
+    one, and why a review returned it for correction. Read from the entry's values and its
+    revisions, kept current with them, and checked against the reader's access as a search
+    runs: an amendment's reason only for whoever may read the entry it amends (ADR 0361)."""
+
+    pk = models.CompositePrimaryKey("document", "kind", "number", "part")
+    document = models.ForeignKey(NotebookSearchDocument, on_delete=models.CASCADE)
+    #: ``deviation``, ``skip``, ``amendment`` or ``return``.
+    kind = models.CharField(max_length=16)
+    #: Which one of its kind: a step's position in the protocol run, a return's revision.
+    number = models.PositiveIntegerField()
+    #: A deviation's what was done instead (0) and why (1); a skip's why (1).
+    part = models.PositiveSmallIntegerField()
+    #: Where it shows in the document: a step's block, and that block's place in it. None,
+    #: and 0, for what the entry says above its document.
+    block_id = models.UUIDField(null=True)
+    block_order = models.PositiveIntegerField()
+    #: The revision that recorded it, a return's state change; None for what holds as the
+    #: entry is now, a step's outcome or an amendment's reason, opened at its latest.
+    revision = models.PositiveIntegerField(null=True)
+    #: The released entry an amendment amends: its reason shows only to whoever may read it.
+    source_id = models.UUIDField(null=True)
+    text = models.TextField()
+
+    class Meta:
+        db_table = "iki_notebook_search_note"
+        indexes: ClassVar[list[models.Index]] = [
+            GinIndex(fields=["text"], opclasses=["gin_trgm_ops"], name="iki_notebook_note_trgm"),
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(kind__in=("deviation", "skip", "amendment", "return")),
+                name="iki_notebook_note_kind",
+            ),
+        ]
+
+
 class NotebookRunSnapshot(models.Model):
     """A worker run's evidence at a notebook signing checkpoint, addressed by its hash."""
 

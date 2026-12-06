@@ -1,8 +1,10 @@
 /**
  * Where a search found its words in a notebook entry (ADR 0363): the passage around them,
  * with what matched marked, the block and section it's in, and a link that opens the entry
- * at the revision it was found in, on that block. The search palette, a project's notebook
- * and the records list show them alike.
+ * at the revision it was found in, on that block. What the entry says beside its document
+ * is found too: a protocol step's deviation or skip opens on its step, an amendment's
+ * reason on the amendment, a return's reason on the revision that returned it. The search
+ * palette, a project's notebook and the records list show them alike.
  *
  * Every part of a passage is the server's plain text, shown as text: never as markup.
  */
@@ -20,11 +22,16 @@ export function cellAnchor(row: string, field: string): string {
   return `cell-${row}-${field}`;
 }
 
-/** Where a match opens on its entry's revision page: its block, or a captured value's cell. */
+/** Where an amendment's reason, and the reason a revision was made, show on its page. */
+export const AMENDMENT_ANCHOR = "amendment";
+export const REASON_ANCHOR = "revision-reason";
+
+/** Where a match opens on its entry's revision page: its block, a captured value's cell, a
+ * step's outcome on its step, or a reason the entry gives above its document. */
 export function blockAnchor(match: NotebookMatch): string {
-  return match.row_id && match.field
-    ? cellAnchor(match.row_id, match.field)
-    : `block-${match.block_id}`;
+  if (match.row_id && match.field) return cellAnchor(match.row_id, match.field);
+  if (match.block_id) return `block-${match.block_id}`;
+  return match.note === "amendment" ? AMENDMENT_ANCHOR : REASON_ANCHOR;
 }
 
 /** Its address, for a link that's a plain href (the palette's options). */
@@ -39,11 +46,24 @@ function fieldLabel(match: NotebookMatch, types: readonly EntityType[] | undefin
 }
 
 /**
- * Where it is, in a phrase: "Text in “Day 1: transfection”", "Section “Day 1”", or for a
- * captured value "Purity of SMP-000012, in a result table".
+ * Where it is, in a phrase: "Text in “Day 1: transfection”", "Section “Day 1”", for a
+ * captured value "Purity of SMP-000012, in a result table", or for what the entry says
+ * beside its document "Deviation from a protocol step in “Lysis”".
  */
 export function matchPlace(match: NotebookMatch, types?: readonly EntityType[]): string {
   const within = match.section ? ` in “${match.section}”` : "";
+  switch (match.note) {
+    case "deviation":
+      return `Deviation from a protocol step${within}`;
+    case "skip":
+      return `Skipped protocol step${within}`;
+    case "amendment":
+      return "Reason for the amendment";
+    case "return":
+      return "Reason for returning it for correction";
+    default:
+      break;
+  }
   if (match.result) {
     return `${fieldLabel(match, types)} of ${match.result.hrid}, in a result table${within}`;
   }
@@ -123,8 +143,9 @@ export function MatchList({
   if (!matches.length) return null;
   return (
     <ul className="search-matches" aria-label={`Found in ${entry}`}>
-      {matches.map((m) => (
-        <li key={`${m.block_id}:${m.row_id ?? ""}:${m.field ?? ""}`}>
+      {/* A step's deviation can match twice, in what was done and in why: in order. */}
+      {matches.map((m, i) => (
+        <li key={`${String(i)}:${m.block_id ?? m.note ?? ""}:${m.row_id ?? ""}:${m.field ?? ""}`}>
           <MatchLink entry={entry} match={m} types={types} />
           {/* A captured value's result, as it was pinned, opens on its own too. */}
           {m.result ? (
