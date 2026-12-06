@@ -16,7 +16,7 @@ import {
   useRouterState,
   useSearch,
 } from "@tanstack/react-router";
-import { lazy, Suspense, useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { Button as AriaButton, Dialog, DialogTrigger, Popover } from "react-aria-components";
 
 import { iki, problemOf, useApiMutation } from "../api";
@@ -98,12 +98,27 @@ import {
 import { DiscussionSection } from "./discussion-section";
 import { UtcTime, Via } from "./revision-text";
 import { Button, ConfirmDialog, Loading, ProblemAlert, RelativeTime, TextField, Time } from "../ui";
+import { lazyPart } from "../lazy-part";
 import { refreshFor } from "../refreshed-when";
 
-const EntityGel = lazy(() => import("./entity-gel"));
-const NotebookEntryPanel = lazy(() => import("./notebook-entry"));
-const AmendmentStatus = lazy(() => import("./notebook-amendment-status"));
-const LibraryPanel = lazy(() => import("./notebook-library-panel"));
+// Loaded with the records that have them, not with every record's page: quietly, if the page
+// is left while they load (lazy-part.tsx).
+const EntityGel = lazyPart(
+  () => import("./entity-gel").then((m) => m.default),
+  "The virtual gel couldn’t load.",
+);
+const NotebookEntryPanel = lazyPart(
+  () => import("./notebook-entry").then((m) => m.default),
+  "The entry couldn’t load.",
+);
+const AmendmentStatus = lazyPart(
+  () => import("./notebook-amendment-status").then((m) => m.AmendmentStatus),
+  "Whether this is the current version couldn’t load.",
+);
+const LibraryPanel = lazyPart(
+  () => import("./notebook-library-panel").then((m) => m.default),
+  "The library couldn’t load.",
+);
 
 /** What the page after a move shows: the records it changed to refer to the new entry. */
 interface MovedState {

@@ -1,6 +1,7 @@
 /**
- * Part of a page loaded only when someone opens it (the ⌘K palette's results, a record's
- * discussion), so the page starts without it.
+ * Part of a page loaded apart from it: when someone opens it (the ⌘K palette's results, a
+ * record's discussion), or with only the records that have it (a notebook entry's panel and
+ * where it stands), so other pages start without it.
  *
  * A browser cuts off what a document is loading once it starts to leave: such an import is
  * loaded again if the page stays, rather than reported as an error nobody would see. Any
