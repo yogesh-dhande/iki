@@ -220,7 +220,9 @@ def _not_found(request: HttpRequest, exc: Exception) -> HttpResponse:
 
 @api.exception_handler(PermissionDenied)
 def _forbidden(request: HttpRequest, exc: PermissionDenied) -> HttpResponse:
-    return response(Problem(403))
+    # A refusal that says why, in people's words (a service account changing how records
+    # are reviewed); any other says only that it's refused.
+    return response(Problem(403, getattr(exc, "detail", None)))
 
 
 @api.exception_handler(BotoCoreError)

@@ -162,6 +162,7 @@ def _name(type_name: str) -> str:
 
 
 def _require(user: User, project: Project | None) -> None:
+    choices.require_person(user)
     if project is None:
         permissions.require(user, Action.ORG_MANAGE)
     else:

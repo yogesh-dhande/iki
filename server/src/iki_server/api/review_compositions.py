@@ -369,6 +369,7 @@ def check_composition(
     """The draft checked as saving checks it, saving nothing."""
     me = common.caller(request)
     common.require_scope(me, "write")
+    choices.require_person(me)
     found = _place(me, project, Action.PROJECT_MANAGE)
     if found is None:
         permissions.require(me, Action.ORG_MANAGE)
