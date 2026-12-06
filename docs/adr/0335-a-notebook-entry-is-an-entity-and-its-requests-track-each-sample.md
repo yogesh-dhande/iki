@@ -433,3 +433,14 @@ or sample normalisation starter. The draft follows the project's template approv
 Only a current, approved edition can supply its working table layout and named values to
 a new entry. Rows and evidence are supplied in the entry. Notebook search includes literal
 prose, captions and attachment names, with file names filtered by the caller's current access.
+
+## Amendment of 2026-12-06 — a note needs no method under Regulated QC
+
+The method rule applies to experiments, as the decision says: a regulated experiment
+cites its method or writes one with the reason there is none. Version 3 of
+`iki/core.notebook_review` asked every entry for a method, notes included, and a note
+shows no Method panel, so a note under Regulated QC could never be submitted. Version 4
+asks a note only for its evidence, and the notebook review starter applies it. Entries
+pinned to version 3 keep it and its rule, as every pinned procedure is kept. A project
+that chose version 3 keeps making entries under it until its Admin applies the starter
+again.

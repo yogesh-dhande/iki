@@ -293,6 +293,10 @@ class ReviewPersonOut(Schema):
 
 class EligibleReviewerOut(ReviewPersonOut):
     email: str
+    signed_in: bool = Field(
+        description="Whether they've signed in to Iki. Until then, `name` is their email "
+        "address if their identity provider hasn't sent their name."
+    )
 
 
 AssignmentStatus = Literal["planned", "pending", "needs_reassignment", "completed"]
@@ -572,7 +576,13 @@ def list_eligible_reviewers(
         by=("name", "id"),
         key=lambda user: ((user.name or user.email).casefold(), str(user.pk)),
     )
-    return {**found, "items": [{**_person_out(u), "email": u.email} for u in found["items"]]}
+    return {
+        **found,
+        "items": [
+            {**_person_out(u), "email": u.email, "signed_in": u.last_login is not None}
+            for u in found["items"]
+        ],
+    }
 
 
 @router.put(

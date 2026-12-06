@@ -36,7 +36,7 @@ from iki_server.realtime import events
 
 if TYPE_CHECKING:
     from iki_server.audit.models import Agent
-    from iki_server.entities.models import CommentThread, Entity
+    from iki_server.entities.models import CommentMessage, CommentThread, Entity
 
 TITLE_LIMIT = 300
 BODY_LIMIT = 4000
@@ -174,6 +174,7 @@ def told(
     naming: Sequence[Entity] = (),
     fold: Fold | None = None,
     comment_thread: CommentThread | None = None,
+    comment_message: CommentMessage | None = None,
 ) -> Told:
     """:func:`deliver`, saying how. ``naming``: records it names beside those it's about,
     such as the result whose release it tells of: listed with it, and not counted. One
@@ -196,6 +197,7 @@ def told(
             path=path,
             project=project,
             comment_thread=comment_thread,
+            comment_message=comment_message,
             entity=about[0] if len(about) == 1 else None,
             count=max(len(about), 1),
             actor=actor,
@@ -550,3 +552,17 @@ def set_choices(
                 target=user,
                 data={"changes": changed},
             )
+
+
+def body_of(notification: Notification) -> str:
+    """What a notification says beneath its title: its body, or for a mention, the
+    message's start as it reads now, so its quote never outlives an edit or a deletion
+    (ADR 0362). Read its ``comment_message`` with it."""
+    message = notification.comment_message
+    if message is None:
+        return notification.body
+    if message.deleted_at is not None:
+        return "The comment was deleted."
+    from iki_server.entities import comments
+
+    return comments.excerpt(message.body)

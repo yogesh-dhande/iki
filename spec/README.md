@@ -2009,11 +2009,13 @@ attachments, and dated sections hold observations. The amount ledger keeps
 material received by the entry.
 Projects choose a procedure for notebook entries through the review choices
 API, with optional choices for individual subtypes. Iki's core notebook
-roles can play the steps in `iki/core.notebook_review@3`. The notebook review
+roles can play the steps in `iki/core.notebook_review@4`. The notebook review
 starter offers author sign-off, Research and Regulated QC. Regulated QC asks
-for the native or outside method, or a written method with a reason why
-there is no established one, and for recorded or pinned evidence before
-submission. The reviewer or QA can sign a return for correction at their
+an experiment for the native or outside method, or a written method with a
+reason why there is no established one, and every entry for recorded or
+pinned evidence before submission. A note needs no method. Version 3 asked
+notes for one too; entries pinned to it keep it, and a project that chose it
+applies the starter again to follow version 4. The reviewer or QA can sign a return for correction at their
 step. Research can proceed without a method or recorded evidence. A project
 with an earlier Regulated QC notebook choice selects the current procedure
 before creating new entries. Existing entries keep their pinned procedure.

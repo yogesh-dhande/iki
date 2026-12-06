@@ -48,3 +48,21 @@ change either before resubmission. Fresh signatures carry the new decisions.
   after a new valid assignment.
 - The review inbox reports current actionable work and notifications report the events
   that led to it. See the [API guide](../guides/review-assignments.md).
+
+## Amendment of 2026-12-06 — eligible when the stage comes, and before the first sign-in
+
+An assignee must be able to read the record when its stage comes, not only when they're
+named. A record's readers don't change with its review state, except a notebook template
+edition's: its approver role reads an edition only once it's submitted (ADR 0335), so an
+approver is named while the edition is still a draft, by their role and lab role in its
+project, and the edition reaches their inbox when it's submitted. Naming them doesn't
+let them read the draft.
+
+A person who holds the stage's role but hasn't signed in yet is offered by email and
+marked as not having signed in, since Iki learns their name at their first sign-in. Once
+they have signed in, a person Iki still has no name for isn't offered: a signature shows
+the signer's name, so they can't sign until their identity provider sends it.
+
+A review's notifications name the record by its ID and title, and give the due time as
+the reader's clock shows it, labelled with the zone: the zone of the browser they last
+signed in with, or UTC.

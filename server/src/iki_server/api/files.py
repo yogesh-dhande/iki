@@ -38,7 +38,6 @@ from iki_server.audit import log as audit
 from iki_server.entities import access, registry
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
-from iki_server.entities.values import shape, to_json
 from iki_server.files import acquired, drafts, listing, scan_state, services, storage
 from iki_server.files import metadata as stated
 from iki_server.files.models import (
@@ -1187,23 +1186,7 @@ def _origin(me: User, f: File) -> dict[str, Any]:
 
 def titles_of(entities: list[Entity]) -> dict[Any, str]:
     """Each record's display title, from its current values, by ID."""
-    from iki_server.entities import registry
-    from iki_spec import titles
-
-    values = entity_services.current_values_of(entities)
-    types = registry.types()
-    out = {}
-    for e in entities:
-        fields = shape(e.type).fields()
-        shown = {n: to_json(fields[n], v) for n, v in values.get(e.pk, {}).items() if n in fields}
-        entity_type = types.get(e.type)
-        template = (
-            registry.effective(entity_type.qualified_name).display_title
-            if entity_type is not None
-            else None
-        )
-        out[e.pk] = titles.render(template, shown, e.hrid, fields)
-    return out
+    return entity_services.titles_of(entities)
 
 
 @router.put(

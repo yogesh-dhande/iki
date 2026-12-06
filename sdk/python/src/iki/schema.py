@@ -1561,7 +1561,7 @@ class CompositionOut(TypedDict):
     open_label: str | None
     #: Null for the deployment's default.
     project: str | None
-    #: It's a regulated flow: its last step stays an independent QA approval.
+    #: It's a regulated flow: its last step stays an approval by someone independent of whoever created, edited or signed the record before.
     regulated: bool
     type_label: str
     #: Every version, newest first.
@@ -2090,6 +2090,8 @@ class EligibleReviewerOut(TypedDict):
     email: str
     id: str
     name: str
+    #: Whether they've signed in to Iki. Until then, `name` is their email address if their identity provider hasn't sent their name.
+    signed_in: bool
 
 
 class EnableIn(TypedDict):
@@ -5468,6 +5470,7 @@ class NotificationOut(TypedDict):
     actor: NotificationActor | None
     #: The agent that caused it for the actor, if one did.
     agent: NotificationAgent | None
+    #: What it says beneath its title. A mention quotes the start of the comment as it reads now (ADR 0362).
     body: str
     #: The pinned thread this mention names, when present.
     comment_thread: NotRequired[str | None]

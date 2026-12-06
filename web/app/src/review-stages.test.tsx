@@ -15,9 +15,11 @@ import { describe, expect, it } from "vitest";
 import { queryClient } from "./api";
 import fixtures from "./flow-fixtures.json";
 import {
+  addStep,
   joinWithNext,
   moveStep,
   problemsByPlace,
+  regulatedWords,
   splitStage,
   type Composition,
   type CompositionDraft,
@@ -192,6 +194,21 @@ describe("editing steps", () => {
     expect(placed.step.get(2)?.map((p) => p.code)).toEqual(["regulated-release"]);
     expect(placed.stage.get("2.0")?.map((p) => p.code)).toEqual(["no-holders"]);
   });
+
+  it("says a regulated flow ends in an independent approval, naming the step that does", () => {
+    // Iki checks the approval and who it's independent of, not the role: a step added after
+    // QA's release is the last step now, and the page says which.
+    const added = addStep(REGULATED.steps, "iki/lab_roles.coordinator");
+    const signOff = added.map((s, i) =>
+      i === added.length - 1 ? { ...s, label: "Supervisor sign-off" } : s,
+    );
+    expect(regulatedWords({ draft: { ...REGULATED, steps: signOff } })).toBe(
+      "It’s a regulated flow: its last step, “Supervisor sign-off”, is an approval by someone " +
+        "other than whoever created, edited or signed the record before. Make it the step " +
+        "that releases records, signed by the role that does, such as QA.",
+    );
+    expect(regulatedWords({ draft: null })).toMatch(/^It’s a regulated flow: its last step is/);
+  });
 });
 
 describe("a type's review stages", () => {
@@ -274,7 +291,7 @@ describe("a type's review stages", () => {
     const regulated: Problem = {
       code: "regulated-release",
       message:
-        "This is a regulated flow, so its last step is a QA approval by someone other than whoever created, edited or signed the record before.",
+        "This is a regulated flow, so its last step is an approval by someone other than whoever created, edited or signed the record before.",
       step: 1,
       stage: null,
     };

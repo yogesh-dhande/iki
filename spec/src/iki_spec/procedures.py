@@ -461,7 +461,7 @@ def _check_parallel(
 def regulated(procedure: ReviewProcedure, flow: str) -> bool:
     """Whether ``flow`` is regulated: Regulated QC, or a signed flow of a procedure
     designated for GxP. Its signatures need a second factor, and it ends in an independent
-    QA approval (ADRs 0301, 0370)."""
+    approval (ADRs 0301, 0370)."""
     if flow == "regulated_qc":
         return True
     found = procedure.flows.get(flow)
@@ -483,7 +483,7 @@ def _regulated_problem(procedure: ReviewProcedure, flow_name: str) -> str | None
         return None
     final = procedure.states[flow.route[-1]]
     message = (
-        f"`{flow_name}` is regulated, so it ends in a QA approval whose signer is someone "
+        f"`{flow_name}` is regulated, so it ends in an approval whose signer is someone "
         "other than whoever created or edited the record and everyone who signed it earlier."
     )
     if "approval" not in final.meanings:

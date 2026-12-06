@@ -11546,7 +11546,7 @@ export interface components {
             project: string | null;
             /**
              * Regulated
-             * @description It's a regulated flow: its last step stays an independent QA approval.
+             * @description It's a regulated flow: its last step stays an approval by someone independent of whoever created, edited or signed the record before.
              */
             regulated: boolean;
             /** Type Label */
@@ -12633,6 +12633,11 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Signed In
+             * @description Whether they've signed in to Iki. Until then, `name` is their email address if their identity provider hasn't sent their name.
+             */
+            signed_in: boolean;
         };
         /** EnableIn */
         EnableIn: {
@@ -19767,7 +19772,10 @@ export interface components {
             actor: components["schemas"]["NotificationActor"] | null;
             /** @description The agent that caused it for the actor, if one did. */
             agent: components["schemas"]["NotificationAgent"] | null;
-            /** Body */
+            /**
+             * Body
+             * @description What it says beneath its title. A mention quotes the start of the comment as it reads now (ADR 0362).
+             */
             body: string;
             /**
              * Comment Thread
