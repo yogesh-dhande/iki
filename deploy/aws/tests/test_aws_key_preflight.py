@@ -373,6 +373,86 @@ def test_decommissioning_changes_nothing_else(
     assert "only turn off database deletion protection" in result.stderr
 
 
+GROUP = "module.database.aws_db_parameter_group.this"
+REPLICA_GROUP = "module.database_replica[0].aws_db_parameter_group.this"
+
+
+def using(database: dict[str, Any], group: str) -> dict[str, Any]:
+    """The database as state has it, with the parameter group it uses."""
+    for side in ("before", "after"):
+        database["change"][side]["parameter_group_name"] = group
+    return database
+
+
+def parameters(
+    address: str, name: str, actions: list[str] | None = None, renamed: str = ""
+) -> dict[str, Any]:
+    """A parameter group's change as RDS's read-back drives it: TLS's apply method."""
+    group = change(
+        "aws_db_parameter_group",
+        actions or ["update"],
+        {"name": name, "parameter": [{"name": "rds.force_ssl", "apply_method": "pending-reboot"}]},
+        {"name": renamed or name, "parameter": [{"name": "rds.force_ssl", "apply_method": "x"}]},
+    )
+    group["address"] = address
+    return group
+
+
+def decommissioning(*also: dict[str, Any]) -> dict[str, Any]:
+    return plan(
+        using(protection_off("module.database.aws_db_instance.this"), "iki-production-postgres18"),
+        using(protection_off(REPLICA), "iki-production-dr-postgres18"),
+        *also,
+    )
+
+
+def test_decommissioning_may_update_the_databases_own_parameter_groups_in_place(
+    preflight: Path,
+) -> None:
+    content = decommissioning(
+        parameters(GROUP, "iki-production-postgres18"),
+        parameters(REPLICA_GROUP, "iki-production-dr-postgres18"),
+    )
+    result = run(preflight, content, "--decommission")
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "group",
+    [
+        # Replaced, made, deleted or renamed, not updated where it is.
+        parameters(GROUP, "iki-production-postgres18", ["delete", "create"]),
+        parameters(GROUP, "iki-production-postgres18", ["create", "delete"]),
+        parameters(GROUP, "iki-production-postgres18", ["delete"]),
+        parameters(GROUP, "iki-production-postgres18", renamed="iki-production-pg"),
+        # A parameter group neither database uses, at its address or another.
+        parameters(GROUP, "someone-elses-postgres18"),
+        parameters("module.other.aws_db_parameter_group.this", "someone-elses-postgres18"),
+        # Any other resource the plan brought along.
+        change("aws_db_subnet_group", ["update"], {"name": "x"}, {"name": "x"}),
+    ],
+)
+def test_decommissioning_refuses_any_other_change_beside_the_databases(
+    preflight: Path, group: dict[str, Any]
+) -> None:
+    result = run(preflight, decommissioning(group), "--decommission")
+    assert result.returncode == 1
+    assert "only turn off database deletion protection" in result.stderr
+
+
+def test_without_a_database_using_it_a_parameter_group_is_not_excused(preflight: Path) -> None:
+    result = run(preflight, plan(parameters(GROUP, "iki-production-postgres18")), "--decommission")
+    assert result.returncode == 1
+
+
+def test_a_teardowns_destroy_plan_refuses_a_parameter_group_update(preflight: Path) -> None:
+    # The exemption is decommissioning's alone: a destroy plan only deletes.
+    content = plan(parameters(GROUP, "iki-production-postgres18"))
+    result = run(preflight, content, "--destroy")
+    assert result.returncode == 1
+    assert "unchanged or deleted" in result.stderr
+
+
 def promoted(**instance: Any) -> dict[str, Any]:
     return {
         "DBInstances": [

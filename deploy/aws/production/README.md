@@ -71,7 +71,11 @@ preflight checks the operator's key access and refuses replacement or
 changes to existing database and bucket encryption. Keep the plan private
 because it can contain infrastructure values. After a change to inputs
 or permissions, generate and review a new plan. The teardown script
-checks its destroy plan before applying it.
+checks its plans before applying them: the first may only turn off the
+databases' deletion protection (and update the parameter groups they
+use in place, which RDS can read back differently from how they were
+set: the databases go next, and a parameter group holds no data), and
+the destroy plan may only delete ([ADR 0356](../../../docs/adr/0356-aws-deployments-can-use-independently-managed-keys.md)).
 
 Prepare the key policies and AWS service grants in both Regions first.
 Scope the operator's `kms:DescribeKey` to these ARNs. Where an AWS

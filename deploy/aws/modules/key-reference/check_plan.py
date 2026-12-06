@@ -238,14 +238,43 @@ def _verify_version(region: str, keys: dict[str, str], bucket: str, key: str, ve
         _aws(region, "s3api", "get-object", *arguments, *byte_range, str(Path(tmp) / "read"))
 
 
+def _databases_parameter_groups(plan: dict[str, Any]) -> set[str]:
+    """The addresses of the parameter groups the decommissioned databases use, by the name
+    each database has in state: a teardown's plan targets a database, which brings its
+    parameter group along, and RDS can read a group back differently from how it was set.
+    The databases go straight after, and a parameter group holds no data."""
+    changes = plan.get("resource_changes", [])
+    names = {
+        (resource["change"].get("before") or {}).get("parameter_group_name")
+        for resource in changes
+        if resource["address"] in DATABASES
+    } - {None, ""}
+    return {
+        resource["address"]
+        for resource in changes
+        if resource.get("mode") == "managed"
+        and resource["type"] == "aws_db_parameter_group"
+        and (resource["change"].get("before") or {}).get("name") in names
+    }
+
+
+def _updates_in_place(change: dict[str, Any]) -> bool:
+    """Changed where it is: never made, replaced, deleted or renamed."""
+    before, after = change.get("before") or {}, change.get("after") or {}
+    return change["actions"] == ["update"] and before.get("name") == after.get("name")
+
+
 def check(
     plan: dict[str, Any], *, destroy: bool, versions: list[list[str]], decommission: bool = False
 ) -> None:
     changes_allowed(plan, destroy=destroy)
     if decommission:
+        groups = _databases_parameter_groups(plan)
         for resource in plan.get("resource_changes", []):
             change = resource["change"]
             if resource.get("mode") != "managed" or change["actions"] == ["no-op"]:
+                continue
+            if resource["address"] in groups and _updates_in_place(change):
                 continue
             if (
                 resource["address"] not in DATABASES
@@ -258,7 +287,8 @@ def check(
                 )
             ):
                 raise ReadinessError(
-                    "Decommissioning may only turn off database deletion protection."
+                    "Decommissioning may only turn off database deletion protection "
+                    "(and update the databases' own parameter groups in place)."
                 )
     if destroy or decommission:
         return
