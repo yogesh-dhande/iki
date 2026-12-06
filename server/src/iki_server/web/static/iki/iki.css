@@ -5316,8 +5316,11 @@ input[type="file"]::file-selector-button {
   box-shadow: inset 0 -2px 0 var(--focus);
 }
 
+/* A button to press, at least 24px each way (WCAG 2.5.8), however small its key reads. */
 .palette-esc {
   flex: none;
+  min-width: 24px;
+  min-height: 24px;
   cursor: pointer;
 }
 
@@ -5496,7 +5499,8 @@ input[type="file"]::file-selector-button {
   margin-left: 0;
 }
 
-.palette-detail + .palette-enter {
+.palette-detail + .palette-enter,
+.palette-meta .palette-enter:only-child {
   margin-left: auto;
 }
 

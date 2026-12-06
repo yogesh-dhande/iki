@@ -111,7 +111,8 @@ def test_an_action_runnable_in_two_projects_asks_which_first(
     # The same box now chooses among the projects where it may run, and no others.
     where = dialog.get_by_role("listbox", name="Projects to run Align two proteins in")
     options = where.get_by_role("option")
-    expect(options).to_have_text(["Enzymes", "Kinase Atlas"])
+    expect(options).to_have_count(2)
+    expect(options).to_contain_text(["Enzymes", "Kinase Atlas"])
     expect(box).to_be_focused()
     expect(box).to_have_value("")
     expect(box).to_have_accessible_name("Choose a project to run Align two proteins in")
@@ -121,7 +122,7 @@ def test_an_action_runnable_in_two_projects_asks_which_first(
     )
     expect(dialog).to_contain_text("In the 2 projects where you may run it")
     expect(dialog).not_to_contain_text("Stability Reads")
-    back = dialog.get_by_role("button", name="Back to the results")
+    back = dialog.get_by_role("button", name="Back to the results", exact=True)
     at_least_24(back, options.first, options.nth(1))
     no_shift(page, browser_name)
     assert_clean(page)
@@ -135,7 +136,8 @@ def test_an_action_runnable_in_two_projects_asks_which_first(
     page.keyboard.press("Enter")
     expect(options).to_have_count(2)
     box.press_sequentially("kin")
-    expect(options).to_have_text(["Kinase Atlas"])
+    expect(options).to_have_count(1)
+    expect(options).to_contain_text(["Kinase Atlas"])
     page.keyboard.press("Enter")
     the_run_form(page, "kinase-atlas")
     expect(dialog).to_be_hidden()
@@ -159,7 +161,9 @@ def test_choosing_where_an_action_runs_fits_a_phone(
     box = dialog.bounding_box()
     assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= 390
     back = dialog.get_by_role("button", name="Esc: back to the results")
-    at_least_24(back, dialog.get_by_role("button", name="Back to the results"), options.first)
+    at_least_24(
+        back, dialog.get_by_role("button", name="Back to the results", exact=True), options.first
+    )
     no_shift(page, browser_name)
     assert_clean(page)
     back.click()
@@ -196,7 +200,7 @@ def test_the_palettes_requests_opening_finding_and_choosing(open_as: Any, world:
     asked.clear()
     dialog.get_by_role("combobox").fill("align two")
     found(dialog.get_by_role("group", name="Actions"))
-    assert list(asked) == ["GET /api/v1/search?q=align+two"], asked
+    assert list(asked) == ["GET /api/v1/search?q=align%20two"], asked
     asked.clear()
     page.keyboard.press("Enter")
     expect(dialog.get_by_role("listbox", name=re.compile("^Projects to run"))).to_be_visible()

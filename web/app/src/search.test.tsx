@@ -450,6 +450,8 @@ describe("actions (ADR 0374)", () => {
       expect.stringContaining("Fit dose–response curvesAction · Plate assays3 projects"),
     ]);
     expect(options[0]).toHaveAttribute("href", ALIGN.href);
+    // One that asks for its project first has nowhere to open yet.
+    expect(options[1]).not.toHaveAttribute("href");
     // The palette's kinds lead with them.
     const groups = screen.getAllByRole("group").filter((g) => g.className === "palette-group");
     expect(groups.map((g) => g.getAttribute("aria-labelledby"))).toEqual([

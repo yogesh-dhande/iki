@@ -522,7 +522,8 @@ function ResultGroup({
           role="option"
           aria-selected={row === active}
           tabIndex={-1}
-          href={row.href}
+          // An action that asks for its project first has nowhere to open yet.
+          href={row.href || undefined}
           className={row.result || row.project ? "palette-option" : "palette-option palette-all"}
           onMouseMove={() => {
             if (row !== active) setActive(rows.indexOf(row));
