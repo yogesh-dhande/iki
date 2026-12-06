@@ -20,6 +20,8 @@ make dev-sso         # set up sign-in through Keycloak (bob becomes the admin)
 make dev-e2e         # seed and check the running product cluster
 make dev-product-ci  # headless product cluster, science seed and restore check
 make dev-ci          # headless fixture cluster, science and integration checks, then restore
+make dev-recovery-ci # headless fixture cluster, its checks, then the release exercise
+make dev-release-exercise  # upgrade a fixture plugin, find its defect, roll back (fixture cluster)
 make dev-journeys    # the nightly lab journeys in Chromium, against the running cluster
 make dev-nightly     # headless product cluster, science seed, then the lab journeys
 make dev-slurm       # connect a Slurm cluster in a container, as a lab admin would
@@ -96,6 +98,32 @@ To work on those integrations interactively, run `IKI_DEV_FIXTURES=1 make dev-up
 then `IKI_DEV_FIXTURES=1 make dev-e2e`. Use a fresh cluster when returning
 to the product profile. `make dev-down` deletes the current dev cluster and
 its data.
+
+## The release exercise
+
+[`release-exercise.sh`](release-exercise.sh) proves a rollback the way an operator would
+do one ([ADR 0344](../../docs/adr/0344-deployment-migrations-start-from-a-verified-recovery-point.md),
+the runbook's [roll back to the recorded point](../../docs/disaster-recovery.md#roll-back-to-the-recorded-point)).
+A scientist enters compound stocks under the test fixture
+[`fixtures/compound_stocks`](fixtures/plugins/compound_stocks) 1.0.0. A recovery point is
+verified on an isolated restore, and the upgrade to
+[1.1.0](fixtures/upgrades/compound_stocks), a new server image with a data migration, runs
+from it as the chart's migration Job, with no override. A check then finds 1.1.0's
+deliberate defect: its molar concentrations are a thousand times too low. The rollback
+reads the point from the archived audit stream (`rollback_point`), fences the deployment,
+restores the backup into a new database, puts the manifest's file versions back
+(`restore_file_versions`), and checks the restore with 1.0.0's image (`verify_rollback`,
+`check_restore --external --hashes --volumes`) before serving it. It passes only if 1.0.0 is
+active, the stocks, certificates and audit history are as they were at the point, and the
+archived stream still holds the failed upgrade's events. Neither version of the fixture
+is a shipped plugin.
+
+It takes about ten minutes, more than `make dev-ci` can spare, so the nightly runs
+`make dev-recovery-ci` on a cluster of its own. Run it before merging a change to
+recovery: `core/recovery.py`, `core/rollback.py`, `core/restore.py`, their commands, the
+migration Job or these scripts. On a running fixture cluster (`IKI_DEV_FIXTURES=1 make
+dev-up`), `make dev-release-exercise` runs just the exercise. It leaves the cluster
+serving 1.0.0 on the restored database.
 
 ## Real identity providers
 

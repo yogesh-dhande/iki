@@ -17,7 +17,11 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use iki_protocol::{SetupFinishIn, SetupFinishInOutcome, SetupFinishOut, SetupInput, fill, paths};
+use std::collections::BTreeMap;
+
+use iki_protocol::{
+    SetupFinishIn, SetupFinishInOutcome, SetupFinishOut, SetupInput, VolumeManifestIn, fill, paths,
+};
 
 use super::{
     Ended, Job, LogMarks, Signals, Stop, base_environment, clip, create_private_dir, describe,
@@ -26,6 +30,7 @@ use super::{
 use crate::api::{self, Api, Error};
 use crate::config::Config;
 use crate::logs::{self, Log};
+use crate::manifest;
 use crate::plugins::{self, Built, Kind};
 use crate::say;
 
@@ -40,6 +45,8 @@ struct Finish {
     outcome: SetupFinishInOutcome,
     message: String,
     data_version: String,
+    /// What each volume holds, once the script succeeded (ADR 0372).
+    volumes: BTreeMap<String, VolumeManifestIn>,
 }
 
 impl Finish {
@@ -48,8 +55,32 @@ impl Finish {
             outcome: SetupFinishInOutcome::Failed,
             message: message.into(),
             data_version: String::new(),
+            volumes: BTreeMap::new(),
         }
     }
+}
+
+/// What each volume the build filled holds, read once its script has succeeded, for the
+/// server to keep with the version: a restore reads it back, and a rebuild must match it.
+fn record_volumes(input: &SetupInput) -> Result<BTreeMap<String, VolumeManifestIn>, String> {
+    let mut found = BTreeMap::new();
+    for (name, volume) in &input.volumes {
+        say::info(
+            "Recording what the volume holds.",
+            &[("volume", name), ("mount", &volume.mount)],
+        );
+        let read = manifest::of(Path::new(&volume.mount))
+            .map_err(|error| format!("Couldn't record what the volume {name} holds: {error}"))?;
+        found.insert(
+            name.clone(),
+            VolumeManifestIn {
+                bytes: i64::try_from(read.bytes).unwrap_or(i64::MAX),
+                files: i64::try_from(read.files).unwrap_or(i64::MAX),
+                sha256: read.sha256,
+            },
+        );
+    }
+    Ok(found)
 }
 
 /// Where a build's files go: its own directory, as a job's.
@@ -393,7 +424,14 @@ fn execute(
         .is_ok()
     {}
     let why = said.lock().unwrap_or_else(PoisonError::into_inner).take();
-    ending(dirs, status, stopped, timeout, why)
+    let mut finish = ending(dirs, status, stopped, timeout, why)?;
+    if finish.outcome == SetupFinishInOutcome::Succeeded {
+        match record_volumes(input) {
+            Ok(volumes) => finish.volumes = volumes,
+            Err(message) => finish = Finish::failed(message),
+        }
+    }
+    Some(finish)
 }
 
 /// Waits for the script to end, or stops it.
@@ -444,6 +482,7 @@ fn ending(
             outcome,
             message,
             data_version: String::new(),
+            volumes: BTreeMap::new(),
         })
     };
     match stopped {
@@ -469,6 +508,7 @@ fn ending(
                     outcome: SetupFinishInOutcome::Succeeded,
                     message: String::new(),
                     data_version,
+                    volumes: BTreeMap::new(),
                 },
                 Err(message) => Finish::failed(message),
             },
@@ -518,6 +558,7 @@ fn report(job: &Job, finish: Option<Finish>, succeeded_file: Option<&Path>) -> E
         outcome: finish.outcome,
         message: Some(clip(&finish.message, 2000)).filter(|m| !m.is_empty()),
         data_version: Some(finish.data_version.clone()).filter(|v| !v.is_empty()),
+        volumes: Some(finish.volumes.clone()).filter(|v| !v.is_empty()),
     };
     match api::retrying(deadline, || {
         job.api
@@ -585,6 +626,7 @@ fn unreadable(api: &Api, raw: &serde_json::Value, error: &str) -> Ended {
             2000,
         )),
         data_version: None,
+        volumes: None,
     };
     match api.post::<_, SetupFinishOut>(&fill(paths::SETUPS_FINISH, &[id]), &body) {
         Err(Error::Unauthorized(_)) => Ended::Unauthorized,
@@ -710,6 +752,16 @@ mod tests {
                 outcome: SetupFinishInOutcome::Succeeded,
                 message: String::new(),
                 data_version: "AlphaFold 2026-10".into(),
+                // What the volume holds: params.bin, as ADR 0372's listing records it.
+                volumes: BTreeMap::from([(
+                    "af-db".to_owned(),
+                    VolumeManifestIn {
+                        bytes: 3,
+                        files: 1,
+                        sha256: "c15f0d2a71a979f29b4f3dfe8926836febcac899391262d9acb98e14ab1fd436"
+                            .into(),
+                    }
+                )]),
             })
         );
         assert_eq!(
@@ -739,6 +791,20 @@ mod tests {
         );
         let (finish, _) = execute_in(&dir.0, "echo '[1]' > \"$IKI_OUTPUT\"\n", 30);
         assert!(finish.unwrap().message.contains("JSON object"));
+    }
+
+    #[test]
+    fn a_volume_that_cant_be_recorded_fails_the_build() {
+        let dir = Dir::new("unrecordable");
+        let (finish, _) = execute_in(&dir.0, "mkfifo \"$IKI_VOLUME_AF_DB/queue\"\n", 30);
+        let finish = finish.unwrap();
+        assert_eq!(finish.outcome, SetupFinishInOutcome::Failed);
+        assert_eq!(
+            finish.message,
+            "Couldn't record what the volume af-db holds: queue: not a regular file, directory \
+             or symbolic link"
+        );
+        assert!(finish.volumes.is_empty());
     }
 
     #[test]
@@ -920,7 +986,16 @@ mod tests {
         assert_eq!(last, "/worker/v1/setups/s1/finish");
         assert_eq!(
             *body,
-            serde_json::json!({"lease_token": "secret-token", "outcome": "succeeded"})
+            serde_json::json!({
+                "lease_token": "secret-token",
+                "outcome": "succeeded",
+                // An empty volume: nothing in it, and the SHA-256 of an empty listing.
+                "volumes": {"af-db": {
+                    "bytes": 0,
+                    "files": 0,
+                    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                }},
+            })
         );
         // Its directory is gone.
         assert!(!dir.0.join("work/setups/s1").exists());

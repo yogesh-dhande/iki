@@ -28316,6 +28316,8 @@ export interface components {
         };
         /** SetupVolumeOut */
         SetupVolumeOut: {
+            /** @description What it held when its script succeeded, as its worker read it. */
+            contents?: components["schemas"]["VolumeContentsOut"] | null;
             /**
              * Handle
              * @description Where it is: its snapshot's name or ID, or its directory on a shared file system or in a bucket.
@@ -31833,6 +31835,24 @@ export interface components {
              * @constant
              */
             void: true;
+        };
+        /** VolumeContentsOut */
+        VolumeContentsOut: {
+            /**
+             * Bytes
+             * @description The regular files' sizes, added up.
+             */
+            bytes: number;
+            /**
+             * Files
+             * @description Regular files and symbolic links in it.
+             */
+            files: number;
+            /**
+             * Sha256
+             * @description Of its canonical listing (ADR 0372): a rebuilt or restored copy with the same value holds the same files.
+             */
+            sha256: string;
         };
         /** VolumeOut */
         VolumeOut: {

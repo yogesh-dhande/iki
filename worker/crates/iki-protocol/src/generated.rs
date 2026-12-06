@@ -1214,6 +1214,9 @@ pub struct SetupFinishIn {
     pub message: Option<String>,
     /// `succeeded`: the script exited 0, and its volumes are snapshotted next. Otherwise as for a job's `fail`.
     pub outcome: SetupFinishInOutcome,
+    /// What each volume the setup fills holds, by name, as the worker read it once the script succeeded. Required for `succeeded`: one for each volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volumes: Option<std::collections::BTreeMap<String, VolumeManifestIn>>,
 }
 
 /// `succeeded`: the script exited 0, and its volumes are snapshotted next. Otherwise as for a job's `fail`.
@@ -1452,6 +1455,16 @@ pub enum UploadOutState {
     /// A value this version of the protocol doesn't know.
     #[serde(other)]
     Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VolumeManifestIn {
+    /// The regular files' sizes, added up.
+    pub bytes: i64,
+    /// Regular files and symbolic links in the volume.
+    pub files: i64,
+    /// Of the volume's canonical listing (ADR 0372): each file's path, size and SHA-256, and each link's target, sorted by path.
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -89,6 +89,8 @@ KINDS = {
     # Jobs that publish or remove versions on a shared file system or in a bucket: they
     # carry no launch label.
     "job": "/apis/batch/v1/namespaces/{namespace}/jobs",
+    # Their pods, for how a Job that reads a version back ended (ADR 0372).
+    "pod": "/api/v1/namespaces/{namespace}/pods",
 }
 #: Where Iki's own Jobs mount the shared file system's (or bucket's) directory for Iki.
 SHARED = "/iki/shared"

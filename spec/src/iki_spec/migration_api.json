@@ -19,7 +19,7 @@
         "iki_org": "0009_team_membership_role",
         "iki_plugins": "0008_sql_uuidv7",
         "iki_reviews": "0003_review_compositions",
-        "iki_runs": "0067_worker_federation",
+        "iki_runs": "0068_setup_manifests",
         "iki_scim": "0002_token_overlap",
         "iki_searches": "0002_searches_of_every_project",
         "iki_setup": "0010_passkey_ceremonies",

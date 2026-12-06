@@ -44,6 +44,15 @@ from iki_server.runs.models import (
     VolumeState,
 )
 
+#: What af-db holds when its script succeeds, as the build's worker reads it (ADR 0372).
+HELD = {
+    "af-db": {
+        "files": 48_212,
+        "bytes": 2_536_115_302_400,
+        "sha256": "5f1c0d6b3a2e94c8e7b1f0a9d4c6b8e2a1f3d5c7b9e0a2c4d6f8b1e3a5c7d9f0",
+    }
+}
+
 pytestmark = pytest.mark.django_db
 
 ALPHAFOLD = "acme/prediction.alphafold-gpu"
@@ -142,6 +151,7 @@ def run_script(ec2: FakeEc2, machines: Ec2Fleet, data_version: str = "2026-10") 
             "lease_token": given["job"]["lease_token"],
             "outcome": "succeeded",
             "data_version": data_version,
+            "volumes": HELD,
         },
     )
     assert done.json() == {"state": "snapshotting"}, done.content
@@ -705,7 +715,7 @@ def copy_into_bucket(
     given = worker.lease().json()
     done = worker.post(
         f"/setups/{given['setup']['id']}/finish",
-        {"lease_token": given["job"]["lease_token"], "outcome": "succeeded"},
+        {"lease_token": given["job"]["lease_token"], "outcome": "succeeded", "volumes": HELD},
     )
     assert done.json() == {"state": "snapshotting"}, done.content
     assert worker.post("/deregister").status_code == 204

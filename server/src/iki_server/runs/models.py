@@ -1100,6 +1100,12 @@ class SetupBuild(models.Model):
     #: What the data is, as the setup said (``data_version`` in its output), such as
     #: ``PDB 2026-10-01``. Runs record it with the version they read.
     data_version = models.CharField(max_length=200, blank=True, default="")
+    #: What each volume held when the script succeeded, as its worker read it (ADR 0372):
+    #: by volume name, ``files``, ``bytes`` and ``sha256``, the SHA-256 of the volume's
+    #: canonical listing (:mod:`iki_server.runs.volume_manifests`). A restore check reads a
+    #: version back and compares it, and a version rebuilt after its snapshot was lost must
+    #: match it.
+    manifests = models.JSONField(default=dict, blank=True)
     #: Once retired, new runs cannot pin it. Its snapshots stay while a pinned run or
     #: machine still needs them.
     retired_at = models.DateTimeField(null=True, blank=True)
