@@ -8,6 +8,7 @@
  */
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useId, useState, type SubmitEvent } from "react";
 
 import { labRolesQuery, problemOf, useApiMutation } from "../api";
@@ -135,6 +136,13 @@ function DefaultCard({ starter }: { starter: Starter }) {
         </span>
       </div>
       <p>{starter.description}</p>
+      {current && starter.types[0] ? (
+        <p>
+          <Link to="/admin/review-stages/$/" params={{ _splat: starter.types[0] }}>
+            Change the default’s review stages
+          </Link>
+        </p>
+      ) : null}
       {current ? (
         <p className="muted">
           Set by {current.chosen_by} <RelativeTime value={current.chosen_at} />: “{current.reason}”

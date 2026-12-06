@@ -1621,7 +1621,7 @@ def _reviews(entries: list[Any], values: dict[Any, dict[str, Any]]) -> dict[Any,
             found = procedure.states.get(state)
             label = found.label if found is not None else None
             signed = state == procedure.flows[pin.flow].route[-1] and bool(
-                found is not None and found.signature
+                found is not None and found.signed
             )
         out[entry.pk] = {"review": state, "review_label": label, "signed": signed}
     return out

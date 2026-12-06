@@ -663,6 +663,14 @@ const projectStartersRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/project-starters"), "ProjectStarters"),
 });
 
+// A type's review stages there (ADR 0370): its Admins compose them, as a new version.
+const reviewStagesPages = () => import("./pages/review-stages");
+const projectReviewStagesRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "settings/review-stages/$",
+  component: lazyRouteComponent(reviewStagesPages, "ProjectReviewStages"),
+});
+
 const projectImportRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "imports/$importId",
@@ -1050,6 +1058,13 @@ const reviewDefaultsRoute = createRoute({
   component: ReviewDefaults,
 });
 
+// Admin → Review procedures → a type's default review stages, composed by an Org Admin.
+const reviewDefaultStagesRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "review-stages/$",
+  component: lazyRouteComponent(reviewStagesPages, "DeploymentReviewStages"),
+});
+
 // Admin → Backup health (ADR 0366): the deployment's backups against their targets.
 const backupHealthRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -1120,6 +1135,7 @@ const routeTree = rootRoute.addChildren([
       ]),
       projectSettingsRoute,
       projectStartersRoute,
+      projectReviewStagesRoute,
       projectImportRoute,
       projectInspectionRoute,
       projectInspectionExportRoute,
@@ -1175,6 +1191,7 @@ const routeTree = rootRoute.addChildren([
     orgWebhooksRoute.addChildren([orgWebhookListRoute, orgWebhookRoute]),
     outsideApisRoute,
     reviewDefaultsRoute,
+    reviewDefaultStagesRoute,
     quarantineRoute.addChildren([quarantineListRoute, quarantinedRoute]),
     backupHealthRoute,
   ]),

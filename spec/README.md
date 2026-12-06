@@ -1056,15 +1056,42 @@ flows:
   from the one before; `moves` adds others, such as a return for correction.
   The last is the flow's final state.
 - A state has `label`, `description`, `set_by`, `locks`, `reason`, `on_edit`
-  and at most one `signature`. A signed state declares exactly one of
+  and at most one `signature` (or `signatures`, below). A signed state declares exactly one of
   `maker: true` (whoever created the record or edited it since it entered
   the flow's first state) and `independent_of` (`creator`, `editors`,
   `{editors: {fields: [...]}}` and `{signers: [states]}`). An authorship
   signature is the maker's. A procedure can't name a type's fields or read
   its records: the type adds those.
+- A state can instead declare `signatures:`, two to five, each with
+  `meaning`, `label`, an optional `statement` and `by`, one of its `set_by`
+  slots: stages signed in parallel, in any order, each by a different person,
+  all on the same revision. The state's `independent_of` applies to each of
+  its signers, and `{signers: [state]}` naming it excludes every one of them.
+  It can't hold an authorship signature or declare `maker`
+  ([ADR 0370](../docs/adr/0370-an-admin-composes-review-stages-as-a-new-procedure-version.md)):
+
+  ```yaml
+  reviewed:
+    label: Independently reviewed
+    set_by: [reviewer]
+    locks: true
+    signatures:
+      - { meaning: review, label: Scientific review, by: reviewer }
+      - { meaning: review, label: Statistical review, by: reviewer }
+    independent_of: [creator, editors, signers: [submitted]]
+  ```
+
+- A regulated flow (`regulated_qc`, or any flow of a procedure annotated
+  `signing_assurance: second_factor`) ends in an approval whose signer is
+  independent of the creator, the editors and every earlier signer.
 - Iki compiles each flow into the guards a state field has: `route`,
-  `maker` and `independent`. The setup page and the flow diagram read the
-  same declarations, so what they say is what the server enforces.
+  `maker`, `independent` and, for parallel stages, `distinct`. The setup
+  page and the flow diagram read the same declarations, so what they say is
+  what the server enforces.
+- A project's Admins, or an Org Admin for the deployment's default, can also
+  compose a type's flow in the app. Saving installs a new procedure version
+  owned by the app (`app/project_<id>.<type>@<n>`), validated as a file's
+  is; a plugin's procedure is copied, never edited.
 
 #### A reviewed type
 

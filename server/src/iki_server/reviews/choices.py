@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.org.models import Project
 
-__all__ = ["MAX_REASON", "choose", "clear", "fitting"]
+__all__ = ["MAX_REASON", "choose", "clear", "fitting", "reviewed"]
 
 MAX_REASON = 2000
 
@@ -40,6 +40,12 @@ def _require(user: User, project: Project | None) -> None:
         permissions.require(user, Action.ORG_MANAGE)
     else:
         permissions.require(user, Action.PROJECT_MANAGE, project)
+
+
+def reviewed(type_name: str) -> ReviewSpec:
+    """The type's review, for a type whose own procedure can be chosen: refuses one that
+    isn't reviewed, or follows another record's procedure."""
+    return _reviewed(type_name)
 
 
 def _reviewed(type_name: str) -> ReviewSpec:
@@ -67,6 +73,23 @@ def fitting(type_name: str) -> dict[str, list[str]]:
         if flows:
             out[qualified] = flows
     return out
+
+
+def _choosable(procedure: str, project: Project | None, type_name: str) -> ReviewProcedure | None:
+    """An installed procedure version that can be chosen here: one an installed plugin
+    declares, or one composed in the app for the type, here or as the deployment's
+    default (ADR 0370)."""
+    from iki_server.reviews.models import Composition
+
+    declared = sync.declared().get(procedure)
+    if declared is not None:
+        return declared if Procedure.objects.filter(qualified=procedure).exists() else None
+    owned = Composition.objects.filter(procedure_id=procedure, entity_type=type_name).filter(
+        project__in=[project] if project is not None else []
+    ) | Composition.objects.filter(
+        procedure_id=procedure, entity_type=type_name, project__isnull=True
+    )
+    return pins.installed(procedure) if owned.exists() else None
 
 
 def _reason(reason: str, *, required: bool) -> str:
@@ -126,9 +149,8 @@ def choose(
     _require(user, project)
     _reviewed(type_name)
     reason = _reason(reason, required=project is None)
-    declared = sync.declared()
-    found = declared.get(procedure)
-    if found is None or not Procedure.objects.filter(qualified=procedure).exists():
+    found = _choosable(procedure, project, type_name)
+    if found is None:
         raise Refused(f"There's no review procedure {procedure} installed.", field="procedure")
     if flow not in found.flows:
         raise Refused(

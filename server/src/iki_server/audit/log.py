@@ -99,6 +99,7 @@ ACTIONS: dict[str, str] = {
     "review.choice_cleared": "Cleared a project's review procedure for a type",
     "review.default_set": "Set the deployment's review procedure for a type",
     "review.default_cleared": "Cleared the deployment's review procedure for a type",
+    "review.procedure_composed": "Composed a new version of a type's review stages",
     "recovery.point_prepared": "Prepared a marker for a deployment recovery point",
     "recovery.drill_passed": "Verified a deployment restore drill",
     "backup_health.alerted": "Told Org Admins of backup health conditions that lasted",

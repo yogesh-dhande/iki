@@ -194,6 +194,31 @@ CODES: dict[str, Code] = {
     "review_assignment_changed": Code(
         409, "The assignment version is stale. Read it again before changing it."
     ),
+    "review_composition_changed": Code(
+        409,
+        "Someone changed how the type's records are reviewed here since the draft was read: "
+        "read the current stages, then save again (ADR 0370).",
+    ),
+    "review_composition_invalid": Code(
+        409,
+        "The draft of a type's review stages can't be saved: `problems` lists why, each with "
+        "the step it concerns (ADR 0370).",
+        {
+            "problems": _list(
+                {
+                    "type": "object",
+                    "required": ["message", "code", "step", "stage"],
+                    "properties": {
+                        "message": _TEXT,
+                        "code": _TEXT,
+                        "step": {"type": ["integer", "null"]},
+                        "stage": {"type": ["integer", "null"]},
+                    },
+                }
+            )
+        },
+        ("problems",),
+    ),
     "reviewer_ineligible": Code(
         409, "This person cannot sign the stage. Refresh the eligible reviewer list."
     ),

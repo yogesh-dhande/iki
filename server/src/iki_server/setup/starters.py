@@ -149,7 +149,7 @@ def _flow_out(
         "summary": starter.summaries.get(flow) or procedure.flows[flow].summary,
         "readiness_problem": readiness.signing_problem(procedure, flow),
         "steps": [
-            {"state": st, "label": procedure.states[st].label, "slots": list(slots)}
+            {"state": st, "label": plan.labels[st], "slots": list(slots)}
             for st, slots in plan.steps.items()
         ],
         "apart": sorted(sorted(pair, key=list(plan.steps).index) for pair in plan.apart),
@@ -316,7 +316,7 @@ def _members(
             names = sorted({lab_roles.label(bound[s]) for s in slots})
             raise Refused(
                 f"Choose a project member for {' or '.join(names)}: they move records to "
-                f"{procedure.states[state].label}.",
+                f"{plan.labels[state]}.",
                 field="role_assignments",
             )
     member_ids = {pk for group in assignments.values() for pk in group}

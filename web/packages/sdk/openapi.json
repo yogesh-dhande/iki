@@ -7144,6 +7144,562 @@
         "title": "ComponentTabOut",
         "type": "object"
       },
+      "ComposedVersionOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who saved it.",
+            "title": "By",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project it's composed for; null: the deployment.",
+            "title": "Project"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "project",
+          "by",
+          "at",
+          "reason"
+        ],
+        "title": "ComposedVersionOut",
+        "type": "object"
+      },
+      "CompositionCheckIn": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/CompositionDraft"
+          }
+        },
+        "required": [
+          "draft"
+        ],
+        "title": "CompositionCheckIn",
+        "type": "object"
+      },
+      "CompositionCheckOut": {
+        "properties": {
+          "changes": {
+            "description": "What saving changes, a sentence each.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowFieldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The review field a record following the draft would have, to draw. Null when the draft has problems, or for a type that only opens work for others."
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/CompositionProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "problems",
+          "changes",
+          "field"
+        ],
+        "title": "CompositionCheckOut",
+        "type": "object"
+      },
+      "CompositionCurrentOut": {
+        "properties": {
+          "composed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositionVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "flow_label": {
+            "title": "Flow Label",
+            "type": "string"
+          },
+          "inherited": {
+            "description": "It's the deployment's default, or an ancestor type's choice: saving makes this place's own.",
+            "title": "Inherited",
+            "type": "boolean"
+          },
+          "owner": {
+            "description": "`plugin`: a plugin's file declares it, and saving makes a copy owned here; `app`: it was composed in the app.",
+            "enum": [
+              "plugin",
+              "app"
+            ],
+            "title": "Owner",
+            "type": "string"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin that declares it, for a plugin's.",
+            "title": "Plugin"
+          },
+          "procedure": {
+            "description": "What new records follow, as `plugin.name@version`.",
+            "title": "Procedure",
+            "type": "string"
+          },
+          "procedure_label": {
+            "title": "Procedure Label",
+            "type": "string"
+          },
+          "version": {
+            "description": "The procedure's version number.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "procedure",
+          "procedure_label",
+          "version",
+          "flow",
+          "flow_label",
+          "owner",
+          "plugin",
+          "inherited",
+          "composed"
+        ],
+        "title": "CompositionCurrentOut",
+        "type": "object"
+      },
+      "CompositionDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "The flow's name, such as “Regulated QC”.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CompositionStep"
+            },
+            "maxItems": 10,
+            "title": "Steps",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "description": "What it asks of people; written from its steps if empty.",
+            "maxLength": 500,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "steps"
+        ],
+        "title": "CompositionDraft",
+        "type": "object"
+      },
+      "CompositionOut": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositionCurrentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What new records follow. Null: nothing is chosen yet."
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositionDraft"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current flow, as steps to edit."
+          },
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "next_version": {
+            "description": "The version number saving makes.",
+            "title": "Next Version",
+            "type": "integer"
+          },
+          "open_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state records start in, such as Recorded.",
+            "title": "Open Label"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the deployment's default.",
+            "title": "Project"
+          },
+          "regulated": {
+            "description": "It's a regulated flow: its last step stays an independent QA approval.",
+            "title": "Regulated",
+            "type": "boolean"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
+          },
+          "versions": {
+            "description": "Every version, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/CompositionVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the caller can't compose it, if they can't.",
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "entity_type",
+          "type_label",
+          "project",
+          "can_edit",
+          "why_not",
+          "regulated",
+          "open_label",
+          "current",
+          "draft",
+          "next_version",
+          "versions"
+        ],
+        "title": "CompositionOut",
+        "type": "object"
+      },
+      "CompositionPersonOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CompositionPersonOut",
+        "type": "object"
+      },
+      "CompositionProblemOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stage of that step it concerns, if one.",
+            "title": "Stage"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step it concerns, from 0; null for the flow.",
+            "title": "Step"
+          }
+        },
+        "required": [
+          "message",
+          "code",
+          "step",
+          "stage"
+        ],
+        "title": "CompositionProblemOut",
+        "type": "object"
+      },
+      "CompositionSaveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "based_on": {
+            "description": "The procedure version new records followed when the draft was read: `current.procedure`. Saving is refused if it changed since.",
+            "maxLength": 160,
+            "title": "Based On",
+            "type": "string"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/CompositionDraft"
+          },
+          "reason": {
+            "description": "Why it's changed.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft",
+          "reason",
+          "based_on"
+        ],
+        "title": "CompositionSaveIn",
+        "type": "object"
+      },
+      "CompositionStage": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "Its name, such as “Statistical review”.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning": {
+            "description": "What its signature means; empty for a step set without a signature.",
+            "enum": [
+              "",
+              "authorship",
+              "review",
+              "approval",
+              "verification",
+              "responsibility",
+              "witness"
+            ],
+            "title": "Meaning",
+            "type": "string"
+          },
+          "role": {
+            "description": "The lab role whose holders sign it.",
+            "maxLength": 200,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "role",
+          "meaning"
+        ],
+        "title": "CompositionStage",
+        "type": "object"
+      },
+      "CompositionStep": {
+        "additionalProperties": false,
+        "properties": {
+          "apart_from": {
+            "description": "The keys of earlier steps whose signers its signers must be someone other than.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 9,
+            "title": "Apart From",
+            "type": "array"
+          },
+          "can_return": {
+            "default": false,
+            "description": "Its signers can return the record for correction instead of signing.",
+            "title": "Can Return",
+            "type": "boolean"
+          },
+          "creator": {
+            "default": true,
+            "description": "Its signers are someone other than its creator.",
+            "title": "Creator",
+            "type": "boolean"
+          },
+          "editors": {
+            "default": true,
+            "description": "Its signers are someone other than its editors.",
+            "title": "Editors",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Its state, for a step the current version has; any other name for a new one, which saving names.",
+            "maxLength": 63,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "stages": {
+            "description": "Who signs it: one stage, or several signed in parallel, each by someone else. All must sign.",
+            "items": {
+              "$ref": "#/components/schemas/CompositionStage"
+            },
+            "maxItems": 5,
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "stages"
+        ],
+        "title": "CompositionStep",
+        "type": "object"
+      },
+      "CompositionVersionOut": {
+        "properties": {
+          "based_on": {
+            "description": "The procedure version it was edited from.",
+            "title": "Based On",
+            "type": "string"
+          },
+          "based_on_label": {
+            "title": "Based On Label",
+            "type": "string"
+          },
+          "changes": {
+            "description": "What changed from the version it was based on.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "composed_at": {
+            "format": "date-time",
+            "title": "Composed At",
+            "type": "string"
+          },
+          "composed_by": {
+            "$ref": "#/components/schemas/CompositionPersonOut"
+          },
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "procedure": {
+            "description": "The procedure version it installed.",
+            "title": "Procedure",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "procedure",
+          "flow",
+          "based_on",
+          "based_on_label",
+          "composed_by",
+          "composed_at",
+          "reason",
+          "changes"
+        ],
+        "title": "CompositionVersionOut",
+        "type": "object"
+      },
       "CompoundExportOut": {
         "properties": {
           "data": {
@@ -31745,7 +32301,7 @@
         "type": "object"
       },
       "Plain409Problem": {
-        "description": "A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
+        "description": "A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `review_composition_changed`: Someone changed how the type's records are reviewed here since the draft was read: read the current stages, then save again (ADR 0370).; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
         "properties": {
           "code": {
             "enum": [
@@ -31755,6 +32311,7 @@
               "worker_fleet_full",
               "conflict",
               "review_assignment_changed",
+              "review_composition_changed",
               "reviewer_ineligible",
               "signatures_required",
               "already_on_hold",
@@ -32690,6 +33247,8 @@
             "report_not_issued": "#/components/schemas/Plain404Problem",
             "review_assignment_changed": "#/components/schemas/Plain409Problem",
             "review_assignment_refused": "#/components/schemas/ReviewAssignmentRefusedProblem",
+            "review_composition_changed": "#/components/schemas/Plain409Problem",
+            "review_composition_invalid": "#/components/schemas/ReviewCompositionInvalidProblem",
             "reviewer_ineligible": "#/components/schemas/Plain409Problem",
             "roster_plan_changed": "#/components/schemas/Plain409Problem",
             "sandbox_unavailable": "#/components/schemas/Plain503Problem",
@@ -32784,6 +33343,9 @@
           },
           {
             "$ref": "#/components/schemas/ReviewAssignmentRefusedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewCompositionInvalidProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -32959,6 +33521,8 @@
             "refused": "#/components/schemas/RefusedProblem",
             "review_assignment_changed": "#/components/schemas/Plain409Problem",
             "review_assignment_refused": "#/components/schemas/ReviewAssignmentRefusedProblem",
+            "review_composition_changed": "#/components/schemas/Plain409Problem",
+            "review_composition_invalid": "#/components/schemas/ReviewCompositionInvalidProblem",
             "reviewer_ineligible": "#/components/schemas/Plain409Problem",
             "roster_plan_changed": "#/components/schemas/Plain409Problem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
@@ -32989,6 +33553,9 @@
           },
           {
             "$ref": "#/components/schemas/ReviewAssignmentRefusedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewCompositionInvalidProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -40498,12 +41065,105 @@
         "title": "ReviewClearIn",
         "type": "object"
       },
+      "ReviewCompositionInvalidProblem": {
+        "description": "`review_composition_invalid` (409): The draft of a type's review stages can't be saved: `problems` lists why, each with the step it concerns (ADR 0370).",
+        "properties": {
+          "code": {
+            "enum": [
+              "review_composition_invalid"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "What's wrong, and where: a body field or a parameter.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "stage": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "step": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "message",
+                "code",
+                "step",
+                "stage"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              409
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail",
+          "problems"
+        ],
+        "type": "object"
+      },
       "ReviewFlowOut": {
         "properties": {
           "chosen": {
             "description": "The project's current choice for the type.",
             "title": "Chosen",
             "type": "boolean"
+          },
+          "composed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComposedVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a version an admin composed in the app (ADR 0370): who saved it, when and why. Null for a plugin's."
           },
           "default": {
             "description": "The deployment's default for the type.",
@@ -40565,6 +41225,11 @@
             "description": "What the flow asks of people, in a sentence or two.",
             "title": "Summary",
             "type": "string"
+          },
+          "version": {
+            "description": "The procedure's version number.",
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -40578,6 +41243,8 @@
           "chosen",
           "default",
           "pinned",
+          "version",
+          "composed",
           "field"
         ],
         "title": "ReviewFlowOut",
@@ -108767,6 +109434,442 @@
           }
         ],
         "summary": "Clear a type's review procedure choice",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/review-compositions/{name}": {
+      "get": {
+        "operationId": "iki_server_api_review_compositions_get_composition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A type's review stages, to compose",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "put": {
+        "description": "Saves the draft as the next version, which records made from then on follow. A\nprocedure a plugin's file declares stays as it is: saving makes a copy owned here.",
+        "operationId": "iki_server_api_review_compositions_put_composition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositionSaveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Save a type's review stages as a new version",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/review-compositions/{name}/check": {
+      "post": {
+        "description": "The draft checked as saving checks it, saving nothing.",
+        "operationId": "iki_server_api_review_compositions_check_composition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositionCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositionCheckOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Check a draft of a type's review stages",
         "tags": [
           "reviews"
         ]

@@ -8443,6 +8443,93 @@ button.scan-choice:disabled {
   padding-left: 1.25rem;
 }
 
+/* --- A type's review stages, composed in the app (ADR 0370) -------------------- */
+
+/* Each step a card, in order, numbered in its own words: the list's own numbers are off. */
+.stages-steps {
+  list-style: none;
+  margin: calc(12rem / 13) 0;
+  padding: 0;
+  display: grid;
+  gap: calc(12rem / 13);
+  max-width: 46rem;
+}
+
+.stages-step {
+  padding: calc(12rem / 13);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.stages-step-first {
+  background: var(--surface-2);
+}
+
+.stages-step-invalid {
+  border-color: var(--error);
+}
+
+.stages-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(6rem / 13);
+  margin-bottom: calc(8rem / 13);
+}
+
+.stages-step-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.stages-step-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6rem / 13);
+}
+
+/* Each stage of a step, parallel ones one under another, set in from the step's edge. */
+.stages-stage {
+  margin: calc(8rem / 13) 0;
+  padding: calc(8rem / 13) 0 0 calc(12rem / 13);
+  border-left: 2px solid var(--border);
+}
+
+.stages-problems {
+  margin: 0 0 calc(8rem / 13);
+  padding-left: 1.25rem;
+}
+
+.stages-preview {
+  margin: calc(16rem / 13) 0;
+}
+
+.stages-changes-title {
+  margin: calc(12rem / 13) 0 calc(4rem / 13);
+  font-size: var(--text-md);
+}
+
+.stages-changes,
+.stages-read {
+  margin: 0 0 calc(8rem / 13);
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.stages-versions {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: calc(12rem / 13);
+  overflow-wrap: anywhere;
+}
+
+.stages-versions p {
+  margin: 0 0 calc(4rem / 13);
+}
+
 /* A type's records edited as a sheet (ADR 0228): a spreadsheet's grid of cells, each
    changed one marked, each with a problem in red (amber when it reads two ways), and the
    active cell outlined. */

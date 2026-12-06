@@ -71,6 +71,7 @@ __all__ = [
     "Rule",
     "Signature",
     "Slot",
+    "StageSignature",
     "Starter",
     "StarterSlot",
     "State",
@@ -814,6 +815,17 @@ class ReviewReturn:
 
 
 @dataclass(frozen=True)
+class StageSignature:
+    """One of a parallel stage's signatures (ADR 0370): what it means, how it's named,
+    what its signer attests to, and the slot whose holder gives it."""
+
+    meaning: str
+    by: str
+    label: str = ""
+    statement: str = ""
+
+
+@dataclass(frozen=True)
 class ReviewState:
     """One of a review procedure's states (ADR 0301)."""
 
@@ -830,6 +842,22 @@ class ReviewState:
     returns: ReviewReturn | None = None
     maker: Maker | None = None
     independent_of: tuple[Exclusion, ...] = ()
+    #: A parallel stage's signatures, each by a different person, in any order: the state
+    #: is set once all are given on the same revision (ADRs 0126, 0370). Instead of
+    #: ``signature``.
+    signatures: tuple[StageSignature, ...] = ()
+
+    @property
+    def signed(self) -> bool:
+        """Whether setting it takes one signature or more."""
+        return self.signature is not None or bool(self.signatures)
+
+    @property
+    def meanings(self) -> tuple[str, ...]:
+        """The meanings of the signatures setting it takes, in order."""
+        if self.signature is not None:
+            return (self.signature.meaning,)
+        return tuple(s.meaning for s in self.signatures)
 
 
 @dataclass(frozen=True)
@@ -2941,6 +2969,7 @@ _DATACLASSES = (
     Exclusion,
     Slot,
     ReviewReturn,
+    StageSignature,
     ReviewState,
     ReviewFlow,
     ReviewProcedure,
@@ -3053,6 +3082,9 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
                 isinstance(value, ReviewState | State) and f.name == "returns" and not value.returns
             )
             and not (isinstance(value, ReviewFlow) and f.name == "guards" and not value.guards)
+            and not (
+                isinstance(value, ReviewState) and f.name == "signatures" and not value.signatures
+            )
             and not (isinstance(value, Field) and f.name == "procedure" and not value.procedure)
             and not (isinstance(value, Field) and f.name == "group" and value.group is None)
             and not (isinstance(value, Field) and f.name == "made_by" and value.made_by is None)
@@ -3292,6 +3324,7 @@ def _procedure(data: dict[str, Any]) -> ReviewProcedure:
                         "returns": ReviewReturn(**v["returns"]) if v.get("returns") else None,
                         "maker": Maker(**v["maker"]) if v.get("maker") else None,
                         "independent_of": _exclusions(v.get("independent_of")),
+                        "signatures": tuple(StageSignature(**x) for x in v.get("signatures") or ()),
                     }
                 )
                 for k, v in data["states"].items()

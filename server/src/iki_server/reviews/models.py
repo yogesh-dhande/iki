@@ -156,3 +156,55 @@ class Assignment(models.Model):
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["assignee", "due_at", "id"], name="iki_review_assignment_inbox"),
         ]
+
+
+class Composition(models.Model):
+    """A procedure version an admin composed in the app (ADR 0370): its stages, their order
+    and who signs each, for one type's records in a project (``project`` set) or as the
+    deployment's default (``project`` null). Saving one installs its
+    :class:`Procedure` version and makes it the current choice for the type, so records
+    made from then on follow it; records already made keep the version they started with.
+    Never changed: the next change is a new version."""
+
+    APPEND_ONLY = True
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    procedure = models.OneToOneField(Procedure, on_delete=models.PROTECT, related_name="+")
+    project = models.ForeignKey(
+        "iki_org.Project", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    #: The type, qualified, whose records it reviews.
+    entity_type = models.CharField(max_length=200)
+    #: The number of this version among its type's compositions in the same place.
+    version = models.PositiveIntegerField()
+    #: The flow it composes: its procedure's only one.
+    flow = models.CharField(max_length=63)
+    #: The version and flow it was edited from: a plugin's, or the one it supersedes here.
+    based_on = models.ForeignKey(Procedure, on_delete=models.PROTECT, related_name="+")
+    based_on_flow = models.CharField(max_length=63)
+    #: Each of its slots, to the lab role that plays it (ADR 0304).
+    binding = models.JSONField(default=dict)
+    #: What changed from ``based_on``, one sentence each, as the person saving it read it.
+    changes = models.JSONField(default=list)
+    reason = models.TextField()
+    composed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    composed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "iki_review_composition"
+        db_table_comment = (
+            "Review procedure versions admins composed in the app, with who, when, why and "
+            "what changed (ADR 0370). Never changed."
+        )
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["project", "entity_type", "version"],
+                nulls_distinct=False,
+                name="iki_review_composition_version",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.entity_type} v{self.version}: {self.procedure_id}"

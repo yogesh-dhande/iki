@@ -353,6 +353,14 @@ class FlowFieldOut(Schema):
     )
 
 
+class ComposedVersionOut(Schema):
+    version: int
+    project: UUID | None = Field(description="The project it's composed for; null: the deployment.")
+    by: str = Field(description="Who saved it.")
+    at: datetime
+    reason: str
+
+
 class ReviewFlowOut(Schema):
     procedure: str = Field(description="The review procedure, as `plugin.name@version`.")
     procedure_label: str
@@ -364,6 +372,11 @@ class ReviewFlowOut(Schema):
     chosen: bool = Field(description="The project's current choice for the type.")
     default: bool = Field(description="The deployment's default for the type.")
     pinned: bool = Field(description="The pin asked for with `procedure` and `flow`.")
+    version: int = Field(description="The procedure's version number.")
+    composed: ComposedVersionOut | None = Field(
+        description="For a version an admin composed in the app (ADR 0370): who saved it, "
+        "when and why. Null for a plugin's."
+    )
     field: FlowFieldOut | None = Field(
         description="The review field as a record pinned to it has it: its states, who sets "
         "each, what they sign and who must be someone else, as the server enforces them. "

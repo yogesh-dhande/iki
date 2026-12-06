@@ -365,7 +365,9 @@ describe("a reviewed record's page", () => {
     const { user } = await renderApp("/entities/QCD-000002/");
     const states = await screen.findByRole("region", { name: "States" });
     // Read with the page, so it's drawn with it, not a moment later moving what's below.
-    expect(within(states).getByText("Reviewed under Result review, Regulated QC.")).toBeVisible();
+    expect(
+      within(states).getByText("Reviewed under Result review, Regulated QC (version 1)."),
+    ).toBeVisible();
     // The state's own label, from the flow it's pinned to: on the card, and in the
     // header's badges, which don't fall back to the type's name for it ("submitted").
     expect(within(states).getByText("Review: Submitted")).toBeInTheDocument();

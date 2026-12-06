@@ -324,6 +324,7 @@ def guard_variables(
                 "from": {"type": "string", "label": f.label, "values": ["", *values]},
                 "to": {"type": "string", "label": f.label, "values": values},
                 "by": dict(_STRING),
+                "signers": {"type": "list", "items": dict(_STRING)},
                 "agent": _agent(),
                 "at": dict(_TIMESTAMP),
                 "reason": dict(_STRING),
