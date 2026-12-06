@@ -389,7 +389,10 @@ Changes then pause with read-only mode, whose earlier reason, if any, is
 restored at the end, and the maintenance and backup-health cron jobs are
 suspended. The point is taken by the backup code with the installed release's
 image and pins. Its marker names the upgrading operator, and the restore test
-of that point must pass. Its evidence and the preflight report go into
+of that point must pass. The point is tagged as an upgrade's. Retention
+keeps the points of the last three upgrades past its schedule, because the
+schedule keeps one point an hour and the new release's first point would
+otherwise drop it. Its evidence and the preflight report go into
 immutable one-use Secrets that the chart's `migrate.preflightSecret` and
 `migrate.recovery.evidenceSecret` name. The installer never sets the
 emergency override or `acknowledgePreflight`. Components whose pins changed

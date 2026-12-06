@@ -394,6 +394,8 @@ found = listed.stdout
 parts = {tag.removeprefix("iki-part=") for s in json.loads(found) for tag in s["tags"]
          if tag.startswith("iki-part=")}
 assert {"database", "files", "point", "evidence"} <= parts, parts
+# Retention keeps it past the new release's first point, taken within the same hour.
+assert any("iki-keep=upgrade" in s["tags"] for s in json.loads(found)), found
 copy = json.loads(Path("/var/lib/iki-installer/installer/release.json").read_text())
 assert copy["tag"] == tag, copy
 print("Upgraded to", tag, "from point", point, "kept as", ", ".join(sorted(parts)))

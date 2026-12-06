@@ -594,6 +594,7 @@ class Cluster(Host):
         self.count += 1
         snapshot = f"{part}{self.count}"
         tags = [f"iki-part={part}", f"iki-point={point}"]
+        tags += [backup.UPGRADE_TAG] if backup.UPGRADE_TAG in command else []
         self.snapshots[part].append({"id": snapshot, "time": f"2026-12-06T09:{self.count:02}:00Z",
                                      "tags": tags})  # fmt: skip
         if part in {"point", "evidence"}:
@@ -738,6 +739,32 @@ def test_retention_drops_points_and_whatever_only_they_needed(tmp_path: Path) ->
     forget = cluster.ran("forget", "--keep-last")[0]
     assert forget[forget.index("--keep-hourly") + 1] == "48"
     assert forget[forget.index("--group-by") + 1] == "host"
+
+
+def test_retention_keeps_the_points_the_last_upgrades_started_from(tmp_path: Path) -> None:
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    for upgrade in (True, False, True, True, True, False):
+        subject.run_backup(upgrade=upgrade)
+    points = cluster.snapshots["point"]
+    upgrades = [p["id"] for p in points if backup.UPGRADE_TAG in p["tags"]]
+    assert len(upgrades) == 4
+    forgotten = list(cluster.forgotten)
+
+    # The schedule keeps only the newest point; the newest three upgrades' points stay too.
+    def schedule(command: tuple[str, ...], stdin: bytes | None) -> str:
+        assert "--dry-run" in command
+        return json.dumps([{"keep": points[-1:], "remove": points[:-1]}])
+
+    cluster.on("forget", "--dry-run")(schedule)
+    subject.apply_retention(subject.configuration)
+    dropped = set(cluster.forgotten) - set(forgotten)
+    assert {p["id"] for p in cluster.snapshots["point"]} == {*upgrades[1:], points[-1]["id"]}
+    assert {upgrades[0], points[1]["id"]} <= dropped
+    # Each forgotten point's database dump goes with it; the kept points keep theirs.
+    kept = {backup.point_tag(p) for p in cluster.snapshots["point"]}
+    assert {backup.point_tag(d) for d in cluster.snapshots["database"]} == kept
 
 
 def test_retention_waits_for_a_restore_test_holding_the_repository(tmp_path: Path) -> None:

@@ -79,6 +79,10 @@ RESTORE_TEST = {
     "monthly": (31, "*-*-01 03:30:00"),
 }
 RETENTION = {"hourly": 48, "daily": 35, "weekly": 26, "monthly": 24}
+#: The tag of a point an upgrade started from. Retention keeps the newest few past the
+#: schedule's thinning, so each recent release can be returned to from its last point.
+UPGRADE_TAG = "iki-keep=upgrade"
+UPGRADE_POINTS_KEPT = 3
 #: The timers on the schedule; restarting one applies a changed schedule.
 TIMERS = ("iki-backup.timer", "iki-restore-test.timer")
 #: A point soon after the machine starts, in case a shutdown cut the last one off. Never
@@ -1140,11 +1144,13 @@ class Backups(install.ClusterTools):
         before = runs[-2] if len(runs) > 1 else None
         return bool(os.environ.get("INVOCATION_ID")) and (before or {}).get("result") != "failed"
 
-    def run_backup(self) -> dict[str, Any]:
+    def run_backup(self, *, upgrade: bool = False) -> dict[str, Any]:
+        """Take a point and apply retention. An ``upgrade``'s point is the one its rollback
+        restores, and is kept past retention for the next few upgrades."""
         configuration = self.configuration
         started = install.now()
         try:
-            point = self.backup_point(configuration)
+            point = self.backup_point(configuration, upgrade=upgrade)
             with stage("retention"):
                 points = self.apply_retention(configuration)
         except StageError as error:
@@ -1173,9 +1179,13 @@ class Backups(install.ClusterTools):
             wait, timeout=WAIT_FOR_IKI + 60,
         )  # fmt: skip
 
-    def backup_point(self, configuration: Configuration) -> dict[str, Any]:
+    def backup_point(
+        self, configuration: Configuration, *, upgrade: bool = False
+    ) -> dict[str, Any]:
         point_id = f"{install.now().strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(2)}"
         tags = ["--tag", f"iki-point={point_id}", "--host", self.state.installation_id]
+        if upgrade:
+            tags += ["--tag", UPGRADE_TAG]
         with stage("target"):
             self.restic(configuration, "cat", "config")
         with stage("database"):
@@ -1406,18 +1416,36 @@ class Backups(install.ClusterTools):
             if count
             for arg in (f"--keep-{name}", str(count))
         ]
-        forgotten = self.restic(
-            configuration, "forget", "--json", "--tag", "iki-part=point", "--group-by", "host",
-            "--keep-last", "1", *keep, timeout=3600, check=False,
+        # The schedule's choice first, then forget all it drops but the newest few points
+        # upgrades started from: the schedule alone keeps one point an hour, and the
+        # upgrade's own first point would otherwise drop the one it started from.
+        planned = self.restic(
+            configuration, "forget", "--dry-run", "--json", "--tag", "iki-part=point",
+            "--group-by", "host", "--keep-last", "1", *keep, timeout=3600, check=False,
         )  # fmt: skip
-        if forgotten.returncode == LOCKED:
+        if planned.returncode == 0:
+            upgrades = [
+                s["id"]
+                for s in self.snapshots(configuration, "point")
+                if UPGRADE_TAG in s.get("tags", [])
+            ]
+            kept = set(upgrades[-UPGRADE_POINTS_KEPT:])
+            dropped = [
+                snapshot["id"]
+                for group in json.loads(planned.stdout or b"[]")
+                for snapshot in group.get("remove") or []
+                if snapshot["id"] not in kept
+            ]
+            if dropped:
+                planned = self.restic(configuration, "forget", *dropped, timeout=3600, check=False)
+        if planned.returncode == LOCKED:
             # A long restore test is reading the repository: the next point applies retention.
             self.say("Retention waits for the restore test reading the backups.")
             return self.known_points(configuration)
-        if forgotten.returncode:
+        if planned.returncode:
             raise InstallError(
                 "restic couldn't apply retention: "
-                + forgotten.stderr.decode(errors="replace").strip()[-300:]
+                + planned.stderr.decode(errors="replace").strip()[-300:]
             )
         points = self.points(configuration)
         needed = {s for p in points.values() for s in (p["database"], *p["files"]) if s}

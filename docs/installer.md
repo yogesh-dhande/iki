@@ -280,8 +280,8 @@ successful run.
 The database is copied whole at each point, so at most one interval of work
 is lost: an hour by default. The files are copied once per version: each
 point adds only the versions written since the last. Retention keeps the
-newest point always, and the database copies and file versions that any
-kept point needs. A machine that was off takes its missed point when it
+newest point always, the points the last three upgrades started from, and
+the database copies and file versions that any kept point needs. A machine that was off takes its missed point when it
 starts, and every machine takes one ten minutes after it starts, in case a
 shutdown cut the last one off.
 
@@ -440,7 +440,8 @@ long it took:
 
 Afterwards the installer takes the first recovery point of the new release,
 and the backup timers run the new release's installer. The point from before
-the upgrade stays in the backups like any other.
+the upgrade stays in the backups past the retention schedule, until three
+later upgrades have each kept their own: a way back to each recent release.
 
 Iki's audit log records the upgrade (`deployment.upgraded`): who ran it, from
 which release to which, the recovery point it started from, the components

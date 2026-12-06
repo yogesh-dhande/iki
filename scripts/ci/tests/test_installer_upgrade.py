@@ -180,11 +180,14 @@ class Points:
 
     def __init__(self) -> None:
         self.taken: list[str] = []
+        #: Whether each point was an upgrade's, which retention keeps.
+        self.kept: list[bool] = []
         self.tested = 0
         self.test_result = "passed"
         self.last_run = {"result": "ok", "point": {"id": POINT["id"]}}
 
-    def run_backup(self) -> dict[str, Any]:
+    def run_backup(self, *, upgrade: bool = False) -> dict[str, Any]:
+        self.kept.append(upgrade)
         self.taken.append(POINT["id"])
         return dict(POINT)
 
@@ -544,6 +547,8 @@ def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: M
     # Writes pause before the point is taken; the point's test passes before Iki changes.
     assert host.index("read_only_mode", "enable") < host.index("helm", "upgrade")
     assert machine.points.taken == [POINT["id"], POINT["id"]] and machine.points.tested == 1
+    # The point the upgrade started from is kept past retention; the new release's first isn't.
+    assert machine.points.kept == [True, False]
     for name in ("iki-maintenance", "iki-backup-health"):
         assert not host.ran("patch", name)  # neither exists on this machine
     # The migration Job gets the approved report and the point's signed evidence, nothing else.

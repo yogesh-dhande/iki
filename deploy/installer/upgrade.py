@@ -892,7 +892,7 @@ class Upgrade(install.ClusterTools):
         self.record["phase"] = "point"
         self.save()
         manager = self.backups()
-        point = manager.run_backup()
+        point = manager.run_backup(upgrade=True)
         self.record["point"] = {
             "id": point["id"],
             "taken_at": point["taken_at"],
