@@ -3795,6 +3795,14 @@
                           }
                         }
                       },
+                      "decimal": {
+                        "description": "The decimal mark typed numbers use, once someone has said.",
+                        "enum": [
+                          "point",
+                          "comma",
+                          null
+                        ]
+                      },
                       "rows": {
                         "type": "array",
                         "maxItems": 100,
@@ -3999,6 +4007,14 @@
                               "minLength": 1,
                               "maxLength": 200
                             },
+                            "type": {
+                              "description": "text for labels formulas can't use; number (or none) for numbers.",
+                              "enum": [
+                                "number",
+                                "text",
+                                null
+                              ]
+                            },
                             "unit": {
                               "type": [
                                 "string",
@@ -4052,6 +4068,11 @@
                                       "number",
                                       "null"
                                     ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
                                   },
                                   {
                                     "type": "object",
@@ -7659,6 +7680,14 @@
                           }
                         }
                       },
+                      "decimal": {
+                        "description": "The decimal mark typed numbers use, once someone has said.",
+                        "enum": [
+                          "point",
+                          "comma",
+                          null
+                        ]
+                      },
                       "rows": {
                         "type": "array",
                         "maxItems": 100,
@@ -7863,6 +7892,14 @@
                               "minLength": 1,
                               "maxLength": 200
                             },
+                            "type": {
+                              "description": "text for labels formulas can't use; number (or none) for numbers.",
+                              "enum": [
+                                "number",
+                                "text",
+                                null
+                              ]
+                            },
                             "unit": {
                               "type": [
                                 "string",
@@ -7916,6 +7953,11 @@
                                       "number",
                                       "null"
                                     ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
                                   },
                                   {
                                     "type": "object",
@@ -9836,6 +9878,14 @@
                           }
                         }
                       },
+                      "decimal": {
+                        "description": "The decimal mark typed numbers use, once someone has said.",
+                        "enum": [
+                          "point",
+                          "comma",
+                          null
+                        ]
+                      },
                       "rows": {
                         "type": "array",
                         "maxItems": 100,
@@ -10040,6 +10090,14 @@
                               "minLength": 1,
                               "maxLength": 200
                             },
+                            "type": {
+                              "description": "text for labels formulas can't use; number (or none) for numbers.",
+                              "enum": [
+                                "number",
+                                "text",
+                                null
+                              ]
+                            },
                             "unit": {
                               "type": [
                                 "string",
@@ -10093,6 +10151,11 @@
                                       "number",
                                       "null"
                                     ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
                                   },
                                   {
                                     "type": "object",
@@ -15465,6 +15528,14 @@
                           }
                         }
                       },
+                      "decimal": {
+                        "description": "The decimal mark typed numbers use, once someone has said.",
+                        "enum": [
+                          "point",
+                          "comma",
+                          null
+                        ]
+                      },
                       "rows": {
                         "type": "array",
                         "maxItems": 100,
@@ -15669,6 +15740,14 @@
                               "minLength": 1,
                               "maxLength": 200
                             },
+                            "type": {
+                              "description": "text for labels formulas can't use; number (or none) for numbers.",
+                              "enum": [
+                                "number",
+                                "text",
+                                null
+                              ]
+                            },
                             "unit": {
                               "type": [
                                 "string",
@@ -15722,6 +15801,11 @@
                                       "number",
                                       "null"
                                     ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
                                   },
                                   {
                                     "type": "object",
@@ -19920,6 +20004,14 @@
                         }
                       }
                     },
+                    "decimal": {
+                      "description": "The decimal mark typed numbers use, once someone has said.",
+                      "enum": [
+                        "point",
+                        "comma",
+                        null
+                      ]
+                    },
                     "rows": {
                       "type": "array",
                       "maxItems": 100,
@@ -20124,6 +20216,14 @@
                             "minLength": 1,
                             "maxLength": 200
                           },
+                          "type": {
+                            "description": "text for labels formulas can't use; number (or none) for numbers.",
+                            "enum": [
+                              "number",
+                              "text",
+                              null
+                            ]
+                          },
                           "unit": {
                             "type": [
                               "string",
@@ -20177,6 +20277,11 @@
                                     "number",
                                     "null"
                                   ]
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
                                 },
                                 {
                                   "type": "object",
@@ -23756,6 +23861,14 @@
                         }
                       }
                     },
+                    "decimal": {
+                      "description": "The decimal mark typed numbers use, once someone has said.",
+                      "enum": [
+                        "point",
+                        "comma",
+                        null
+                      ]
+                    },
                     "rows": {
                       "type": "array",
                       "maxItems": 100,
@@ -23960,6 +24073,14 @@
                             "minLength": 1,
                             "maxLength": 200
                           },
+                          "type": {
+                            "description": "text for labels formulas can't use; number (or none) for numbers.",
+                            "enum": [
+                              "number",
+                              "text",
+                              null
+                            ]
+                          },
                           "unit": {
                             "type": [
                               "string",
@@ -24013,6 +24134,11 @@
                                     "number",
                                     "null"
                                   ]
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
                                 },
                                 {
                                   "type": "object",
@@ -25905,6 +26031,14 @@
                         }
                       }
                     },
+                    "decimal": {
+                      "description": "The decimal mark typed numbers use, once someone has said.",
+                      "enum": [
+                        "point",
+                        "comma",
+                        null
+                      ]
+                    },
                     "rows": {
                       "type": "array",
                       "maxItems": 100,
@@ -26109,6 +26243,14 @@
                             "minLength": 1,
                             "maxLength": 200
                           },
+                          "type": {
+                            "description": "text for labels formulas can't use; number (or none) for numbers.",
+                            "enum": [
+                              "number",
+                              "text",
+                              null
+                            ]
+                          },
                           "unit": {
                             "type": [
                               "string",
@@ -26162,6 +26304,11 @@
                                     "number",
                                     "null"
                                   ]
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
                                 },
                                 {
                                   "type": "object",

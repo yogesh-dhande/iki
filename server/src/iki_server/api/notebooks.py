@@ -10,7 +10,15 @@ from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Greatest
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictFloat, StrictInt, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    StringConstraints,
+)
 
 from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
@@ -214,6 +222,12 @@ class NotebookResultTable(_Closed):
     )
     columns: list[NotebookResultColumn] = Field(min_length=1, max_length=50)
     rows: list[NotebookResultRow] = Field(max_length=100)
+    decimal: Literal["point", "comma"] | None = Field(
+        None,
+        description="The decimal mark typed numbers use: point (1,234.5) or comma (1.234,5). "
+        "Null until someone says: until then a number that reads both ways, such as 1,234, is "
+        "an ambiguous problem. Fixed once a row is submitted.",
+    )
 
 
 class ResultTableBlock(_Block):
@@ -223,6 +237,7 @@ class ResultTableBlock(_Block):
 
 WorkingName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z_0-9]{0,63}$")]
 WorkingNumber = StrictInt | StrictFloat
+WorkingText = Annotated[StrictStr, StringConstraints(min_length=1, max_length=200)]
 
 
 class WorkingValue(_Closed):
@@ -238,6 +253,12 @@ class WorkingValuesBlock(_Block):
 class WorkingColumn(_Closed):
     name: WorkingName
     label: str = Field(min_length=1, max_length=200)
+    type: Literal["number", "text"] | None = Field(
+        None,
+        description="text for labels such as a fraction or tube name, which formulas can't "
+        "use; number (or null) for numbers. Either can hold records chosen by ID, unless "
+        "the column has a unit, a formula or a planned column.",
+    )
     unit: str | None = Field(None, max_length=80)
     formula: str | None = Field(
         None,
@@ -257,7 +278,10 @@ class WorkingRecord(_Closed):
 
 class WorkingRow(_Closed):
     id: UUID = Field(description="Client-generated stable row ID.")
-    cells: dict[WorkingName, WorkingNumber | WorkingRecord | None] = Field(max_length=50)
+    cells: dict[WorkingName, WorkingNumber | WorkingRecord | WorkingText | None] = Field(
+        max_length=50,
+        description="Each column's cell by its name: a number, a record, or text in a text column.",
+    )
     pins: dict[WorkingName, NotebookRecordPin] | None = Field(None, max_length=50)
     differences: dict[WorkingName, WorkingNumber] | None = Field(
         None, max_length=50, description="Actual minus planned in the actual column's unit."
@@ -904,6 +928,9 @@ WORKING_UNIT_KINDS = {
     "kJ/mol": "Molar energy",
     "kJ": "Energy",
     "m2": "Area",
+    "L/(mol.cm)": "Molar extinction coefficient",
+    "mL/(mg.cm)": "Mass extinction coefficient",
+    "[g]": "Relative centrifugal force",
     "mL/min": "Flow rate",
     "%": "Proportion",
 }

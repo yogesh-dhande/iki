@@ -367,3 +367,181 @@ def test_working_preview_calculates_every_row_it_can_and_says_where_it_cant(
     document[0]["working_values"] = {"class": {"value": 1}}
     answered = response(api.post(url, {"blocks": document}))
     assert {p["pointer"] for p in answered["problems"]} >= {"#/blocks/0/working_values/class"}
+
+
+# Hen egg-white lysozyme (UniProt P00698, its 129 mature residues): 6 Trp, 3 Tyr and 4
+# disulfides give 37,970 L/(mol·cm) at 280 nm by Pace et al.'s coefficients (5,500 a Trp,
+# 1,490 a Tyr, 125 a cystine; Protein Sci. 4, 2411-2423, 1995), as ExPASy ProtParam reports
+# it, and 14,304.94 g/mol: its sequence's 14,313.0 less the disulfides' 8 H. So 2.6543
+# mL/(mg·cm), as the lot calculation in test_lots has it.
+LYSOZYME_EPSILON = 37970
+LYSOZYME_MASS = 14304.94
+
+
+def a280_blocks(*rows: dict[str, Any]) -> list[dict[str, Any]]:
+    """Concentrations from A280 by Beer-Lambert, c = A / (ε·l): in μmol/L from the molar
+    coefficient, and in mg/mL from it and the molar mass, and from the mass coefficient."""
+    return [
+        {
+            "kind": "working_values",
+            "working_values": {
+                "epsilon": {"value": LYSOZYME_EPSILON, "unit": "L/(mol.cm)"},
+                "epsilon_mass": {"value": 2.6543, "unit": "mL/(mg.cm)"},
+                "mw": {"value": LYSOZYME_MASS, "unit": "g/mol"},
+                "path": {"value": 1, "unit": "cm"},
+            },
+        },
+        {
+            "kind": "working_table",
+            "working_table": {
+                "columns": [
+                    {"name": "fraction", "label": "Fraction", "type": "text"},
+                    {"name": "a280", "label": "A280"},
+                    {
+                        "name": "molar",
+                        "label": "Concentration",
+                        "unit": "umol/L",
+                        "formula": "a280 / (epsilon * path)",
+                    },
+                    {
+                        "name": "mass",
+                        "label": "Concentration",
+                        "unit": "mg/mL",
+                        "formula": "a280 / (epsilon * path) * mw",
+                    },
+                    {
+                        "name": "by_mass",
+                        "label": "Concentration, by mass ε",
+                        "unit": "mg/mL",
+                        "formula": "a280 / (epsilon_mass * path)",
+                    },
+                    {"name": "spin", "label": "Spun at", "unit": "[g]"},
+                ],
+                "rows": list(rows),
+            },
+        },
+    ]
+
+
+def test_an_a280_concentration_carries_its_units_through_a_working_table(world: World) -> None:
+    """QC3-009: ε in L/(mol·cm) or mL/(mg·cm), and a centrifuge's × g, are units a working
+    table offers and calculates with."""
+    api = Api(world.browser("editor"))
+    entry = make(world, title="Lysozyme, Superdex 75 fractions")
+    url = draft_path(entry)
+    initial = response(api.get(url + "/draft"))
+    fraction = {"id": str(uuid4()), "cells": {"fraction": "B7", "a280": 0.53, "spin": 13000}}
+    preview = response(api.post(url + "/working-tables/preview", {"blocks": a280_blocks(fraction)}))
+    assert preview["problems"] == []
+    cells = preview["blocks"][1]["working_table"]["rows"][0]["cells"]
+    # 0.53 / 37,970 mol/L is 13.958 μmol/L, and at 14,304.94 g/mol 0.19967 mg/mL.
+    assert cells["molar"] == pytest.approx(0.53 / LYSOZYME_EPSILON * 1e6, rel=1e-12)
+    assert cells["molar"] == pytest.approx(13.958, abs=5e-4)
+    assert cells["mass"] == pytest.approx(0.19967, abs=5e-6)
+    assert cells["by_mass"] == pytest.approx(cells["mass"], rel=1e-4)
+    assert cells["fraction"] == "B7"
+    assert cells["spin"] == 13000
+
+    # Signed as calculated, with the label and the units as written.
+    saved = response(save(api, url, initial, preview["blocks"]))
+    frozen = checkpoint(api, url, saved, "sign")
+    table = frozen["body"][1]["working_table"]
+    assert table["rows"][0]["cells"] == cells
+    assert [c.get("unit") for c in table["columns"]][2:] == ["umol/L", "mg/mL", "mg/mL", "[g]"]
+
+    # A unitless result can't be said to be in mg/mL: the units have to say so.
+    unitless = a280_blocks(fraction)
+    unitless[1]["working_table"]["columns"][3]["formula"] = "a280 / 37970 * 14304.94"
+    answered = response(api.post(url + "/working-tables/preview", {"blocks": unitless}))
+    assert [p["pointer"].rsplit("/", 1)[1] for p in answered["problems"]] == ["mass"]
+
+
+def test_a_text_column_holds_labels_formulas_cant_use(world: World) -> None:
+    """QC3-008: a working table's text column takes a label such as a fraction's name, or a
+    record, and a formula naming it is refused, saying why."""
+    api = Api(world.browser("editor"))
+    entry = make(world, title="Ni-NTA elution fractions")
+    url = draft_path(entry)
+    initial = response(api.get(url + "/draft"))
+    row = {"id": str(uuid4()), "cells": {"fraction": "E2 (250 mM imidazole)", "a280": 1.21}}
+    document = a280_blocks(row)
+    draft = response(save(api, url, initial, document))
+    assert draft["body"][1]["working_table"]["rows"][0]["cells"]["fraction"] == (
+        "E2 (250 mM imidazole)"
+    )
+    assert draft["body"][1]["working_table"]["columns"][0]["type"] == "text"
+
+    def refused(blocks: list[dict[str, Any]]) -> dict[str, str]:
+        errors = problem(save(api, url, draft, blocks), 422, "validation_failed")["errors"]
+        return {e["pointer"].split("/working_table/", 1)[1]: e["detail"] for e in errors}
+
+    named = json.loads(json.dumps(document))
+    named[1]["working_table"]["columns"][2]["formula"] = "fraction / (epsilon * path)"
+    assert refused(named) == {
+        "columns": "Fraction holds text, which a formula can't calculate with. Use a number "
+        "column in Concentration's formula."
+    }
+    summed = json.loads(json.dumps(document))
+    summed[1]["working_table"]["columns"][2]["formula"] = "sum(a280, fraction) / epsilon"
+    assert "Fraction holds text" in refused(summed)["columns"]
+    for extra in ({"unit": "mL"}, {"formula": "a280 * 2"}, {"planned": "a280"}):
+        given = json.loads(json.dumps(document))
+        given[1]["working_table"]["columns"][0].update(extra)
+        assert refused(given) == {
+            "columns": "Fraction holds text: give it no unit, formula or planned column."
+        }
+    planned = json.loads(json.dumps(document))
+    planned[1]["working_table"]["columns"][1]["planned"] = "fraction"
+    assert "Choose a number column for the planned value" in refused(planned)["columns"]
+
+    row_id = row["id"]
+    for cells, where, said in (
+        ({"a280": "1.21"}, "a280", "Enter a number in this column."),
+        ({"fraction": 2}, "fraction", "Enter text in this column."),
+        ({"fraction": "E2\nE3"}, "fraction", "Use one line of text."),
+        ({"fraction": "   "}, "fraction", "Use one line of text."),
+    ):
+        given = json.loads(json.dumps(document))
+        given[1]["working_table"]["rows"][0]["cells"].update(cells)
+        assert refused(given) == {f"rows/{row_id}/{where}": said}
+    long = json.loads(json.dumps(document))
+    long[1]["working_table"]["rows"][0]["cells"]["fraction"] = "E" * 201
+    problem(save(api, url, draft, long), 422, "validation_failed")
+
+    # A record's field can still be named: a text column takes records, as labels.
+    sample = make(
+        world,
+        type_name=SAMPLE,
+        protein=proteins(world)["ABL1"]["id"],
+        label="Pooled E2-E4",
+        concentration=2,
+    )
+    recorded = json.loads(json.dumps(document))
+    recorded[1]["working_table"]["rows"][0]["cells"]["fraction"] = {"record_id": sample["id"]}
+    recorded[1]["working_table"]["columns"].append(
+        {"name": "stock", "label": "Stock", "unit": "mg/mL", "formula": "fraction.concentration"}
+    )
+    answered = response(api.post(url + "/working-tables/preview", {"blocks": recorded}))
+    assert answered["problems"] == []
+    assert answered["blocks"][1]["working_table"]["rows"][0]["cells"]["stock"] == 2
+
+
+def test_a_text_cell_is_found_by_search_once_checkpointed(world: World) -> None:
+    api = Api(world.browser("editor"))
+    reader = Api(world.browser("viewer"))
+    entry = make(world, title="Size-exclusion run")
+    url = draft_path(entry)
+    initial = response(api.get(url + "/draft"))
+    row = {"id": str(uuid4()), "cells": {"fraction": "Superdex  75 peak B", "a280": 0.53}}
+    preview = response(api.post(url + "/working-tables/preview", {"blocks": a280_blocks(row)}))
+    draft = response(save(api, url, initial, preview["blocks"]))
+    found = reader.every("/entities", q="75 peak b", project=str(world.project.pk))
+    assert found == []
+    checkpoint(api, url, draft)
+    [hit] = reader.every("/entities", q="75 peak b", project=str(world.project.pk))
+    [match] = hit["notebook_matches"]
+    assert match["block_id"] == draft["body"][1]["block_id"]
+    assert match["block_kind"] == "working_table"
+    assert match["excerpt"]["match"].casefold() == "75 peak b"
+    # Numbers aren't text: a working table's A280 isn't a passage.
+    assert reader.every("/entities", q="0.53", project=str(world.project.pk)) == []

@@ -112,6 +112,16 @@ class Formula:
         formula.validate(root)
         return formula
 
+    def names(self) -> set[str]:
+        """The row and entry names the formula uses as amounts, not as records' fields."""
+        fields = {id(node.value) for node in ast.walk(self.root) if isinstance(node, ast.Attribute)}
+        calls = {id(node.func) for node in ast.walk(self.root) if isinstance(node, ast.Call)}
+        return {
+            node.id
+            for node in ast.walk(self.root)
+            if isinstance(node, ast.Name) and id(node) not in fields | calls
+        }
+
     def validate(self, node: ast.expr) -> None:
         match node:
             case ast.Constant():

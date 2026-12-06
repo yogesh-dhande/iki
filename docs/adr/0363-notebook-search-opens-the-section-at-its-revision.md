@@ -230,3 +230,9 @@ a `mark`, never as markup. A link opens the revision at `#block-<id>`, or a
 captured value at `#cell-<row>-<field>`, which the revision page scrolls to,
 focuses and marks; a value's pinned result is a link of its own. The editor and
 the entry page say that autosaved changes are searchable once checkpointed.
+
+Amended 2026-12-06 (ADR 0335's amendment of that date): a working table's text
+cells are searchable passages too, each its own, numbered after the block's own
+parts in row and column order. Its numbers aren't. Projections built before are
+of layout 2 and keep serving until `iki-server index_notebook_search` rebuilds
+them at layout 3.

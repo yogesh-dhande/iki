@@ -10555,6 +10555,28 @@ a.amendment-pill {
   font-size: var(--text-sm);
 }
 
+.nb-result-decimal {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+}
+
+.nb-result-decimal p {
+  margin: 0 0 0.4rem;
+}
+
+.nb-result-decimal-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.nb-result-decimal-said {
+  margin: 0.5rem 0 0;
+}
+
 .nb-table-wrap {
   margin-top: 0.5rem;
 }
