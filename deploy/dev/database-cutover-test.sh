@@ -156,6 +156,19 @@ wait_for_session() {
   echo "Fixture session $application did not connect to $database" >&2
   return 1
 }
+# pg_terminate_backend only signals: the backend is listed in pg_stat_activity until it exits.
+wait_for_no_session() {
+  local side=$1 database=$2 application=$3
+  for _ in $(seq 1 30); do
+    if [[ $(query "$side" postgres -c "SELECT count(*) FROM pg_stat_activity
+      WHERE datname='$database' AND application_name='$application'") == 0 ]]; then
+      return
+    fi
+    sleep 1
+  done
+  echo "Fixture session $application is still connected to $database" >&2
+  return 1
+}
 after_drain() {
   local rc
   for _ in $(seq 1 15); do
@@ -273,6 +286,7 @@ recovery.finish(None, '$image')
   query "$from" postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
     WHERE datname='$from_db' AND application_name='iki-cutover-late-writer'" >/dev/null
   wait "$late" || true
+  wait_for_no_session "$from" "$from_db" iki-cutover-late-writer
   run "$from" "$from_db" database_cutover seal --operator deploy/dev \
     --recovery-evidence "/tmp/cutover-$from-point.json" \
     --seal-output "/tmp/cutover-$from-seal.json" >"$work/source.json" ||
