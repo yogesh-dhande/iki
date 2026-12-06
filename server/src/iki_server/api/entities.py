@@ -1747,6 +1747,7 @@ class RevisionOut(Schema):
         "state_changed",
         "held",
         "hold_lifted",
+        "sent",
     ]
     entry: bool = Field(
         False,
@@ -4008,6 +4009,13 @@ def _created(me: User, saved: services.Saved, response: HttpResponse) -> Any:  #
     return Status(200 if saved.reused else 201, out)
 
 
+def _stale(entity: Entity, read: int, current: int) -> Problem:
+    """412 for a record that moved on from revision ``read``, naming its send to a service
+    when a send moved it (ADR 0305): no one else edited it, so "someone changed it" alone
+    wouldn't say why."""
+    return preconditions.stale_revision(current, requests.sent_since(entity, read))
+
+
 @router.patch(
     "/entities/{ref}",
     response=EntityOut,
@@ -4073,7 +4081,7 @@ def patch_entity(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except services.Stale as stale:
-        raise preconditions.stale_revision(stale.current) from None
+        raise _stale(entity, expected, stale.current) from None
     except Invalid as error:
         raise _invalid(error) from None
     return _one(me, _find(me, str(entity.pk)), response)
@@ -4121,7 +4129,7 @@ def set_entity_state(
             409, str(refused), code="guard_refused", extensions={"guard": refused.guard}
         ) from None
     except services.Stale as stale:
-        raise preconditions.stale_revision(stale.current) from None
+        raise _stale(entity, expected, stale.current) from None
     except Invalid as error:
         if getattr(error, "broken", ()):
             # It breaks the type's rules (ADR 0127): each named, as for a save.
@@ -4175,7 +4183,7 @@ def hold_entity(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except services.Stale as stale:
-        raise preconditions.stale_revision(stale.current) from None
+        raise _stale(entity, expected, stale.current) from None
     except RoleNeeded as error:
         raise Problem(
             422,
@@ -4215,7 +4223,7 @@ def lift_entity_hold(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except services.Stale as stale:
-        raise preconditions.stale_revision(stale.current) from None
+        raise _stale(entity, expected, stale.current) from None
     except Invalid as error:
         raise _hold_invalid(error) from None
     return _one(me, _find(me, str(entity.pk)), response)

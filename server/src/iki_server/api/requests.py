@@ -318,9 +318,10 @@ def submit_request(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except services.Stale as stale:
+        happened = requests.sent_since(entity, expected) or "Someone changed it"
         raise preconditions.stale(
             stale.current,
-            f"Someone changed it since you read it: it’s at revision {stale.current} now. "
+            f"{happened} since you read it: it’s at revision {stale.current} now. "
             "Read it again, then send it.",
         ) from None
     return _one(me, _find(me, str(entity.pk)), response)

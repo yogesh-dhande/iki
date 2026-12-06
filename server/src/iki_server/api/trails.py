@@ -64,6 +64,7 @@ KIND: dict[str, str] = {
     RevisionKind.STATE_CHANGED: "State set",
     RevisionKind.HELD: "Put on hold",
     RevisionKind.HOLD_LIFTED: "Hold lifted",
+    RevisionKind.SENT: "Sent",
 }
 
 #: How a revision was made, as the record's page says it.

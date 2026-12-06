@@ -4,9 +4,9 @@
 Creating a record of a reviewed type stamps ``review_procedure`` and ``review_flow``:
 from the project's choice for the type or an ancestor, else the deployment's default,
 else, for ``pinned: {by: field}``, from the record that field names. A request is pinned
-as it's sent instead, from its service's choice (ADR 0305). Neither is a refusal,
-:class:`ProcedureNotChosen`: a record is never made under a procedure no one chose. The
-stamp never changes.
+as it's sent instead, from its service's choice, in a revision of its own (ADR 0305).
+Neither is a refusal, :class:`ProcedureNotChosen`: a record is never made under a
+procedure no one chose. The stamp never changes.
 
 A record's review field is its type's, with the states, guards, roles and signatures of
 its pinned flow compiled from the procedure version installed here, the procedure's
@@ -36,7 +36,8 @@ from iki_spec.model import (
 )
 
 if TYPE_CHECKING:
-    from iki_server.entities.models import Entity
+    from iki_server.accounts.models import User
+    from iki_server.entities.models import Entity, Revision
     from iki_server.org.models import Project
 
 __all__ = [
@@ -308,11 +309,15 @@ def not_ready(service: Project, type_name: str) -> str | None:
     )
 
 
-def pin_sent(entity: Entity, service: Project) -> Pin:
+def pin_sent(
+    user: User, entity: Entity, service: Project, *, reason: str = ""
+) -> tuple[Pin, Revision | None]:
     """Pins a request as it's sent to ``service``, from the service's choice for its type:
-    the service owns how its work is reviewed. Raises :class:`ProcedureNotChosen`."""
-    from iki_server.entities.values import shape
-
+    the service owns how its work is reviewed. ``entity`` is the request, locked. The pin
+    is a revision of its own, ``sent``, by ``user`` for ``reason``, with its history row, as
+    any change to a record's values is (ADR 0305): its trail says who pinned it, when and
+    to what. A request pinned already keeps its pin, and gets no revision. Returns the pin
+    it's held to, and the revision that pinned it. Raises :class:`ProcedureNotChosen`."""
     choice = chosen(service, entity.type)
     if choice is None:
         t = registry.types()[entity.type]
@@ -327,11 +332,46 @@ def pin_sent(entity: Entity, service: Project) -> Pin:
         raise _unfit(unfit)
     if problem := readiness.signing_problem(installed(pin.procedure), pin.flow):
         raise ProcedureUnfit(problem)
-    part = shape(entity.type).part_of("review_procedure")
-    part.model._default_manager.filter(pk=entity.pk, review_procedure__isnull=True).update(
-        review_procedure=pin.procedure, review_flow=pin.flow
+    held = pin_of(entity)
+    if held is not None:
+        return held, None
+    return pin, _write_pin(user, entity, pin, service, reason)
+
+
+def _write_pin(user: User, locked: Entity, pin: Pin, service: Project, reason: str) -> Revision:
+    """Writes a request's pin as its ``sent`` revision, checked as any change is, under the
+    row's lock. A state that locks the request doesn't stop it, as it doesn't stop a hold
+    (ADR 0321): the pin isn't an edit of what the lock keeps."""
+    from iki_server.entities import pipeline, services
+    from iki_server.entities.models import Entity, RevisionKind
+    from iki_server.entities.values import shape
+
+    note = reason.strip()
+    said = f"Sent to {service.name}." + (f" {note}" if note else "")
+    before = list(locked.locked_by)
+    plan = pipeline.Plan(
+        user=user,
+        form=shape(locked.type),
+        kind=RevisionKind.SENT,
+        entity=locked,
+        rows=services.Rows.of(services.specific(locked)),
+        values={"review_procedure": pin.procedure, "review_flow": pin.flow},
+        reason=said,
+        project=locked.owner_project,
+        hold_reason=said,
+        # Which procedure reviews its deliverables isn't what a check reads (ADR 0080).
+        rechecks=False,
     )
-    return pin
+    checked = pipeline.evaluate(plan)
+    if before:
+        Entity.objects.filter(pk=locked.pk).update(locked_by=[])
+        plan.rows = services.Rows.of(services.specific(locked))
+    revision = pipeline.commit(plan, checked).revision
+    assert revision is not None  # noqa: S101 - a pin's revision
+    if before:
+        Entity.objects.filter(pk=locked.pk).update(locked_by=before)
+    locked.revision = revision.number
+    return revision
 
 
 def pin_of(entity: Entity) -> Pin | None:

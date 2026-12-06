@@ -1,6 +1,6 @@
 # 0305. A type is a kind of work, not a review procedure
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-06: sending a request pins it in a revision of its own)
 - Date: 2026-11-27
 - Reverses in part: [0195](0195-core-facility-requests-return-signed-deliverables.md)
   and [0235](0235-a-services-own-request-types-carry-its-fields.md) (a request and
@@ -69,6 +69,26 @@ sign-off**: an unsigned state, `accepted`, that locks.
 
 A bank check is pinned like any record. Its project's grants say who may act, not which
 procedure the check follows. Its bank roles stay its own (ADR 0304).
+
+## Amendment of 2026-12-06 — sending a request pins it in a revision of its own
+
+Sending a request wrote its pin straight into its row, with no revision and no history
+row. Its trail didn't say who pinned it, when, or to what, and a deploy's check that
+migrated records agree with their history refused every plugin data migration on a
+deployment that had sent one. The pin is now written through the write pipeline
+(ADR 0280) as a revision of its own kind, `sent`: by the person who sent it, through
+how they sent it and any agent acting for them, for the reason "Sent to" the service,
+followed by theirs, with a history row holding the pin. It changes `review_procedure` and
+`review_flow` and nothing else. A request pinned already keeps its pin and gets no
+revision. A state that locks the request doesn't stop the pin, as it doesn't stop a
+hold (ADR 0321).
+
+The request's `revision` names that `sent` revision: what the service was sent, as
+`request.submitted` and `request.received` say, with the pin. They tell the send, so it
+isn't told again as `entity.updated`. The send's answer carries the new ETag, so the
+sender carries on without a conflict. A change made from the revision before the send
+is refused as `stale`, naming who sent it and to which service, and the edit form says
+so.
 
 ## Consequences
 
