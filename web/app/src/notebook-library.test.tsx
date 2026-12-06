@@ -48,6 +48,8 @@ function template(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
     entry_kind: "experiment",
     owner_project: KINASE.id,
     family_id: TEMPLATE_ID,
+    edition: 1,
+    edit_reason_required: false,
     approved_revision: 3,
     review: "signed",
     review_flow: "research",

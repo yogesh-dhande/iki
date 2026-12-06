@@ -755,6 +755,67 @@ function longestCommon(
   return out;
 }
 
+/**
+ * Two editions of a template, made comparable: a new edition is drafted with fresh block
+ * IDs, so its blocks are matched to the earlier edition's by what they say. Blocks alike in
+ * the same order are the same block; between them, a block of the same kind in the same
+ * place is the same block, edited; the rest were added or removed. Each matched pair is
+ * given the same ID, which is all `diffBodies` needs.
+ */
+export function alignEditions(
+  before: readonly ServerBlock[],
+  after: readonly ServerBlock[],
+): { before: ServerBlock[]; after: ServerBlock[] } {
+  const key = (block: ServerBlock) => JSON.stringify({ ...block, block_id: null });
+  const a = before.map(key);
+  const b = after.map(key);
+  const n = a.length;
+  const m = b.length;
+  const width = m + 1;
+  const table = new Uint32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      table[i * width + j] =
+        a[i] === b[j]
+          ? (table[(i + 1) * width + j + 1] ?? 0) + 1
+          : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+    }
+  }
+  const ids: (string | null)[] = after.map(() => null);
+  // Pairs blocks of a kind, in order, in a stretch between two alike.
+  const pairGap = (from: [number, number], to: [number, number]) => {
+    let j = from[1];
+    for (let i = from[0]; i < to[0]; i++) {
+      const kind = before[i]?.kind;
+      while (j < to[1] && after[j]?.kind !== kind) j++;
+      if (j >= to[1]) break;
+      ids[j] = `e${String(i)}`;
+      j++;
+    }
+  };
+  let i = 0;
+  let j = 0;
+  let gap: [number, number] = [0, 0];
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      pairGap(gap, [i, j]);
+      ids[j] = `e${String(i)}`;
+      i++;
+      j++;
+      gap = [i, j];
+    } else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  pairGap(gap, [n, m]);
+  return {
+    before: before.map((block, k) => ({ ...block, block_id: `e${String(k)}` })),
+    after: after.map((block, k) => ({ ...block, block_id: ids[k] ?? `n${String(k)}` })),
+  };
+}
+
 // --- Two people's changes -------------------------------------------------------------
 
 export interface Conflict {

@@ -47,3 +47,15 @@ export interface TemplateSearch {
 export function validateTemplateSearch(search: Record<string, unknown>): TemplateSearch {
   return search["edit"] === true || search["edit"] === "true" ? { edit: true } : {};
 }
+
+/** Comparing a template's editions: `from`, the earlier edition's HRID. */
+export interface TemplateCompareSearch {
+  from?: string;
+}
+
+export function validateTemplateCompareSearch(
+  search: Record<string, unknown>,
+): TemplateCompareSearch {
+  const from = search["from"];
+  return typeof from === "string" && /^[A-Z]{2,6}-\d{1,12}$/.test(from) ? { from } : {};
+}

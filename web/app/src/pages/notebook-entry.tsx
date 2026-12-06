@@ -471,18 +471,8 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
           <>
             <dt>From the template</dt>
             <dd>
-              {templateRef ? (
-                <Link
-                  to="/entities/$ref/revisions/$number/"
-                  params={{
-                    ref: templateRef.hrid,
-                    number: String(template.record_revision),
-                  }}
-                >
-                  {templateRef.hrid} · {templateRef.title}, revision {template.record_revision}
-                </Link>
-              ) : project ? (
-                <TemplateOrigin edition={template} project={project.id} />
+              {project ? (
+                <TemplateOrigin edition={template} project={project} named={templateRef} />
               ) : (
                 <>Notebook template, revision {template.record_revision}</>
               )}
@@ -495,17 +485,53 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
   );
 }
 
+/**
+ * The template edition an entry started from, as its project's readers may read it: which
+ * edition, at the revision approved. It keeps that edition (ADR 0335): a newer one being in
+ * use only means new entries start from that one.
+ */
 function TemplateOrigin({
   edition,
   project,
+  named,
 }: {
   edition: Schemas["NotebookOriginPin"];
-  project: string;
+  project: { id: string; slug: string };
+  /** The edition's record, when the reader can open it. */
+  named: { hrid: string; title: string } | undefined;
 }) {
-  const exact = useQuery(templateEditionQuery(project, edition)).data;
+  const exact = useQuery(templateEditionQuery(project.id, edition)).data;
+  const title = exact?.title ?? named?.title ?? "Notebook template";
+  const label = `${exact ? `edition ${String(exact.edition)}, ` : ""}revision ${String(edition.record_revision)}`;
+  const current = exact?.current;
   return (
     <>
-      {exact?.title ?? "Notebook template"}, revision {edition.record_revision}
+      {named ? (
+        <Link
+          to="/entities/$ref/revisions/$number/"
+          params={{ ref: named.hrid, number: String(edition.record_revision) }}
+        >
+          {named.hrid} · {title}, {label}
+        </Link>
+      ) : (
+        <>
+          {title}, {label}
+        </>
+      )}
+      {exact && current && current.id !== exact.id ? (
+        <span className="cell-meta">
+          Edition {current.edition} is in use now: new entries start from{" "}
+          <Link
+            to="/projects/$slug/notebook/templates/$ref/"
+            params={{ slug: project.slug, ref: current.hrid }}
+          >
+            {current.hrid}
+          </Link>
+          . This entry keeps the edition it started from.
+        </span>
+      ) : exact && !current ? (
+        <span className="cell-meta">No edition of it is in use now.</span>
+      ) : null}
     </>
   );
 }

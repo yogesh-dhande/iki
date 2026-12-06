@@ -10263,6 +10263,60 @@ a.amendment-pill {
   font-size: var(--text-sm);
 }
 
+/* A template's publishing note: where it's got to, then what follows from it. */
+.nb-publishing p {
+  margin: 0;
+}
+
+.nb-publishing p + p {
+  margin-top: 0.35rem;
+}
+
+/* A template's editions, under its blank form. */
+.nb-editions {
+  margin-top: 1.25rem;
+}
+
+/* Its scrolling box holds its hidden column name, which would otherwise widen the page. */
+.nb-editions .list-table-box {
+  position: relative;
+}
+
+.nb-editions tr[aria-current="page"] {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+
+/* Comparing two editions: which two, side by side while there's room. */
+.nb-compare-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.nb-compare-pick > .field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.nb-compare-facts {
+  margin: 0.5rem 0 1rem;
+}
+
+/* Marked as a document's differences are (.nb-diff). */
+.nb-compare-facts dd ins {
+  background: var(--success-bg);
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--success);
+  text-decoration-thickness: 2px;
+}
+
+.nb-compare-facts dd del {
+  background: var(--error-bg);
+  color: var(--text);
+  text-decoration-color: var(--error);
+}
+
 /* A method or template written block by block, each with its own fields. */
 .nb-method-form {
   display: grid;
