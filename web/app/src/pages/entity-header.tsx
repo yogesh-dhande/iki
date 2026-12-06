@@ -85,8 +85,7 @@ export function neighboursOf(
   entity: Pick<Entity, "type" | "owner_project">,
   types: EntityType[],
 ): Neighbour[] {
-  const fieldLabel = (type: string, name: string) =>
-    types.find((t) => t.name === type)?.fields.find((f) => f.name === name)?.label ?? name;
+  const fieldLabel = (type: string, path: string) => viaLabel(types, type, path);
   const byId = new Map(graph.entities.map((e) => [e.id, e]));
   const groups = new Map<string, LineageEntity[]>();
   for (const e of graph.entities) {
@@ -112,6 +111,19 @@ export function neighboursOf(
     }
     return { node, via: [...via] };
   });
+}
+
+/**
+ * The field a reference is made through, as the record's type labels it: "Started from
+ * template" for `started_from_template.record_id`, a reference in a list's rows being the
+ * list's. A field its type no longer has reads in words, never as its path.
+ */
+export function viaLabel(types: readonly EntityType[], type: string, path: string): string {
+  const name = path.split(/[.[]/, 1)[0] ?? path;
+  const found = types.find((t) => t.name === type)?.fields.find((f) => f.name === name);
+  if (found) return found.label;
+  const words = name.replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** How many revisions its audit trail has: its own, and its registry entry's. */

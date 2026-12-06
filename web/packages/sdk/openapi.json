@@ -24195,6 +24195,22 @@
             "title": "Columns",
             "type": "array"
           },
+          "decimal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "point",
+                  "comma"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decimal mark typed numbers use: point (1,234.5) or comma (1.234,5). Null until someone says: until then a number that reads both ways, such as 1,234, is an ambiguous problem. Fixed once a row is submitted.",
+            "title": "Decimal"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/NotebookResultRow"
@@ -57568,6 +57584,22 @@
             "description": "Name of the planned column to compare with this actual column.",
             "title": "Planned"
           },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "number",
+                  "text"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "text for labels such as a fraction or tube name, which formulas can't use; number (or null) for numbers. Either can hold records chosen by ID, unless the column has a unit, a formula or a planned column.",
+            "title": "Type"
+          },
           "unit": {
             "anyOf": [
               {
@@ -57607,6 +57639,7 @@
         "additionalProperties": false,
         "properties": {
           "cells": {
+            "description": "Each column's cell by its name: a number, a record, or text in a text column.",
             "maxProperties": 50,
             "patternProperties": {
               "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
@@ -57619,6 +57652,11 @@
                   },
                   {
                     "$ref": "#/components/schemas/WorkingRecord"
+                  },
+                  {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
                   },
                   {
                     "type": "null"

@@ -127,7 +127,7 @@ export function lockedWhy(
 /** The review flow a reviewed record is pinned to (ADR 0306), or undefined for a record
  * that isn't reviewed, until it's read. `drawn` is its flow as its page read it, so the
  * page is drawn with it rather than moving when it arrives. */
-function usePinned(
+export function usePinned(
   entity: Entity,
   type: EntityType | undefined,
   drawn?: TypeFlow | null,

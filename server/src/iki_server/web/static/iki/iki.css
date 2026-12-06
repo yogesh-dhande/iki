@@ -10049,6 +10049,80 @@ a.amendment-pill {
   font-weight: 600;
 }
 
+/* A notebook list's first column (entries, protocols, templates and their versions): its
+   title wraps within the column, never over the columns beside it, as a lab's long titles
+   tell entries apart by their ends ("plate 3", "plate 4"). */
+.list-table.nb-table td.list-fill {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A phone: each row a card, its title first, then each other column on its own line,
+   named, with the header row kept for screen readers. */
+@media (max-width: 600px) {
+  .list-table.nb-table {
+    min-width: 0;
+  }
+
+  .list-table.nb-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .list-table.nb-table,
+  .list-table.nb-table caption,
+  .list-table.nb-table tbody,
+  .list-table.nb-table tr {
+    display: block;
+  }
+
+  .list-table.nb-table tbody tr {
+    padding: calc(8rem / 13) calc(12rem / 13);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .list-table.nb-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .list-table.nb-table tbody tr:hover td {
+    background: none;
+  }
+
+  .list-table.nb-table td,
+  .list-table.nb-table:has(.list-fill) td:not(.list-fill) {
+    display: block;
+    width: auto;
+    max-width: none;
+    height: auto;
+    padding: 0;
+    border-bottom: 0;
+    white-space: normal;
+  }
+
+  .list-table.nb-table td:empty {
+    display: none;
+  }
+
+  .list-table.nb-table td + td {
+    margin-top: calc(4rem / 13);
+  }
+
+  .list-table.nb-table td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+    font-size: calc(12rem / 13);
+  }
+
+  .list-table.nb-table td[data-label] .cell-meta {
+    margin-left: calc(4rem / 13);
+  }
+}
+
 .nb-row-pending {
   display: inline-flex;
   flex-direction: column;
@@ -10570,6 +10644,28 @@ a.amendment-pill {
 
 .nb-result-help {
   font-size: var(--text-sm);
+}
+
+.nb-result-decimal {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+}
+
+.nb-result-decimal p {
+  margin: 0 0 0.4rem;
+}
+
+.nb-result-decimal-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.nb-result-decimal-said {
+  margin: 0.5rem 0 0;
 }
 
 .nb-table-wrap {

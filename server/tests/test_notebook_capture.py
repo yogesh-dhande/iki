@@ -339,6 +339,53 @@ def test_an_empty_result_table_keeps_its_column_binding(world: World) -> None:
         "columns": [
             {"field": column["field"], "unit": column.get("unit")} for column in binding["columns"]
         ],
+        "decimal": None,
     }
     status = response(api.get(f"{url}/result-tables/{stored['block_id']}"))
     assert status["rows"] == [] and status["submission_id"] is None
+
+
+def test_a_tables_numbers_read_as_its_decimal_mark_says(world: World) -> None:
+    """QC3-010: typed cells read as an import's do. 0.811 reads one way; 1,234 reads two
+    until the table says its decimal mark, which is kept with it and fixed once a row is
+    submitted, as its columns are."""
+    proteins(world)
+    api = Api(world.browser("editor"))
+    entry = make(world, title="ABL1 kinase domain, nickel eluate")
+    url = draft_path(entry)
+    one_way = row(0.811, "E1", "ABL1", "0.811", None)
+    two_ways = row("1,234", "E2", "ABL1", "12.345", None)
+    binding = table(one_way, two_ways)
+    checked = response(api.post(url + "/result-tables/check", {"table": binding}))
+    assert [r["status"] for r in checked["rows"]] == ["ready", "invalid"]
+    problems = checked["rows"][1]["problems"]
+    assert [(p["column"], p["kind"]) for p in problems] == [(0, "ambiguous"), (3, "ambiguous")]
+    assert "1\xa0234 with a decimal point, and 1.234 with a decimal comma" in problems[0]["detail"]
+    assert "say which decimal mark the numbers have" in problems[0]["detail"]
+    # With a decimal comma, 12.345 is twelve thousand, more than a purity can be.
+    comma = {**binding, "decimal": "comma"}
+    checked = response(api.post(url + "/result-tables/check", {"table": comma}))
+    [too_pure] = checked["rows"][1]["problems"]
+    assert (too_pure["column"], too_pure["kind"]) == (3, None)
+    assert "at most 100" in too_pure["detail"]
+    point = {**binding, "decimal": "point"}
+    checked = response(api.post(url + "/result-tables/check", {"table": point}))
+    assert [r["status"] for r in checked["rows"]] == ["ready", "ready"]
+
+    before = response(api.get(url + "/draft"))
+    draft = response(save(api, url, before, [{"kind": "table", "table": point}]))
+    assert draft["body"][0]["table"]["decimal"] == "point"
+    block_id = draft["body"][0]["block_id"]
+    done = response(submit(api, f"{url}/result-tables/{block_id}", draft, str(uuid4())))
+    assert done["complete"]
+    made = [Entity.objects.get(pk=r["record"]["id"]) for r in done["rows"]]
+    values = [services.current_values(services.specific(r)) for r in made]
+    # In μg/mL, kept in mg/mL.
+    assert [v["concentration"] for v in values] == [pytest.approx(0.000811), pytest.approx(1.234)]
+    assert [v["purity"] for v in values] == [pytest.approx(0.811), pytest.approx(12.345)]
+    changed = {**draft["body"][0], "table": {**draft["body"][0]["table"], "decimal": "comma"}}
+    with pytest.raises(Refused, match="decimal mark"):
+        notebook_capture.protect_submitted(
+            Entity.objects.get(pk=entry["id"]), draft["body"], [changed]
+        )
+    problem(save(api, url, draft, [changed]), 409, "refused")

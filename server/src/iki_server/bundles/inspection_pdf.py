@@ -5,23 +5,30 @@ from __future__ import annotations
 import io
 import json
 import unicodedata
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
+from django.core.exceptions import ImproperlyConfigured, ObjectDoesNotExist
 from fontTools.ttLib import TTFont  # type: ignore[import-untyped]
 from fpdf import FPDF
 from fpdf.enums import MethodReturnValue, XPos, YPos
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from iki_server.audit import log as audit
+from iki_server.audit.models import Via
 from iki_server.bundles import export
 from iki_server.bundles.inspection_evidence import checked_image
-from iki_server.entities import notebook_references
+from iki_server.entities import notebook_references, registry
+from iki_server.entities.models import RevisionKind
+from iki_server.reviews import pins
 from iki_server.signatures import proof
+from iki_spec import titles
 
 if TYPE_CHECKING:
     from iki_server.bundles.inspection_evidence import Evidence, Record
+    from iki_spec.model import Field
 
 FONT = Path(__file__).with_name("fonts") / "NotoSans.ttf"
 MAX_IMAGE_BYTES = 25 * 1024**2
@@ -40,6 +47,181 @@ NOTES = {
     "exporter, so they are shown without a name.",
 }
 UNNAMED = "[not readable by the exporter]"
+#: A notebook block's kind as the app names it.
+BLOCK_KINDS = {
+    "section": "Section",
+    "prose": "Text",
+    "checklist": "Checklist",
+    "image": "Image",
+    "file": "File",
+    "step": "Protocol step",
+    "prompt": "Prompt",
+    "table": "Result table",
+    "mention": "Record mention",
+    "record": "Record",
+    "working_table": "Working table",
+    "working_values": "Named working values",
+}
+#: A row pinning a record's revision: read as the record and its revision.
+PIN_ROW = ("record_id", "record_revision")
+
+
+class Words:
+    """A record's type, fields, values and states as the app names them ("Review: QA
+    released", "Protocol version"), not by the names the pack's JSON keeps them under. A
+    name the deployment no longer has reads in words."""
+
+    def __init__(self, type_name: str, values: dict[str, Any]) -> None:
+        found = registry.types().get(type_name)
+        self.type = (found.label if found is not None else "") or type_name
+        try:
+            self.fields: dict[str, Field] = dict(registry.effective(type_name).fields)
+        except (LookupError, ImproperlyConfigured):
+            self.fields = {}
+        self.states: dict[str, dict[str, str]] = {
+            name: {s.name: s.label for s in f.states.values()}
+            for name, f in self.fields.items()
+            if f.type == "state"
+        }
+        self.pins: dict[str, str] = {}
+        self._pinned(type_name, values)
+
+    def _pinned(self, type_name: str, values: dict[str, Any]) -> None:
+        """Its review field's states and its pins as the flow it's pinned to names them."""
+        procedure, flow = values.get("review_procedure"), values.get("review_flow")
+        if not isinstance(procedure, str) or not isinstance(flow, str):
+            return
+        try:
+            installed = pins.installed(procedure)
+            field = pins.flow_field(type_name, pins.Pin(procedure, flow))
+        except (ObjectDoesNotExist, LookupError):
+            return  # a procedure or flow gone since: its names read in words
+        self.states[field.name] = {s.name: s.label for s in field.states.values()}
+        self.pins = {
+            "review_procedure": f"{installed.label} (version {installed.version})",
+            "review_flow": installed.flows[flow].label if flow in installed.flows else flow,
+        }
+
+    def field(self, name: str) -> str:
+        found = self.fields.get(name)
+        return found.label if found is not None and found.label else _words(name)
+
+    def state(self, field: str, state: str | None) -> str:
+        if state is None:
+            return "none"
+        return self.states.get(field, {}).get(state) or _words(state)
+
+    def value(self, name: str, value: Any, labels: dict[str, str]) -> str:  # noqa: ANN401
+        if name in self.pins:
+            return self.pins[name]
+        if name in self.states and isinstance(value, str):
+            return self.state(name, value)
+        return _shown(self.fields.get(name), value, labels)
+
+
+def _shown(f: Field | None, value: Any, labels: dict[str, str]) -> str:  # noqa: ANN401 - JSON
+    """A value as its field has it read: an enum's by its label, a row's fields by theirs,
+    a row pinning a record as that record at its revision."""
+    if f is None:
+        return _value(value, labels)
+    if f.type == "enum" and isinstance(value, str):
+        return titles.value_label(f, value)
+    if f.type == "list" and f.items is not None and isinstance(value, list):
+        return "\n".join(_shown(f.items, item, labels) for item in value)
+    if f.type == "row" and isinstance(value, dict):
+        parts = []
+        if all(value.get(key) is not None for key in PIN_ROW):
+            record = _value(str(value["record_id"]), labels)
+            parts.append(f"{record}, revision {value['record_revision']}")
+        for name, sub in f.fields.items():
+            item = value.get(name)
+            if (parts and name in PIN_ROW) or item is None or item == []:
+                continue
+            parts.append(f"{sub.label or _words(name)}: {_shown(sub, item, labels)}")
+        parts.extend(
+            f"{_words(name)}: {_value(value[name], labels)}"
+            for name in sorted(set(value) - set(f.fields))
+            if value[name] is not None
+        )
+        return " · ".join(parts)
+    return _value(value, labels)
+
+
+def _words(name: str) -> str:
+    """A name the app has no label for, in words: ``done_with_deviation`` reads Done with
+    deviation."""
+    words = name.replace("_", " ").strip()
+    return words[:1].upper() + words[1:]
+
+
+def _when(value: str | None) -> str:
+    """A moment as the copy states it, in UTC and saying so: 6 Dec 2026, 10:40:36 UTC."""
+    if not value:
+        return ""
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    moment = moment.astimezone(UTC)
+    return f"{moment.day} {moment:%b %Y, %H:%M:%S} UTC"
+
+
+def _day(value: str) -> str:
+    """A section's date as the app shows it: 30 Nov 2026."""
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return value
+    return f"{day.day} {day:%b %Y}"
+
+
+def _clip(text: str, length: int = 48) -> str:
+    one = " ".join(text.split())
+    return one if len(one) <= length else one[: length - 1].rstrip() + "…"
+
+
+def _block_label(block: dict[str, Any], labels: dict[str, str]) -> str:
+    """A block in a sentence, as the app's discussion names it: Section “Coating”."""
+    kind = BLOCK_KINDS.get(block.get("kind", ""), "Block")
+    match block.get("kind"):
+        case "section":
+            text = str(block.get("heading") or "")
+        case "prose":
+            text = "".join(_span(span, labels) for span in block.get("prose") or [])
+        case "checklist":
+            steps = block.get("steps") or []
+            text = str(steps[0]["text"]) if steps else ""
+        case "step":
+            text = str(block.get("instruction") or "")
+        case "prompt":
+            text = str(block.get("prompt_label") or "")
+        case "table":
+            text = str((block.get("table") or {}).get("type") or "")
+            found = registry.types().get(text)
+            text = found.label if found is not None and found.label else text
+        case _:
+            text = str(block.get("caption") or "")
+    shown = _clip(text)
+    return f"{kind} “{shown}”" if shown else kind
+
+
+def _anchor(comment: dict[str, Any], body: Any, labels: dict[str, str]) -> str:  # noqa: ANN401
+    """Where a thread is, as the app says it: On Section “Coating”, On Row 2 of …"""
+    blocks = body if notebook_references.is_document(body) else []
+    block = next((b for b in blocks if b.get("block_id") == comment["block"]), None)
+    if block is None:
+        return "On an observation" if comment["anchor"] == "observation" else "On a block"
+    if comment["anchor"] == "observation" and comment["row"] and block.get("kind") == "table":
+        rows = (block.get("table") or {}).get("rows") or []
+        index = next((i for i, r in enumerate(rows) if r.get("id") == comment["row"]), None)
+        if index is None:
+            return f"On an observation of {_block_label(block, labels)}"
+        cells = [_value(c) for c in rows[index].get("cells") or [] if c not in (None, "", [])]
+        first = f": {', '.join(cells[:3])}" if cells else ""
+        return f"On Row {index + 1}{first} of {_block_label(block, labels)}"
+    return f"On {_block_label(block, labels)}"
 
 
 class Images:
@@ -163,20 +345,24 @@ class CopyPDF(FPDF):
         self.ln(3)
         self.paragraph(label, size=14)
 
-    def result_table(self, table: dict[str, Any]) -> None:
+    def result_table(self, table: dict[str, Any], labels: dict[str, str]) -> None:
         columns = table.get("columns", [])
         if not columns:
             return
-        self.section(f"Result table · {table['type']}")
+        words = Words(table["type"], {})
+        self.section(f"Result table · {words.type}")
         for offset in range(0, len(columns), 5):
             group = columns[offset : offset + 5]
-            headers = [c["field"] + (f" ({c['unit']})" if c.get("unit") else "") for c in group]
+            headers = [
+                words.field(c["field"]) + (f" ({c['unit']})" if c.get("unit") else "")
+                for c in group
+            ]
             width = self.epw / (1 + len(group))
             self._table_row(["Row", *headers], width, heading=True)
             for row_number, row in enumerate(table["rows"], 1):
                 cells = row["cells"]
                 shown = [
-                    _value(cells[i]) if i < len(cells) else ""
+                    words.value(columns[i]["field"], cells[i], labels) if i < len(cells) else ""
                     for i in range(offset, offset + len(group))
                 ]
                 self._table_row([str(row_number), *shown], width, headers=headers)
@@ -265,7 +451,7 @@ def write(
     )
     pdf = CopyPDF(evidence, label)
     pdf.paragraph(label, size=19)
-    pdf.paragraph(f"Evidence frozen at {evidence.at.isoformat()}")
+    pdf.paragraph(f"Evidence frozen at {_when(evidence.at.isoformat())}")
     if record is not None and copy is not None:
         _record(pdf, evidence, record, copy, images)
     pdf.section("Completeness")
@@ -283,7 +469,8 @@ def _record(
 ) -> None:
     revision = copy["revision"]
     content = copy["content"]
-    pdf.paragraph(f"{record.history['type']} · {record.history['id']}")
+    words = Words(record.history["type"], content["values"])
+    pdf.paragraph(f"{words.type} · {record.history['id']}")
     if entry := content.get("entry"):
         pdf.paragraph(f"Registry entry {entry['id']} · Revision {entry['revision']}")
     if chain := copy.get("amendment_chain"):
@@ -307,9 +494,9 @@ def _record(
     for name, value in sorted(values.items()):
         if value is None or value == [] or (notebook and name in {"body", "protocol_steps"}):
             continue
-        rendered = _value(value, evidence.labels)
+        rendered = words.value(name, value, evidence.labels)
         suffix = f" ({units[name]})" if name in units else ""
-        pdf.paragraph(f"{name.replace('_', ' ')}{suffix}: {rendered}")
+        pdf.paragraph(f"{words.field(name)}{suffix}: {rendered}")
     if notebook:
         outcomes = {item["block_id"]: item for item in (values.get("protocol_steps") or [])}
         for block in body:
@@ -354,23 +541,30 @@ def _record(
                 pdf.paragraph(f"Withheld when signing: {group['unseen']}.")
         if withdrawn := sig["withdrawn"]:
             who = _person(evidence, withdrawn["by"])
-            pdf.paragraph(f"Withdrawn by {who} at {withdrawn['at']}: {withdrawn['reason']}")
+            pdf.paragraph(f"Withdrawn by {who} at {_when(withdrawn['at'])}: {withdrawn['reason']}")
     pdf.section("Revision history")
     for step in record.history["revisions"]:
         if step["number"] > revision:
             break
         user = _person(evidence, step["user"])
-        pdf.paragraph(f"Revision {step['number']} · {step['kind']} · {user} · {step['created_at']}")
+        kind = _choice(RevisionKind, step["kind"])
+        pdf.paragraph(f"Revision {step['number']} · {kind} · {user} · {_when(step['created_at'])}")
         if state := step.get("state"):
-            pdf.paragraph(f"{state['field']}: {state['from']} → {state['to']}")
+            field = state["field"]
+            pdf.paragraph(
+                f"{words.field(field)} changed from {words.state(field, state['from'])} "
+                f"to {words.state(field, state['to'])}"
+            )
         if step["changed_fields"]:
-            pdf.paragraph("Fields: " + ", ".join(step["changed_fields"]))
+            pdf.paragraph("Fields: " + ", ".join(map(words.field, step["changed_fields"])))
         if step["reason"]:
             pdf.paragraph(step["reason"])
     pdf.section("Audit trail")
     for event in copy["audit"]:
+        action = audit.ACTIONS.get(event["action"], event["action"])
         pdf.paragraph(
-            f"{event['at']} · {event['action']} · {event['actor'] or 'System'} · {event['via']}"
+            f"{_when(event['at'])} · {action} · {event['actor'] or 'System'} · "
+            f"{_choice(Via, event['via'])}"
         )
     if not copy["audit"]:
         pdf.paragraph("No record audit events in the export.")
@@ -380,11 +574,13 @@ def _record(
         who = comment["actor"] or "System"
         if agent := comment["agent"]:
             who = f"{who}, through {agent['name']}"
-        pdf.paragraph(f"{comment['at']} · {label} · {who}")
+        pdf.paragraph(f"{_when(comment['at'])} · {label} · {who}")
         pdf.paragraph(f"Thread {comment['thread']} · revision {comment['revision']}")
         if comment["action"] == "comment.opened" and comment["anchor"]:
-            anchor = [str(comment[key]) for key in ("anchor", "block", "row") if comment[key]]
-            pdf.paragraph(" · ".join(anchor))
+            if comment["anchor"] == "record" or not comment["block"]:
+                pdf.paragraph("On the record")
+            else:
+                pdf.paragraph(_anchor(comment, body, evidence.labels))
         if comment["body"] is not None:
             pdf.paragraph(comment["body"])
     if not copy["comments"]:
@@ -400,9 +596,9 @@ def _block(
 ) -> None:
     match block["kind"]:
         case "section":
-            pdf.section(
-                " · ".join(str(block[key]) for key in ("date", "heading") if block.get(key))
-            )
+            when = _day(str(block["date"])) if block.get("date") else ""
+            heading = str(block.get("heading") or "")
+            pdf.section(" · ".join(part for part in (when, heading) if part))
         case "prose":
             pdf.paragraph("".join(_span(span, evidence.labels) for span in block["prose"]))
         case "mention" | "record":
@@ -424,7 +620,7 @@ def _block(
             elif block.get("required"):
                 pdf.paragraph("Required outcome not recorded.")
         case "table":
-            pdf.result_table(block["table"])
+            pdf.result_table(block["table"], evidence.labels)
         case "prompt":
             pdf.paragraph(block["prompt_label"], size=12)
             for name in ("prompt_hint", "prompt_answer"):
@@ -469,12 +665,20 @@ def _reference(block: dict[str, Any], labels: dict[str, str]) -> str:
 
 def _outcome(pdf: CopyPDF, evidence: Evidence, outcome: dict[str, Any]) -> None:
     pdf.paragraph(
-        f"{outcome['status'].replace('_', ' ')} · "
-        f"{_person(evidence, outcome.get('by'))} · {outcome.get('at') or ''}"
+        f"{_words(outcome['status'])} · "
+        f"{_person(evidence, outcome.get('by'))} · {_when(outcome.get('at'))}"
     )
     for key in ("performed", "reason"):
         if outcome.get(key):
             pdf.paragraph(outcome[key])
+
+
+def _choice(choices: type[RevisionKind] | type[Via], value: str) -> str:
+    """One of Iki's recorded choices as the app names it: State changed, Web."""
+    try:
+        return str(choices(value).label)
+    except ValueError:
+        return _words(value)
 
 
 def _person(evidence: Evidence, pk: str | None) -> str:

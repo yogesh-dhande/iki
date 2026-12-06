@@ -28,7 +28,7 @@ from iki_server.entities.values import Invalid, RowProblems, shape
 from iki_server.org import permissions
 from iki_server.org.models import registry_of
 from iki_server.org.services import Refused
-from iki_server.spreadsheets import mapping
+from iki_server.spreadsheets import cells, mapping
 from iki_server.spreadsheets import services as spreadsheets
 
 if TYPE_CHECKING:
@@ -85,7 +85,7 @@ def _mapping(table: Mapping[str, Any]) -> dict[str, list[str]]:
 def _binding(table: Mapping[str, Any]) -> tuple[Any, ...]:
     # A missing optional property and explicit null mean the same thing.
     columns = tuple((col["field"], col.get("unit")) for col in table["columns"])
-    return table["type"], table.get("step_id"), columns
+    return table["type"], table.get("step_id"), columns, table.get("decimal")
 
 
 def validate_document(
@@ -143,7 +143,7 @@ def protect_submitted(
         if not submitted:
             continue
         if now is None or _binding(was) != _binding(now):
-            raise Refused("Keep the submitted table and its type, columns and step.")
+            raise Refused("Keep the submitted table and its type, columns, decimal mark and step.")
         old_rows = {row["id"]: row for row in was["rows"]}
         new_rows = {row["id"]: row for row in now["rows"]}
         if not submitted <= new_rows.keys() or any(
@@ -254,7 +254,11 @@ def _check_rows(
 ) -> tuple[dict[UUID, dict[str, Any]], dict[UUID, list[dict[str, Any]]]]:
     type_name = table["type"]
     fields = shape(type_name).fields()
-    columns = mapping.columns_from_json(_columns(table))
+    # The table's decimal mark is its locale, as a sheet's is (ADR 0178): typed cells read as
+    # the author says they're written, and until then a number that reads two ways is
+    # ambiguous.
+    locale = cells.Locale(decimal=table.get("decimal"))
+    columns = [column.under(locale) for column in mapping.columns_from_json(_columns(table))]
     positions = {column.field: column.index for column in columns if column.field}
     row_ids: list[UUID] = []
     parsed: list[spreadsheets.ParsedRow] = []

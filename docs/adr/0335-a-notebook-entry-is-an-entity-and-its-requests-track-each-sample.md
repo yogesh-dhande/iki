@@ -1,7 +1,8 @@
 # 0335. A notebook entry is an entity, and its requests track each sample
 
 - Status: Accepted (amended 2026-12-06: a protocol is made with its first version, and
-  core's starter offers its approval; a note needs no method under Regulated QC)
+  core's starter offers its approval; working tables have text columns, and result tables
+  say their decimal mark; a note needs no method under Regulated QC)
 - Date: 2026-11-30
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
@@ -443,6 +444,44 @@ or sample normalisation starter. The draft follows the project's template approv
 Only a current, approved edition can supply its working table layout and named values to
 a new entry. Rows and evidence are supplied in the entry. Notebook search includes literal
 prose, captions and attachment names, with file names filtered by the caller's current access.
+
+## Amendment of 2026-12-06 — working tables have text columns, and result tables say their decimal mark
+
+Browser QC found that a working table couldn't hold a label. A purification's
+fractions are named E2, B7 or "Superdex 75 peak B", and the only way to record them was
+to number them 2, 3, 4, losing what the bench wrote. The default first column was even
+called "Item", inviting text the table then refused.
+
+- **A working table column has a type: number, the default, or text.** A text column
+  holds labels of at most 200 characters on one line, or records chosen with @, as a
+  number column without a unit does. It has no unit, formula or planned column, and it
+  can't be another column's planned amount. A formula that names it as an amount is
+  refused at the columns, saying which column holds text; a record's field in it
+  (`fraction.concentration`) is a number, as in any column of records. Text in a
+  number column, or a number in a text column, is refused at its cell. Keeping labels
+  out of arithmetic, rather than coercing them, means a formula's result never depends
+  on how someone happened to type a label.
+- **A new table's first column, Item, is a text column.** It still takes records, so a
+  master mix's reagents can be chosen as before.
+- **Text cells are searchable as passages** (ADR 0363), as an entry's other literal text
+  is, once checkpointed. A working table's numbers aren't passages: they're bench
+  arithmetic, not captured results.
+- **Units for absorbance and centrifugation.** The working units add a molar extinction
+  coefficient, L/(mol·cm) and L/(mmol·cm); a mass one, mL/(mg·cm); and relative
+  centrifugal force, × g (UCUM `[g]`, 9.80665 m/s²). With them an A280 concentration is
+  `a280 / (epsilon * path)` in μmol/L, or that times a molar mass in mg/mL, with its
+  units checked as any other formula's are. Formulas still take decimal literals only:
+  a constant with a unit is a named value.
+- **A result table says its decimal mark.** Typed cells are read as an import's are
+  (ADR 0178): a number that reads two ways, such as 1,234, is an ambiguous problem
+  until the table says whether its numbers have a decimal point or a decimal comma. The
+  table asks in place, beside the cell, and keeps the answer as its `decimal`, so its
+  reviewers read the numbers as its author did; it's fixed once a row is submitted, as
+  its columns are. A group of thousands never starts with 0, so 0.811 reads one way
+  without asking. A working table's cells hold numbers, not text, and are shown with a
+  decimal point: a point there is always one, a comma is read where it can only be a
+  decimal comma (12,5) or thousands (1,234.5), and 1,234 is refused, saying both
+  readings.
 
 ## Amendment of 2026-12-06 — a note needs no method under Regulated QC
 

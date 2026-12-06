@@ -17,6 +17,7 @@ import {
   revision,
   withTypes,
 } from "./entity-fixtures";
+import { neighboursOf } from "./pages/entity-header";
 import { answer, calls, page, problem } from "./test-server";
 
 const ADA = { ...ALICE, id: "00000000-0000-7000-8000-0000000000a2", name: "Ada Lovelace" };
@@ -536,6 +537,63 @@ describe("a record's overview", () => {
     expect(
       within(tabs).getByRole("link", { name: /^Lineage,\s*1\s*linked records$/ }),
     ).toBeInTheDocument();
+  });
+
+  it("names a reference made through a list's rows by the list, never by its path", () => {
+    const ENTRY = "iki/core.NotebookEntry";
+    const entryType: Schemas["EntityTypeOut"] = {
+      ...PROTEIN,
+      name: ENTRY,
+      fields: [
+        field({ name: "started_from_template", label: "Started from template", type: "list" }),
+        field({ name: "protocol_version", label: "Protocol version", type: "list" }),
+      ],
+    };
+    const node = (id: string, hrid: string, type: string, at: number) => ({
+      id,
+      hrid,
+      title: hrid,
+      type,
+      at,
+    });
+    const edge = (from: string, to: string, path: string) => ({
+      node: from,
+      on: to,
+      kind: "reference" as const,
+      field: path,
+      file: null,
+      revision: null,
+      run: null,
+    });
+    const found = neighboursOf(
+      {
+        root: "entry",
+        entities: [
+          node("entry", "NBK-000007", ENTRY, 0),
+          node("template", "NBT-000002", "iki/core.NotebookTemplate", -1),
+          node("method", "NPV-000001", "iki/core.NotebookProtocolVersion", -1),
+          node("addendum", "NBK-000009", ENTRY, 1),
+        ],
+        runs: [],
+        edges: [
+          edge("entry", "template", "started_from_template.record_id"),
+          edge("entry", "method", "protocol_version.record_id"),
+          // A field the deployment's type no longer has reads in words.
+          edge("addendum", "entry", "amendment.record_id"),
+        ],
+        hidden: 0,
+        earlier: false,
+        later: false,
+        capped: false,
+      } as unknown as Schemas["RecordLineageOut"],
+      { type: ENTRY, owner_project: null },
+      [entryType],
+    );
+    expect(found.map((n) => [n.node.hrid, n.via])).toEqual([
+      ["NBT-000002", ["Started from template"]],
+      ["NPV-000001", ["Protocol version"]],
+      ["NBK-000009", ["Amendment"]],
+    ]);
   });
 
   /** A vector, as a plasmid of the plasmid plugin is (ADR 0163): its sequence is another

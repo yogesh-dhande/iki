@@ -388,6 +388,12 @@ function captureQuery(entryId: string, blockId: string) {
 
 /** What a check is sent, as text: the rows with something in them, not yet submitted. Its
  * answer counts for the rows only as they were sent. */
+/** The decimal marks a table's typed numbers can be read with. */
+const MARKS = [
+  { value: "point", label: "A decimal point: 1,234.5" },
+  { value: "comma", label: "A decimal comma: 1.234,5" },
+] as const;
+
 function checkKeyOf(table: ResultTable, locked: ReadonlySet<string>): string {
   const rows = table.rows.filter((r) => !blankRow(r) && !locked.has(r.id));
   return rows.length ? JSON.stringify({ ...table, rows }) : "";
@@ -622,6 +628,11 @@ export function ResultTableInput({
   const checkKey = checkKeyOf(table, locked);
   const shown = checked?.key === checkKey ? checked.capture : null;
   const problems = problemsOf((shown?.rows ?? []).filter((r) => !locked.has(r.id)));
+  // A number such as 1,234 reads two ways until the table says its decimal mark: asked
+  // here, where it's typed, never guessed from the browser (ADR 0178).
+  const twoWays = (shown?.rows ?? []).some(
+    (r) => !locked.has(r.id) && r.problems.some((p) => p.kind === "ambiguous"),
+  );
   const types = context?.types ?? [];
 
   useEffect(() => {
@@ -691,6 +702,13 @@ export function ResultTableInput({
       }
     }
   });
+
+  const setDecimal = (decimal: "point" | "comma") => {
+    onChange({ ...table, decimal });
+    say(
+      `Numbers in this table are read with ${decimal === "point" ? "a decimal point" : "a decimal comma"}.`,
+    );
+  };
 
   const rowsAfter = (rows: ResultTable["rows"]) => {
     onChange({ ...table, rows });
@@ -893,6 +911,41 @@ export function ResultTableInput({
           </tbody>
         </table>
       </div>
+      {twoWays && !table.decimal ? (
+        <div className="nb-result-decimal" role="group" aria-labelledby={`${id}-decimal`}>
+          <p id={`${id}-decimal`}>
+            Some numbers read two ways. Which decimal mark do this table’s numbers use?
+          </p>
+          <div className="nb-result-decimal-choices">
+            {MARKS.map((mark) => (
+              <Button
+                key={mark.value}
+                onClick={() => {
+                  setDecimal(mark.value);
+                }}
+              >
+                {mark.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {table.decimal ? (
+        <p className="nb-result-help muted nb-result-decimal-said">
+          Numbers are read with{" "}
+          {MARKS.find((mark) => mark.value === table.decimal)?.label.toLowerCase()}.{" "}
+          {!anySubmitted ? (
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setDecimal(table.decimal === "point" ? "comma" : "point");
+              }}
+            >
+              {table.decimal === "point" ? "Use a decimal comma" : "Use a decimal point"}
+            </Button>
+          ) : null}
+        </p>
+      ) : null}
       <ProblemAlert
         problem={submit.error ? problemOf(submit.error) : undefined}
         pending={submit.isPending}

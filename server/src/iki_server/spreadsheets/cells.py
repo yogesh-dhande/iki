@@ -77,8 +77,10 @@ SEPARATOR = ";"
 _TRUE = frozenset({"true", "yes", "y", "1", "x", "✓"})
 _FALSE = frozenset({"false", "no", "n", "0"})
 _NUMBER = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
-_GROUPED = re.compile(r"[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
-_COMMA_GROUPED = re.compile(r"[-+]?\d{1,3}(?:\.\d{3})+(?:,\d+)?")
+# A number's thousands, grouped by a comma or a point: its first group has no leading zero,
+# as no one writes 0,811 for 811, so 0.811 is never read as eight hundred and eleven.
+_GROUPED = re.compile(r"[-+]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?")
+_COMMA_GROUPED = re.compile(r"[-+]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?")
 _QUANTITY = re.compile(r"\s*(?P<number>[-+]?[\d.,]+(?:[eE][-+]?\d+)?)\s*(?P<unit>\S.*?)?\s*")
 _NUMERIC_DATE = re.compile(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})")
 _MONTHS = {
@@ -122,6 +124,19 @@ _SPELLINGS = {
     "bp": "{bp}",
     "kb": "k{bp}",
     "rpm": "{rpm}",
+    # A centrifuge's relative centrifugal force: 13,000 × g.
+    "× g": "[g]",
+    "×g": "[g]",
+    "x g": "[g]",
+    "xg": "[g]",
+    # A molar extinction coefficient, as papers write it.
+    "M-1 cm-1": "L/(mol.cm)",
+    "M-1cm-1": "L/(mol.cm)",
+    "M⁻¹ cm⁻¹": "L/(mol.cm)",
+    "M⁻¹cm⁻¹": "L/(mol.cm)",
+    "M⁻¹·cm⁻¹": "L/(mol.cm)",
+    "mM-1 cm-1": "L/(mmol.cm)",
+    "mM⁻¹ cm⁻¹": "L/(mmol.cm)",
 }
 
 
@@ -401,7 +416,7 @@ def _parse_number(column: Column, text: str, *, exact: bool = False) -> float | 
                 _finite(reading, exact)
             raise Ambiguous(
                 f"reads as {shown(point)} with a decimal point, and {shown(comma)} with a "
-                "decimal comma: say which the sheet's numbers have."
+                "decimal comma: say which decimal mark the numbers have."
             )
         if readings:
             return _finite(readings.pop(), exact)
@@ -410,7 +425,7 @@ def _parse_number(column: Column, text: str, *, exact: bool = False) -> float | 
     if number is None:
         hint = (
             f" With a decimal {'point' if column.decimal == 'comma' else 'comma'} it would be "
-            f"{shown(_finite(other, exact))}: check how the sheet's numbers are written."
+            f"{shown(_finite(other, exact))}: check which decimal mark the numbers have."
             if other is not None
             else ""
         )

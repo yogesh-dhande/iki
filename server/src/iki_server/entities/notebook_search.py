@@ -72,7 +72,7 @@ _BOOLEANS = {"true": "true", "yes": "true", "false": "false", "no": "false"}
 
 #: The projection's layout. A document an older layout built keeps serving searches until
 #: the operator command rebuilds it (``iki-server index_notebook_search``).
-VERSION = 3
+VERSION = 4
 
 
 def index(edit: NotebookEdit) -> None:
