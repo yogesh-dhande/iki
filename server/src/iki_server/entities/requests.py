@@ -168,6 +168,25 @@ def of(entity: Entity) -> Request | None:
     return Request.objects.select_related("service", "service__team").filter(entity=entity).first()
 
 
+def sent_since(entity: Entity, revision: int) -> str | None:
+    """Who sent ``entity`` to its service, and to which, if sending it made a revision
+    after ``revision``, its pin's (ADR 0305): "Rosalind Franklin sent it to Protein Core",
+    for a change made from an older revision. None if it didn't."""
+    if spec_of(entity.type) is None:
+        return None
+    sent = (
+        Request.objects.select_related("service", "submitted_by", "agent")
+        .filter(entity_id=entity.pk, revision__gt=revision)
+        .first()
+    )
+    if sent is None:
+        return None
+    who = str(sent.submitted_by.get_full_name())
+    if sent.agent is not None:
+        who = f"{who}, through {sent.agent.client_name},"
+    return f"{who} sent it to {sent.service.name}"
+
+
 def services_of(entities: Iterable[Entity]) -> dict[Any, Any]:
     """The service each sent request among ``entities`` was sent to, by ID."""
     wanted = [e.pk for e in entities if spec_of(e.type) is not None]
@@ -486,8 +505,14 @@ def submit(
             raise Refused(_unsendable(user, refused, service))
         from iki_server.reviews import pins
 
-        # Its deliverables are reviewed as the service chose, for its life (ADR 0305).
-        pin = pins.pin_sent(locked, service) if pins.at_send(locked.type) else None
+        # Its deliverables are reviewed as the service chose, for its life (ADR 0305): pinned
+        # in a revision of its own, before it's the service's too. That revision, its latest,
+        # is what the service is sent.
+        pin = (
+            pins.pin_sent(user, locked, service, reason=reason)[0]
+            if pins.at_send(locked.type)
+            else None
+        )
         request = Request.objects.create(
             entity=locked,
             service=service,

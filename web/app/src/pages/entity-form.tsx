@@ -777,6 +777,16 @@ interface Conflict {
   updated: string[];
   /** Fields both changed: this person's values are kept. */
   both: string[];
+  /** For a request sent to its service meanwhile, which pins how the service reviews its
+   * deliverables in a revision of its own (ADR 0305): who sent it, and to which. */
+  sent: { by: string; to: string } | null;
+}
+
+/** Who sent a request, and to which service, if it was sent since `was` was read. */
+function sentSince(latest: Entity, was: Entity): Conflict["sent"] {
+  const sides = latest.request;
+  if (!sides?.submitted || was.request?.submitted) return null;
+  return { by: personName(sides.submitted_by), to: sides.service?.name ?? "its service" };
 }
 
 function EditEntityForm({
@@ -818,7 +828,7 @@ function EditEntityForm({
   const rev = useRevisioned(opened, {
     error: save.error,
     refresh: ENTITIES,
-    onCatchUp: (latest) => {
+    onCatchUp: (latest, was) => {
       const theirs = draftsOf(type, latest);
       const updated: string[] = [];
       const both: string[] = [];
@@ -834,7 +844,7 @@ function EditEntityForm({
       }
       setBaseDrafts(theirs);
       setDrafts(next);
-      setConflict({ updated, both });
+      setConflict({ updated, both, sent: sentSince(latest, was) });
     },
   });
   const base = { entity: rev.read, drafts: baseDrafts };
@@ -946,8 +956,11 @@ function EditEntityForm({
         ) : conflict ? (
           <div className="alert alert-warning" role="alert">
             <p>
-              Someone else saved {base.entity.hrid} while you were editing (it’s at revision{" "}
-              {base.entity.revision} now), so nothing was saved yet.
+              {conflict.sent
+                ? `${conflict.sent.by} sent ${base.entity.hrid} to ${conflict.sent.to}`
+                : `Someone else saved ${base.entity.hrid}`}{" "}
+              while you were editing (it’s at revision {base.entity.revision} now), so nothing was
+              saved yet.
             </p>
             <ul>
               {conflict.updated.length ? (

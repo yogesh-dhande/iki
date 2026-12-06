@@ -105,6 +105,9 @@ export function changeWords(
       return { verb: "moved", after: " to another registry entry" };
     case "superseded":
       return { verb: "superseded", after: "" };
+    case "sent":
+      // A request's send, pinning how its service reviews its deliverables (ADR 0305).
+      return { verb: "sent", after: " to its service" };
     case "curated":
       return { verb: "changed the facts of", after: "" };
     default:
