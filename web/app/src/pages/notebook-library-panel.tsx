@@ -13,6 +13,7 @@ import { problemOf, projectsQuery } from "../api";
 import type { Entity } from "../entities";
 import {
   PROTOCOL_VERSION,
+  retiredWhen,
   TEMPLATE,
   templateEditionsQuery,
   templatePublishing,
@@ -84,7 +85,23 @@ function TemplateEditionPanel({ entity, slug }: { entity: Entity; slug: string }
           , in the project’s templates.
         </p>
       </div>
-      <p className="nb-publishing">{templatePublishing(template, current)}</p>
+      <div className="nb-publishing">
+        {template.retired ? (
+          <>
+            <p className="nb-retired-when">{retiredWhen(template.retired)}</p>
+            <p>
+              <span className="nb-retired-label">Reason:</span> {template.retired.reason}
+            </p>
+          </>
+        ) : null}
+        <p>
+          {templatePublishing(
+            template,
+            current,
+            editions.data?.find((e) => e.availability === "retired"),
+          )}
+        </p>
+      </div>
       <NotebookDocument
         body={template.body}
         empty="Nothing in it yet: entries started from it begin blank."

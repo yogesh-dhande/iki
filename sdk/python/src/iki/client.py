@@ -1438,13 +1438,20 @@ class Notebooks(_Part):
         )
 
     def templates(
-        self, project: str, *, q: str = "", archived: bool = False, limit: int = DEFAULT_LIMIT
+        self,
+        project: str,
+        *,
+        q: str = "",
+        show: Literal["in_use", "retired", "archived"] = "in_use",
+        limit: int = DEFAULT_LIMIT,
     ) -> Results[NotebookTemplateSummary]:
-        """List current editions and drafts the caller can see. Use can_start to select one."""
+        """List the templates in use, as their current editions, and drafts the caller can
+        see; or with show, the retired templates or archived drafts. Use can_start to select
+        one."""
         return _pages(
             self._client,
             "/notebook-templates",
-            {"project_id": project, "q": q, "archived": str(archived).lower()},
+            {"project_id": project, "q": q, "show": show},
             limit=limit,
         )
 

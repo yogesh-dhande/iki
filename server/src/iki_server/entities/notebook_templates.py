@@ -142,15 +142,52 @@ def approved_revision(edition: NotebookTemplate) -> int | None:
     return protocols.approval_revision(edition, services.current_values(edition))
 
 
-def catalogue(project: Project) -> QuerySet[NotebookTemplate]:
-    """The current published edition per family, within the project's sharing scope."""
+def _latest_published(project: Project) -> QuerySet[NotebookTemplate]:
+    """Each family's latest published edition, within the project's sharing scope."""
     rows = NotebookTemplate.objects.alias(family=Coalesce("original_template_id", "pk"))
     latest = _approved(_family_editions(OuterRef("family"))).order_by("-pk")
     return notebook_library.available(rows, project).filter(
-        pk=Subquery(latest.values("pk")[:1]),
-        archived_at__isnull=True,
-        availability="active",
+        pk=Subquery(latest.values("pk")[:1]), archived_at__isnull=True
     )
+
+
+def catalogue(project: Project) -> QuerySet[NotebookTemplate]:
+    """The current published edition per family, within the project's sharing scope."""
+    return _latest_published(project).filter(availability="active")
+
+
+def retired_in(project: Project) -> QuerySet[NotebookTemplate]:
+    """The families retired, within the project's sharing scope: each by its latest
+    published edition, the one retired. Retiring it superseded the editions before it, so
+    no edition of the family is in use until a new one is published (ADR 0335)."""
+    return _latest_published(project).filter(availability="retired")
+
+
+def matching(q: str) -> Q:
+    """Of families' rows, those titled ``q`` or with a published edition whose ID it's in:
+    an older edition's ID finds its template. A draft's ID finds only the draft, which only
+    its staff can read."""
+    published = _approved(NotebookTemplate.objects.filter(hrid__icontains=q)).annotate(
+        root=Coalesce("original_template_id", "pk")
+    )
+    return (
+        Q(title__icontains=q)
+        | Q(hrid__icontains=q)
+        | Q(pk__in=published.values("root"))
+        | Q(original_template_id__in=published.values("root"))
+    )
+
+
+def retirements(editions: Iterable[UUID]) -> dict[UUID, Revision]:
+    """The revision that retired each of ``editions`` that's retired: when, why and by whom,
+    with the agent that acted for them."""
+    ids = set(editions)
+    if not ids:
+        return {}
+    rows = Revision.objects.filter(
+        entity_id__in=ids, state_field=AVAILABILITY, state_to="retired"
+    ).select_related("user", "agent")
+    return {row.entity_id: row for row in rows.order_by("number")}
 
 
 def _approver_role() -> Subquery:

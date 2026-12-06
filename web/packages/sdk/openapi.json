@@ -25235,6 +25235,17 @@
             ],
             "title": "Protocol"
           },
+          "retired_edition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateRetiredEdition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When none is current because its latest published edition was retired: that edition, and when, why and by whom it was retired."
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -25259,6 +25270,7 @@
           "hrid",
           "edition",
           "current",
+          "retired_edition",
           "entry_kind",
           "revision",
           "title",
@@ -25381,6 +25393,17 @@
             ],
             "title": "Protocol"
           },
+          "retired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateRetired"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published."
+          },
           "review": {
             "anyOf": [
               {
@@ -25428,6 +25451,7 @@
           "review",
           "review_flow",
           "availability",
+          "retired",
           "can_start",
           "current",
           "approved_at"
@@ -25691,6 +25715,17 @@
             ],
             "title": "Protocol"
           },
+          "retired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateRetired"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published."
+          },
           "review": {
             "anyOf": [
               {
@@ -25749,6 +25784,7 @@
           "review",
           "review_flow",
           "availability",
+          "retired",
           "can_start",
           "body",
           "sharing"
@@ -25882,6 +25918,114 @@
           }
         },
         "title": "NotebookTemplatePatch",
+        "type": "object"
+      },
+      "NotebookTemplateRetired": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app or agent that retired it for them, if one did. Null when read from a project it's shared with.",
+            "title": "Agent"
+          },
+          "at": {
+            "description": "When it was retired.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who retired it. Null when read from a project it's shared with."
+          },
+          "reason": {
+            "description": "Why, as its Template manager gave it.",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "by",
+          "agent"
+        ],
+        "title": "NotebookTemplateRetired",
+        "type": "object"
+      },
+      "NotebookTemplateRetiredEdition": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app or agent that retired it for them, if one did. Null when read from a project it's shared with.",
+            "title": "Agent"
+          },
+          "at": {
+            "description": "When it was retired.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who retired it. Null when read from a project it's shared with."
+          },
+          "edition": {
+            "title": "Edition",
+            "type": "integer"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, as its Template manager gave it.",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "by",
+          "agent",
+          "id",
+          "hrid",
+          "edition"
+        ],
+        "title": "NotebookTemplateRetiredEdition",
         "type": "object"
       },
       "NotebookTemplateRevision": {
@@ -26054,6 +26198,17 @@
             ],
             "title": "Protocol"
           },
+          "retired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookTemplateRetired"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A retired edition's retirement. Retiring the latest published edition supersedes the ones before it: no edition of the template is in use until a new one is published."
+          },
           "review": {
             "anyOf": [
               {
@@ -26101,6 +26256,7 @@
           "review",
           "review_flow",
           "availability",
+          "retired",
           "can_start"
         ],
         "title": "NotebookTemplateSummary",
@@ -90968,7 +91124,7 @@
     },
     "/api/v1/notebook-templates": {
       "get": {
-        "description": "List the current publication of each available template and local drafts visible to you.",
+        "description": "List the project's template library, one row for each template: by default the\ncurrent edition of each one in use, and the drafts visible to you; with ``show``, the\nretired templates, each by the edition retired, or the archived drafts. Finding templates\nin use by ``q`` finds retired ones too, marked by their ``availability``.",
         "operationId": "iki_server_api_notebook_templates_list_notebook_templates",
         "parameters": [
           {
@@ -91026,12 +91182,17 @@
           },
           {
             "in": "query",
-            "name": "archived",
+            "name": "show",
             "required": false,
             "schema": {
-              "default": false,
-              "title": "Archived",
-              "type": "boolean"
+              "default": "in_use",
+              "enum": [
+                "in_use",
+                "retired",
+                "archived"
+              ],
+              "title": "Show",
+              "type": "string"
             }
           }
         ],

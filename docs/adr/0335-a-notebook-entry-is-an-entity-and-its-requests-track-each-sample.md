@@ -286,6 +286,17 @@ it instead of offering a second one. The edition in use can be retired from its 
 dialog sets its availability to retired with the required reason, as the States section
 does. Changing a draft returned for correction asks for the reason the server requires.
 
+The library lists each template once, by the edition that stands for it. By default it
+shows the current edition of each template in use and the drafts its reader may see. A
+filter lists the retired templates, each by the edition retired, with when, why and by
+whom. Another filter lists the archived drafts. A search of the templates in use finds
+retired ones too, marked Retired, and an earlier published edition's ID finds its
+template. A retired template's page says when, why and by whom first, and offers its
+managers a new edition. Read from a project it was shared with, a retirement doesn't name
+the person. Another project's edition is listed only where it could start entries. "From a
+template" offers only editions that can. Template editions also appear in their type's
+table, under the reading rules above, so the sidebar's count matches the list (ADR 0176).
+
 Any two editions can be compared. Each new edition gets fresh block IDs, so the comparison
 matches blocks by their content in order, then pairs blocks of the same kind that sit
 between matches as edits. It also shows changes to the title, the kind of entry it starts

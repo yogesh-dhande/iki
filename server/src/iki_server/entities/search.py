@@ -1022,12 +1022,9 @@ def queryset(
     if search.types and search.type is not None:
         raise SearchError([("#/types", "Give a `type` or `types`, not both.")])
     form = form_of(search.type)
-    # A type's table holds its subtypes' rows too.
-    from iki_server.entities import notebook_library
-
-    found = access.visible_of(user, form.model if form else Entity).exclude(
-        type__in=subtypes(notebook_library.TEMPLATE)
-    )
+    # A type's table holds its subtypes' rows too. What's found is what the counts count
+    # (ADR 0176): a template's working editions are its staff's alone, as everywhere.
+    found = access.visible_of(user, form.model if form else Entity)
     if search.type is not None and search.exact_type:
         found = found.filter(type=search.type)
     any_of: set[str] = set()

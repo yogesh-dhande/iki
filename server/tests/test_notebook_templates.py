@@ -89,12 +89,14 @@ def test_templates_have_review_history_and_require_a_manager(world: World) -> No
     assert [item["id"] for item in own_library] == [row["id"]]
     assert own_library[0]["approved_revision"] is None and not own_library[0]["can_start"]
     assert response(other.get("/notebook-templates", **params))["items"] == []
+    # Its draft is its managers' alone, in the type's list as in the library.
+    found = {"project": str(world.project.pk), "q": "Display setup"}
+    assert [item["id"] for item in response(client.get("/entities", **found))["items"]] == [
+        row["id"]
+    ]
+    assert response(other.get("/entities", **found))["items"] == []
     assert (
-        response(client.get("/entities", project=str(world.project.pk), q="Display setup"))["items"]
-        == []
-    )
-    assert (
-        response(client.post("/entities/search", {"type": notebook_templates.TYPE}))["items"] == []
+        response(other.post("/entities/search", {"type": notebook_templates.TYPE}))["items"] == []
     )
     assert response(client.get(f"/projects/{world.project.pk}/notebook/entries"))["items"] == []
     assert client.get(f"/notebook-entries/{template.pk}/draft").status_code == 404
@@ -170,14 +172,40 @@ def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: W
         put(world, "editor", created["id"], "availability", "retired"), 422, "validation_failed"
     )
     response(put(world, "editor", created["id"], "availability", "retired", "Form replaced."))
-    assert open_target.post(f"{route}/start-from", payload).status_code == 404
+    problem(open_target.post(f"{route}/start-from", payload), 409, "refused")
     assert response(open_target.get("/notebook-templates", **params))["items"] == []
+    # It's under Retired where it was shared, with why, but not who: they're in another project.
+    [retired] = response(open_target.get("/notebook-templates", show="retired", **params))["items"]
+    assert (retired["id"], retired["availability"], retired["can_start"]) == (
+        created["id"],
+        "retired",
+        False,
+    )
+    assert (retired["retired"]["reason"], retired["retired"]["by"]) == ("Form replaced.", None)
+    assert response(open_target.get(route, **params))["retired"] == retired["retired"]
+    assert (
+        response(
+            blocked_target.get(
+                "/notebook-templates", project_id=str(another.project.pk), show="retired"
+            )
+        )["items"]
+        == []
+    )
     run = response(open_target.get(run_url(entry)))
     assert run["template_start"] == entry["template_start"]
     exact = response(open_target.get(f"{route}/revisions/{approved}", **params))
     assert exact["body"] == shared["body"] and exact["sharing"] is None
     # The edition it was started from, and that none is current once it's retired.
     assert (exact["hrid"], exact["edition"], exact["current"]) == (created["hrid"], 1, None)
+    assert (
+        exact["retired_edition"]["hrid"],
+        exact["retired_edition"]["reason"],
+        exact["retired_edition"]["by"],
+    ) == (
+        created["hrid"],
+        "Form replaced.",
+        None,
+    )
     assert open_target.get(f"{route}/revisions/1", **params).status_code == 404
     assert (
         blocked_target.get(
@@ -519,8 +547,8 @@ def test_regulated_destination_cannot_run_a_research_edition(world: World) -> No
     )
     publish_template(world, created["id"])
     project_id = str(target.project.pk)
-    listing = response(user.get("/notebook-templates", project_id=project_id))["items"]
-    assert len(listing) == 1 and not listing[0]["can_start"]
+    # It can't start entries here, so the library doesn't offer it.
+    assert response(user.get("/notebook-templates", project_id=project_id))["items"] == []
     refused = user.post(
         f"/notebook-templates/{created['id']}/start-from",
         {"project": project_id, "title": "Regulated run", "section_date": date_in()},
@@ -651,3 +679,223 @@ def make_entry(world: World) -> str:
     from test_notebook_entries import make
 
     return str(make(world, title="Plate 3 readings")["id"])
+
+
+KINASE = "Kinase activity assay (ADP-Glo)"
+RETIRED_WHY = (
+    "ADP-Glo kit discontinued at our supplier; assay moves to Kinase-Glo Max (SOP change CC-2291)."
+)
+
+
+def kinase_assay(world: World) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A kinase assay's blank form, published as edition 1 and then edition 2, each by its
+    author in a research project."""
+    ready(world)
+    choose(world, "author_signed")
+    choose_template(world)
+    roles(world, editor=(MANAGER,))
+    author = Api(world.browser("editor"))
+    first = response(
+        author.post(
+            "/notebook-templates",
+            {
+                "project": str(world.project.pk),
+                "title": KINASE,
+                "entry_kind": "experiment",
+                "body": [
+                    section("Enzyme lot and dilution"),
+                    prose("Dilute PKA catalytic subunit to 2 nM in kinase buffer."),
+                    prompt("Luminescence (RLU)"),
+                ],
+            },
+        ),
+        201,
+    )
+    approval = publish_template(world, first["id"])
+    second = response(
+        author.post(
+            f"/notebook-templates/{first['id']}/editions",
+            {"body": [section("Enzyme lot and dilution"), prompt("Signal-to-background")]},
+            headers=seen(approval),
+        ),
+        201,
+    )
+    publish_template(world, second["id"])
+    return first, second
+
+
+def listed(api: Api, world: World, **query: str) -> list[tuple[str, str]]:
+    rows = response(api.get("/notebook-templates", project_id=str(world.project.pk), **query))
+    return [(row["hrid"], row["availability"]) for row in rows["items"]]
+
+
+def test_a_retired_template_is_listed_under_retired_with_why_and_found_by_search(
+    world: World,
+) -> None:
+    first, second = kinase_assay(world)
+    author = Api(world.browser("editor"))
+    reader = Api(world.browser("via_team"))
+    started = response(
+        reader.post(
+            f"/notebook-templates/{second['id']}/start-from",
+            {
+                "project": str(world.project.pk),
+                "title": "PKA-P3-B Kemptide kinetics, ADP-Glo plate 1",
+                "section_date": date_in(),
+            },
+        ),
+        201,
+    )
+    retired = response(put(world, "editor", second["id"], "availability", "retired", RETIRED_WHY))
+
+    for api in (author, reader):
+        # Not in use, so not with those in use, nor offered to start an entry from...
+        assert listed(api, world) == []
+        # ...but under Retired, by the edition retired, with why, when and who.
+        [row] = response(
+            api.get("/notebook-templates", project_id=str(world.project.pk), show="retired")
+        )["items"]
+        assert (row["hrid"], row["edition"], row["family_id"]) == (second["hrid"], 2, first["id"])
+        assert (row["availability"], row["can_start"]) == ("retired", False)
+        assert row["retired"]["reason"] == RETIRED_WHY
+        assert row["retired"]["by"] == {
+            "id": str(world.users["editor"].pk),
+            "name": world.users["editor"].get_full_name(),
+        }
+        assert row["retired"]["at"] is not None and row["retired"]["agent"] is None
+        # A search finds it, by its title or any published edition's ID, marked retired.
+        for q in ("kinase", second["hrid"], first["hrid"]):
+            assert listed(api, world, q=q) == [(second["hrid"], "retired")], q
+        assert listed(api, world, q="Kinase-Glo Max") == []
+        assert listed(api, world, show="archived") == []
+        # Its page says why, and its earlier edition, superseded by retiring it, is no
+        # longer the one in use.
+        page = response(api.get(f"/notebook-templates/{second['hrid']}"))
+        assert page["retired"] == row["retired"] and not page["can_start"]
+        older = response(api.get(f"/notebook-templates/{first['id']}"))
+        assert (older["availability"], older["can_start"], older["retired"]) == (
+            "active",
+            False,
+            None,
+        )
+    assert retired["values"]["availability"] == "retired"
+    payload = {"project": str(world.project.pk), "title": "Plate 2", "section_date": date_in()}
+    for edition in (first, second):
+        assert (
+            author.post(f"/notebook-templates/{edition['id']}/start-from", payload).status_code
+            == 409
+        )
+
+    # The entry started from it keeps it, and its edition read says why none is in use.
+    pin = started["template_start"]
+    exact = response(
+        reader.get(
+            f"/notebook-templates/{pin['record_id']}/revisions/{pin['record_revision']}",
+            project_id=str(world.project.pk),
+        )
+    )
+    assert exact["current"] is None
+    retired_edition = exact["retired_edition"]
+    assert (retired_edition["hrid"], retired_edition["edition"]) == (second["hrid"], 2)
+    assert retired_edition["reason"] == RETIRED_WHY
+
+    # Its Template manager drafts a new edition from it. Until that's published the
+    # template stays under Retired; the draft is its manager's alone.
+    third = response(
+        author.post(
+            f"/notebook-templates/{second['id']}/editions",
+            {"title": "Kinase activity assay (Kinase-Glo Max)"},
+            headers=seen(retired["revision"]),
+        ),
+        201,
+    )
+    assert (third["edition"], third["family_id"], third["retired"]) == (3, first["id"], None)
+    assert listed(author, world) == [(third["hrid"], "active")]
+    assert listed(reader, world) == []
+    assert listed(reader, world, show="retired") == [(second["hrid"], "retired")]
+    publish_template(world, third["id"])
+    for api in (author, reader):
+        assert listed(api, world) == [(third["hrid"], "active")]
+        assert listed(api, world, show="retired") == []
+        # An ID of the retired edition still finds the template, as it's now.
+        assert listed(api, world, q=second["hrid"]) == [(third["hrid"], "active")]
+
+
+def test_only_those_who_read_a_template_learn_of_it_and_the_counts_match_the_lists(
+    world: World,
+) -> None:
+    first, second = kinase_assay(world)
+    response(put(world, "editor", second["id"], "availability", "retired", RETIRED_WHY))
+    author = Api(world.browser("editor"))
+    next_draft = response(
+        author.post(
+            f"/notebook-templates/{second['id']}/editions",
+            {"title": "Kinase activity assay (Kinase-Glo Max)"},
+            headers=seen(Entity.objects.get(pk=second["id"]).revision),
+        ),
+        201,
+    )
+    project = str(world.project.pk)
+    outsider = build_world("outside-")
+    for who in ("outsider", "anonymous"):
+        api = Api(world.browser(who))
+        for show in ("in_use", "retired", "archived"):
+            assert api.get("/notebook-templates", project_id=project, show=show).status_code in (
+                401,
+                403,
+                404,
+            )
+        assert api.get(f"/notebook-templates/{second['id']}").status_code in (401, 404)
+    other = Api(outsider.browser("editor"))
+    assert (
+        response(
+            other.get("/notebook-templates", project_id=str(outsider.project.pk), show="retired")
+        )["items"]
+        == []
+    )
+    assert (
+        response(
+            other.get("/notebook-templates", project_id=str(outsider.project.pk), q=first["hrid"])
+        )["items"]
+        == []
+    )
+    # A draft's ID finds nothing for those who can't read it.
+    reader = Api(world.browser("via_team"))
+    assert listed(reader, world, q=next_draft["hrid"]) == []
+    assert listed(author, world, q=next_draft["hrid"]) == [(next_draft["hrid"], "active")]
+
+    # The type's list holds what its count counts, for each reader: the published editions,
+    # and to its manager the draft too.
+    def counted(api: Api) -> int:
+        counts = response(api.get("/entities/counts"))["types"]
+        return next((t["count"] for t in counts if t["type"] == notebook_templates.TYPE), 0)
+
+    def found(api: Api) -> set[str]:
+        rows = response(api.post("/entities/search", {"type": notebook_templates.TYPE}))["items"]
+        return {row["hrid"] for row in rows}
+
+    published = {first["hrid"], second["hrid"]}
+    assert found(reader) == published and counted(reader) == 2
+    assert found(author) == {*published, next_draft["hrid"]} and counted(author) == 3
+    assert found(other) == set() and counted(other) == 0
+
+
+def test_a_project_needing_independent_approval_lists_its_own_published_template(
+    world: World,
+) -> None:
+    """An edition its author published can't start entries once the project's entries need
+    independent approval, but it stays in its own library, to draft the next edition from."""
+    ready(world, second_factor_provider())
+    choose(world, "author_signed")
+    choose_template(world)
+    roles(world, editor=(MANAGER,))
+    author = Api(world.browser("editor"))
+    project = str(world.project.pk)
+    created = response(
+        author.post("/notebook-templates", {"project": project, "title": "HPLC purity, C18"}),
+        201,
+    )
+    publish_template(world, created["id"])
+    choose(world, "regulated_qc")
+    [row] = response(author.get("/notebook-templates", project_id=project))["items"]
+    assert (row["id"], row["can_start"]) == (created["id"], False)
