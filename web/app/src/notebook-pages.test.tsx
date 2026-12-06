@@ -146,6 +146,40 @@ describe("a project's notebook", () => {
     });
   });
 
+  it("marks only what starting an entry can go without as optional", async () => {
+    onNotebook();
+    answer(
+      "GET /api/v1/notebook-protocols",
+      page([
+        {
+          id: "00000000-0000-7000-8000-0000000000c1",
+          hrid: "NPT-000001",
+          title: "HEK293 transient transfection",
+          revision: 1,
+          archived_at: null,
+          owner_project: KINASE.id,
+          sharing: { scope: "project", projects: [] },
+        },
+      ]),
+    );
+    const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/`);
+    await screen.findByRole("table", { name: "Entries" });
+    const labels = (dialog: HTMLElement) =>
+      [...dialog.querySelectorAll("label")].map((l) => l.textContent);
+    await user.click(screen.getByRole("button", { name: "New entry" }));
+    await user.click(screen.getByRole("menuitem", { name: "Run a protocol…" }));
+    const run = await screen.findByRole("alertdialog", { name: "Run a protocol" });
+    // A protocol is what's run: never optional.
+    expect(await within(run).findByRole("combobox", { name: "Protocol" })).toBeRequired();
+    expect(labels(run)).toContain("Protocol");
+    await user.click(within(run).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "New entry" }));
+    await user.click(screen.getByRole("menuitem", { name: "Copy another entry…" }));
+    const copy = await screen.findByRole("alertdialog", { name: /Copy/ });
+    expect(within(copy).getByRole("combobox", { name: "Copy" })).toBeRequired();
+    expect(labels(copy)).toContain("Copy");
+  });
+
   it("doesn't offer writing to those who only read the project", async () => {
     onNotebook();
     answer("GET /api/v1/projects", page([{ ...KINASE, can: { ...KINASE.can, edit: false } }]));

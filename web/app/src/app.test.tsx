@@ -757,6 +757,36 @@ describe("members", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("adds a team only once one is chosen, never one picked for the person", async () => {
+    signedIn();
+    answer("GET /api/v1/lab-roles", page([]));
+    onProjectPage();
+    answer(`GET ${MEMBERS}`, page(people));
+    const BIOCHEM = {
+      id: "00000000-0000-7000-8000-0000000000e1",
+      name: "Protein Biochemistry",
+      slug: "protein-biochemistry",
+    };
+    const SCREENING = {
+      id: "00000000-0000-7000-8000-0000000000e2",
+      name: "Screening core",
+      slug: "screening-core",
+    };
+    answer(`GET /api/v1/projects/${PROJECT.id}/grantable-teams`, page([BIOCHEM, SCREENING]));
+    const put = `PUT /api/v1/projects/${PROJECT.id}/members/teams/${SCREENING.id}`;
+    answer(put, {});
+    const { user } = await renderApp("/projects/kinase-atlas/members/");
+    const team = await screen.findByRole("combobox", { name: "Team" });
+    expect(team).toHaveDisplayValue("Choose a team");
+    await user.click(screen.getByRole("button", { name: "Add team" }));
+    expect(await screen.findByText("Choose a team.")).toBeVisible();
+    expect(calls("PUT")).toEqual([]);
+    await user.selectOptions(team, SCREENING.name);
+    await user.click(screen.getByRole("button", { name: "Add team" }));
+    expect(await screen.findByText("Everyone in Screening core is now a Viewer.")).toBeVisible();
+    expect(calls("PUT").map((c) => c.path)).toEqual([put.slice(4)]);
+  });
+
   it("shows why lab roles weren't given, in the dialog", async () => {
     signedIn();
     answer("GET /api/v1/lab-roles", page([QA]));

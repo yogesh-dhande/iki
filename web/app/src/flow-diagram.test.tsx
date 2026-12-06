@@ -379,4 +379,42 @@ describe("a reviewed record's page", () => {
     const flow = within(states).getByRole("list", { name: "Review’s states" });
     expect(within(flow).getByRole("button", { current: "step" })).toHaveTextContent(/^Submitted/);
   });
+
+  it("names its review state and pins in Values as its flow does, never by their keys", async () => {
+    withTypes();
+    const pinned: Schemas["EntityTypeOut"] = {
+      ...RESULT,
+      fields: [
+        ...RESULT.fields,
+        field({ name: "review_procedure", label: "Review procedure", type: "string" }),
+        field({ name: "review_flow", label: "Review flow", type: "string" }),
+      ],
+    };
+    answer("GET /api/v1/entity-types", page([PROTEIN, pinned]));
+    labRoles();
+    answer(`GET /api/v1/entity-types/${RESULT.name}/flow`, reviewed({ pinned: "regulated_qc" }));
+    answer(
+      "GET /api/v1/entities/QCD-000003",
+      entity({
+        id: "00000000-0000-7000-8000-00000000a003",
+        hrid: "QCD-000003",
+        type: RESULT.name,
+        title: "QCD-000003",
+        values: {
+          review: "reviewed",
+          review_procedure: "iki/core.result_review@1",
+          review_flow: "regulated_qc",
+        },
+      }),
+    );
+    answer("GET /api/v1/entities/QCD-000003/provenance", {});
+    answer("GET /api/v1/entities/QCD-000003/projects", page([]));
+    await renderApp("/entities/QCD-000003/");
+    const values = await screen.findByRole("region", { name: "Values" });
+    const row = (label: string) => within(values).getByText(label).closest(".field-row");
+    expect(row("Review")).toHaveTextContent("Independently reviewed");
+    expect(row("Review procedure")).toHaveTextContent("Result review (version 1)");
+    expect(row("Review flow")).toHaveTextContent("Regulated QC");
+    expect(values).not.toHaveTextContent(/regulated_qc|result_review@1/);
+  });
 });

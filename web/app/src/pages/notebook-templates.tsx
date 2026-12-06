@@ -216,8 +216,8 @@ export function TemplateLibrary() {
                         {!row.can_start && !row.archived_at ? ` · ${templateStatus(row)}` : ""}
                       </span>
                     </td>
-                    <td>{KIND_LABEL[row.entry_kind]}</td>
-                    <td>
+                    <td data-label="Starts">{KIND_LABEL[row.entry_kind]}</td>
+                    <td data-label="Kept by">
                       {row.owner_project === project.id
                         ? "This project"
                         : (names.get(row.owner_project) ?? "Another project")}
@@ -705,14 +705,14 @@ function Editions({
                         {e.title !== template.title ? ` · ${e.title}` : ""}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Published">
                       {e.approved_at ? (
                         formatDateTime(e.approved_at)
                       ) : (
                         <span className="muted">Not yet</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <Badge muted={!e.current}>{templateStatus(e, e.current)}</Badge>
                     </td>
                     <td>
