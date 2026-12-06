@@ -264,11 +264,11 @@ def test_a_copy_names_what_it_shows_as_the_app_does(world: World) -> None:
     api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
     content, _ = download(api, url)
     text = _text(content)
-    procedure = pins.installed("iki/core.notebook_review@3")
+    procedure = pins.installed("iki/core.notebook_review@4")
     for shown in (
         "Notebook entry · ",
         "Review: Signed by author",
-        f"Review procedure: {procedure.label} (version 3)",
+        f"Review procedure: {procedure.label} (version 4)",
         f"Review flow: {procedure.flows['author_signed'].label}",
         "State changed",
         "Review changed from Draft to Signed by author",
@@ -281,7 +281,7 @@ def test_a_copy_names_what_it_shows_as_the_app_does(world: World) -> None:
     assert re.search(r"Evidence frozen at \d{1,2} \w{3} \d{4}, \d\d:\d\d:\d\d UTC", text)
     for key in (
         "iki/core.NotebookEntry",
-        "notebook_review@3",
+        "notebook_review@4",
         "author_signed",
         "state_changed",
         "signature.signed",
