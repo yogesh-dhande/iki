@@ -48,6 +48,9 @@ function health(fields: Partial<BackupHealth>): BackupHealth {
     database_replica: "measured",
     database_replica_restorable_at: null,
     database_replica_lag_seconds: null,
+    database_backup_copy: "unavailable",
+    database_backup_copy_restorable_at: null,
+    database_backup_copy_lag_seconds: null,
     last_restore_drill_at: null,
     restore_drill_age_seconds: null,
     recovery_window_days: null,
@@ -195,6 +198,50 @@ describe("Admin → Backup health", () => {
       "Every 90 days",
     ]);
     for (const badge of screen.getAllByText("Failing")) expect(badge).toHaveClass("badge-bad");
+  });
+
+  it("shows a read replica against 5 minutes, with the backups it falls back to", async () => {
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        database_backup_copy: "measured",
+        checks: [
+          check({
+            key: "database_replica",
+            label: "Database copy in the other region",
+            note: "Within its target of 5 minutes.",
+            at: ago(45),
+            measured: 45,
+            target: 300,
+          }),
+          check({
+            key: "database_backup_copy",
+            label: "Database backups in the other region",
+            state: "warning",
+            note: "The database’s backups in its other region are over 30 minutes behind.",
+            at: ago(1980),
+            measured: 1980,
+            target: 1800,
+            alert: "database_backup_copy_lag",
+          }),
+        ],
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    await screen.findByRole("status", { name: "Summary" });
+    const [replica, backups] = rows();
+    expect(replica?.slice(1, 4)).toEqual([
+      "Good",
+      expect.stringMatching(/^45 seconds behindRestorable to /),
+      "Within 5 minutes",
+    ]);
+    expect(backups?.[0]).toContain("Database backups in the other region");
+    expect(backups?.slice(1, 4)).toEqual([
+      "Warning",
+      expect.stringMatching(/^33 minutes behindRestorable to /),
+      "Within 30 minutes",
+    ]);
   });
 
   it("says plainly that the single-machine installer has no backups yet", async () => {

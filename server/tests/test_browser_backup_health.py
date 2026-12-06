@@ -43,6 +43,7 @@ CONFIG = {
     "destination": "iki-production-files-dr",
     "rule": "everything-to-eu-central-1",
     "replica": "eu-central-1",
+    "replicaInstance": "",
     "bucket": "iki-production-files",
     "recoveryWindowDays": 0,
     "recoveryCopy": None,
@@ -86,6 +87,7 @@ def observed(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         0,
         40,
         ("measured", now - timedelta(minutes=34)),
+        backup_health.UNKNOWN_REPLICA,
     )
     monkeypatch.setattr(backup_health, "_aws", Mock(return_value=reading))
     backup_health.collect()

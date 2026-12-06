@@ -482,13 +482,21 @@ backupHealth:
   # region its automated backups are replicated to, on Google Cloud the replica instance.
   # Empty: none is read, and Admin → Backup health says so.
   replica: ""
+  # On AWS, a read replica of the database in that region (the reference OpenTofu's
+  # database_replica, ADR 0368): its identifier. Its lag is then the copy's, measured
+  # against 5 minutes by default, and the replicated backups are checked beside it.
+  replicaInstance: ""
   # What each reading is measured against: Admin → Backup health shows each, and alerts
   # when one is missed. The defaults are the documented targets (docs/disaster-recovery.md).
   targets:
     databaseMinutes: 5
     # Unset, the provider's documented target: 30 on AWS, whose copy is replicated automated
-    # backups (ADR 0097), and 5 on Google Cloud, whose copy is a replica (ADR 0107).
+    # backups (ADR 0097), and 5 on Google Cloud, whose copy is a replica (ADR 0107), or on
+    # AWS with a read replica (replicaInstance, ADR 0368).
     # replicaMinutes: 30
+    # With replicaInstance, the replicated backups beside it, which recovery falls back to:
+    # 30 unset, as AWS's copy without a read replica.
+    # backupCopyMinutes: 30
     fileReplicationMinutes: 15
     restoreDrillDays: 90
   recoveryWindowDays: 0

@@ -113,11 +113,17 @@ variable "external_dns" {
 }
 
 variable "backup_health" {
-  description = "The RDS instance whose recovery status the backup-health collector reads."
+  description = "The RDS instance whose recovery status the backup-health collector reads, the Region its copies are in, and its read replica there if it has one (the database-replica module)."
   type = object({
     database_arn          = string
     replica_region        = string
+    replica_instance_arn  = optional(string)
     recovery_observer_arn = optional(string)
   })
   default = null
+
+  validation {
+    condition     = try(var.backup_health.replica_instance_arn == null, true) || try(split(":", var.backup_health.replica_instance_arn)[3] == var.backup_health.replica_region, false)
+    error_message = "The read replica the collector reads must be in replica_region."
+  }
 }

@@ -1,6 +1,6 @@
 # 0097. Reference AWS infrastructure in OpenTofu
 
-- Status: Accepted (amended 2026-12-05: losing a region loses at most 30 minutes of data)
+- Status: Accepted (amended 2026-12-05: losing a region loses at most 30 minutes of data; the master user signs in with IAM tokens alone, [0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md))
 - Date: 2026-11-16
 - Refines: [0014](0014-kubernetes-only-deployment.md)
 
@@ -99,8 +99,10 @@ values. A script (`deploy/aws/scripts/put-secrets.sh`) generates them
 (Django's secret key, the encryption keys, the bundle signing key, the
 database roles' passwords) and writes them straight to Secrets Manager;
 `make check-infra` fails if any module writes a secret's value. Secrets
-are replicated to the DR region with a key there. RDS
-keeps its master password in Secrets Manager itself and rotates it. The
+are replicated to the DR region with a key there. No password of RDS's
+master user is kept: it signs in with IAM tokens alone (amended by
+[0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md); RDS
+can't make a read replica of a database whose master password it manages). The
 state is still encrypted, with OpenTofu's state encryption and a KMS key,
 and stored in a versioned S3 bucket with S3 locking.
 
@@ -146,8 +148,10 @@ a copy that falls further behind is seen and Org Admins are told.
 
 Google Cloud keeps 5 minutes: its copy is a replica, seconds behind (ADR 0107).
 
-Thirty minutes is AWS's default. An optional 5-minute tier, with a cross-Region
-read replica, is planned before M1 (roadmap row 62an).
+Thirty minutes is AWS's default. A deployment that needs less can turn on a
+cross-Region RDS read replica, promoted after losing a region as Google Cloud's
+is. That brings it to about 5 minutes, at the cost of a second database running
+in the DR region ([ADR 0368](0368-aws-can-keep-a-read-replica-in-its-other-region.md)).
 
 ## Consequences
 

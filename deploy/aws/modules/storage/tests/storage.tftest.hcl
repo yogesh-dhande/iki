@@ -211,6 +211,20 @@ run "replication_metrics_do_not_require_time_control" {
     condition     = length(aws_s3_bucket_replication_configuration.files.rule[0].destination[0].replication_time) == 0
     error_message = "Publishing metrics should not enable the RTC SLA."
   }
+  assert {
+    condition     = length(aws_s3_bucket_replication_configuration.files.rule[0].destination[0].metrics[0].event_threshold) == 0
+    error_message = "S3 refuses metrics with an event threshold unless Replication Time Control is on."
+  }
+}
+
+run "time_control_measures_replication_against_its_fifteen_minutes" {
+  variables {
+    replication_time_control = true
+  }
+  assert {
+    condition     = aws_s3_bucket_replication_configuration.files.rule[0].destination[0].metrics[0].event_threshold[0].minutes == 15
+    error_message = "With RTC on, replication metrics report objects past its 15 minutes."
+  }
 }
 
 

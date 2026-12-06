@@ -996,6 +996,58 @@ def check_aws_dr_recovery_window(database: Mapping[str, Any], backup: Mapping[st
     assert int(backup["BackupRetentionPeriod"]) >= int(database["BackupRetentionPeriod"]), backup
 
 
+#: How far behind a read replica may be, in seconds, and how long to wait for it to be
+#: within that: the first ReplicaLag comes a few minutes after the replica is made
+#: (ADR 0368).
+READ_REPLICA_TARGET_SECONDS = 300
+READ_REPLICA_WAIT_SECONDS = 900
+
+
+def check_aws_read_replica(
+    replica: Mapping[str, Any],
+    database: Mapping[str, Any],
+    backups: Mapping[str, Any],
+    lag: Callable[[], float | None],
+) -> None:
+    """The database's read replica as RDS describes it (ADR 0368): replicating from the
+    database, encrypted with the key its replicated backups in the same Region use,
+    reachable by no one, refusing deletion, its master signing in with IAM tokens; within
+    5 minutes by its ReplicaLag; and the replicated backups still beside it, since recovery
+    falls back to them."""
+    assert replica["ReadReplicaSourceDBInstanceIdentifier"] == database["DBInstanceArn"], replica
+    assert replica["StorageEncrypted"], replica
+    assert replica["KmsKeyId"] == backups["KmsKeyId"], (replica["KmsKeyId"], backups["KmsKeyId"])
+    assert replica["KmsKeyId"].split(":")[3] == replica["DBInstanceArn"].split(":")[3], replica
+    assert not replica["PubliclyAccessible"], replica
+    assert replica["DeletionProtection"], replica
+    assert replica["DBInstanceClass"] == database["DBInstanceClass"], replica
+    assert replica["EngineVersion"] == database["EngineVersion"], replica
+    # Its master, once promoted, signs in as the database's does: with IAM tokens (ADR 0371).
+    assert replica["IAMDatabaseAuthenticationEnabled"], replica
+    assert replica["MasterUsername"] == database["MasterUsername"], replica
+    # Monitored and logged as the database is, with its own key for Performance Insights.
+    assert replica["PerformanceInsightsEnabled"], replica
+    assert replica["PerformanceInsightsKMSKeyId"] == replica["KmsKeyId"], replica
+    assert replica["MonitoringInterval"] == 30, replica
+    assert {"postgresql", "upgrade"} <= set(replica.get("EnabledCloudwatchLogsExports", [])), (
+        replica
+    )
+    statuses = {i["StatusType"]: i for i in replica.get("StatusInfos", [])}
+    replication = statuses.get("read replication")
+    assert replication is None or replication["Normal"], replica
+    assert backups["Status"] == "replicating", backups
+
+    def within() -> bool:
+        seconds = lag()
+        return seconds is not None and seconds <= READ_REPLICA_TARGET_SECONDS
+
+    until(
+        f"the read replica within {READ_REPLICA_TARGET_SECONDS} seconds",
+        within,
+        READ_REPLICA_WAIT_SECONDS,
+    )
+
+
 def check_aws_external_keys(expected: Mapping[str, str], observed: Mapping[str, str]) -> None:
     """Compare configured ARNs to the ones reported by the AWS services."""
     for role, arn in expected.items():
@@ -1027,6 +1079,9 @@ class Live:
     tools: Tools
     #: The suite's version, recorded with a passing run: bumped when what it checks changes.
     suite_version: str
+    #: The deployment's variant, recorded with a passing run, if the suite has more than one
+    #: (live_runs.REQUIRED_VARIANT).
+    variant: str = ""
     before: Any = None
     after: Any = None
     torn_down: bool = False
@@ -1154,8 +1209,8 @@ def lifecycle[D: Live](d: D, request: pytest.FixtureRequest) -> Iterator[D]:
     """The module fixture's body: the first inventory and the preconditions, then standing
     up (diagnosing first if it fails), the tests, and always tearing down, the run's
     summary and cost, and a record of the run in deploy/live-runs.json if every test of
-    the module passed, the teardown left nothing, and the tree was clean and unchanged
-    from start to end."""
+    the module passed (or, opt-in, skipped: ``unrecorded``), the teardown left nothing,
+    and the tree was clean and unchanged from start to end."""
     d.workdir.mkdir(parents=True, exist_ok=True)
     tree = live_runs.clean_head(REPO)
     try:
@@ -1195,6 +1250,19 @@ def lifecycle[D: Live](d: D, request: pytest.FixtureRequest) -> Iterator[D]:
             _record(d, request, tree, started, up)
 
 
+def unrecorded(defined: set[str], outcomes: Mapping[str, str], opt_in: frozenset[str]) -> list[str]:
+    """The checks that keep a run out of deploy/live-runs.json: every check the module
+    defines that didn't pass, except an opt-in one (the module's OPT_IN_CHECKS) that
+    skipped because the run didn't ask for it. An opt-in check that ran and failed still
+    counts, and one that skipped is left out of the entry's checks."""
+    return sorted(
+        name
+        for name in defined
+        if outcomes.get(name) != "passed"
+        and not (name in opt_in and outcomes.get(name) == "skipped")
+    )
+
+
 def _record(
     d: Live,
     request: pytest.FixtureRequest,
@@ -1206,15 +1274,16 @@ def _record(
     module = request.node.obj
     tests = [i for i in request.session.items if getattr(i, "module", None) is module]
     defined = {n for n in dir(module) if n.startswith("test_")}
-    outcomes = request.session.stash.get(OUTCOMES, {})
-    passed = [i.name for i in tests if outcomes.get(i.nodeid) == "passed"]
+    stashed = request.session.stash.get(OUTCOMES, {})
+    outcomes = {i.name: stashed[i.nodeid] for i in tests if i.nodeid in stashed}
+    passed = [i.name for i in tests if outcomes.get(i.name) == "passed"]
+    missing = unrecorded(defined, outcomes, getattr(module, "OPT_IN_CHECKS", frozenset()))
     why_not = None
     if tree is None:
         why_not = "the tree had changes when the run began"
     elif live_runs.clean_head(REPO) != tree:
         why_not = "the tree changed, or HEAD moved, during the run"
-    elif set(passed) != defined:
-        missing = sorted(defined - set(passed))
+    elif missing:
         why_not = f"not every check ran and passed: {', '.join(missing)}"
     if why_not:
         sys.stdout.write(f"\nNot recorded in deploy/live-runs.json: {why_not}.\n")
@@ -1227,6 +1296,7 @@ def _record(
         cost_usd=None if d.cost_usd is None else round(d.cost_usd, 2),
         suite_version=d.suite_version,
         checks=sorted(passed),
+        variant=d.variant,
     )
     live_runs.append(entry, live_runs.RECORD)
     sys.stdout.write(
@@ -1235,8 +1305,11 @@ def _record(
     )
 
 
-def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = False) -> None:
-    """Read what the deployment actually collected with its own pod identity."""
+def check_backup_health(
+    tools: Tools, provider: str, *, require_lag: bool = False, read_replica: bool = False
+) -> None:
+    """Read what the deployment actually collected with its own pod identity. With
+    read_replica, the AWS deployment has the regional recovery tier on (ADR 0368)."""
 
     def received() -> bool:
         output = tools.shell(
@@ -1255,9 +1328,45 @@ def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = Fals
         replication, replica = lines[-1].split()[-2:]
         if require_lag:
             return replication == "measured" and replica in {"measured", "unavailable"}
-        return replication in {"measured", "unknown", "unavailable"} and replica != "missing"
+        return replication in {"measured", "unknown", "unavailable"} and replica not in {
+            "missing",
+            "broken",
+        }
 
     until(f"{provider} backup telemetry readable with the collector's identity", received, 900)
+    if require_lag:
+        check_replica_target(tools, provider, read_replica=read_replica)
+
+
+#: The documented target for the database's copy in its other region, in minutes: on AWS
+#: it's replicated automated backups, whose restorable time advances every 6 to 12 minutes
+#: (ADR 0097), unless the regional recovery tier's read replica is on; on Google Cloud it's
+#: a replica, seconds behind (ADR 0107), as is AWS's (ADR 0368).
+REPLICA_TARGET_MINUTES = {"aws": 30, "gcp": 5}
+READ_REPLICA_TARGET_MINUTES = 5
+
+
+def check_replica_target(tools: Tools, provider: str, *, read_replica: bool = False) -> None:
+    """The deployment, given the reference root's values, measures its database's copy in the
+    other region against its provider's documented target, and a measured copy is within it.
+    With AWS's read replica, the replicated backups are a check of their own, against AWS's
+    30 minutes, and measured: recovery falls back to them. Without it, there's no such
+    check."""
+    output = tools.shell(
+        "from iki_server.core.backup_health import status; "
+        "cs = {c.key: c for c in status().checks}; "
+        "c = cs['database_replica']; b = cs.get('database_backup_copy'); "
+        "print(c.target, c.state, c.measured, b and b.target, b and b.state)"
+    )
+    target, state, measured, copy_target, copy_state = output.strip().splitlines()[-1].split()
+    minutes = READ_REPLICA_TARGET_MINUTES if read_replica else REPLICA_TARGET_MINUTES[provider]
+    assert target == str(minutes * 60), output
+    assert state != "failing", f"The {provider} database copy is {measured} seconds behind"
+    if read_replica:
+        assert copy_target == str(REPLICA_TARGET_MINUTES[provider] * 60), output
+        assert copy_state in ("good", "warning"), f"The replicated backups are {copy_state}"
+    else:
+        assert (copy_target, copy_state) == ("None", "None"), output
 
 
 def check_recovery_copies(tools: Tools, provider: str, window_days: int) -> None:

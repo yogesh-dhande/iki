@@ -1,6 +1,7 @@
 """The live tests' shared harness, checked offline: the token, run names, inventories, the
 skip rules and the shape of a run's life. No cloud, no credentials."""
 
+import ast
 import datetime
 import os
 import signal
@@ -28,6 +29,132 @@ def test_the_live_aws_check_rejects_a_short_dr_window() -> None:
     iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 35})
     with pytest.raises(AssertionError):
         iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 34})
+
+
+#: A read replica in us-west-2 as RDS describes it, of a database in us-east-1.
+SOURCE_ARN = "arn:aws:rds:us-east-1:123456789012:db:iki-test"
+DR_KEY = "arn:aws:kms:us-west-2:123456789012:key/dr"
+REPLICA = {
+    "DBInstanceArn": "arn:aws:rds:us-west-2:123456789012:db:iki-test-dr",
+    "ReadReplicaSourceDBInstanceIdentifier": SOURCE_ARN,
+    "StorageEncrypted": True,
+    "KmsKeyId": DR_KEY,
+    "PubliclyAccessible": False,
+    "DeletionProtection": True,
+    "DBInstanceClass": "db.t4g.small",
+    "EngineVersion": "18.1",
+    "StatusInfos": [{"StatusType": "read replication", "Normal": True, "Status": "replicating"}],
+    "PerformanceInsightsEnabled": True,
+    "PerformanceInsightsKMSKeyId": DR_KEY,
+    "MonitoringInterval": 30,
+    "EnabledCloudwatchLogsExports": ["postgresql", "upgrade"],
+    "IAMDatabaseAuthenticationEnabled": True,
+    "MasterUsername": "iki_admin",
+}
+SOURCE = {
+    "DBInstanceArn": SOURCE_ARN,
+    "DBInstanceClass": "db.t4g.small",
+    "EngineVersion": "18.1",
+    "MasterUsername": "iki_admin",
+}
+BACKUPS = {"KmsKeyId": DR_KEY, "Status": "replicating"}
+
+
+def test_the_live_aws_check_accepts_a_read_replica_as_adr_0368_promises() -> None:
+    iki_live.check_aws_read_replica(REPLICA, SOURCE, BACKUPS, lambda: 4.0)
+
+
+@pytest.mark.parametrize(
+    ("replica", "backups"),
+    [
+        ({**REPLICA, "ReadReplicaSourceDBInstanceIdentifier": None}, BACKUPS),
+        ({**REPLICA, "StorageEncrypted": False}, BACKUPS),
+        ({**REPLICA, "KmsKeyId": "arn:aws:kms:us-west-2:123456789012:key/other"}, BACKUPS),
+        ({**REPLICA, "PubliclyAccessible": True}, BACKUPS),
+        ({**REPLICA, "DeletionProtection": False}, BACKUPS),
+        ({**REPLICA, "DBInstanceClass": "db.t4g.micro"}, BACKUPS),
+        # Not monitored or logged as the database is.
+        ({**REPLICA, "PerformanceInsightsEnabled": False}, BACKUPS),
+        (
+            {**REPLICA, "PerformanceInsightsKMSKeyId": "arn:aws:kms:us-west-2:123456789012:key/pi"},
+            BACKUPS,
+        ),
+        ({**REPLICA, "MonitoringInterval": 0}, BACKUPS),
+        ({**REPLICA, "EnabledCloudwatchLogsExports": ["postgresql"]}, BACKUPS),
+        # Its master, once promoted, couldn't sign in with an IAM token (ADR 0371).
+        ({**REPLICA, "IAMDatabaseAuthenticationEnabled": False}, BACKUPS),
+        ({**REPLICA, "MasterUsername": "postgres"}, BACKUPS),
+        (
+            {
+                **REPLICA,
+                "StatusInfos": [
+                    {"StatusType": "read replication", "Normal": False, "Status": "error"}
+                ],
+            },
+            BACKUPS,
+        ),
+        # The replicated backups gone: nothing to fall back to.
+        (REPLICA, {**BACKUPS, "Status": "retained"}),
+    ],
+)
+def test_the_live_aws_check_rejects_a_read_replica_short_of_it(
+    replica: dict[str, Any], backups: dict[str, Any]
+) -> None:
+    with pytest.raises(AssertionError):
+        iki_live.check_aws_read_replica(replica, SOURCE, backups, lambda: 4.0)
+
+
+@pytest.mark.parametrize("lag", [None, 301.0])
+def test_the_live_aws_check_waits_for_a_read_replica_within_five_minutes(
+    monkeypatch: pytest.MonkeyPatch, lag: float | None
+) -> None:
+    monkeypatch.setattr(iki_live, "READ_REPLICA_WAIT_SECONDS", 0)
+    with pytest.raises(AssertionError, match="within 300 seconds"):
+        iki_live.check_aws_read_replica(REPLICA, SOURCE, BACKUPS, lambda: lag)
+
+
+class Collected:
+    """A deployment's shell, answering check_replica_target's question with a line."""
+
+    def __init__(self, line: str) -> None:
+        self.line = line
+
+    def shell(self, code: str) -> str:
+        return f"chatter\n{self.line}\n"
+
+
+@pytest.mark.parametrize(
+    ("provider", "read_replica", "line"),
+    [
+        ("aws", False, "1800 good 780 None None"),
+        ("aws", True, "300 good 45 1800 good"),
+        # The replicated backups only warn: the replica still holds the recovery point.
+        ("aws", True, "300 good 45 1800 warning"),
+        ("gcp", False, "300 good 12 None None"),
+    ],
+)
+def test_the_live_check_reads_each_tiers_target(
+    provider: str, read_replica: bool, line: str
+) -> None:
+    iki_live.check_replica_target(Collected(line), provider, read_replica=read_replica)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("read_replica", "line"),
+    [
+        # The tier on, but the deployment measures against the backups' 30 minutes.
+        (True, "1800 good 780 None None"),
+        # The tier off, but the deployment thinks it has a read replica.
+        (False, "300 good 45 1800 good"),
+        (True, "300 failing 400 1800 good"),
+        # The fallback unreadable, or gone.
+        (True, "300 good 45 1800 unknown"),
+        (True, "300 good 45 None None"),
+    ],
+)
+def test_the_live_check_rejects_a_tier_measured_wrong(read_replica: bool, line: str) -> None:
+    with pytest.raises(AssertionError):
+        iki_live.check_replica_target(Collected(line), "aws", read_replica=read_replica)  # type: ignore[arg-type]
 
 
 def test_the_live_check_uses_the_keys_reported_by_aws() -> None:
@@ -399,3 +526,55 @@ def test_os_environment_is_untouched_by_the_tools(tmp_path: Path) -> None:
     tools = fake_tools(tmp_path)
     tools.token.stop()
     assert dict(os.environ) == before
+
+
+LIVE_SUITES = ["deploy/aws/tests/test_aws_live.py", "deploy/gcp/tests/test_gcp_live.py"]
+
+
+def test_a_run_is_recorded_only_when_every_check_passed_or_an_opt_in_one_skipped() -> None:
+    defined = {"test_a", "test_b", "test_keys"}
+    opt_in = frozenset({"test_keys"})
+    passing = {"test_a": "passed", "test_b": "passed"}
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "skipped"}, opt_in) == []
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "passed"}, opt_in) == []
+    # An opt-in check that ran and failed, or never ran, still keeps the run out.
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "failed"}, opt_in) == ["test_keys"]
+    assert iki_live.unrecorded(defined, passing, opt_in) == ["test_keys"]
+    # Only the checks a module names opt in: another skipped one keeps the run out.
+    skipped = {"test_a": "skipped", "test_b": "passed", "test_keys": "skipped"}
+    assert iki_live.unrecorded(defined, skipped, opt_in) == ["test_a"]
+    assert iki_live.unrecorded(defined, skipped, frozenset()) == ["test_a", "test_keys"]
+
+
+def top_level_tests(path: str) -> list[str]:
+    tree = ast.parse((iki_live.REPO / path).read_text())
+    return [
+        n.name for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")
+    ]
+
+
+@pytest.mark.parametrize("path", LIVE_SUITES)
+def test_tearing_down_is_each_live_suites_last_check(path: str) -> None:
+    """pytest runs a module's tests in the order they're defined: a check after the one that
+    tears down would find nothing to check."""
+    tests = top_level_tests(path)
+    assert tests[-1].startswith("test_tearing_down"), tests[-1]
+    assert sum(t.startswith("test_tearing_down") for t in tests) == 1
+
+
+@pytest.mark.parametrize("path", LIVE_SUITES)
+def test_a_suites_opt_in_checks_are_its_own(path: str) -> None:
+    tree = ast.parse((iki_live.REPO / path).read_text())
+    opt_in: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "OPT_IN_CHECKS" for t in node.targets
+        ):
+            opt_in = {
+                c.value
+                for c in ast.walk(node.value)
+                if isinstance(c, ast.Constant) and isinstance(c.value, str)
+            }
+    tests = top_level_tests(path)
+    assert opt_in <= set(tests), opt_in - set(tests)
+    assert not any(t.startswith("test_tearing_down") for t in opt_in)

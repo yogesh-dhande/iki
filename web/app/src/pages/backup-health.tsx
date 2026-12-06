@@ -84,8 +84,9 @@ function Source({ health }: { health: BackupHealth }) {
   switch (health.source) {
     case "aws":
       text =
-        "Read from AWS: the RDS database, its automated backups as copied to the other region, " +
-        "its backup events, and S3’s replication metrics in CloudWatch.";
+        "Read from AWS: the RDS database, its copy in the other region (its automated " +
+        "backups copied there, and its read replica if it has one), its backup events, and " +
+        "the replication metrics in CloudWatch.";
       break;
     case "gcp":
       text =

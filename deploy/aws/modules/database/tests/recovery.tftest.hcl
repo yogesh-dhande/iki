@@ -57,6 +57,36 @@ run "recovering_to_a_moment" {
   }
 }
 
+run "recovering_from_the_promoted_read_replica" {
+  # Planned before the runs below apply a restore from backups: runs in a file share state.
+  command = plan
+  variables {
+    restore_from = { source_db_instance = "iki-lost-dr" }
+  }
+  assert {
+    condition     = one(aws_db_instance.this.restore_to_point_in_time).source_db_instance_identifier == "iki-lost-dr"
+    error_message = "It should be restored from the replica named."
+  }
+  assert {
+    condition     = one(aws_db_instance.this.restore_to_point_in_time).source_db_instance_automated_backups_arn == null
+    error_message = "And from nothing else."
+  }
+  assert {
+    condition     = one(aws_db_instance.this.restore_to_point_in_time).use_latest_restorable_time == true
+    error_message = "Without a time, to the latest the promoted replica reaches."
+  }
+  assert {
+    condition     = aws_db_instance.this.db_subnet_group_name == aws_db_subnet_group.this.name && aws_db_instance.this.multi_az && aws_db_instance.this.deletion_protection
+    error_message = "Restored into this deployment's own subnets, and as protected as a new one."
+  }
+  assert {
+    # A restore keeps its source's master and its rds_iam grant: setting a password would
+    # reset the master's privileges (ADR 0371).
+    condition     = aws_db_instance.this.password_wo_version == null && aws_db_instance.this.manage_master_user_password != true && aws_db_instance.this.iam_database_authentication_enabled
+    error_message = "A restored database keeps its source's master, signing in with IAM tokens."
+  }
+}
+
 run "recovering_it_restores_the_lost_database_from_its_copied_backups" {
   variables {
     restore_from = { automated_backups_arn = "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop" }
@@ -95,6 +125,30 @@ run "refuses_a_time_that_isnt_one" {
   expect_failures = [var.restore_from]
 }
 
+run "refuses_two_sources" {
+  command = plan
+  variables {
+    restore_from = { automated_backups_arn = "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop", source_db_instance = "iki-lost-dr" }
+  }
+  expect_failures = [var.restore_from]
+}
+
+run "refuses_no_source" {
+  command = plan
+  variables {
+    restore_from = { restore_time = "2026-11-16T09:41:00Z" }
+  }
+  expect_failures = [var.restore_from]
+}
+
+run "refuses_a_replica_name_that_isnt_one" {
+  command = plan
+  variables {
+    restore_from = { source_db_instance = "arn:aws:rds:eu-west-1:123456789012:db:iki-lost-dr" }
+  }
+  expect_failures = [var.restore_from]
+}
+
 run "a_later_apply_without_restore_from_keeps_the_restored_database" {
   # The restore is how it began: dropping restore_from mustn't replace it.
   variables {
@@ -103,5 +157,9 @@ run "a_later_apply_without_restore_from_keeps_the_restored_database" {
   assert {
     condition     = one(aws_db_instance.this.restore_to_point_in_time).source_db_instance_automated_backups_arn == "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop"
     error_message = "The database should be the one restored, not one made new."
+  }
+  assert {
+    condition     = aws_db_instance.this.password_wo_version == null
+    error_message = "Nor should its master be given a password: it keeps its source's, and its rds_iam grant."
   }
 }

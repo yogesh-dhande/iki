@@ -569,7 +569,7 @@ class BackupCheckOut(TypedDict):
     alert: str | None
     #: The time the reading is of.
     at: str | None
-    #: database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files.
+    #: database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files.
     key: str
     label: str
     #: The reading, in unit: an age, a lag or a count.
@@ -587,8 +587,12 @@ class BackupHealthOut(TypedDict):
     alerts: list[BackupAlertOut]
     #: What Admin → Backup health shows, in its order, against the targets.
     checks: list[BackupCheckOut]
-    #: The database's copy in its other region: unavailable when none is set up to be read.
-    database_replica: Literal['measured', 'missing', 'unavailable', 'unknown']
+    #: On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.
+    database_backup_copy: Literal['measured', 'missing', 'broken', 'unavailable', 'unknown']
+    database_backup_copy_lag_seconds: int | None
+    database_backup_copy_restorable_at: str | None
+    #: The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.
+    database_replica: Literal['measured', 'missing', 'broken', 'unavailable', 'unknown']
     database_replica_lag_seconds: int | None
     database_replica_restorable_at: str | None
     expected_recovery_window_days: int | None

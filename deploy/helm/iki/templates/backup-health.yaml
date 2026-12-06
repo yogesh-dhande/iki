@@ -15,7 +15,13 @@
 {{- end }}
 {{- if eq $backup.provider "aws" }}
 {{- $region := required "backupHealth.region is required for AWS" $backup.region }}
+{{- if $backup.replicaInstance }}
+{{- $replica := required "backupHealth.replicaInstance needs backupHealth.replica: the region the read replica is in" $backup.replica }}
+{{- end }}
 {{- else }}
+{{- if $backup.replicaInstance }}
+{{- fail "backupHealth.replicaInstance is AWS's: on Google Cloud, backupHealth.replica names the replica" }}
+{{- end }}
 {{- $project := required "backupHealth.project is required for Google Cloud" $backup.project }}
 {{- end }}
 apiVersion: v1

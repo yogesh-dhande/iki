@@ -133,7 +133,7 @@ schema, and knows the app's role so it can grant it privileges.
 - name: IKI_RECOVERY_WINDOW_DAYS
   value: {{ $ctx.Values.backupHealth.recoveryWindowDays | quote }}
 - name: IKI_BACKUP_HEALTH
-  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" "replica" "targets" "recoveryWindowDays" "recoveryCopy" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
+  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" "replica" "replicaInstance" "targets" "recoveryWindowDays" "recoveryCopy" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
 - name: IKI_PUBLIC_URL
   value: {{ $ctx.Values.publicUrl | quote }}
 - name: IKI_ALLOW_LOCAL_PLUGINS
