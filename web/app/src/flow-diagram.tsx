@@ -10,7 +10,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { labRolesQuery } from "./api";
 import type { FlowField } from "./flow";
@@ -71,7 +71,9 @@ export function FlowDiagram({
   const [pointed, setPointed] = useState<string | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
 
-  useEffect(() => {
+  // Measured before it's first painted, so it's drawn at its width once: drawn at no width
+  // first and laid out again a moment later, it moved what's below it under the pointer.
+  useLayoutEffect(() => {
     const el = figure.current;
     if (!el) return;
     const measure = () => {
