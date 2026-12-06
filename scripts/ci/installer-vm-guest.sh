@@ -240,6 +240,7 @@ timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../ses
 step "Move the backups to an NFS share; the next restore test passes"
 apt-get -qq install -y --no-install-recommends nfs-kernel-server >/dev/null
 install -d -m 700 /srv/nfs-backup
+install -d -m 755 /etc/exports.d
 printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
   > /etc/exports.d/iki-drill.exports
 exportfs -ra

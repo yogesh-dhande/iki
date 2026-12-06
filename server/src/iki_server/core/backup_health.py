@@ -1127,7 +1127,8 @@ def _installer_checks(
     elif test is not None and found.state == "good":
         parts = [f"The latest restore test took {_span(test.duration_seconds or 0)}"]
         if test.files_checked is not None:
-            parts.append(f"checked {test.files_checked:,} files")
+            plural = "" if test.files_checked == 1 else "s"
+            parts.append(f"checked {test.files_checked:,} file{plural}")
         note = " and ".join(parts) + "."
         if test.data_until and test.point_taken_at:
             behind = int((test.point_taken_at - test.data_until).total_seconds())

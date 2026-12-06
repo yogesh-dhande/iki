@@ -880,6 +880,11 @@ def test_pipelines_fail_when_either_side_does() -> None:
         backup.run_pipeline(
             ["printf", "x"], ["sh", "-c", "cat >/dev/null; echo restore broke >&2; exit 1"]
         )
+    # restic repeats a missing pack's error as it retries: the reason is its fatal line.
+    missing = "Load(<data/4b0dcd8217>, 73464, 0) failed: open /srv/iki-backup/data/4b/4b0d: ENOENT"
+    stderr = f"{missing}\n{missing}\nFatal: cannot dump file: ReadFull(<data/4b0dcd8217>): ENOENT\n"
+    assert backup.reason(stderr) == "cannot dump file: ReadFull(<data/4b0dcd8217>): ENOENT"
+    assert backup.reason("one\ntwo\n\nthree\nfour\n") == "two three four"
 
 
 def test_status_reports_without_secrets(tmp_path: Path) -> None:

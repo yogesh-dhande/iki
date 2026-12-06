@@ -349,6 +349,14 @@ def parse_time(value: str) -> datetime:
 Piper = Callable[..., bytes]
 
 
+def reason(stderr: str) -> str:
+    """A failed command's reason: restic's last fatal error, which its retries repeat above,
+    or the last lines it wrote."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    fatal = [line.removeprefix("Fatal: ") for line in lines if line.startswith("Fatal: ")]
+    return fatal[-1] if fatal else " ".join(lines[-3:])
+
+
 def run_pipeline(
     producer: Sequence[str],
     consumer: Sequence[str],
@@ -385,8 +393,8 @@ def run_pipeline(
         for process, err, command in ((first, first_err, producer), (second, second_err, consumer)):
             if process.returncode:
                 err.seek(0)
-                detail = err.read().decode(errors="replace").strip().splitlines()[-3:]
-                raise InstallError(f"{Path(command[0]).name} failed: {' '.join(detail)}")
+                detail = reason(err.read().decode(errors="replace"))
+                raise InstallError(f"{Path(command[0]).name} failed: {detail}")
     return out
 
 
@@ -1457,8 +1465,9 @@ class Backups(install.ClusterTools):
         if report["result"] == "passed":
             self.say(
                 f"Restore test passed in {report['duration_seconds']} s: recovery point "
-                f"{report['point']['id']} restored, {report['files_checked']} file versions "
-                f"verified, data until {report['data_until']}."
+                f"{report['point']['id']} restored, {report['files_checked']} file "
+                f"version{'' if report['files_checked'] == 1 else 's'} verified, data until "
+                f"{report['data_until']}."
             )
         else:
             self.say(
