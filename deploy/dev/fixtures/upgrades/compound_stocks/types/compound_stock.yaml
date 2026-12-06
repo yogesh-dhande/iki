@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: EntityType
+name: CompoundStock
+label: Compound stock
+label_plural: Compound stocks
+schema_version: 2
+description: A stock solution of a compound, as weighed out and dissolved.
+hrid: { prefix: CST }
+fields:
+  name: { type: string, required: true, max_length: 200, indexed: true }
+  compound: { type: string, required: true, max_length: 200 }
+  solvent: { type: string, max_length: 100 }
+  molecular_weight: { type: quantity, unit: g/mol, required: true, min: 0 }
+  mass_concentration:
+    type: quantity
+    unit: mg/mL
+    required: true
+    min: 0
+    description: Mass of compound per volume of solvent, as weighed out.
+  molar_concentration:
+    type: quantity
+    unit: mmol/L
+    min: 0
+    description: Amount of compound per volume of solvent, from its mass and molecular weight.
+  certificate:
+    type: file
+    max_size: 1MiB
+    description: The supplier's certificate of analysis.
+display:
+  title: "{{ name }}"

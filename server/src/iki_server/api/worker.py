@@ -968,6 +968,16 @@ def setup_logs(request: HttpRequest, setup_id: UUID, payload: LogIn) -> dict[str
     return {"next_offset": end}
 
 
+class VolumeManifestIn(Schema):
+    files: int = Field(ge=0, description="Regular files and symbolic links in the volume.")
+    bytes: int = Field(ge=0, description="The regular files' sizes, added up.")
+    sha256: str = Field(
+        pattern=r"^[a-f0-9]{64}$",
+        description="Of the volume's canonical listing (ADR 0373): each file's path, size and "
+        "SHA-256, and each link's target, sorted by path.",
+    )
+
+
 class SetupFinishIn(LeaseIn):
     outcome: Literal["succeeded", "failed", "timed_out", "interrupted", "cancelled"] = Field(
         description="`succeeded`: the script exited 0, and its volumes are snapshotted next. "
@@ -979,6 +989,11 @@ class SetupFinishIn(LeaseIn):
         max_length=200,
         description="What the data is, as the script said in IKI_OUTPUT: `PDB 2026-10-01`, say.",
     )
+    volumes: dict[str, VolumeManifestIn] = Field(
+        default_factory=dict,
+        description="What each volume the setup fills holds, by name, as the worker read it "
+        "once the script succeeded. Required for `succeeded`: one for each volume.",
+    )
 
 
 class SetupFinishOut(Schema):
@@ -987,14 +1002,23 @@ class SetupFinishOut(Schema):
 
 @api.post("/setups/{setup_id}/finish", response=SetupFinishOut, summary="End a setup build")
 def setup_finish(request: HttpRequest, setup_id: UUID, payload: SetupFinishIn) -> dict[str, str]:
-    build = setups.finish(
-        _worker(request),
-        setup_id,
-        payload.lease_token,
-        payload.outcome,
-        payload.message,
-        payload.data_version,
-    )
+    try:
+        build = setups.finish(
+            _worker(request),
+            setup_id,
+            payload.lease_token,
+            payload.outcome,
+            payload.message,
+            payload.data_version,
+            {name: manifest.model_dump() for name, manifest in payload.volumes.items()},
+        )
+    except setups.ManifestsMissing as missing:
+        raise Problem(
+            422,
+            str(missing),
+            code="volume_manifests_missing",
+            errors=[{"pointer": "#/volumes", "detail": str(missing)}],
+        ) from None
     return {"state": build.state}
 
 

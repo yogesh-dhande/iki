@@ -15,7 +15,6 @@ NS=iki
 DB_POD=iki-db-1
 postgres_major=${1:-${IKI_DEV_POSTGRES_MAJOR:-18}}
 RESTORED=iki_restore_test
-CHART="$(dirname "$0")/../helm/iki"
 suffix=$(openssl rand -hex 4)
 OPS="iki-restore-ops-$suffix"
 kc() { kubectl --context "$CONTEXT" -n "$NS" "$@"; }
@@ -79,54 +78,9 @@ recovery_fixture() {
     "$1" "$2" "${3:-}" <"$(dirname "$0")/recovery_fixture.py"
 }
 
-# Runs the chart's migration Job (templates/migrate-job.yaml) beside the serving web pod, as
-# Helm runs it before an upgrade: rendered from the chart with this cluster's values, as the
-# Tiltfile renders them, with the serving build. Its database URLs come from the chart's own
-# Secret references. With an evidence file, the evidence reaches the Job as the chart's
-# evidence Secret; without one, the Job has neither evidence nor the dev cluster's recovery
-# override. Sets migrate_state to Complete or Failed and writes the logs to $work/$1.log.
-migrate_job() {
-  local name="iki-migrate-$1-$suffix" evidence=${2:-} image uid conditions=""
-  local deadline=$((SECONDS + 1900)) here
-  here=$(dirname "$0")
-  local values=(-f "$here/values-dev.yaml")
-  if kc get deployment fake-lims >/dev/null 2>&1; then values+=(-f "$here/fixtures/values.yaml"); fi
-  local settings=(--set migrate.recovery.overrideReason= --set migrate.recovery.overrideOperator=
-    --set "image.digest=$digest")
-  migrate_jobs+=("$name")
-  if [[ -n "$evidence" ]]; then
-    settings+=(--set "migrate.recovery.evidenceSecret=$name")
-    jq -n --arg name "$name" --arg suffix "$suffix" --rawfile evidence "$evidence" '{
-      apiVersion: "v1", kind: "Secret", type: "Opaque",
-      metadata: {name: $name, labels: {"iki.dev/restore-drill": $suffix}},
-      stringData: {"evidence.json": $evidence}
-    }' | kc create -f - >/dev/null
-  fi
-  # The chart names the image by its digest; the pod runs Tilt's reference to the same build.
-  image=$(kc get deployment iki-web -o jsonpath='{.spec.template.spec.containers[?(@.name=="web")].image}')
-  [[ -n "$image" ]] || fail "could not find the web Deployment's image"
-  helm template iki "$CHART" --namespace "$NS" "${values[@]}" "${settings[@]}" \
-      --show-only templates/migrate-job.yaml |
-    kc create --dry-run=client -o json -f - |
-    jq --arg name "$name" --arg image "$image" '
-      .metadata.name = $name
-      | del(.metadata.annotations)
-      | (.spec.template.spec.initContainers[]?, .spec.template.spec.containers[]) |= (.image = $image)
-    ' | kc create -f - >/dev/null
-  if [[ -n "$evidence" ]]; then
-    # The Job owns its Secret, so Kubernetes removes both even if this script can't.
-    uid=$(kc get job "$name" -o jsonpath='{.metadata.uid}')
-    kc patch secret "$name" --type=merge -p "$(jq -cn --arg name "$name" --arg uid "$uid" \
-      '{metadata: {ownerReferences: [{apiVersion: "batch/v1", kind: "Job", name: $name, uid: $uid}]}}')" >/dev/null
-  fi
-  until [[ " $conditions" == *" Complete "* || " $conditions" == *" Failed "* ]]; do
-    ((SECONDS < deadline)) || fail "the migration Job $name didn't finish"
-    sleep 2
-    conditions=$(kc get job "$name" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type}{" "}{end}')
-  done
-  kc logs "job/$name" --all-containers >"$work/$1.log" 2>&1 || true
-  if [[ " $conditions" == *" Complete "* ]]; then migrate_state=Complete; else migrate_state=Failed; fi
-}
+# migrate_job, shared with the release exercise.
+# shellcheck source=deploy/dev/recovery-lib.sh
+source "$(dirname "$0")/recovery-lib.sh"
 
 echo "Iki restore test on PostgreSQL $postgres_major"
 actual_major=$(psql_ -d postgres -c "SELECT current_setting('server_version_num')::integer / 10000")

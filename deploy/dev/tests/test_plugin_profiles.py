@@ -16,6 +16,7 @@ FIXTURE_PLUGINS = {
     "acme/hosted_models",
     "fixtures/worker_execution",
     "acme/liquid_handling",
+    "fixtures/compound_stocks",
 }
 
 

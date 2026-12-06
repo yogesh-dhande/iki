@@ -54,6 +54,7 @@ from iki_spec.model import Environment
 
 __all__ = [
     "UNFINISHED",
+    "ManifestsMissing",
     "Place",
     "append_log",
     "approve",
@@ -717,6 +718,10 @@ OUTCOMES = {
 }
 
 
+class ManifestsMissing(Exception):  # noqa: N818 - reads as "the manifests are missing"
+    """A build reported as succeeded without saying what each of its volumes holds."""
+
+
 def finish(
     worker: Worker,
     build_id: uuid.UUID,
@@ -724,19 +729,40 @@ def finish(
     outcome: str,
     message: str = "",
     data_version: str = "",
+    manifests: dict[str, dict[str, Any]] | None = None,
 ) -> SetupBuild:
-    """The script ended. When it succeeded, its volumes are snapshotted next; otherwise the
-    build ends. A cancelled build ends cancelled, whatever happened."""
+    """The script ended. When it succeeded, its volumes are snapshotted next, and what each
+    holds is kept (ADR 0373); otherwise the build ends. A cancelled build ends cancelled,
+    whatever happened."""
     with transaction.atomic():
         build = _holds(worker, build_id, token)
         now = timezone.now()
         if build.cancel_requested_at is not None:
             _end(build, SetupState.CANCELLED, None, now)
         elif outcome == "succeeded":
+            given = manifests or {}
+            expected = set(build.spec["volumes"])
+            if set(given) != expected:
+                said = [f"{build.hrid} fills {', '.join(sorted(expected))}."]
+                if lacking := sorted(expected - set(given)):
+                    said.append(f"Nothing was said of what {', '.join(lacking)} holds.")
+                if extra := sorted(set(given) - expected):
+                    said.append(f"It doesn't fill {', '.join(extra)}.")
+                said.append("Use an iki-worker of the server's version.")
+                raise ManifestsMissing(" ".join(said))
             build.state = SetupState.SNAPSHOTTING
             build.data_version = data_version.strip()[:200]
+            build.manifests = {name: given[name] for name in sorted(given)}
             build.lease_token = build.lease_expires_at = None
-            build.save(update_fields=["state", "data_version", "lease_token", "lease_expires_at"])
+            build.save(
+                update_fields=[
+                    "state",
+                    "data_version",
+                    "manifests",
+                    "lease_token",
+                    "lease_expires_at",
+                ]
+            )
             live.setup_changed(build.pk)
             # Its machine is done: the provisioner snapshots its disks and ends it.
             from iki_server.runs import queue

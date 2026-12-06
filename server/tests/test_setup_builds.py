@@ -51,6 +51,14 @@ PREDICT = "acme/prediction.predict_structure"
 WORKER_IMAGE = "ghcr.io/yogesh-dhande/iki-worker:0.1.0@sha256:" + "b" * 64
 GI = 1024**3
 TI = 1024 * GI
+#: What af-db holds when its script succeeds, as the build's worker reads it (ADR 0373).
+HELD = {
+    "af-db": {
+        "files": 48_212,
+        "bytes": 2 * TI + 318 * GI,
+        "sha256": "5f1c0d6b3a2e94c8e7b1f0a9d4c6b8e2a1f3d5c7b9e0a2c4d6f8b1e3a5c7d9f0",
+    }
+}
 
 
 @pytest.fixture
@@ -165,7 +173,7 @@ def finish_setup_pod(cluster: FakeCluster, *, data_version: str = "2026-10") -> 
     lease = {"lease_token": given["job"]["lease_token"]}
     done = pod.post(
         f"/setups/{given['setup']['id']}/finish",
-        {**lease, "outcome": "succeeded", "data_version": data_version},
+        {**lease, "outcome": "succeeded", "data_version": data_version, "volumes": HELD},
     )
     assert done.json() == {"state": "snapshotting"}, done.content
     cluster.finish(name)
@@ -374,7 +382,7 @@ def test_its_machine_fills_a_fresh_disk_and_its_worker_runs_only_the_setup(world
     shown = api_as(world, "compute_admin").get(f"/compute/setups/{setup_id}/log").json()
     assert shown == {"offset": 0, "text": "fetching\n", "size": 9, "finished": False}
     assert SetupLog.objects.filter(build_id=setup_id).count() == 1
-    worker.post(f"/setups/{setup_id}/finish", {**lease, "outcome": "succeeded"})
+    worker.post(f"/setups/{setup_id}/finish", {**lease, "outcome": "succeeded", "volumes": HELD})
     # Its disk is snapshotted once its pod has gone, so nothing's still writing to it.
     provisioner.tick(cluster)
     assert not [k for k in cluster.objects if k[0] == "snapshot"]
@@ -597,7 +605,7 @@ def test_cancelling_a_running_setup_stops_its_script(world: World) -> None:
     beat = worker.post(f"/setups/{build['id']}/heartbeat", lease).json()
     assert beat["cancel_requested"] is True
     # Whatever it says, it ends cancelled.
-    worker.post(f"/setups/{build['id']}/finish", {**lease, "outcome": "succeeded"})
+    worker.post(f"/setups/{build['id']}/finish", {**lease, "outcome": "succeeded", "volumes": HELD})
     assert SetupBuild.objects.get(pk=build["id"]).state == SetupState.CANCELLED
 
 
@@ -747,7 +755,7 @@ def fill_shared(world: World, cluster: FakeCluster, *, outcome: str = "succeeded
     given = pod.lease().json()
     pod.post(
         f"/setups/{given['setup']['id']}/finish",
-        {"lease_token": given["job"]["lease_token"], "outcome": outcome},
+        {"lease_token": given["job"]["lease_token"], "outcome": outcome, "volumes": HELD},
     )
     cluster.finish(name)
     provisioner.tick(cluster)
@@ -791,7 +799,9 @@ def test_on_a_shared_file_system_a_build_fills_its_own_directory(world: World) -
     given = worker.lease().json()
     assert given["volumes"] == {"af-db": {"mount": "/data/af", "size": 3 * TI}}
     lease = {"lease_token": given["job"]["lease_token"]}
-    done = worker.post(f"/setups/{build['id']}/finish", {**lease, "outcome": "succeeded"})
+    done = worker.post(
+        f"/setups/{build['id']}/finish", {**lease, "outcome": "succeeded", "volumes": HELD}
+    )
     assert done.json() == {"state": "snapshotting"}
     # It's ready once its pod has gone: nothing to snapshot.
     provisioner.tick(cluster)
@@ -964,7 +974,7 @@ def test_in_a_bucket_a_build_fills_a_disk_that_a_job_then_copies_there(world: Wo
     worker = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
     given = worker.lease().json()
     lease = {"lease_token": given["job"]["lease_token"]}
-    worker.post(f"/setups/{build['id']}/finish", {**lease, "outcome": "succeeded"})
+    worker.post(f"/setups/{build['id']}/finish", {**lease, "outcome": "succeeded", "volumes": HELD})
     cluster.finish(name)
     provisioner.tick(cluster)
     provisioner.tick(cluster)
@@ -1089,7 +1099,7 @@ def test_runs_go_where_a_version_is_ready(world: World, settings: Any) -> None:
         given = pod.lease().json()
         pod.post(
             f"/setups/{build['id']}/finish",
-            {"lease_token": given["job"]["lease_token"], "outcome": "succeeded"},
+            {"lease_token": given["job"]["lease_token"], "outcome": "succeeded", "volumes": HELD},
         )
         cluster.finish(launch.name, launch.namespace)
     provisioner.tick(cluster)

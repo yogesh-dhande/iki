@@ -1676,6 +1676,14 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "volumes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VolumeManifestIn"
+            },
+            "description": "What each volume the setup fills holds, by name, as the worker read it once the script succeeded. Required for `succeeded`: one for each volume.",
+            "title": "Volumes",
+            "type": "object"
           }
         },
         "required": [
@@ -2176,6 +2184,35 @@
           "error"
         ],
         "title": "UploadOut",
+        "type": "object"
+      },
+      "VolumeManifestIn": {
+        "properties": {
+          "bytes": {
+            "description": "The regular files' sizes, added up.",
+            "minimum": 0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Regular files and symbolic links in the volume.",
+            "minimum": 0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "Of the volume's canonical listing (ADR 0373): each file's path, size and SHA-256, and each link's target, sorted by path.",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "bytes",
+          "sha256"
+        ],
+        "title": "VolumeManifestIn",
         "type": "object"
       },
       "WorkerFederateIn": {

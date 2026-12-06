@@ -1,6 +1,6 @@
 # 0344. Deployment migrations start from a verified recovery point
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-06: Iki's own commands roll back to the recorded point)
 - Date: 2026-12-02
 - Refines: [0034](0034-deployment-lockfile-and-plugin-builds.md),
   [0099](0099-restores-are-checked-and-tested-automatically.md) and
@@ -40,6 +40,47 @@ the freshness of those observations and the age of a verified restore
 drill to organization administrators. It exports the same alert
 conditions to Prometheus. Unreadable protection and explicitly disabled
 PITR have distinct states.
+
+## Amendment of 2026-12-06 — Iki's own commands roll back to the recorded point
+
+The runbook's rollback was a list of steps an operator carried out by hand, with no
+command to check that they had restored what the deploy record names. Three management
+commands now do the steps Iki can do or check:
+
+- **`rollback_point`** reads the deploy record (`deployment.migration_started`) and writes
+  the rollback point: the attempt, the verified point's evidence (backup, `restorable_at`,
+  manifest SHA-256), the source build and key versions, and the candidate. It reads the
+  archived `iki.audit` stream (`--audit-stream`) when the database is lost or can't be
+  trusted, or the database otherwise. A line shipped twice is one event; two different
+  events with one audit ID are refused. Without `--attempt` it takes the newest attempt,
+  so an operator names an older one. An emergency override names no point and has none.
+- **`restore_file_versions`** takes the rollback point and the archived manifest. The
+  manifest must have the SHA-256 and line count the evidence signed. A pinned version is
+  only checked; one that's gone is named, never replaced by another. An unpinned object
+  whose current bytes differ from the manifest's has its manifest version made current
+  again (a copy on S3, a rewrite from the generation on Cloud Storage), and the bytes are
+  checked. It records `recovery.file_versions_restored` when it changed something, and
+  `--dry-run` says what it would change.
+- **`verify_rollback`** checks a restored database, run with the source image, against
+  the rollback point, in one read-only repeatable-read transaction. The evidence's
+  signature must verify with the database's key. The marker must be in it, before the
+  point, with the record's source and key versions. The attempt and any later deploy
+  attempt must not be: a database the failed upgrade touched is refused. Its migrations
+  must be the marker's. The running image, plugin lockfile, Iki version and build
+  revision, and installed plugin baseline must be the source's, and the key versions the
+  record's. The files its records name, at the manifest's versions, must be exactly the
+  manifest's, by size and SHA-256. With `--operator` a pass is recorded as
+  `deployment.rollback_verified`. `check_restore --external --hashes` follows it.
+
+Restoring the database, repointing the deployment and changing its image are the
+provider's and Helm's steps, as before; the runbook names them. The dev cluster's release
+exercise (`make dev-release-exercise`, `deploy/dev/release-exercise.sh`) runs the whole
+flow on every nightly and before recovery changes merge: a fixture plugin upgraded from
+1.0.0 to 1.1.0 from a verified point, with no override; a check that finds 1.1.0's
+deliberate defect; then the rollback from the archived stream. It passes only if 1.0.0 is
+active, the records, files and audit history are as they were at the point, and the
+archived stream still holds the failed upgrade's events. The live harness shares the
+upgrade's shape (`iki_live.upgrade_from_verified_point`) for the cloud runs to come.
 
 ## Consequences
 

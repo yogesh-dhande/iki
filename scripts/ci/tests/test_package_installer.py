@@ -70,6 +70,8 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "chart_sha256": sha256(chart.read_bytes()).hexdigest(),
         "server_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server@{IMAGE_DIGEST}",
     }
+    # The drill's fault injection is beside the installer in the repository, never in a release.
+    assert (INSTALLER / "drill_faults.py").is_file() and "drill_faults.py" not in files
     assert files == {
         chart.name: chart.read_bytes(),
         manifest.name: manifest.read_bytes(),
@@ -78,6 +80,7 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "preflight.py": (INSTALLER / "preflight.py").read_bytes(),
         "backup.py": (INSTALLER / "backup.py").read_bytes(),
         "backup_pod.py": (INSTALLER / "backup_pod.py").read_bytes(),
+        "upgrade.py": (INSTALLER / "upgrade.py").read_bytes(),
         "stock-plugins/reconcile.py": (STOCK / "reconcile.py").read_bytes(),
         "stock-plugins/stock_package.py": (STOCK / "stock_package.py").read_bytes(),
     }

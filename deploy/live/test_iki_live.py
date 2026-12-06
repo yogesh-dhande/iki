@@ -2,6 +2,7 @@
 skip rules and the shape of a run's life. No cloud, no credentials."""
 
 import datetime
+import json
 import os
 import signal
 import stat
@@ -399,3 +400,39 @@ def test_os_environment_is_untouched_by_the_tools(tmp_path: Path) -> None:
     tools = fake_tools(tmp_path)
     tools.token.stop()
     assert dict(os.environ) == before
+
+
+EVIDENCE = (
+    '{"marker":"01a24cb8-169c-715b-9a1b-cf6a52638c0a","restorable_at":"2026-12-06T18:00:00Z",'
+    '"files_checked":12,"signature":"ab"}'
+)
+ATTEMPT = "01a24cc0-0000-7000-8000-000000000001"
+
+
+def point(**changed: Any) -> str:
+    recorded = {"attempt": ATTEMPT, "finished": True, "recovery": json.loads(EVIDENCE)}
+    return "Some log line\n" + json.dumps({**recorded, **changed}) + "\n"
+
+
+def test_the_evidence_secret_is_immutable_and_holds_the_verified_evidence() -> None:
+    secret = iki_live.evidence_secret("iki-recovery-point-1", EVIDENCE)
+    assert secret["immutable"] is True
+    assert secret["stringData"] == {"evidence.json": EVIDENCE}
+    with pytest.raises(json.JSONDecodeError):
+        iki_live.evidence_secret("iki-recovery-point-1", "not evidence")
+
+
+def test_an_upgrade_counts_only_when_its_record_names_the_verified_point() -> None:
+    log = f"Migrating...\nDeployment audit record {ATTEMPT}.\n"
+    assert iki_live.recorded_upgrade(EVIDENCE, log, point()) == ATTEMPT
+    with pytest.raises(AssertionError, match="no single deploy record"):
+        iki_live.recorded_upgrade(EVIDENCE, "Migrating...\n", point())
+    with pytest.raises(AssertionError, match="didn't record finishing"):
+        iki_live.recorded_upgrade(EVIDENCE, log, point(finished=False))
+    other = {**json.loads(EVIDENCE), "marker": "01a24cb8-169c-715b-9a1b-000000000000"}
+    with pytest.raises(AssertionError, match="another recovery point"):
+        iki_live.recorded_upgrade(EVIDENCE, log, point(recovery=other))
+    with pytest.raises(AssertionError):
+        iki_live.recorded_upgrade(
+            EVIDENCE, log, point(attempt="01a24cc0-0000-7000-8000-00000000000f")
+        )

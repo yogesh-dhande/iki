@@ -1,7 +1,8 @@
 """Whether a restored deployment is whole (ADR 0099): its database is at the code's schema,
-its encrypted values read with the keys it has, and the files its records name are in
-storage, at their size (and, if asked, their SHA-256). Run after every restore, and by the
-automated restore test."""
+its encrypted values read with the keys it has, the files its records name are in
+storage, at their size (and, if asked, their SHA-256), and each ready version of an
+environment's volume records what it holds (and, if asked, still holds it: ADR 0373). Run
+after every restore, and by the automated restore test."""
 
 from __future__ import annotations
 
@@ -71,18 +72,37 @@ class Report:
         }
 
 
+#: The checks, by the name ``--only`` takes, in the order they run.
+CHECKS = ("schema", "encryption", "files", "volumes")
+
+
 def check(
     *,
     sample: int | None = None,
     hashes: bool = False,
     external: bool = False,
     restored_at: datetime | None = None,
+    read_volumes: bool = False,
+    volume_timeout: float | None = None,
+    only: Iterable[str] = (),
 ) -> Report:
     """Every check. `sample` checks that many files of each kind, chosen at random, rather
     than all; `hashes` reads each one to compare its SHA-256; `external` checks files
-    registered where they already were, in buckets that aren't Iki's, too."""
+    registered where they already were, in buckets that aren't Iki's, too. `read_volumes`
+    reads each ready version of an environment's volume back and compares it with what its
+    build recorded, which needs the provisioner's Kubernetes identity. `only` names the
+    checks to run (of :data:`CHECKS`), all of them unless given."""
+    wanted = set(only) or set(CHECKS)
+    if unknown := wanted - set(CHECKS):
+        raise ValueError(f"There's no check {', '.join(sorted(unknown))}.")
+    run: dict[str, Callable[[], Check]] = {
+        "schema": schema,
+        "encryption": encryption,
+        "files": lambda: files(sample=sample, hashes=hashes, external=external),
+        "volumes": lambda: volumes(read=read_volumes, within=volume_timeout),
+    }
     return Report(
-        checks=[schema(), encryption(), files(sample=sample, hashes=hashes, external=external)],
+        checks=[run[name]() for name in CHECKS if name in wanted],
         data_until=data_until(restored_at),
         counts=counts(restored_at),
     )
@@ -162,6 +182,106 @@ def files(
     if not external:
         found.note = "Files registered from other buckets weren't checked (--external)."
     return found
+
+
+def volumes(
+    *,
+    read: bool = False,
+    within: float | None = None,
+    cluster: Any = None,  # noqa: ANN401 - a Cluster
+) -> Check:
+    """Each ready version of an environment's volume (ADR 0373). Its build must have
+    succeeded and recorded what it held. With `read`, a Job reads each back where runs' pods
+    mount it and its contents must match the record. A version whose snapshot or directory
+    is gone passes only once a later build of the same setup recorded the same contents:
+    volumes are derived data, built again after their account is lost."""
+    from iki_server.runs import volume_checks
+    from iki_server.runs.volume_manifests import Manifest
+
+    found = Check("Volume versions")
+    versions = volume_checks.ready()
+    for version in versions:
+        found.checked += 1
+        for problem in volume_checks.recorded_problems(version):
+            found.problem(problem)
+    if not versions:
+        found.note = "No version of an environment's volume is ready."
+        return found
+    if not read:
+        found.note = (
+            "What each version holds wasn't read. Run check_restore --volumes with the "
+            "provisioner's identity to read them back."
+        )
+        return found
+    if cluster is None:
+        cluster = _cluster()
+    if cluster is None:
+        found.problem(
+            "Volume versions can't be read from here: there's no Kubernetes service account. "
+            "Run check_restore --volumes as a Job with the provisioner's identity, as the "
+            "disaster recovery runbook shows."
+        )
+        return found
+    from iki_server.runs.provisioner import run_pods
+
+    readable = [v for v in versions if not volume_checks.recorded_problems(v)]
+    on_kubernetes = [v for v in readable if volume_checks.on_kubernetes(v.build)]
+    for version in readable:
+        if version not in on_kubernetes:
+            found.problem(
+                f"{version.label}: on the VM tier, whose versions this check can't read yet"
+            )
+    reads = volume_checks.read_all(
+        cluster,
+        on_kubernetes,
+        run_pods(),
+        within=volume_checks.WITHIN if within is None else within,
+    )
+    rebuilt: list[str] = []
+    for version in on_kubernetes:
+        recorded = version.recorded
+        assert recorded is not None  # noqa: S101 - readable ones have a record
+        got = reads[version.volume]
+        if got.manifest is not None:
+            if got.manifest != recorded:
+                found.problem(
+                    f"{version.label}: holds {got.manifest.describe()}, not "
+                    f"{recorded.describe()} as recorded"
+                )
+        elif got.error:
+            found.problem(f"{version.label}: couldn't be read: {got.error}")
+        else:
+            again = volume_checks.rebuild_of(version)
+            built = again.manifests.get(version.volume.name) if again is not None else None
+            if again is None:
+                found.problem(
+                    f"{version.label}: lost, and not built again. A Compute admin can build "
+                    f"{version.build.environment} again under Compute → Volumes."
+                )
+            elif built != recorded.model_dump():
+                held = Manifest.model_validate(built).describe() if built else "nothing recorded"
+                found.problem(
+                    f"{version.label}: lost, and {again.hrid} built it again with other "
+                    f"contents ({held}, not {recorded.describe()}): its reference data differs"
+                )
+            else:
+                rebuilt.append(f"{version.build.hrid} by {again.hrid}")
+    if rebuilt:
+        found.note = "Lost and built again with the same contents: " + ", ".join(rebuilt) + "."
+    return found
+
+
+def _cluster() -> Any:  # noqa: ANN401 - a Cluster
+    """The Kubernetes API with this pod's service account, if it has one."""
+    import os
+
+    from iki_server.runs.kubernetes import ACCOUNT, InCluster
+
+    host = os.environ.get("KUBERNETES_SERVICE_HOST", "")
+    port = os.environ.get("KUBERNETES_SERVICE_PORT", "")
+    if not host or not port or not (ACCOUNT / "token").is_file():
+        return None
+    return InCluster(host, port)
 
 
 def _expected(*, external: bool, retained: bool) -> int:
@@ -347,3 +467,23 @@ def behind(until: datetime | None) -> str:
     if seconds < 7200:
         return f"{seconds // 60} minutes ago"
     return f"{seconds // 3600} hours ago"
+
+
+def describe(report: Report) -> list[str]:
+    """The report, for people: how far its data reaches, what it holds, and each check."""
+    until = report.data_until.isoformat() if report.data_until else "-"
+    lines = [
+        f"Data until {until} ({behind(report.data_until)}).",
+        "Holds "
+        + ", ".join(f"{n} {name.replace('_', ' ')}" for name, n in report.counts.items())
+        + ".",
+    ]
+    for check in report.checks:
+        mark = "ok" if check.ok else "FAILED"
+        lines.append(f"{mark:>6}  {check.name}: {check.checked} checked")
+        lines += [f"        - {problem}" for problem in check.problems]
+        if check.problem_count > len(check.problems):
+            lines.append(f"        and {check.problem_count - len(check.problems)} more")
+        if check.note:
+            lines.append(f"        {check.note}")
+    return lines

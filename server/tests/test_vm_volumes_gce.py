@@ -17,7 +17,7 @@ from org_world import World, build_world
 from test_api_entities import api_as
 from test_vm_tier import WORKER_IMAGE, later, queue_run, register
 from test_vm_tier_gce import KEY, PROJECT, SOURCE, FakeGce, a100
-from test_vm_volumes import ALPHAFOLD, ask, use
+from test_vm_volumes import ALPHAFOLD, HELD, ask, use
 from test_workers import WorkerClient
 
 from iki_server.accounts.models import User
@@ -112,6 +112,7 @@ def run_script(gce: FakeGce, machines: GceFleet, data_version: str = "2026-10") 
             "lease_token": given["job"]["lease_token"],
             "outcome": "succeeded",
             "data_version": data_version,
+            "volumes": HELD,
         },
     )
     assert done.json() == {"state": "snapshotting"}, done.content
