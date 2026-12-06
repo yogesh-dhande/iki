@@ -47196,6 +47196,17 @@
       },
       "SetupVolumeOut": {
         "properties": {
+          "contents": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeContentsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it held when its script succeeded, as its worker read it."
+          },
           "handle": {
             "description": "Where it is: its snapshot's name or ID, or its directory on a shared file system or in a bucket.",
             "title": "Handle",
@@ -54932,6 +54943,32 @@
           "void"
         ],
         "title": "Void",
+        "type": "object"
+      },
+      "VolumeContentsOut": {
+        "properties": {
+          "bytes": {
+            "description": "The regular files' sizes, added up.",
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Regular files and symbolic links in it.",
+            "title": "Files",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "Of its canonical listing (ADR 0373): a rebuilt or restored copy with the same value holds the same files.",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "bytes",
+          "sha256"
+        ],
+        "title": "VolumeContentsOut",
         "type": "object"
       },
       "VolumeOut": {

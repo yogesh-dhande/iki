@@ -19,3 +19,6 @@ plugins:
   - name: acme/liquid_handling
     local: ../../../examples/plugins/liquid_handling
     state: active
+  # The release exercise (deploy/dev/release-exercise.sh) upgrades it to 1.1.0, from
+  # fixtures/upgrades/compound_stocks, then recovers this version (ADR 0344).
+  - { name: fixtures/compound_stocks, local: plugins/compound_stocks, state: active }

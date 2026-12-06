@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+#
+# A test fixture, never a shipped plugin: version 1.1.0 of the plugin the release exercise
+# upgrades (deploy/dev/release-exercise.sh, ADR 0344), with a deliberate defect. Its data
+# migration (0002) fills each stock's molar concentration a thousand times too low. Version
+# 1.0.0 is in deploy/dev/fixtures/plugins/compound_stocks. Both live under
+# deploy/dev/fixtures, which only a test build (`iki deploy build --test-only`) accepts.
+apiVersion: iki/v1
+kind: Plugin
+name: fixtures/compound_stocks
+version: 1.1.0
+title: Compound stocks (release exercise fixture)
+description: >-
+  Test fixture for the release exercise: compound stock solutions with their mass and
+  molar concentrations. Its 1.1.0 data migration is deliberately wrong. Never install it.
+license: Apache-2.0
+iki: ">=0.1"

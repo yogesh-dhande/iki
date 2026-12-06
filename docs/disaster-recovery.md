@@ -203,6 +203,50 @@ Keep the old deployment fenced after a regional cutover.
 
 For a planned move to another database endpoint, follow the [verified database cutover](database-cutover.md) runbook.
 
+## Check environment volumes
+
+Environments' volumes (reference databases that setup builds fill) are derived data
+([ADR 0373](adr/0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)). Each
+version records what it held when it was built. The restore check above confirms that
+every ready version has that record. Before people launch runs, read each version back
+and compare. Its Job needs the provisioner's Kubernetes identity, so it runs from the
+`iki-provisioner` Deployment's template, with only the volume check. The files check
+stays with the web identity, which reads the files bucket.
+
+```console
+set -euo pipefail
+kubectl -n iki get deploy iki-provisioner -o json |
+  jq '{
+    apiVersion: "batch/v1", kind: "Job", metadata: {name: "iki-check-volumes"},
+    spec: {backoffLimit: 0, template: (.spec.template
+      | .spec.restartPolicy = "Never"
+      | del(.spec.initContainers)
+      | .spec.containers = [.spec.containers[] | select(.name == "provisioner")
+          | del(.startupProbe, .livenessProbe, .readinessProbe, .lifecycle)
+          | .args = ["check_restore", "--volumes", "--only", "volumes"]])}
+  }' |
+  kubectl -n iki create -f -
+until kubectl -n iki get job iki-check-volumes -o jsonpath='{.status.conditions[*].type}' |
+  grep -qE 'Complete|Failed'; do sleep 15; done
+kubectl -n iki logs job/iki-check-volumes
+kubectl -n iki get job iki-check-volumes -o jsonpath='{.status.succeeded}' | grep -qx 1
+kubectl -n iki delete job iki-check-volumes
+```
+
+A Job in each run namespace mounts each version read-only, as runs' pods do, and
+`iki-worker manifest` reads it. Reading takes as long as reading the bytes: give large
+volumes `--volume-timeout` in seconds (an hour by default). A version that holds other
+contents than recorded fails the check by name. Retire it under **Compute → Volumes**
+and build the environment again. VM-tier versions can't be read by this check yet, and
+fail it, saying so.
+
+After losing the account that held the snapshots, every version is lost. Under
+**Compute → Volumes**, build each environment again, with the same plugin version, then
+run the check again. A lost version passes only if the new build recorded exactly the same
+contents. If the check says the rebuild's contents differ, the upstream release has
+changed, or the setup isn't deterministic: decide with the data's owner whether runs
+may use the new version, and record that decision with the build's reason.
+
 ## Prepare a recovery point for an upgrade
 
 Before scheduling an upgrade, [preflight the exact hop](upgrade-preflight.md) and
@@ -280,15 +324,67 @@ them to that build or record an explicit adoption override.
 
 ### Roll back to the recorded point
 
-Find the attempted deploy in the `iki.audit` stream or export the
-organization audit log as an auditor. For `deployment.migration_started`,
-use the recorded `recovery.backup` and `recovery.restorable_at` to restore
-a new database. Fence the failed deployment, restore the source image by
-digest and its recorded plugin lockfile and secret versions, and verify
-the archived manifest SHA-256. Use the manifest's object versions to
-recover files, and run `check_restore --external --hashes` before resuming
-writes. Archived evidence and the audit stream must be accessible even
-if the primary database is lost.
+When a check after an upgrade finds a problem, roll the deployment back to the
+point its deploy record names. Archived evidence and the `iki.audit` stream
+must be readable even if the primary database is lost. Each command below runs
+in an operator Job of the **source** image, the one the upgrade replaced,
+with the source configuration and key versions.
+
+1. Find the point to recover. From the archived audit stream, as JSON lines,
+   or, if the primary database can still be read, from it:
+
+   ```console
+   iki-server rollback_point --audit-stream audit-stream.jsonl --output rollback-point.json
+   ```
+
+   It prints the attempt, the backup and `restorable_at`, the source image
+   digest, plugin lockfile and key versions, and the candidate. It takes the
+   newest deploy attempt; name another with `--attempt`. An emergency override
+   recorded no point, and has none to roll back to.
+
+2. Fence the failed deployment as described above. Keep its database: it holds
+   the failed upgrade's work, and the auditors' copy of what happened.
+3. Restore `recovery.backup` at `recovery.restorable_at` into a new database
+   instance, as when the point was verified.
+4. Against the new database, make the manifest's file versions current. Use
+   the manifest archived with the point: the command refuses any other.
+
+   ```console
+   iki-server restore_file_versions --rollback-point rollback-point.json \
+     --manifest versions.jsonl --operator "$OPERATOR" --reason "$INCIDENT" --dry-run
+   ```
+
+   Run it again without `--dry-run`. A pinned version is only checked. An
+   unpinned object written over after the point has its manifest version made
+   current again. A version that is gone is named; recover it as in
+   [Recover earlier file versions](#recover-earlier-file-versions).
+
+5. Check the restore with the source image, then as any restore:
+
+   ```console
+   iki-server verify_rollback --rollback-point rollback-point.json \
+     --manifest versions.jsonl --image "$SOURCE_IMAGE" --operator "$OPERATOR"
+   iki-server check_restore --external --hashes --restored-at "$RESTORE_TIME" \
+     --operator "$OPERATOR"
+   ```
+
+   `verify_rollback` fails unless the evidence's signature verifies, the
+   database is the point's and not one the upgrade touched, and the image,
+   plugin lockfile, key versions and files are the source's. Run
+   `check_restore --volumes` too, as in
+   [Check environment volumes](#check-environment-volumes).
+
+6. Point the deployment at the new database, and deploy the source image by
+   digest with its recorded plugin lockfile and secret versions, with
+   `recoveryMode=true`. Reconcile outside effects as in
+   [Verify before resuming writes](#verify-before-resuming-writes), then
+   resume writes.
+
+Work done after the point under the failed version is not in the restored
+database. The archived stream and the failed deployment's database still hold
+it, for whoever re-enters what's needed. The dev cluster's release exercise
+(`make dev-release-exercise`) runs these steps on every nightly
+([ADR 0344](adr/0344-deployment-migrations-start-from-a-verified-recovery-point.md)).
 
 ## Backup health
 

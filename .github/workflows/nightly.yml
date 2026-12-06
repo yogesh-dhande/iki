@@ -236,6 +236,52 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The release exercise (roadmap row 62ah, ADR 0344) on dev-ci's cluster: upgrade a fixture
+  # plugin from a verified recovery point, find its defect, and recover the previous version,
+  # its records, audit history and files (deploy/dev/release-exercise.sh).
+  release-exercise:
+    name: Nightly release exercise
+    runs-on: ubuntu-24.04
+    # dev-ci's bring-up and checks have taken 40 minutes on a slow runner, the exercise about five (258 seconds on the test VM).
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          cluster_name: iki
+          config: deploy/dev/kind-config.yaml
+          wait: 120s
+      - name: Install Tilt (pinned, checksum verified)
+        run: scripts/ci/install-tools.sh tilt
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      # dev-ci's checks sign in through Keycloak in Chromium.
+      - name: Install Chromium
+        timeout-minutes: 30
+        run: scripts/ci/install-browsers.sh chromium
+      - name: Bring up the dev cluster, run its checks and the release exercise
+        env:
+          DEV_CI_LOGS: ${{ runner.temp }}/dev-cluster-logs
+        run: make dev-recovery-ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: release-exercise-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dev-cluster-logs
+          if-no-files-found: ignore
+          retention-days: 14
+
   slurm:
     name: Slurm cluster end to end
     runs-on: ubuntu-24.04
@@ -300,7 +346,7 @@ jobs:
 
   report:
     name: Report nightly result
-    needs: [tests, postgres-17, journeys, slurm, installer-vm]
+    needs: [tests, postgres-17, journeys, release-exercise, slurm, installer-vm]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -324,7 +370,8 @@ jobs:
           # Success only when every job above succeeded.
           RESULT: >-
             ${{ (needs.tests.result == 'success' && needs.postgres-17.result == 'success' &&
-              needs.journeys.result == 'success' && needs.slurm.result == 'success' &&
+              needs.journeys.result == 'success' && needs.release-exercise.result == 'success' &&
+              needs.slurm.result == 'success' &&
               needs.installer-vm.result == 'success')
               && 'success' || 'failure' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}

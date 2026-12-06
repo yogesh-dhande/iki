@@ -109,6 +109,8 @@ ACTIONS: dict[str, str] = {
     "deployment.migration_started": "Began deployment migrations from a verified recovery point",
     "deployment.recovery_overridden": "Overrode the recovery point requirement for a deployment",
     "deployment.migration_finished": "Finished deployment migrations",
+    "deployment.rollback_verified": "Verified a database restored to an upgrade's recovery point",
+    "recovery.file_versions_restored": "Made earlier file versions current for a rollback",
     "deployment.upgraded": "Upgraded Iki on its machine from a verified recovery point",
     "deployment.upgrade_rolled_back": "Rolled a failed upgrade back to its verified recovery point",
     "deployment.upgrade_stopped": "Stopped an upgrade before it changed Iki",

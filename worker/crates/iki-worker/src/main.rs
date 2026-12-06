@@ -18,6 +18,7 @@ mod host;
 mod job;
 mod local;
 mod logs;
+mod manifest;
 mod plugins;
 mod register;
 mod say;
@@ -66,6 +67,7 @@ enum Command {
         directory: String,
     },
     Host(PathBuf),
+    Manifest(PathBuf),
     SlurmStep(PathBuf),
     Version,
     Help,
@@ -101,6 +103,8 @@ fn parse(args: &[String]) -> Command {
         ["publish", ..] => Command::Unknown(
             "publish needs the disk to copy, a root, and the directory under it to copy to".into(),
         ),
+        ["manifest", dir] if !dir.starts_with('-') => Command::Manifest(PathBuf::from(dir)),
+        ["manifest", ..] => Command::Unknown("manifest needs the volume's directory".into()),
         ["host", config] if !config.starts_with('-') => Command::Host(PathBuf::from(config)),
         ["host", ..] => Command::Unknown("host needs the machine's config.json".into()),
         ["slurm-step", dir] if !dir.starts_with('-') => Command::SlurmStep(PathBuf::from(dir)),
@@ -250,6 +254,9 @@ Usage: iki-worker register --url <server> --token-file <path> [--name NAME]
        iki-worker remove <root> <dir>...
                                    Delete versions of a volume from a shared file
                                    system or bucket, under <root> (the provisioner
+                                   does this)
+       iki-worker manifest <dir>   Print what a volume's version holds: its files, bytes
+                                   and the SHA-256 of its listing (a restore check
                                    does this)
        iki-worker host <config.json>
                                    Run a cloud machine's run container from the config
@@ -403,6 +410,7 @@ fn main() -> ExitCode {
             directory,
         } => finish(shared::publish(&from, &root, &directory)),
         Command::Host(config) => finish(host::host(&config)),
+        Command::Manifest(dir) => manifest_of(&dir),
         Command::SlurmStep(dir) => match slurm::step::run(&dir) {
             Ok(status) => slurm::step::exit_as(status),
             Err(error) => finish(Err(error)),
@@ -415,6 +423,19 @@ fn main() -> ExitCode {
             ExitCode::from(2),
         ),
     }
+}
+
+/// `iki-worker manifest <dir>`, with a distinct status for nothing there, so a restore
+/// check can tell a version that's gone from one it couldn't read.
+fn manifest_of(dir: &std::path::Path) -> ExitCode {
+    if !dir.exists() {
+        return write_or_fail(
+            &mut io::stderr(),
+            &format!("iki-worker: there's nothing at {}", dir.display()),
+            ExitCode::from(3),
+        );
+    }
+    finish(manifest::print(dir))
 }
 
 /// Copies this binary into `dir` as `iki-worker`, executable, in one step: a run's init
@@ -519,6 +540,11 @@ mod tests {
             Command::Host(PathBuf::from("/etc/iki/host.json"))
         );
         assert!(matches!(parse(&args(&["host"])), Command::Unknown(_)));
+        assert_eq!(
+            parse(&args(&["manifest", "/iki/volume"])),
+            Command::Manifest(PathBuf::from("/iki/volume"))
+        );
+        assert!(matches!(parse(&args(&["manifest"])), Command::Unknown(_)));
         assert_eq!(
             parse(&args(&["prepare", "/iki/shared", "env/v/SETUP-000001"])),
             Command::Prepare {
