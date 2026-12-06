@@ -397,28 +397,39 @@ def test_an_author_names_fractions_and_works_out_their_a280_concentrations(
     ).to_have_text("L/(mol·cm)")
     grid = doc.get_by_role("grid", name="Working table")
     expect(grid.get_by_role("columnheader", name=re.compile("^Fraction"))).to_contain_text("Text")
-    cell(grid, 1, 0).click()
-    page.keyboard.type("B7 (peak)")
-    page.keyboard.press("Tab")
-    page.keyboard.type("0.53")
-    page.keyboard.press("Enter")
+
+    def typed(row: int, column: int, label: str, text: str) -> None:
+        """Typed into a cell, as F2 opens it for editing, and kept with Enter."""
+        cell(grid, row, column).click()
+        page.keyboard.press("F2")
+        editing = grid.get_by_role("textbox", name=f"{label}, row {row}")
+        editing.fill(text)
+        editing.press("Enter")
+        expect(editing).to_have_count(0)
+
+    typed(1, 0, "Fraction", "B7 (peak)")
+    typed(1, 1, "A280", "0.53")
     expect(cell(grid, 1, 0)).to_have_text("B7 (peak)")
     expect(cell(grid, 1, 2)).to_have_text("0.199674 mg/mL")
     # A comma that reads two ways isn't taken as either.
-    cell(grid, 2, 1).click()
-    page.keyboard.type("1,214")
-    page.keyboard.press("Enter")
+    typed(2, 1, "A280", "1,214")
     expect(cell(grid, 2, 1)).to_have_accessible_description(
         "“1,214” reads as 1214 or 1.214: type it without the comma, or with a decimal point."
     )
-    cell(grid, 2, 1).click()
-    page.keyboard.type("1.214")
-    page.keyboard.press("Enter")
+    typed(2, 1, "A280", "1.214")
     expect(cell(grid, 2, 1)).not_to_have_attribute("aria-invalid", "true")
+
+    def saved() -> tuple[list[Any], Any]:
+        rows = notebooks.draft(written)[1][1]["working_table"]["rows"]
+        return [r["cells"].get("fraction") for r in rows[:2]], rows[1]["cells"].get("a280")
+
+    # Saved once typing pauses: the draft has both, as typed.
+    for _ in range(100):
+        if saved() == (["B7 (peak)", None], 1.214):
+            break
+        page.wait_for_timeout(100)
+    assert saved() == (["B7 (peak)", None], 1.214)
     expect(doc.get_by_role("status").first).to_have_text(SAVED)
-    saved = notebooks.draft(written)[1][1]["working_table"]["rows"]
-    assert [r["cells"].get("fraction") for r in saved[:2]] == ["B7 (peak)", None]
-    assert saved[1]["cells"]["a280"] == 1.214
     assert_clean(page)
 
     # A formula naming the label is refused as it's written, saying why.
