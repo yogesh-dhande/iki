@@ -551,6 +551,8 @@ def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: M
     assert migrate["preflightSecret"].endswith("-preflight")
     assert migrate["recovery"]["evidenceSecret"].endswith("-recovery")
     assert "overrideReason" not in migrate["recovery"] and "acknowledgePreflight" not in migrate
+    # Helm takes the paused cron jobs' `suspend` back from the installer's patch.
+    assert "--force-conflicts" in host.ran("helm", "upgrade")[0]
     secrets = [json.loads(s or b"") for c, s in zip(host.calls, host.stdin, strict=True)
                if "create" in c and s and b'"Secret"' in s]  # fmt: skip
     assert all(s["immutable"] for s in secrets)
@@ -644,9 +646,8 @@ def test_a_failed_upgrade_rolls_back_to_its_point_and_keeps_the_attempt_on_recor
     [(producer, consumer)] = machine.piped
     assert producer[:3] == ["restic", "dump", "5d0a6c0e"]
     assert "pg_restore" in consumer and "--dbname=iki_rollback" in consumer
-    assert (
-        "--no-hooks" in host.ran("helm", "rollback")[0] and "3" in host.ran("helm", "rollback")[0]
-    )
+    [rollback] = host.ran("helm", "rollback")
+    assert {"--no-hooks", "3", "--force-conflicts"} <= set(rollback)
     assert host.ran(f"RENAME TO {upgrade.FAILED_DATABASE}")
     assert host.ran(f"DROP DATABASE IF EXISTS {upgrade.FAILED_DATABASE}")
     # The point's own reports are told again: the restore removed them.

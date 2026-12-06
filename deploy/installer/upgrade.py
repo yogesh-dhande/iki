@@ -1085,10 +1085,12 @@ class Upgrade(install.ClusterTools):
         path = self.directory / "values.json"
         install.write_private(path, json.dumps(values, indent=2, sort_keys=True).encode())
         try:
+            # The paused cron jobs' `suspend` is the installer's patch until Helm applies the
+            # release: after the migration hook, so maintenance never runs during it.
             self.helm(
                 "upgrade", RELEASE, str(self.package / self.release["chart"]),
                 "--namespace", NAMESPACE, "--values", str(path), "--wait", "--timeout", "40m",
-                timeout=2500,
+                "--force-conflicts", timeout=2500,
             )  # fmt: skip
         except InstallError as error:
             raise InstallError(self.explain(error)) from None
@@ -1511,7 +1513,7 @@ class Upgrade(install.ClusterTools):
             raise InstallError("The upgrade didn't record Iki's previous Helm release.")
         self.helm(
             "rollback", RELEASE, str(revision), "--namespace", NAMESPACE, "--no-hooks", "--wait",
-            "--timeout", "20m", timeout=1300,
+            "--timeout", "20m", "--force-conflicts", timeout=1300,
         )  # fmt: skip
         self.backups().wait_for_iki()
 
