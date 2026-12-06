@@ -26,6 +26,7 @@ export const MIN_TEXT = 3;
 export const DEBOUNCE_MS = 150;
 
 export const KIND_LABELS: Record<SearchKind, string> = {
+  actions: "Actions",
   entities: "Entities",
   requests: "Requests",
   runs: "Runs",
@@ -38,6 +39,7 @@ export const KIND_LABELS: Record<SearchKind, string> = {
 
 /** What a result is, said beside it: "Request", "Run", "Saved view". */
 export const RESULT_LABELS: Record<SearchResult["kind"], string> = {
+  action: "Action",
   entity: "Entity",
   request: "Request",
   run: "Run",
@@ -47,6 +49,14 @@ export const RESULT_LABELS: Record<SearchResult["kind"], string> = {
   saved_view: "Saved view",
   person: "Person",
 };
+
+/**
+ * Where an action's run form opens in a project (ADR 0374): the run form a project's and a
+ * record's pages open, with the action chosen.
+ */
+export function runFormHref(projectSlug: string, action: string): string {
+  return `/projects/${projectSlug}/runs/new/?${new URLSearchParams({ action }).toString()}`;
+}
 
 /** Opens the palette, wherever it's listening. */
 export function openSearch(): void {

@@ -1,9 +1,12 @@
-"""Search everything (ADR 0176): records, requests, runs, files, comments, projects, people
-and saved views, across every project the caller can read, in one call.
+"""Search everything (ADR 0176): actions, records, requests, runs, files, comments, projects,
+people and saved views, across every project the caller can read, in one call.
 
 Each kind is found by its own reading rules, the ones its own list uses, so this finds
 nothing its caller couldn't open there:
 
+- **actions** (ADR 0374): each installed action once, if this deployment can run it and the
+  caller may launch it in at least one active project, as launching decides; with every
+  such project, so the palette can ask which when more than one would do.
 - **records** and **requests** are entities: :func:`iki_server.entities.search.queryset`,
   with no project, finds those the caller can read. Requests are records of the types
   that make requests (ADR 0132); the rest are records. Archived ones aren't searched, as
@@ -67,7 +70,7 @@ from iki_server.org.models import Project, ProjectMembership, TeamMembership
 from iki_server.org.permissions import Action
 from iki_server.runs import catalog
 from iki_server.runs.models import ActionRun, RunStatus
-from iki_server.runs.services import visible_runs
+from iki_server.runs.services import launchable_projects, visible_runs
 from iki_server.searches import services as saved_searches
 from iki_spec import titles
 
@@ -75,6 +78,7 @@ router = Router(tags=["search"])
 
 #: The kinds of thing searched, in the order they're shown.
 KINDS = (
+    "actions",
     "entities",
     "requests",
     "runs",
@@ -85,10 +89,18 @@ KINDS = (
     "people",
 )
 SearchKind = Literal[
-    "entities", "requests", "runs", "files", "comments", "projects", "saved_views", "people"
+    "actions",
+    "entities",
+    "requests",
+    "runs",
+    "files",
+    "comments",
+    "projects",
+    "saved_views",
+    "people",
 ]
 ResultKind = Literal[
-    "entity", "request", "run", "file", "comment", "project", "saved_view", "person"
+    "action", "entity", "request", "run", "file", "comment", "project", "saved_view", "person"
 ]
 #: The kinds whose text is found by trigram indexes: they need :data:`MIN_TEXT`.
 TEXT_KINDS = ("entities", "requests", "runs", "files", "comments")
@@ -105,6 +117,7 @@ RECENT = 8
 PROJECTS_SHOWN = 3
 
 _LABELS = {
+    "actions": "Actions",
     "entities": "Entities",
     "requests": "Requests",
     "runs": "Runs",
@@ -141,19 +154,26 @@ class CommentMatchOut(Schema):
 
 class SearchResultOut(Schema):
     kind: ResultKind
-    id: UUID
+    id: UUID | str = Field(
+        description="Its ID. An action's is its qualified name, such as `acme/protein.align_pair`."
+    )
     hrid: str | None = Field(description="Its HRID, for records, requests and runs.")
     title: str
     detail: str = Field(
-        description="What it is: a record's type, a run's action and status, a project's "
-        "team, a person's email address, whose a saved view is."
+        description="What it is: an action's plugin, a record's type, a run's action and "
+        "status, a project's team, a person's email address, whose a saved view is."
     )
     type: str | None = Field(description="A record's or request's type, qualified.")
     projects: list[ProjectRef] = Field(
         description="The projects it's in that you can read, its owner first, up to three. "
-        "A person's are the ones you share with them."
+        "A person's are the ones you share with them. An action's are every project you may "
+        "run it in, by name."
     )
-    href: str = Field(description="Where the result opens without a section match.")
+    href: str = Field(
+        description="Where the result opens without a section match. An action's is its run "
+        "form when one project would do; with several it's empty, and the project is chosen "
+        "first: each one's run form is `/projects/<slug>/runs/new/?action=<name>`."
+    )
     notebook_matches: list[NotebookSearchMatchOut] = Field(
         default_factory=list, description="Matching blocks in the readable numbered document."
     )
@@ -217,6 +237,7 @@ def search_everything(
     groups: list[_Group] = []
     if q:
         finders: dict[str, Callable[[User, str, int], _Group]] = {
+            "actions": _actions,
             "entities": _entities,
             "requests": _requests,
             "runs": _runs,
@@ -269,6 +290,58 @@ def _counted(found: QuerySet[Any]) -> tuple[int, bool]:
 
 def _list_href(path: str, q: str) -> str:
     return f"{path}?{urlencode({'q': q})}"
+
+
+# --- Actions --------------------------------------------------------------------------------
+
+
+def run_form(project: Project, action: str) -> str:
+    """Where `action`'s run form opens in `project`."""
+    return f"/projects/{project.slug}/runs/new/?{urlencode({'action': action})}"
+
+
+def _actions(me: User, q: str, limit: int) -> _Group:
+    """Installed actions whose label, name or plugin has every word of `q`, that this
+    deployment can run and the caller may launch somewhere: each with the projects where.
+    Those whose label starts with the text come first, then by label."""
+    group = _Group("actions")
+    words = q.casefold().split()
+    plugins = registry.plugins()
+
+    def text(action: Any) -> str:  # noqa: ANN401 - an iki_spec Action
+        plugin = plugins[action.plugin]
+        return " ".join((action.label or "", action.qualified_name, plugin.title)).casefold()
+
+    matched = [a for a in catalog.actions().values() if all(w in text(a) for w in words)]
+    if not matched:
+        return group
+    where = launchable_projects(me)
+    found = [
+        (a, where.get(a.tier, []))
+        for a in matched
+        if where.get(a.tier) and catalog.availability(a).available
+    ]
+    start = q.casefold()
+    found.sort(
+        key=lambda pair: (
+            not (pair[0].label or pair[0].name).casefold().startswith(start),
+            (pair[0].label or pair[0].name).casefold(),
+            pair[0].qualified_name,
+        )
+    )
+    group.total, group.more = min(len(found), TOTAL_CAP), len(found) > TOTAL_CAP
+    group.items = [
+        _result(
+            "action",
+            action.qualified_name,
+            action.label or action.name,
+            detail=plugins[action.plugin].title or action.plugin,
+            projects=projects,
+            href=run_form(projects[0], action.qualified_name) if len(projects) == 1 else "",
+        )
+        for action, projects in found[:limit]
+    ]
+    return group
 
 
 # --- Records and requests -------------------------------------------------------------------

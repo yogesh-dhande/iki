@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-11-21
+- Amended: 2026-12-06 — the palette finds actions and runs them (see the Amendment, and
+  [0374](0374-actions-are-run-from-the-palette.md))
 - Refines: [0037](0037-entity-search.md)
 
 ## Context
@@ -375,3 +377,13 @@ No page loads fonts or scripts from outside the deployment.
   lists only the people whose revisions the reader is told about. On an
   entry's revisions, a person filter matches only those revisions, except
   for registrars, who see every revision.
+
+## Amendment of 2026-12-06 — the palette finds actions and runs them
+
+Search everything finds actions too, as its first kind, Actions (ADR 0374). Each installed
+action is listed once, with its plugin, if this deployment can run it and its reader may
+run it in at least one active project; with it come every project where they may. Choosing
+it opens its run form in that project, or, when more than one would do, the palette asks
+which first, in the same text box, and Esc goes back to the results. So the palette's
+promise holds for actions as for everything else: nothing appears that its reader couldn't
+do, and no project is named that they couldn't run it in.

@@ -24,6 +24,7 @@ import {
   type SearchResult,
 } from "./search";
 import { SearchPalette } from "./search-palette";
+import { ACTION } from "./run-fixtures";
 import { answer, calls, page, project, signedIn } from "./test-server";
 import { typeSwatch } from "./type-color";
 
@@ -55,6 +56,7 @@ function group(
   extra: Partial<SearchGroup> = {},
 ) {
   const labels = {
+    actions: "Actions",
     entities: "Entities",
     requests: "Requests",
     runs: "Runs",
@@ -390,6 +392,176 @@ describe("search everything", () => {
   });
 });
 
+describe("actions (ADR 0374)", () => {
+  const FRAGMENTS = {
+    id: "00000000-0000-7000-8000-0000000000p3",
+    name: "Fragment Screens",
+    slug: "fragment-screens",
+  };
+  /** A sequence alignment its person may run in Kinase Atlas alone. */
+  const ALIGN = result({
+    kind: "action",
+    id: "acme/protein.align_pair",
+    hrid: null,
+    title: "Align two proteins",
+    detail: "Protein",
+    type: null,
+    projects: [KINASE],
+    href: "/projects/kinase-atlas/runs/new/?action=acme%2Fprotein.align_pair",
+  });
+  /** A plate analysis they may run in three projects: the palette asks which. */
+  const PLATE = result({
+    kind: "action",
+    id: "iki/plate_assays.fit_dose_response",
+    hrid: null,
+    title: "Fit dose–response curves",
+    detail: "Plate assays",
+    type: null,
+    projects: [ENZYMES, FRAGMENTS, KINASE],
+    href: "",
+  });
+
+  function answerActions() {
+    answer("GET /api/v1/search", (sent: { query: URLSearchParams }) => {
+      const q = sent.query.get("q") ?? "";
+      if (q === "") return RECENT;
+      return found(q, [
+        group("actions", [ALIGN, PLATE]),
+        group("entities", [LYSOZYME], { href: `/entities/?q=${q}` }),
+      ]);
+    });
+  }
+
+  async function searched(text: string) {
+    answerActions();
+    const rendered = renderPalette();
+    act(openSearch);
+    const box = await opened();
+    await rendered.user.type(box, text);
+    const actions = await screen.findByRole("group", { name: "Actions" });
+    return { ...rendered, box, actions };
+  }
+
+  it("lists each with its plugin, first, and where it runs", async () => {
+    const { actions } = await searched("fit");
+    const options = within(actions).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("Align two proteinsAction · ProteinKinase Atlas"),
+      expect.stringContaining("Fit dose–response curvesAction · Plate assays3 projects"),
+    ]);
+    expect(options[0]).toHaveAttribute("href", ALIGN.href);
+    // The palette's kinds lead with them.
+    const groups = screen.getAllByRole("group").filter((g) => g.className === "palette-group");
+    expect(groups.map((g) => g.getAttribute("aria-labelledby"))).toEqual([
+      expect.stringMatching(/-actions-title$/),
+      expect.stringMatching(/-entities-title$/),
+    ]);
+  });
+
+  it("opens the run form in the one project it runs in", async () => {
+    const { user, navigate } = await searched("align");
+    await user.keyboard("{Enter}");
+    expect(navigate).toHaveBeenCalledWith(
+      "/projects/kinase-atlas/runs/new/?action=acme%2Fprotein.align_pair",
+    );
+  });
+
+  it("asks which project when more than one would do, offering only those", async () => {
+    const { user, box, navigate } = await searched("fit");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(navigate).not.toHaveBeenCalled();
+    const where = screen.getByRole("listbox", {
+      name: "Projects to run Fit dose–response curves in",
+    });
+    expect(box).toHaveAccessibleName("Choose a project to run Fit dose–response curves in");
+    expect(box).toHaveValue("");
+    expect(box).toHaveFocus();
+    const options = within(where).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Enzymes↵",
+      "Fragment Screens",
+      "Kinase Atlas",
+    ]);
+    expect(box).toHaveAttribute("aria-activedescendant", options[0]?.id);
+    expect(options[1]).toHaveAttribute(
+      "href",
+      "/projects/fragment-screens/runs/new/?action=iki%2Fplate_assays.fit_dose_response",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Choose a project to run Fit dose–response curves in: 3 projects. Esc goes back.",
+    );
+    // The other results are gone while it asks, and nothing new was searched for.
+    expect(screen.queryByRole("group", { name: "Entities" })).not.toBeInTheDocument();
+    expect(calls("GET", "/api/v1/search").map((c) => c.query.get("q"))).toEqual(["", "fit"]);
+    // Typing narrows the projects, and ↵ runs it in the one chosen.
+    await user.type(box, "screen");
+    expect(
+      within(where)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Fragment Screens↵"]);
+    expect(screen.getByRole("status")).toHaveTextContent("1 project match screen");
+    await user.keyboard("{Enter}");
+    expect(navigate).toHaveBeenCalledWith(
+      "/projects/fragment-screens/runs/new/?action=iki%2Fplate_assays.fit_dose_response",
+    );
+  });
+
+  it("says when no project it runs in matches", async () => {
+    const { user, box } = await searched("fit");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.type(box, "stability");
+    expect(screen.getByText("No project you may run it in matches “stability”.")).toBeVisible();
+    expect(box).toHaveAttribute("aria-expanded", "false");
+    expect(box).not.toHaveAttribute("aria-activedescendant");
+  });
+
+  it("goes back to the results with Esc, keeping the palette open and the action active", async () => {
+    const { user, box } = await searched("fit");
+    await user.keyboard("{ArrowDown}{Enter}{ArrowDown}");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Search everything" })).toBeInTheDocument();
+    expect(box).toHaveAccessibleName("Search everything you can read");
+    expect(box).toHaveValue("fit");
+    expect(box).toHaveFocus();
+    const plate = screen.getByRole("option", { name: /Fit dose–response curves/ });
+    expect(box).toHaveAttribute("aria-activedescendant", plate.id);
+    expect(screen.getByRole("group", { name: "Entities" })).toBeInTheDocument();
+    // A second Esc closes the palette.
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("goes back with its back button, and with the Esc button, as with the key", async () => {
+    const { user, box } = await searched("fit");
+    await user.click(screen.getByRole("option", { name: /Fit dose–response curves/ }));
+    await user.click(screen.getByRole("button", { name: "Back to the results" }));
+    expect(box).toHaveValue("fit");
+    expect(box).toHaveFocus();
+    await user.click(screen.getByRole("option", { name: /Fit dose–response curves/ }));
+    await user.click(screen.getByRole("button", { name: "Esc: back to the results" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Actions" })).toBeInTheDocument();
+  });
+
+  it("opens a project's run form in a new tab with ⌘↵, and stays open", async () => {
+    const opening = vi.spyOn(window, "open").mockReturnValue(null);
+    const { user, navigate } = await searched("fit");
+    await user.keyboard("{ArrowDown}{Enter}{ArrowDown}{Meta>}{Enter}{/Meta}");
+    expect(opening.mock.calls).toEqual([
+      [
+        "/projects/fragment-screens/runs/new/?action=iki%2Fplate_assays.fit_dose_response",
+        "_blank",
+        "noopener",
+      ],
+    ]);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole("listbox", { name: /Projects to run/ })).toBeInTheDocument();
+  });
+});
+
 describe("↵ opens what was typed", () => {
   /** Answers "lys" at once and anything else when `release` is called: a slow search. */
   function answerSlowly() {
@@ -601,6 +773,37 @@ describe("where results open", () => {
       expect(router.state.location.pathname).toBe("/projects/kinase-atlas/entities/");
     });
     expect(router.state.location.search).toEqual({ q: "ampicillin", show: "all" });
+  });
+
+  it("opens an action's run form in the app, with the action chosen", async () => {
+    answer("GET /api/v1/actions", page([ACTION]));
+    const { router, user } = await renderApp("/projects/", {});
+    const compute = result({
+      kind: "action",
+      id: ACTION.name,
+      hrid: null,
+      title: ACTION.label,
+      detail: "Protein",
+      type: null,
+      projects: [KINASE],
+      href: "/projects/kinase-atlas/runs/new/?action=iki%2Fprotein.compute_properties",
+    });
+    answer("GET /api/v1/search", (sent: { query: URLSearchParams }) =>
+      (sent.query.get("q") ?? "") === "" ? RECENT : found("compute", [group("actions", [compute])]),
+    );
+    await user.clear(screen.getByRole("combobox"));
+    await user.type(screen.getByRole("combobox"), "compute");
+    await screen.findByRole("option", { name: /Compute properties/ });
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/projects/kinase-atlas/runs/new/");
+    });
+    expect(router.state.location.search).toEqual({ action: ACTION.name });
+    // The run form a project's page opens, with the action already chosen.
+    expect(await screen.findByRole("heading", { name: "Run an action" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Action" })).toHaveTextContent(
+      "Compute properties",
+    );
   });
 
   it("opens one the grid can't show on its own page, which says so, not on the bare grid", async () => {

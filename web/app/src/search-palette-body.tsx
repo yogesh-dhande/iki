@@ -15,6 +15,11 @@
  * answer and opens its first result, or nothing if it finds nothing. So pasting an HRID
  * and pressing ↵ opens that record, never one the text before it found. Until then
  * nothing shown is active, and the arrow keys wait for it too.
+ *
+ * An action is found as the rest are (ADR 0374), listed once wherever its person may run it.
+ * Choosing it opens its run form: in its one project, or, when more than one would do, after
+ * asking which. The same box then filters those projects, the arrows move through them, ↵
+ * opens the form in the one chosen, and Esc goes back to the results as they were.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -38,6 +43,7 @@ import {
   MIN_TEXT,
   ranOutOfTime,
   RESULT_LABELS,
+  runFormHref,
   SEARCH_EVENT,
   searchQuery,
   shownTotal,
@@ -51,13 +57,23 @@ import {
 import { TookTooLong } from "./search-slow";
 import { TypeDot } from "./type-color";
 
-/** One row the arrows move through: a result, or a group's link to its full list. */
+type ProjectRef = SearchResult["projects"][number];
+
+/** One row the arrows move through: a result, a group's link to its full list, or a project
+ * to run a chosen action in. */
 interface Row {
   id: string;
   href: string;
   /** What a screen reader hears for a group's link; a result reads its own text. */
   label?: string;
   result?: SearchResult;
+  project?: ProjectRef;
+}
+
+/** An action whose project is being chosen, and the row it was chosen from, to go back to. */
+interface Picking {
+  action: SearchResult;
+  index: number;
 }
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -106,6 +122,9 @@ export function Palette({
   const list = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [kind, setKind] = useState<SearchKind | null>(null);
+  const [picking, setPicking] = useState<Picking | null>(null);
+  // What's typed while choosing a project: the search's own text is kept to go back to.
+  const [place, setPlace] = useState("");
   // The active row, of the rows it was chosen in: new results start again at the first.
   const [chosen, setChosen] = useState<{ in: Row[] | null; index: number }>({
     in: null,
@@ -139,7 +158,12 @@ export function Palette({
 
   const groups = useMemo(() => (data?.groups ?? []).filter((g) => g.results.length > 0), [data]);
   const recent = useMemo(() => (q === "" ? (data?.recent ?? []) : []), [q, data]);
-  const rows = useMemo(() => rowsOf(id, groups, recent), [id, groups, recent]);
+  const found = useMemo(() => rowsOf(id, groups, recent), [id, groups, recent]);
+  const places = useMemo(
+    () => (picking ? placesOf(id, picking.action, place) : null),
+    [id, picking, place],
+  );
+  const rows = places ?? found;
   const active = chosen.in === rows ? Math.min(chosen.index, rows.length - 1) : 0;
   const setActive = useCallback(
     (index: number) => {
@@ -147,8 +171,10 @@ export function Palette({
     },
     [rows],
   );
-  // Only an answer to what's in the box has an option for ↵ to open.
-  const activeRow = fresh ? rows[active] : undefined;
+  // Only an answer to what's in the box has an option for ↵ to open. The projects to run an
+  // action in are known already.
+  const ready = places !== null || fresh;
+  const activeRow = ready ? rows[active] : undefined;
   useEffect(() => {
     if (!activeRow) return;
     document.getElementById(activeRow.id)?.scrollIntoView({ block: "nearest" });
@@ -157,14 +183,30 @@ export function Palette({
   const go = useCallback(
     (row: Row | undefined, newTab: boolean) => {
       if (!row) return;
+      // An action that would run in more than one project asks which, first.
+      if (row.result?.kind === "action" && !row.href) {
+        setPicking({ action: row.result, index: found.indexOf(row) });
+        setPlace("");
+        input.current?.focus();
+        return;
+      }
       if (newTab) {
         window.open(row.href, "_blank", "noopener");
         return;
       }
       onOpen(row.href);
     },
-    [onOpen],
+    [onOpen, found],
   );
+
+  // Esc while choosing a project: back to the results, the action active again.
+  const back = useCallback(() => {
+    if (!picking) return;
+    setPicking(null);
+    setPlace("");
+    setChosen({ in: found, index: Math.max(picking.index, 0) });
+    input.current?.focus();
+  }, [picking, found]);
 
   // The answer a ↵ waited for: it opens what that answer found first.
   useEffect(() => {
@@ -176,19 +218,24 @@ export function Palette({
     }
     if (!fresh) return;
     waiting.current = null;
-    go(rows[0], pressed.newTab);
-  }, [fresh, rows, typed, kind, answer.isError, go]);
+    go(found[0], pressed.newTab);
+  }, [fresh, found, typed, kind, answer.isError, go]);
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (event.key === "Escape" && picking) {
+      // The palette stays open: Esc steps back to what was found.
       event.preventDefault();
-      if (!fresh || !rows.length) return;
+      event.stopPropagation();
+      back();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!ready || !rows.length) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
       setActive((active + step + rows.length) % rows.length);
     } else if (event.key === "Enter") {
       event.preventDefault();
       const newTab = event.metaKey || event.ctrlKey;
-      if (fresh) go(activeRow, newTab);
+      if (ready) go(activeRow, newTab);
       else waiting.current = { text: typed, kind, newTab };
     }
   }
@@ -206,16 +253,30 @@ export function Palette({
   const ranOut = fresh && ranOutOfTime(data);
   const nothing = q !== "" && current && !answer.isFetching && rows.length === 0 && !ranOut;
   const readable = data?.projects_readable;
+  const action = picking?.action;
 
   return (
     <>
       <div className="palette-box">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="palette-icon">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
+        {action ? (
+          <button
+            type="button"
+            className="palette-back"
+            onClick={back}
+            aria-label="Back to the results"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="palette-icon">
+              <path d="M19 12H5m6-6-6 6 6 6" />
+            </svg>
+          </button>
+        ) : (
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="palette-icon">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+        )}
         <label className="visually-hidden" htmlFor={`${id}-q`}>
-          Search everything you can read
+          {action ? `Choose a project to run ${action.title} in` : "Search everything you can read"}
         </label>
         <input
           ref={input}
@@ -230,24 +291,39 @@ export function Palette({
           spellCheck={false}
           enterKeyHint="go"
           type="text"
-          value={text}
+          value={action ? place : text}
           maxLength={200}
-          placeholder="Search records, requests, runs, comments, projects, people"
+          placeholder={
+            action
+              ? "Choose a project"
+              : "Search records, requests, runs, projects, people, or run an action"
+          }
           onChange={(event) => {
-            setText(event.target.value);
+            if (action) setPlace(event.target.value);
+            else setText(event.target.value);
           }}
           onKeyDown={onKeyDown}
         />
         <button
           type="button"
           className="palette-esc kbd"
-          onClick={onClose}
-          aria-label="Esc: close the search"
+          onClick={action ? back : onClose}
+          aria-label={action ? "Esc: back to the results" : "Esc: close the search"}
         >
           Esc
         </button>
       </div>
-      {q !== "" ? (
+      {action ? (
+        <div className="palette-kinds">
+          <span className="palette-running">
+            Run <strong>{action.title}</strong>
+            <span className="palette-running-plugin"> · {action.detail}</span>
+          </span>
+          <span className="palette-where">
+            {`In the ${plural(action.projects.length, "project", "projects")} where you may run it`}
+          </span>
+        </div>
+      ) : q !== "" ? (
         <div className="palette-kinds">
           <div className="palette-pills" role="group" aria-label="Kind">
             {pills.map((p) => (
@@ -274,10 +350,23 @@ export function Palette({
         ref={list}
         role="listbox"
         id={listbox}
-        aria-busy={!fresh && !answer.isError}
-        aria-label={q ? `Results for ${q}` : "Recent"}
+        aria-busy={!ready && !answer.isError}
+        aria-label={
+          action ? `Projects to run ${action.title} in` : q ? `Results for ${q}` : "Recent"
+        }
       >
-        {recent.length ? (
+        {action ? (
+          <ResultGroup
+            id={`${id}-pick`}
+            title="Where it runs"
+            rows={rows}
+            active={activeRow}
+            setActive={setActive}
+            onOpen={go}
+            q={q}
+          />
+        ) : null}
+        {!action && recent.length ? (
           <ResultGroup
             id={`${id}-recent`}
             title="Recently changed or run by you"
@@ -288,7 +377,7 @@ export function Palette({
             q={q}
           />
         ) : null}
-        {groups.map((g) => (
+        {(action ? [] : groups).map((g) => (
           <ResultGroup
             key={g.kind}
             id={`${id}-${g.kind}`}
@@ -302,17 +391,20 @@ export function Palette({
         ))}
       </div>
       <div className="palette-note" id={`${id}-hint`}>
-        {q === "" && !recent.length && answer.isSuccess ? (
+        {action && !rows.length ? (
+          <p>No project you may run it in matches “{place.trim()}”.</p>
+        ) : null}
+        {action ? null : q === "" && !recent.length && answer.isSuccess ? (
           <p>Type to search everything you can read.</p>
         ) : null}
-        {short ? (
+        {!action && short ? (
           <p>
             Type {MIN_TEXT} or more characters, or the start of an ID like PRT-0001, to search
             records, requests and runs.
           </p>
         ) : null}
-        {nothing && !short ? <p>Nothing you can read matches “{q}”.</p> : null}
-        {ranOut ? (
+        {!action && nothing && !short ? <p>Nothing you can read matches “{q}”.</p> : null}
+        {!action && ranOut ? (
           <p>
             <TookTooLong
               partly={rows.length > 0}
@@ -326,13 +418,15 @@ export function Palette({
         {answer.isError ? <p>Search isn’t answering. Try again in a moment.</p> : null}
       </div>
       <div className="visually-hidden" role="status">
-        {current && q !== "" && !answer.isFetching
-          ? rows.length
-            ? `${plural(rows.filter((r) => r.result).length, "result", "results")} shown${ranOut ? `. ${TOOK_TOO_LONG_PARTLY}` : ""}`
-            : ranOut
-              ? TOOK_TOO_LONG
-              : `Nothing matches ${q}`
-          : ""}
+        {action
+          ? `Choose a project to run ${action.title} in: ${plural(rows.length, "project", "projects")}${place.trim() ? ` match ${place.trim()}` : ""}. Esc goes back.`
+          : current && q !== "" && !answer.isFetching
+            ? rows.length
+              ? `${plural(rows.filter((r) => r.result).length, "result", "results")} shown${ranOut ? `. ${TOOK_TOO_LONG_PARTLY}` : ""}`
+              : ranOut
+                ? TOOK_TOO_LONG
+                : `Nothing matches ${q}`
+            : ""}
       </div>
       <div className="palette-footer">
         <span className="palette-keys" aria-hidden="true">
@@ -340,11 +434,16 @@ export function Palette({
             <kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> move
           </span>
           <span>
-            <kbd className="kbd">↵</kbd> open
+            <kbd className="kbd">↵</kbd> {action ? "run here" : "open"}
           </span>
           <span>
             <kbd className="kbd">{onMac() ? "⌘↵" : "Ctrl+↵"}</kbd> open in a new tab
           </span>
+          {action ? (
+            <span>
+              <kbd className="kbd">Esc</kbd> back
+            </span>
+          ) : null}
         </span>
         <span className="palette-promise">
           Only what you can read. Records in other projects never appear, not even as a count.
@@ -358,6 +457,14 @@ export function Palette({
 function hrefOf(result: SearchResult): string {
   const [match] = result.notebook_matches ?? [];
   return match && result.hrid ? matchHref(result.hrid, match) : result.href;
+}
+
+/** The projects to run `action` in whose names have every word of `typed`, by name. */
+function placesOf(id: string, action: SearchResult, typed: string): Row[] {
+  const words = typed.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return action.projects
+    .filter((p) => words.every((w) => p.name.toLocaleLowerCase().includes(w)))
+    .map((p) => ({ id: `${id}-pick-${p.id}`, href: runFormHref(p.slug, action.id), project: p }));
 }
 
 /** The rows the arrows move through, in the order they're shown. */
@@ -416,7 +523,7 @@ function ResultGroup({
           aria-selected={row === active}
           tabIndex={-1}
           href={row.href}
-          className={row.result ? "palette-option" : "palette-option palette-all"}
+          className={row.result || row.project ? "palette-option" : "palette-option palette-all"}
           onMouseMove={() => {
             if (row !== active) setActive(rows.indexOf(row));
           }}
@@ -426,11 +533,38 @@ function ResultGroup({
             onOpen(row, false);
           }}
         >
-          {row.result ? <ResultRow result={row.result} active={row === active} q={q} /> : row.label}
-          {!row.result ? <span aria-hidden="true"> →</span> : null}
+          {row.result ? (
+            <ResultRow result={row.result} active={row === active} q={q} />
+          ) : row.project ? (
+            <PlaceRow project={row.project} active={row === active} />
+          ) : (
+            row.label
+          )}
+          {!row.result && !row.project ? <span aria-hidden="true"> →</span> : null}
         </a>
       ))}
     </div>
+  );
+}
+
+/** A project to run the chosen action in, in its own color. */
+function PlaceRow({ project, active }: { project: ProjectRef; active: boolean }) {
+  return (
+    <>
+      <span
+        className="swatch palette-project-mark"
+        data-swatch={swatchOf(project.id)}
+        aria-hidden="true"
+      />
+      <span className="palette-title">{project.name}</span>
+      <span className="palette-meta">
+        {active ? (
+          <kbd className="kbd palette-enter" aria-hidden="true">
+            ↵
+          </kbd>
+        ) : null}
+      </span>
+    </>
   );
 }
 
@@ -474,11 +608,15 @@ function ResultRow({ result, active, q }: { result: SearchResult; active: boolea
   }
   const record = result.kind === "entity" || result.kind === "request";
   const [first, ...others] = result.projects;
+  // An action that runs in several projects asks which: it names how many, not one.
+  const several = result.kind === "action" && others.length > 0;
   const [match, ...more] = result.notebook_matches ?? [];
   return (
     <>
       {record && result.type ? (
         <TypeDot type={result.type} className="palette-dot" />
+      ) : result.kind === "action" ? (
+        <span className="palette-dot palette-dot-action" aria-hidden="true" />
       ) : (
         <span
           className={record ? "palette-dot" : "palette-dot palette-dot-round"}
@@ -493,7 +631,11 @@ function ResultRow({ result, active, q }: { result: SearchResult; active: boolea
             ? result.detail
             : `${RESULT_LABELS[result.kind]} · ${result.detail}`}
         </span>
-        {first ? (
+        {several ? (
+          <span className="palette-project">
+            {plural(result.projects.length, "project", "projects")}
+          </span>
+        ) : first ? (
           <span className="palette-project">
             <span
               className="swatch palette-project-mark"

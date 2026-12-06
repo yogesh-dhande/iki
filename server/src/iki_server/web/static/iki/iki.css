@@ -5269,6 +5269,31 @@ input[type="file"]::file-selector-button {
   stroke-linecap: round;
 }
 
+/* Choosing where an action runs (ADR 0374): the search icon's place holds the way back. */
+.palette-back {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0 calc(-4rem / 13);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.palette-back:hover {
+  background: var(--surface-2);
+}
+
+.palette-back:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
 .palette-box input {
   flex: 1;
   min-width: 0;
@@ -5341,6 +5366,15 @@ input[type="file"]::file-selector-button {
   font-variant-numeric: tabular-nums;
 }
 
+.palette-running {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.palette-running-plugin {
+  color: var(--muted);
+}
+
 .palette-where {
   margin-left: auto;
   color: var(--muted);
@@ -5407,6 +5441,14 @@ input[type="file"]::file-selector-button {
 .palette-dot-round {
   border-radius: 50%;
   background: var(--muted);
+}
+
+/* An action (ADR 0374): a small "run" triangle in the accent. */
+.palette-dot-action {
+  width: calc(8rem / 13);
+  height: calc(9rem / 13);
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
 
 .palette-hrid {

@@ -27848,7 +27848,7 @@ export interface components {
              * Kind
              * @description Only this kind, with more of it.
              */
-            kind?: ("entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
+            kind?: ("actions" | "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
             /**
              * Per Kind
              * @description Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list.
@@ -27872,7 +27872,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people";
+            kind: "actions" | "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people";
             /** Label */
             label: string;
             /**
@@ -27951,12 +27951,12 @@ export interface components {
             comment?: components["schemas"]["CommentMatchOut"] | null;
             /**
              * Detail
-             * @description What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
+             * @description What it is: an action's plugin, a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
              */
             detail: string;
             /**
              * Href
-             * @description Where the result opens without a section match.
+             * @description Where the result opens without a section match. An action's is its run form when one project would do; with several it's empty, and the project is chosen first: each one's run form is `/projects/<slug>/runs/new/?action=<name>`.
              */
             href: string;
             /**
@@ -27966,14 +27966,14 @@ export interface components {
             hrid: string | null;
             /**
              * Id
-             * Format: uuid
+             * @description Its ID. An action's is its qualified name, such as `acme/protein.align_pair`.
              */
             id: string;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "entity" | "request" | "run" | "file" | "comment" | "project" | "saved_view" | "person";
+            kind: "action" | "entity" | "request" | "run" | "file" | "comment" | "project" | "saved_view" | "person";
             /**
              * Notebook Matches
              * @description Matching blocks in the readable numbered document.
@@ -27981,7 +27981,7 @@ export interface components {
             notebook_matches?: components["schemas"]["NotebookSearchMatchOut"][];
             /**
              * Projects
-             * @description The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them.
+             * @description The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them. An action's are every project you may run it in, by name.
              */
             projects: components["schemas"]["ProjectRef"][];
             /**
@@ -64234,7 +64234,7 @@ export interface operations {
                 /** @description What to look for. */
                 q?: string;
                 /** @description Only this kind, with more of it. */
-                kind?: ("entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
+                kind?: ("actions" | "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
                 /** @description Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list. */
                 per_kind?: number | null;
             };
