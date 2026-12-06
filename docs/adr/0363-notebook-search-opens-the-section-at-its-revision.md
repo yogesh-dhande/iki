@@ -218,3 +218,15 @@ That is why the deployment should run the backfill soon after an upgrade.
 - Handle an older revision and access lost between searching and opening with
   the existing revision and unavailable states. Show when a pending edit must
   be checkpointed before it can appear as a section hit.
+
+Built as follows. Each match also names its block's kind and the heading of the
+section it is in, read from the numbered document it was found in; both are
+the entry's own text, returned only with a match the reader may see. The
+⌘K palette shows an entry's first passage under its title, with how many more
+there are, and opens at that match; a project's notebook lists each match under
+its entry; the records grid, and saved views through it, add a "Found in"
+column while searching. A passage's parts are shown as text with the match in
+a `mark`, never as markup. A link opens the revision at `#block-<id>`, or a
+captured value at `#cell-<row>-<field>`, which the revision page scrolls to,
+focuses and marks; a value's pinned result is a link of its own. The editor and
+the entry page say that autosaved changes are searchable once checkpointed.

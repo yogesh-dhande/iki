@@ -15,7 +15,7 @@ from uuid import UUID
 
 from django.core.exceptions import EmptyResultSet
 from django.db import connection, transaction
-from django.db.models import Exists, OuterRef, QuerySet, UUIDField
+from django.db.models import Exists, OuterRef, Q, QuerySet, UUIDField
 from django.db.models.expressions import RawSQL
 
 from iki_plugin_iki__core.models import NotebookEntry
@@ -840,6 +840,8 @@ def previews(
                 "revision": revision,
                 "block_id": block,
                 "excerpt": _value_excerpt(text, unit) if scalar else _excerpt(text, pattern),
+                "block_kind": None,
+                "section": None,
             }
             if record_id is not None:
                 match |= {
@@ -855,7 +857,49 @@ def previews(
                     },
                 }
             found[entry_id].append(match)
+    _place(found)
     return dict(found)
+
+
+def _place(found: Mapping[UUID, list[dict[str, Any]]]) -> None:
+    """Name where each match is: its block's kind, and the heading of the section it's in,
+    read from the numbered document it was found in. Both are the entry's own text, which
+    whoever was shown the match can read; nothing else in the document is returned."""
+    pairs = {(entry_id, m["revision"]) for entry_id, ms in found.items() for m in ms}
+    if not pairs:
+        return
+    wanted = Q()
+    for entry_id, revision in pairs:
+        wanted |= Q(entity_id=entry_id, revision=revision)
+    places = {
+        (entry_id, revision): _sections(body)
+        for entry_id, revision, body in NotebookEdit.objects.filter(wanted)
+        .order_by("entity_id", "revision", "-sequence")
+        .distinct("entity_id", "revision")
+        .values_list("entity_id", "revision", "body")
+    }
+    for entry_id, matches in found.items():
+        for match in matches:
+            place = places.get((entry_id, match["revision"]), {}).get(str(match["block_id"]))
+            if place is not None:
+                match["block_kind"], match["section"] = place
+
+
+def _sections(body: Any) -> dict[str, tuple[str | None, str | None]]:  # noqa: ANN401 - JSON
+    """Each block's kind and its section's heading: a section begins at its heading block
+    and runs to the next one, as the entry shows it."""
+    found: dict[str, tuple[str | None, str | None]] = {}
+    heading: str | None = None
+    for block in body if isinstance(body, list) else ():
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("kind")
+        if kind == "section":
+            text = block.get("heading")
+            heading = (" ".join(text.split()) or None) if isinstance(text, str) else None
+        if isinstance(block.get("block_id"), str):
+            found[block["block_id"]] = (kind if isinstance(kind, str) else None, heading)
+    return found
 
 
 def _value_excerpt(text: str, unit: str | None) -> dict[str, str]:

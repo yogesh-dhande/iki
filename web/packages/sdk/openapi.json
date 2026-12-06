@@ -23492,6 +23492,18 @@
             "title": "Block Id",
             "type": "string"
           },
+          "block_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The matched block's kind, as the document names it: section, prose, checklist, step, prompt, table, image or file.",
+            "title": "Block Kind"
+          },
           "excerpt": {
             "anyOf": [
               {
@@ -23542,6 +23554,18 @@
             ],
             "description": "For a captured value, the table row.",
             "title": "Row Id"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The heading of the section the block is in, as the entry has it; null before its first section, or for a section without a heading.",
+            "title": "Section"
           },
           "unit": {
             "anyOf": [
