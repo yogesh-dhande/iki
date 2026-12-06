@@ -8,8 +8,10 @@ phone's width without scrolling sideways, and doesn't move when it reads again.
 """
 
 import json
+import os
 from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -39,6 +41,8 @@ KEYS = {
 }
 NAS = "nfs://nas.kinase-lab.example.org/backups/iki-production-server"
 NO_SIDEWAYS_SCROLL = "document.documentElement.scrollWidth - window.innerWidth <= 1"
+#: Where screenshots go, when a run asks for them.
+SHOTS = os.environ.get("IKI_BACKUP_HEALTH_SCREENSHOTS")
 FAILED = (
     "The latest restore test failed while restoring the files: Restic couldn't read pack "
     "5f2c from the NAS."
@@ -125,6 +129,12 @@ def reported() -> None:
     )
 
 
+def shot(page: Page, name: str) -> None:
+    if SHOTS:
+        Path(SHOTS).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(Path(SHOTS) / f"{name}.png"), full_page=True, caret="initial")
+
+
 def cells(page: Page, name: str) -> list[str]:
     row = page.get_by_role("table", name="Checks").get_by_role("row", name=name)
     return [text.strip() for text in row.locator("th:visible, td:visible").all_inner_texts()]
@@ -178,6 +188,7 @@ def test_an_org_admin_sees_the_installers_backups_and_a_failed_restore_test(
     expect(card).to_contain_text("failed while restoring the files")
     expect(card).to_contain_text("Keep it off this machine")
     assert_clean(page)
+    shot(page, f"backup-health-{browser_name}-{color_scheme}")
 
     # A phone's width, without scrolling sideways, the NAS's long location wrapping.
     page.set_viewport_size({"width": 390, "height": 844})
@@ -187,6 +198,7 @@ def test_an_org_admin_sees_the_installers_backups_and_a_failed_restore_test(
     assert drawn is not None and drawn["x"] + drawn["width"] <= 390, drawn
     narrow = cells(page, "Last verified restore drill")
     assert len(narrow) == 2 and "Failing" in narrow[0], narrow
+    shot(page, f"backup-health-{browser_name}-{color_scheme}-390")
     menu = page.get_by_role("button", name="Menu", exact=True).bounding_box()
     assert menu is not None and menu["width"] >= 24 and menu["height"] >= 24, menu
     assert_clean(page)
