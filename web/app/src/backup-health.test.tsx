@@ -1,19 +1,27 @@
 /**
  * Admin → Backup health (ADR 0366), against a fake API: each check with its state, reading
  * and target in words; a replica behind its target failing, since when; and deployments
- * whose backups can't be read, or that have none yet, saying so rather than looking healthy.
+ * whose backups can't be read, or that have none yet, saying so rather than looking healthy;
+ * and the single-machine installer's backups (ADR 0360): where they go, how often, how long
+ * they're kept, and a failed restore test as a failing check.
  */
 
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
+  atLabel,
   duration,
+  every,
+  hasTarget,
+  kept,
   reading,
   tally,
   target,
+  testOutcome,
   type BackupCheck,
   type BackupHealth,
+  type InstallerBackups,
 } from "./backup-health";
 import { renderApp } from "./entity-fixtures";
 import { answer, ME, signedIn } from "./test-server";
@@ -58,6 +66,34 @@ function health(fields: Partial<BackupHealth>): BackupHealth {
     locked_files_lag_seconds: null,
     checks: [],
     alerts: [],
+    installer_backups: null,
+    ...fields,
+  };
+}
+
+const NAS = "nfs://nas.kinase-lab.example.org/backups/iki";
+
+/** A kinase-screening lab's server, backed up to its NAS every hour and tested weekly. */
+function installerBackups(fields: Partial<InstallerBackups> = {}): InstallerBackups {
+  return {
+    target: { kind: "share", location: NAS, on_this_machine: false },
+    every_minutes: 60,
+    retention: { hourly: 48, daily: 35, weekly: 26, monthly: 24 },
+    restore_test_every_days: 7,
+    kit_issued_at: "2026-12-01T17:05:00Z",
+    latest_point: {
+      id: "20261206T140000Z-k7q2",
+      taken_at: ago(240),
+      restorable_at: ago(239),
+      database_bytes: 184_320_000,
+      files_versions: 412,
+      files_new_versions: 3,
+      files_bytes: 1_240_000_000,
+    },
+    last_run: { at: ago(230), result: "ok", stage: null, message: null },
+    points: 61,
+    oldest_point_at: "2026-12-01T17:06:00Z",
+    last_restore_test: null,
     ...fields,
   };
 }
@@ -116,6 +152,50 @@ describe("backup health's words", () => {
     });
     expect([reading(window), target(window)]).toEqual(["30 days", "At least 35 days"]);
     expect(reading(check({ key: "database", label: "" }))).toBeNull();
+    const files = check({ key: "backup_files", label: "", measured: 412, unit: "count" });
+    expect([reading(files), target(files), hasTarget(files), atLabel(files)]).toEqual([
+      "412 versions",
+      null,
+      false,
+      "Taken",
+    ]);
+    expect(reading(check({ key: "backup_keys", label: "" }))).toBe("In the latest point");
+    expect(reading(check({ key: "backup_copy", label: "", state: "warning" }))).toBe(
+      "On this machine",
+    );
+    const failedTest = check({ key: "restore_drill", label: "", alert: "restore_test_failed" });
+    expect(atLabel(failedTest)).toBe("Failed");
+    expect([every(15), every(60), every(360), every(1440)]).toEqual([
+      "every 15 minutes",
+      "every hour",
+      "every 6 hours",
+      "every day",
+    ]);
+    expect(kept({ hourly: 48, daily: 35, weekly: 0, monthly: 24 })).toBe(
+      "48 hourly, 35 daily and 24 monthly points",
+    );
+    expect(kept({ hourly: 0, daily: 0, weekly: 0, monthly: 0 })).toBe("Only the latest point");
+    const test = {
+      at: ago(3600),
+      result: "passed" as const,
+      duration_seconds: 192,
+      data_until: "2026-12-06T13:58:45Z",
+      point_taken_at: "2026-12-06T14:00:00Z",
+      files_checked: 412,
+      stage: null,
+      message: null,
+    };
+    expect(testOutcome(test)).toBe(
+      "passed in 3 minutes and checked 412 files; its data reached 1 minute before the point was taken",
+    );
+    expect(
+      testOutcome({
+        ...test,
+        result: "failed",
+        stage: "files",
+        message: "Restic couldn’t read pack 5f2c from the NAS.",
+      }),
+    ).toBe("failed while restoring the files: Restic couldn’t read pack 5f2c from the NAS.");
     expect(
       tally([
         check({ key: "a", label: "", state: "failing" }),
@@ -210,7 +290,7 @@ describe("Admin → Backup health", () => {
             key: "database",
             label: "Database recovery point",
             state: "failing",
-            note: "The single-machine installer doesn’t back the database up yet.",
+            note: "No backups are configured: run the installer’s backup configure command on the server.",
             target: 300,
             alert: "backups_not_configured",
           }),
@@ -239,6 +319,146 @@ describe("Admin → Backup health", () => {
       ["Failing", "No reading"],
       ["Warning", "No reading"],
     ]);
+    expect(screen.getByRole("region", { name: "Checks" })).toHaveTextContent(
+      "sudo python3 -IB install.py backup configure",
+    );
+    expect(screen.queryByRole("region", { name: "Backups" })).toBeNull();
+  });
+
+  it("shows where the installer backs up, how often, and a failed restore test", async () => {
+    const failed =
+      "The latest restore test failed while restoring the files: Restic couldn’t read pack 5f2c.";
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        source: "installer",
+        observed_at: null,
+        observation: "not_collected",
+        pitr: "disabled",
+        checks: [
+          check({
+            key: "database",
+            label: "Database recovery point",
+            note: "A recovery point is taken every 1 hour; this one is within its target.",
+            at: ago(239),
+            measured: 239,
+            target: 5400,
+          }),
+          check({
+            key: "backup_files",
+            label: "Files in the latest recovery point",
+            note: "412 file versions (1.2 GiB), 3 new.",
+            at: ago(240),
+            measured: 412,
+            unit: "count",
+          }),
+          check({ key: "backup_keys", label: "Keys to read it back", note: "Held." }),
+          check({
+            key: "backup_copy",
+            label: "Copy off this machine",
+            note: `Backups go to ${NAS}.`,
+          }),
+          check({
+            key: "restore_drill",
+            label: "Last verified restore drill",
+            state: "failing",
+            note: failed,
+            at: ago(7200),
+            measured: 86400 * 8,
+            target: 86400 * 8,
+            alert: "restore_test_failed",
+          }),
+        ],
+        alerts: [
+          {
+            code: "restore_test_failed",
+            severity: "critical",
+            message: "The latest restore test failed.",
+            since: ago(7000),
+          },
+        ],
+        installer_backups: installerBackups({
+          last_restore_test: {
+            at: ago(7200),
+            result: "failed",
+            duration_seconds: 95,
+            data_until: null,
+            point_taken_at: ago(9000),
+            files_checked: null,
+            stage: "files",
+            message: "Restic couldn’t read pack 5f2c.",
+          },
+        }),
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const summary = await screen.findByRole("status", { name: "Summary" });
+    expect(summary).toHaveTextContent("Backups need attention now");
+    expect(screen.getByRole("region", { name: "Checks" })).toHaveTextContent(
+      `Backed up by the single-machine installer to ${NAS}`,
+    );
+    const [, files, keys, copy, drill] = rows();
+    expect(files?.slice(1, 4)).toEqual([
+      "Good",
+      expect.stringMatching(/^412 versions/),
+      "No target",
+    ]);
+    expect(keys?.slice(1, 4)).toEqual(["Good", "In the latest point", "No target"]);
+    expect(copy?.slice(1, 4)).toEqual(["Good", "Off this machine", "No target"]);
+    expect(drill?.[0]).toContain(failed);
+    expect(drill?.[2]).toContain("Failed");
+    const card = screen.getByRole("region", { name: "Backups" });
+    const terms = within(card)
+      .getAllByRole("term")
+      .map((t) => t.textContent);
+    expect(terms).toEqual([
+      "Where",
+      "Schedule",
+      "Keeps",
+      "Latest point",
+      "Restore test",
+      "Recovery kit",
+    ]);
+    expect(card).toHaveTextContent(`${NAS}, off this machine`);
+    expect(card).toHaveTextContent("A recovery point every hour");
+    expect(card).toHaveTextContent("48 hourly, 35 daily, 26 weekly and 24 monthly points: 61 now");
+    expect(card).toHaveTextContent("412 file versions (1.2 GiB)");
+    expect(card).toHaveTextContent("Every 7 days.");
+    expect(card).toHaveTextContent(
+      "failed while restoring the files: Restic couldn’t read pack 5f2c.",
+    );
+    expect(card).toHaveTextContent("Keep it off this machine");
+  });
+
+  it("names a failed last run and backups kept on the machine itself", async () => {
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        source: "installer",
+        observation: "not_collected",
+        checks: [],
+        alerts: [],
+        installer_backups: installerBackups({
+          target: { kind: "disk", location: "/srv/iki-backup", on_this_machine: true },
+          last_run: {
+            at: ago(120),
+            result: "failed",
+            stage: "target",
+            message: "/srv/iki-backup has 2.1 GiB free; the backup needs about 3.4 GiB.",
+          },
+          restore_test_every_days: null,
+        }),
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const card = await screen.findByRole("region", { name: "Backups" });
+    expect(card).toHaveTextContent("/srv/iki-backup, on this machine’s own disks");
+    expect(card).toHaveTextContent(
+      "Failed 2 minutes ago: /srv/iki-backup has 2.1 GiB free; the backup needs about 3.4 GiB.",
+    );
+    expect(card).toHaveTextContent("Only when run on the server. None has run yet.");
   });
 
   it("says a deployment's protection can't be read, and why", async () => {

@@ -2,7 +2,9 @@
 # Build the installer and exercise it on a fresh, disposable Ubuntu server guest: the
 # read-only preflight and its refusals, then a real install that is interrupted while
 # Helm installs Iki and resumed, Iki's readiness, the owner's passkey sign-in, a record
-# written and read back, a no-op rerun, and the record again after k3s restarts.
+# written and read back, a no-op rerun, backups to a directory and an NFS share with
+# restore tests (one on a damaged backup, which must fail as an alert), and the record
+# again after k3s restarts.
 #
 # The server image is built here from this commit. The guest's k3s pulls it by digest
 # through a local HTTPS registry mirror, as an institution's mirror would serve it; every

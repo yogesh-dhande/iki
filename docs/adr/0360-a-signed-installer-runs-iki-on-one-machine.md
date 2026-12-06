@@ -252,5 +252,81 @@ writes a read-only receipt with the release, file and dependency hashes,
 choices, preflight results, each step's evidence and the files written.
 The fresh-guest drill interrupts the first install during the Helm release,
 resumes it, enrolls the owner's passkey, writes and reads a notebook entry,
-and reads it again after k3s restarts. Backup health in the chart stays off
-until the backup slice.
+and reads it again after k3s restarts. Backup health uses the `installer`
+provider, which says that no backups are configured until the backup slice
+reports them.
+
+## Implementation of backups and the restore test
+
+`install.py backup configure` takes a directory, an `nfs://` or `smb://`
+share, or an `s3://` bucket, with any credentials in a private file. It
+mounts a share with a systemd mount unit (`nosuid`, `nodev`, `noexec`, and
+SMB 3 with encryption) and keeps credentials in `/etc/iki/backup`, readable
+only by root. It writes a test file to a directory or share and checks room
+for the first point. A bucket's capacity is its provider's. `install` takes
+the same options and configures backups as its last step. The installer
+refuses backups with an external database, whose backups are its
+operator's. A failed reconfiguration puts the earlier configuration back.
+
+The repository is restic's, pinned like the other tools. restic encrypts on
+this machine, so a share or bucket only ever holds ciphertext, and it
+handles every target with one format, retention and locking. The key is
+generated on this machine and handed to the operator once, as a recovery kit
+in a new private file. It never appears in a command line, a log or the
+installation record: commands receive it and bucket credentials through
+their environment.
+
+A recovery point is up to three restic snapshots tagged with one point ID:
+
+- the database, as a custom-format `pg_dump`, taken just after an
+  `iki-server prepare_recovery_point` marker;
+- the object versions written since the previous point, as one tar archive
+  streamed from a pod built from the web Deployment, reading the bucket as
+  Iki does. Uploads in progress are skipped, as the recovery copies skip
+  them;
+- the point itself: the marker, the times, the release, the size of each
+  part, the three key Secrets and their fingerprints, and every object version
+  the point needs with the archive that holds it.
+
+The database is copied whole rather than as continuous WAL. The CloudNativePG
+backup plugin only writes to object stores, encrypts only on the store's
+side and needs cert-manager. A logical dump reaches every target, encrypted
+before it leaves the machine, so the recovery point objective is the
+schedule, hourly by default. The chart's recovery key versions are the
+fingerprints of the key Secrets. Each point records them, and Backup health
+fails its keys check when the latest point holds other keys.
+
+Retention forgets points with restic's hourly, daily, weekly and monthly
+policy, then the database copies, file archives and evidence that no kept
+point names, and prunes once a day. A run that fails before its point is
+complete leaves an archive no point names, so the next run archives those
+versions again. A retention step blocked by a long restore test waits for
+the next point. Every run is reported through `iki-server record_backup`,
+including failures with their stage. If Iki itself is down, the point
+becomes late in Backup health.
+
+`install.py restore-test` restores the latest point into the
+`iki-restore-test` namespace. It runs its own CloudNativePG cluster and
+SeaweedFS store on throwaway local volumes, with the point's keys. Network
+policies admit only the verifier pod to them. The verifier reaches DNS, the
+copy and HTTPS outside the machine for registered files, and never the
+cluster's or the machine's addresses. The database is restored with
+`pg_restore --exit-on-error`. The files are chosen with Iki's recovery
+rule, the newest version at the point plus later receipts, and written to
+the copy's bucket. The verifier runs the source image with the point's key
+versions and runs `verify_recovery_point`, which checks the schema, the
+keys and every referenced file version's bytes and signs the evidence.
+`check_restore` gives how far the data reaches. The evidence and its file
+manifest are archived as a snapshot of the point. `record_restore_test`
+records a pass as a verified drill with its timings, or a failure with its
+stage, which Backup health raises as an alert until a later test passes. The
+namespace, volumes and directories are removed afterwards, also after an
+interrupted test.
+
+systemd timers run backups (hourly by default, catching up after downtime)
+and the restore test (weekly by default) from a verified copy of the
+installer package. Each takes the installer's lock shared, so they wait for
+an install or upgrade. The fresh-guest drill uploads a file, configures
+backups to a directory, takes a point through the timer's service, fails a
+restore test on a damaged repository and sees the alert, then moves backups
+to an NFS share and passes again.

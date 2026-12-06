@@ -33,7 +33,7 @@ provided=(--tls provided --certificate ../fixture.crt --private-key ../fixture.k
 
 runuser -u ubuntu -- strace -f -e trace=%file,%network -o ../preflight.trace \
   python3 -IB preflight.py preflight "${options[@]}" --address 8.8.8.8 \
-  "${bundled[@]}" "${provided[@]}" --json > ../report.json
+  "${bundled[@]}" "${provided[@]}" --backup-target /srv/iki-backup --json > ../report.json
 python3 -IB - "$name" <<'PY'
 import json
 import platform
@@ -50,7 +50,10 @@ assert plan["release"]["tag"] == sys.argv[1].replace("iki-installer-", "v", 1)
 assert sha256(Path(plan["release"]["chart"]).read_bytes()).hexdigest() == plan["release"]["chart_sha256"]
 assert plan["database"] == "CloudNativePG PostgreSQL" and plan["object_store"] == "SeaweedFS S3 gateway"
 assert plan["origin"] == "https://iki.example.org" and plan["object_origin"] == "https://files.example.org"
-print("Bundled preflight and chart digest checked.")
+assert plan["backups"] == "Encrypted recovery points in a directory on this machine", plan
+backup = [check for check in report["checks"] if check["id"] == "backup"]
+assert backup and "survive losing it" in backup[0]["detail"], report["checks"]
+print("Bundled preflight, backup target and chart digest checked.")
 PY
 if grep -E 'open(at|at2)?\(.*O_(WRONLY|RDWR|CREAT|TRUNC|TMPFILE)| (mkdir(at)?|rename(at2?)?|unlink(at)?|rmdir|creat|chmod|fchmodat|chown|fchownat)\(| bind\(.*, .*sa_family=AF_INET6?,' \
   ../preflight.trace | grep -v '"/dev/null", O_RDWR'; then
@@ -100,6 +103,7 @@ assert any("TCP 443" in check["detail"] for check in report["checks"] if check["
 print("Refusal checks:", ", ".join(failures))
 PY
 test ! -e /var/lib/iki-drill
+test ! -e /srv/iki-backup
 test ! -e /usr/local/bin/k3s
 test ! -e /etc/systemd/system/k3s.service
 test -z "$(find . -name __pycache__ -print -quit)"
@@ -198,6 +202,65 @@ step "Run the install again: nothing changes"
 "${install_command[@]}" 2>&1 | tee ../install-3.log
 grep -F 'is complete' ../install-3.log
 
+step "Back up to a directory and run the restore test"
+timeout 1500 python3 -B ../installer_vm_check.py upload /root/drill/ca.crt ../session.json
+install -d -m 700 /root/drill/kits
+python3 -IB install.py backup configure --backup-target /srv/iki-backup \
+  --recovery-kit-out /root/drill/kits/disk.txt 2>&1 | tee ../backup-1.log
+grep -F 'PASS backup_writable' ../backup-1.log
+grep -F 'Restore test passed' ../backup-1.log
+test "$(stat -c '%a %U' /root/drill/kits/disk.txt)" = "600 root"
+test "$(stat -c '%a %U' /etc/iki/backup/repository.key)" = "400 root"
+systemctl is-enabled iki-backup.timer iki-restore-test.timer
+test ! -e /run/iki-backup/point
+test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
+test -z "$(ls -A /var/lib/iki-drill/iki/restore-test 2>/dev/null)"
+timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
+  passed /srv/iki-backup
+
+step "Take a point the way the timer does"
+systemctl start iki-backup.service
+test "$(systemctl show -P Result iki-backup.service)" = success
+journalctl -u iki-backup.service --no-pager | tail -n 5
+python3 -IB install.py backup status
+
+step "A damaged backup fails the restore test, as an alert"
+# The largest pack holds the database dump: without it the point can't be restored.
+largest=$(find /srv/iki-backup/data -type f -printf '%s %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)
+rm -- "$largest"
+status=0
+python3 -IB install.py restore-test > ../restore-damaged.log 2>&1 || status=$?
+cat ../restore-damaged.log
+test "$status" = 1
+grep -F 'Restore test FAILED' ../restore-damaged.log
+test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
+timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
+  failed /srv/iki-backup
+
+step "Move the backups to an NFS share; the next restore test passes"
+apt-get -qq install -y --no-install-recommends nfs-kernel-server >/dev/null
+install -d -m 700 /srv/nfs-backup
+printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
+  > /etc/exports.d/iki-drill.exports
+exportfs -ra
+python3 -IB install.py backup configure --backup-target nfs://127.0.0.1/srv/nfs-backup \
+  --recovery-kit-out /root/drill/kits/nfs.txt 2>&1 | tee ../backup-2.log
+grep -F 'Restore test passed' ../backup-2.log
+findmnt --target /mnt/iki-backup --types nfs4
+grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
+timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
+  passed nfs://127.0.0.1/srv/nfs-backup
+# The repository keys are in the kits and nowhere the installer printed or logged.
+for kit in /root/drill/kits/disk.txt /root/drill/kits/nfs.txt; do
+  key=$(sed -n 's/^Repository key: //p' "$kit")
+  test "${#key}" = 64
+  if grep -rqF -- "$key" ../*.log /var/lib/iki-installer/state.json /var/lib/iki-installer/backup \
+    || journalctl --no-pager | grep -qF -- "$key"; then
+    echo "A repository key was printed or logged."
+    exit 1
+  fi
+done
+
 step "Restart k3s and read the record back"
 systemctl restart k3s
 until kubectl get node iki >/dev/null 2>&1; do sleep 5; done
@@ -210,4 +273,7 @@ for _ in {1..120}; do
 done
 timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
 python3 -IB install.py status
+systemctl start iki-backup.service
+test "$(systemctl show -P Result iki-backup.service)" = success
+python3 -IB install.py backup status
 step "Installer drill passed"

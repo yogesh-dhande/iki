@@ -204,12 +204,158 @@ results, each step's evidence and the files the installer wrote. Keep it with
 your installation records. The installer refuses to replace a file it wrote
 that has since been changed by someone else.
 
-Backups, upgrades, managed laptop guests and moving work follow the design
-in [ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md). The
-installer does not take backups yet. Until its backup and verified restore
-command is available, do not keep the only copy of records you must retain
-on this machine. Admin → Backup health says so to Org Admins, and tells them
-in Iki until backups are configured.
+Upgrades, managed laptop guests and moving work follow the design in
+[ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md).
+
+## Back up and restore test
+
+Until backups are configured, the only copy of your records is on this
+machine, and Admin → Backup health says so to Org Admins. Configure them
+before anyone relies on Iki. A backup is a recovery point: the database, every
+version of the files the database names, and the keys that read them back,
+taken together and encrypted before they leave the machine. The restore test
+proves a point can be restored: it restores the latest one into a separate,
+isolated copy on this machine, checks it with Iki's own restore checks, and
+records the result where Admin → Backup health shows it.
+
+### Choose where backups go
+
+Use a share or a bucket elsewhere, so that losing this machine doesn't lose
+its backups. A directory on this machine, such as a second disk, protects
+against mistakes and a damaged database, but not against losing the machine:
+Backup health shows that as a warning.
+
+| Target                  | `--backup-target`                                  | Credentials                                              |
+| ----------------------- | -------------------------------------------------- | -------------------------------------------------------- |
+| A directory             | `/srv/iki-backup`                                  | None                                                     |
+| An NFS share            | `nfs://nas.lab.example.org/volume1/iki`            | None: export it to this machine, writable by root        |
+| An SMB share            | `smb://files.lab.example.org/Backups/iki`          | JSON with `username`, `password` and optionally `domain` |
+| An S3-compatible bucket | `s3://s3.eu-central-1.example.org/lab-backups/iki` | JSON with `access_key_id` and `secret_access_key`        |
+
+The directory, share or prefix must be empty, and only this installation
+writes to it. Shares need Ubuntu's mount helper: `sudo apt install
+nfs-common` or `sudo apt install cifs-utils`. Iki mounts an SMB share with
+SMB 3 encryption, and any share without devices or programs. Give a bucket
+an access key scoped to that bucket and prefix, and add `--backup-region`
+for its region and `--backup-ca-file` when an internal CA signs its
+endpoint. Turn on the bucket's versioning or object lock if it offers them,
+so that someone with the key can't remove the backups for good.
+
+Keep credentials in a private file (`chmod 600`), never in the target: Iki
+refuses one with credentials in it. The installer keeps a copy in
+`/etc/iki/backup`, readable only by root, and never prints it.
+
+### Configure backups
+
+Configure backups once Iki is installed. Add the same options to the
+`install` command to configure them as its last step.
+
+```bash
+sudo sh -c 'umask 077; cat > /root/iki-setup/backup-bucket.json' <<'JSON'
+{"access_key_id": "…", "secret_access_key": "…"}
+JSON
+sudo python3 -IB install.py backup configure \
+  --backup-target s3://s3.eu-central-1.example.org/lab-backups/iki \
+  --backup-region eu-central-1 \
+  --backup-credentials-file /root/iki-setup/backup-bucket.json \
+  --recovery-kit-out /root/iki-setup/recovery-kit.txt
+```
+
+The installer checks that it can write to the target and, for a directory or
+share, that there is room for the first recovery point, and says so in plain
+words. It then takes the first point and runs the first restore test. It
+stops with the reason if either fails. Delete the credentials file after a
+successful run.
+
+| Option                 | Default  |                                                                                  |
+| ---------------------- | -------- | -------------------------------------------------------------------------------- |
+| `--backup-every`       | `1h`     | How often a point is taken: `15m`, `30m`, `1h`, `2h`, `4h`, `6h`, `12h` or `24h` |
+| `--keep-hourly`        | `48`     | Hourly points kept                                                               |
+| `--keep-daily`         | `35`     | Daily points kept                                                                |
+| `--keep-weekly`        | `26`     | Weekly points kept                                                               |
+| `--keep-monthly`       | `24`     | Monthly points kept                                                              |
+| `--restore-test-every` | `weekly` | `daily`, `weekly` (Sundays) or `monthly` (the 1st), at 03:30 machine time        |
+
+The database is copied whole at each point, so at most one interval of work
+is lost: an hour by default. The files are copied once per version: each
+point adds only the versions written since the last. Retention keeps the
+newest point always, and the database copies and file versions that any
+kept point needs. A machine that was off takes its missed point when it
+starts.
+
+### Keep the recovery kit
+
+The backups are encrypted with a key that only this machine and the recovery
+kit hold. Without it, nobody can read them, including you. The installer
+writes the kit once, to the new private file you name. Move it to your
+organization's password manager or safe, then delete the file. The kit
+doesn't hold the share's or bucket's credentials: keep them where your
+institution keeps such credentials.
+
+Running `backup configure` again with the same target keeps the backups and
+their key. It writes a new kit only if you name a file that doesn't exist.
+
+### Run the restore test
+
+The restore test runs on its schedule, and whenever you want one:
+
+```bash
+sudo python3 -IB install.py restore-test
+```
+
+It restores the latest point into the `iki-restore-test` namespace, with its
+own PostgreSQL and object store on throwaway volumes, and the keys from the
+point. Network policies keep the copy from reaching this installation and
+the rest of the cluster. Iki's own build then checks the copy: the
+database's schema, that the keys read its encrypted values, and the bytes of
+every file version the records name. It records the time taken and how far
+the restored data reaches, keeps the signed result with the backups, and
+removes the copy. The machine needs free space in the data directory for one
+more copy of the database and files while it runs.
+
+Backup health shows the latest restore test. A failed test is an alert to
+Org Admins until a later one passes, with what the test was doing when it
+failed. So is a late recovery point, a failed backup, or a point that doesn't
+hold the keys Iki uses.
+
+```bash
+sudo python3 -IB install.py backup status
+```
+
+The status shows where backups go, the schedule, and the latest backup and
+restore test. `backup run` takes a point now. The systemd timers
+`iki-backup.timer` and `iki-restore-test.timer` run both, and
+`journalctl -u iki-backup.service` shows their output.
+
+### Change where backups go
+
+Run `backup configure` with the new target and a new kit path. The new
+target gets a new repository and key, and the installer takes a point and
+tests it there. If anything fails, the earlier configuration keeps running
+unchanged. Earlier backups stay where they were, readable with the earlier
+kit, until you delete them.
+
+### Read the backups on another machine
+
+The backups are a [restic](https://restic.net) repository. With restic
+0.20 or later, the repository's location and the kit's key, list the points:
+
+```bash
+read -rs RESTIC_PASSWORD && export RESTIC_PASSWORD
+export RESTIC_REPOSITORY=s3:https://s3.eu-central-1.example.org/lab-backups/iki
+restic snapshots --tag iki-part=point
+restic dump <point snapshot> /run/iki-backup/point/point.json
+```
+
+Each point names its database dump (a PostgreSQL custom-format dump, which
+`pg_restore` reads) and the file archives that hold its files' versions.
+Restoring an installation on another machine from them comes with moving
+work, in a later release of the installer.
+
+With an external PostgreSQL, its backups are its operator's, and the
+installer refuses to configure its own. With the bundled database and an
+external bucket, the installer backs up both, reading the bucket through its
+S3 API.
 
 ## Verify a maintainer's dry run
 

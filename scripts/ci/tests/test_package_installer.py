@@ -76,6 +76,8 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "dependencies.json": (INSTALLER / "dependencies.json").read_bytes(),
         "install.py": (INSTALLER / "install.py").read_bytes(),
         "preflight.py": (INSTALLER / "preflight.py").read_bytes(),
+        "backup.py": (INSTALLER / "backup.py").read_bytes(),
+        "backup_pod.py": (INSTALLER / "backup_pod.py").read_bytes(),
         "stock-plugins/reconcile.py": (STOCK / "reconcile.py").read_bytes(),
         "stock-plugins/stock_package.py": (STOCK / "stock_package.py").read_bytes(),
     }
@@ -138,6 +140,17 @@ def test_lock_requires_qualified_helm_pins() -> None:
     lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
     lock["helm"]["published_at"] = RELEASE_TIME.isoformat()
     with pytest.raises(ValueError, match="Helm release must be at least 72 hours old"):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+
+
+def test_lock_requires_qualified_restic_pins() -> None:
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["restic"]["published_at"] = RELEASE_TIME.isoformat()
+    with pytest.raises(ValueError, match="restic release must be at least 72 hours old"):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["restic"]["binaries"]["arm64"]["url"] = "https://example.org/restic.bz2"
+    with pytest.raises(ValueError, match="Invalid restic pin for arm64"):
         validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
 
 

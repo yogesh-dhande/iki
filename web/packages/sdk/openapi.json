@@ -2343,7 +2343,7 @@
             "title": "At"
           },
           "key": {
-            "description": "database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files.",
+            "description": "database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.",
             "title": "Key",
             "type": "string"
           },
@@ -2509,6 +2509,17 @@
             ],
             "title": "File Replication Lag Seconds"
           },
+          "installer_backups": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallerBackupsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the single-machine installer backs the deployment up; null for other deployments and until its backups are configured."
+          },
           "last_restore_drill_at": {
             "anyOf": [
               {
@@ -2634,7 +2645,7 @@
             "title": "Restore Drill Age Seconds"
           },
           "source": {
-            "description": "aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer, whose backups aren't configured yet) or unknown.",
+            "description": "aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer's own backups) or unknown.",
             "title": "Source",
             "type": "string"
           },
@@ -2665,7 +2676,8 @@
           "locked_backup_interval_seconds",
           "locked_files_lag_seconds",
           "checks",
-          "alerts"
+          "alerts",
+          "installer_backups"
         ],
         "title": "BackupHealthOut",
         "type": "object"
@@ -18407,6 +18419,343 @@
           "parsers"
         ],
         "title": "InstalledFormatOut",
+        "type": "object"
+      },
+      "InstallerBackupsOut": {
+        "properties": {
+          "every_minutes": {
+            "description": "How often a recovery point is taken.",
+            "title": "Every Minutes",
+            "type": "integer"
+          },
+          "kit_issued_at": {
+            "description": "When the recovery kit, which holds the backups' key, was issued.",
+            "format": "date-time",
+            "title": "Kit Issued At",
+            "type": "string"
+          },
+          "last_restore_test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallerRestoreTestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_run": {
+            "$ref": "#/components/schemas/InstallerRunOut"
+          },
+          "latest_point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallerPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oldest_point_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Point At"
+          },
+          "points": {
+            "description": "Recovery points kept.",
+            "title": "Points",
+            "type": "integer"
+          },
+          "restore_test_every_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days between scheduled restore tests; null when run only on demand.",
+            "title": "Restore Test Every Days"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/InstallerRetentionOut",
+            "description": "How many points of each age are kept."
+          },
+          "target": {
+            "$ref": "#/components/schemas/InstallerTargetOut"
+          }
+        },
+        "required": [
+          "target",
+          "every_minutes",
+          "retention",
+          "restore_test_every_days",
+          "kit_issued_at",
+          "latest_point",
+          "last_run",
+          "points",
+          "oldest_point_at",
+          "last_restore_test"
+        ],
+        "title": "InstallerBackupsOut",
+        "type": "object"
+      },
+      "InstallerPointOut": {
+        "properties": {
+          "database_bytes": {
+            "title": "Database Bytes",
+            "type": "integer"
+          },
+          "files_bytes": {
+            "title": "Files Bytes",
+            "type": "integer"
+          },
+          "files_new_versions": {
+            "title": "Files New Versions",
+            "type": "integer"
+          },
+          "files_versions": {
+            "title": "Files Versions",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "restorable_at": {
+            "format": "date-time",
+            "title": "Restorable At",
+            "type": "string"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "taken_at",
+          "restorable_at",
+          "database_bytes",
+          "files_versions",
+          "files_new_versions",
+          "files_bytes"
+        ],
+        "title": "InstallerPointOut",
+        "type": "object"
+      },
+      "InstallerRestoreTestOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "data_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far the restored data reached.",
+            "title": "Data Until"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "files_checked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Checked"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "point_taken_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Point Taken At"
+          },
+          "result": {
+            "enum": [
+              "passed",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a failed test, what it was doing.",
+            "title": "Stage"
+          }
+        },
+        "required": [
+          "at",
+          "result",
+          "duration_seconds",
+          "data_until",
+          "point_taken_at",
+          "files_checked",
+          "stage",
+          "message"
+        ],
+        "title": "InstallerRestoreTestOut",
+        "type": "object"
+      },
+      "InstallerRetentionOut": {
+        "properties": {
+          "daily": {
+            "title": "Daily",
+            "type": "integer"
+          },
+          "hourly": {
+            "title": "Hourly",
+            "type": "integer"
+          },
+          "monthly": {
+            "title": "Monthly",
+            "type": "integer"
+          },
+          "weekly": {
+            "title": "Weekly",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hourly",
+          "daily",
+          "weekly",
+          "monthly"
+        ],
+        "title": "InstallerRetentionOut",
+        "type": "object"
+      },
+      "InstallerRunOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "result": {
+            "enum": [
+              "ok",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          }
+        },
+        "required": [
+          "at",
+          "result",
+          "stage",
+          "message"
+        ],
+        "title": "InstallerRunOut",
+        "type": "object"
+      },
+      "InstallerTargetOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "disk",
+              "share",
+              "bucket"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "location": {
+            "description": "A path or an nfs://, smb:// or s3:// location.",
+            "title": "Location",
+            "type": "string"
+          },
+          "on_this_machine": {
+            "description": "Whether losing this machine loses them.",
+            "title": "On This Machine",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "location",
+          "on_this_machine"
+        ],
+        "title": "InstallerTargetOut",
         "type": "object"
       },
       "IntakeIn": {

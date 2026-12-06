@@ -15,6 +15,7 @@ import contextlib
 import fcntl
 import hashlib
 import http.client
+import importlib.util
 import ipaddress
 import json
 import os
@@ -40,8 +41,6 @@ from typing import IO, Any, Never
 try:
     from . import preflight
 except ImportError:  # Run as a script from the extracted package.
-    import importlib.util
-
     _spec = importlib.util.spec_from_file_location(
         "iki_installer_preflight", Path(__file__).resolve().with_name("preflight.py")
     )
@@ -248,14 +247,55 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="pull REGISTRY's images through an HTTPS mirror first: REGISTRY=URL",
     )
     registries.add_argument("--registry-ca", type=Path, help="CA that signs the mirrors")
+    backups = backup_module()
+    backups.add_options(install, install_command=True)
     status = commands.add_parser("status", help="report this machine's installation")
     status.add_argument("--json", action="store_true", help="report as JSON")
+    backup = commands.add_parser("backup", help="configure backups, take a recovery point now")
+    backup_commands = backup.add_subparsers(dest="backup_command", required=True)
+    configure = backup_commands.add_parser(
+        "configure", help="choose or change where backups go, then take and test a point"
+    )
+    backups.add_options(configure, install_command=False)
+    backup_commands.add_parser("run", help="take a recovery point now")
+    backup_status = backup_commands.add_parser("status", help="report the backups")
+    backup_status.add_argument("--json", action="store_true", help="report as JSON")
+    commands.add_parser(
+        "restore-test",
+        help="restore the latest recovery point into an isolated copy and verify it",
+    )
     args = parser.parse_args(argv)
     if args.command == "install":
         install.validating = True
         preflight.validate_plan(install, args)
         validate_install(install, args)
+        backups.validate_options(install, args)
+    elif args.command == "backup" and args.backup_command == "configure":
+        configure.validating = True
+        backups.validate_options(configure, args)
     return args
+
+
+def backup_module() -> Any:  # noqa: ANN401 - the sibling module, loaded as the package allows
+    """deploy/installer/backup.py: imported in the package, or loaded beside this script."""
+    try:
+        from . import backup
+
+        return backup
+    except ImportError:
+        sys.modules.setdefault("iki_installer_install", sys.modules[__name__])
+        found = sys.modules.get("iki_installer_backup")
+        if found is not None:
+            return found
+        spec = importlib.util.spec_from_file_location(
+            "iki_installer_backup", Path(__file__).resolve().with_name("backup.py")
+        )
+        if spec is None or spec.loader is None:
+            raise
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
 
 
 def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -299,6 +339,11 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
         parser.error("Provide the ACME directory as an https:// URL.")
     if args.acme_email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", args.acme_email):
         parser.error("Provide an ACME contact email address.")
+    if args.backup_target and args.database != "bundled":
+        parser.error(
+            "The installer backs up the bundled database: an external one's backups are its "
+            "operator's."
+        )
     if args.registry_ca and not args.registry_mirror:
         parser.error("Use --registry-ca only with --registry-mirror.")
     if len({registry for registry, _ in args.registry_mirror}) != len(args.registry_mirror):
@@ -525,6 +570,8 @@ class State:
     events: list[dict[str, Any]] = field(default_factory=list)
     completed_at: str | None = None
     receipt: dict[str, str] | None = None
+    #: What `backup configure` chose: the target, schedule and retention, never credentials.
+    backup: dict[str, Any] | None = None
     schema_version: int = SCHEMA_VERSION
 
     @classmethod
@@ -652,7 +699,9 @@ def storage_class() -> dict[str, Any]:
     }
 
 
-def local_volume(name: str, path: Path, capacity: str, claim: str) -> dict[str, Any]:
+def local_volume(
+    name: str, path: Path, capacity: str, claim: str, *, namespace: str = NAMESPACE
+) -> dict[str, Any]:
     return {
         "apiVersion": "v1",
         "kind": "PersistentVolume",
@@ -663,7 +712,7 @@ def local_volume(name: str, path: Path, capacity: str, claim: str) -> dict[str, 
             "persistentVolumeReclaimPolicy": "Retain",
             "storageClassName": STORAGE_CLASS,
             "volumeMode": "Filesystem",
-            "claimRef": {"namespace": NAMESPACE, "name": claim},
+            "claimRef": {"namespace": namespace, "name": claim},
             "local": {"path": str(path)},
             "nodeAffinity": {
                 "required": {
@@ -684,11 +733,13 @@ def local_volume(name: str, path: Path, capacity: str, claim: str) -> dict[str, 
     }
 
 
-def database_cluster(image: str, capacity: str) -> dict[str, Any]:
+def database_cluster(
+    image: str, capacity: str, *, name: str = DATABASE_CLUSTER, namespace: str = NAMESPACE
+) -> dict[str, Any]:
     return {
         "apiVersion": "postgresql.cnpg.io/v1",
         "kind": "Cluster",
-        "metadata": {"name": DATABASE_CLUSTER, "namespace": NAMESPACE},
+        "metadata": {"name": name, "namespace": namespace},
         "spec": {
             "instances": 1,
             "imageName": image,
@@ -700,7 +751,7 @@ def database_cluster(image: str, capacity: str) -> dict[str, Any]:
                         "ensure": "present",
                         "login": True,
                         "inherit": True,
-                        "passwordSecret": {"name": "iki-db-runtime-role"},
+                        "passwordSecret": {"name": f"{name}-runtime-role"},
                     }
                 ]
             },
@@ -934,8 +985,58 @@ def secret(name: str, data: dict[str, bytes], kind: str = "Opaque") -> dict[str,
     }
 
 
+def secret_fingerprints(secrets_data: dict[str, dict[str, str]]) -> dict[str, str]:
+    """Each key Secret's fingerprint, from its base64 data: what a recovery point records."""
+    return {
+        name: "sha256:" + sha256_bytes(canonical(dict(sorted(data.items()))))
+        for name, data in sorted(secrets_data.items())
+    }
+
+
+def architecture() -> str:
+    arch = preflight.ARCHITECTURES.get(platform.machine())
+    if arch is None:
+        raise InstallError("Use an amd64 or arm64 machine.")
+    return arch
+
+
+def capacity_of(path: Path) -> str:
+    """A local volume's nominal size: the whole disk it's on."""
+    return f"{max(shutil.disk_usage(path).total // preflight.GIB, 1)}Gi"
+
+
+def fetch_pinned(paths: Paths, url: str, digest: str) -> Path:
+    """Download a pinned file once, keeping it only if its SHA-256 matches."""
+    target = paths.downloads / digest
+    if target.exists() and sha256_file(target) == digest:
+        return target
+    paths.downloads.mkdir(parents=True, exist_ok=True, mode=0o700)
+    partial = target.with_suffix(".part")
+    hasher = hashlib.sha256()
+    try:
+        with (
+            urllib.request.urlopen(url, timeout=120) as response,  # noqa: S310 - pinned https
+            partial.open("wb") as stream,
+        ):
+            for chunk in iter(lambda: response.read(1 << 20), b""):
+                hasher.update(chunk)
+                stream.write(chunk)
+    except OSError as error:
+        partial.unlink(missing_ok=True)
+        raise InstallError(f"Could not download {url}: {error}") from None
+    if hasher.hexdigest() != digest:
+        partial.unlink(missing_ok=True)
+        raise InstallError(f"{url} does not match its pinned SHA-256. Nothing was installed.")
+    partial.replace(target)
+    return target
+
+
 def iki_values(
-    settings: Settings, release: preflight.Release, stock_lock: str, file_ca: bool
+    settings: Settings,
+    release: preflight.Release,
+    stock_lock: str,
+    file_ca: bool,
+    key_versions: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     repository, digest = image_parts(release["server_image"])
     bundled_db = settings.database == "bundled"
@@ -994,10 +1095,13 @@ def iki_values(
         "ingress": ingress,
         # One machine: one web replica, and no disruption budget to block draining it.
         "web": {"replicas": 1, "podDisruptionBudget": {"enabled": False}},
-        # Backups come with the installer's backup command (ADR 0360, slice 3): until
-        # then Admin → Backup health says plainly that none are configured.
+        # The installer's backups report to Iki (`install.py backup`): until they're
+        # configured, Admin → Backup health says plainly that there are none.
         "backupHealth": {"provider": "installer"},
         "networkPolicy": {"enabled": True, "ingressFrom": [TRAEFIK], "egress": egress},
+        # Each recovery point records these, and the restore test verifies a copy against
+        # them (docs/disaster-recovery.md): fingerprints of the keys, never the keys.
+        "migrate": {"recovery": {"keyVersions": key_versions or {}}},
     }
 
 
@@ -1033,55 +1137,11 @@ def stock_lock(package: Path, image: str, revision: str) -> dict[str, Any]:
 # --- The installer ------------------------------------------------------------------------------
 
 
-@dataclass
-class Step:
-    key: str
-    title: str
-    action: Callable[[], dict[str, Any] | None]
+class ClusterTools:
+    """kubectl and Helm for this machine's cluster, shared by the install and its backups."""
 
-
-class Installer:
-    def __init__(
-        self,
-        args: argparse.Namespace,
-        *,
-        package: Path,
-        paths: Paths | None = None,
-        runner: Runner = run_command,
-        out: IO[str] = sys.stdout,
-    ) -> None:
-        self.args = args
-        self.package = package
-        self.paths = paths or Paths()
-        self.run = runner
-        self.out = out
-        self.settings = Settings.from_args(args)
-        self.release, self.dependencies = preflight.read_package(package)
-        self.manifest = json.loads((package / "iki-release-manifest.json").read_bytes())
-        self.arch = preflight.ARCHITECTURES.get(platform.machine())
-        self.plan = preflight.build_plan(args, self.release, self.dependencies, self.arch)
-        self._state: State | None = None
-
-    @property
-    def architecture(self) -> str:
-        if self.arch is None:
-            raise InstallError("Use an amd64 or arm64 machine.")
-        return self.arch
-
-    @property
-    def state(self) -> State:
-        if self._state is None:
-            raise InstallError("The installation record is missing.")
-        return self._state
-
-    # -- helpers --
-
-    def say(self, message: str) -> None:
-        print(message, file=self.out, flush=True)
-
-    @property
-    def data(self) -> Path:
-        return self.paths.data(self.settings)
+    paths: Paths
+    run: Runner
 
     def kubectl(
         self, *args: str, stdin: bytes | None = None, timeout: float = 300, check: bool = True
@@ -1145,6 +1205,57 @@ class Installer:
                 raise InstallError(f"Timed out waiting for {what}.")
             time.sleep(interval)
 
+
+@dataclass
+class Step:
+    key: str
+    title: str
+    action: Callable[[], dict[str, Any] | None]
+
+
+class Installer(ClusterTools):
+    def __init__(
+        self,
+        args: argparse.Namespace,
+        *,
+        package: Path,
+        paths: Paths | None = None,
+        runner: Runner = run_command,
+        out: IO[str] = sys.stdout,
+    ) -> None:
+        self.args = args
+        self.package = package
+        self.paths = paths or Paths()
+        self.run = runner
+        self.out = out
+        self.settings = Settings.from_args(args)
+        self.release, self.dependencies = preflight.read_package(package)
+        self.manifest = json.loads((package / "iki-release-manifest.json").read_bytes())
+        self.arch = preflight.ARCHITECTURES.get(platform.machine())
+        self.plan = preflight.build_plan(args, self.release, self.dependencies, self.arch)
+        self._state: State | None = None
+
+    @property
+    def architecture(self) -> str:
+        if self.arch is None:
+            raise InstallError("Use an amd64 or arm64 machine.")
+        return self.arch
+
+    @property
+    def state(self) -> State:
+        if self._state is None:
+            raise InstallError("The installation record is missing.")
+        return self._state
+
+    # -- helpers --
+
+    def say(self, message: str) -> None:
+        print(message, file=self.out, flush=True)
+
+    @property
+    def data(self) -> Path:
+        return self.paths.data(self.settings)
+
     def owned_file(self, path: Path, payload: bytes, mode: int = 0o644) -> None:
         """Write a file the installer owns, refusing one changed by anyone else."""
         key = str(path)
@@ -1164,28 +1275,7 @@ class Installer:
 
     def fetch(self, url: str, digest: str) -> Path:
         """Download a pinned file once, keeping it only if its SHA-256 matches."""
-        target = self.paths.downloads / digest
-        if target.exists() and sha256_file(target) == digest:
-            return target
-        self.paths.downloads.mkdir(parents=True, exist_ok=True, mode=0o700)
-        partial = target.with_suffix(".part")
-        hasher = hashlib.sha256()
-        try:
-            with (
-                urllib.request.urlopen(url, timeout=120) as response,  # noqa: S310 - pinned https
-                partial.open("wb") as stream,
-            ):
-                for chunk in iter(lambda: response.read(1 << 20), b""):
-                    hasher.update(chunk)
-                    stream.write(chunk)
-        except OSError as error:
-            partial.unlink(missing_ok=True)
-            raise InstallError(f"Could not download {url}: {error}") from None
-        if hasher.hexdigest() != digest:
-            partial.unlink(missing_ok=True)
-            raise InstallError(f"{url} does not match its pinned SHA-256. Nothing was installed.")
-        partial.replace(target)
-        return target
+        return fetch_pinned(self.paths, url, digest)
 
     # -- the command --
 
@@ -1214,6 +1304,10 @@ class Installer:
             Step("readiness", "Check that Iki is ready", self.check_readiness),
             Step("bootstrap", "Stage the first administrator", self.bootstrap),
         ]
+        if self.args.backup_target:
+            steps.append(
+                Step("backups", "Back up Iki and run the restore test", self.configure_backups)
+            )
         return steps
 
     def install(self) -> int:
@@ -1233,6 +1327,13 @@ class Installer:
                 "changing an installation is an upgrade."
             )
         if state is not None and state.completed_at:
+            if self.args.backup_target:
+                chosen = asdict(backup_module().Configuration.from_args(self.args))
+                if (state.backup or {}).get("configuration") != chosen:
+                    raise InstallError(
+                        "Iki is installed. Configure or change its backups with "
+                        "install.py backup configure (docs/installer.md)."
+                    )
             self.say(
                 f"Iki installation {state.installation_id} is complete. "
                 f"Receipt: {(state.receipt or {}).get('path')}"
@@ -1715,8 +1816,7 @@ class Installer:
         return lambda: self.get("secret", "-n", NAMESPACE, name) is not None
 
     def capacity(self) -> str:
-        total = shutil.disk_usage(self.data).total // preflight.GIB
-        return f"{max(total, 1)}Gi"
+        return capacity_of(self.data)
 
     def iki_values(self) -> dict[str, Any]:
         lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
@@ -1725,7 +1825,18 @@ class Installer:
             self.release,
             lock["metadata"]["name"],
             self.trusted_ca() is not None,
+            self.key_versions(),
         )
+
+    def key_versions(self) -> dict[str, str]:
+        """The generated keys' fingerprints, which every recovery point is checked against."""
+        found = {}
+        for name in ("iki-secret-key", "iki-encryption-keys", "iki-bundle-key"):
+            data = self.get("secret", "-n", NAMESPACE, name)
+            if data is None:
+                raise InstallError(f"The {name} Secret is missing.")
+            found[name] = dict(data["data"])
+        return secret_fingerprints(found)
 
     def install_iki(self) -> dict[str, Any]:
         chart = self.package / self.release["chart"]
@@ -1980,6 +2091,27 @@ class Installer:
             "invitation_expires_at": stamp(expires),
         }
 
+    def configure_backups(self) -> dict[str, Any]:
+        backups = backup_module().Backups(
+            package=self.package,
+            paths=self.paths,
+            runner=self.run,
+            out=self.out,
+            state=self.state,
+            installing=True,
+        )
+        if backups.configure(self.args) != 0:
+            raise InstallError(
+                "The first restore test failed (see above). Correct the cause and run the "
+                "same command again."
+            )
+        backup = self.state.backup or {}
+        return {
+            "target": backup["configuration"]["target"]["location"],
+            "repository_id": backup["repository_id"],
+            "kit_issued_at": backup["kit_issued_at"],
+        }
+
     def write_receipt(self, checks: list[dict[str, Any]]) -> dict[str, str]:
         completed = stamp()
         files = sorted(p for p in self.package.iterdir() if p.is_file())
@@ -2012,17 +2144,28 @@ class Installer:
     def next_steps(self) -> str:
         detail = self.state.steps.get("bootstrap", {})
         if detail.get("access") == "personal":
-            return (
+            first = (
                 f"Give the invitation code in {detail['invitation_file']} to the owner privately, "
                 f"then delete the file. It expires at {detail['invitation_expires_at']}. The owner "
                 f"opens {self.settings.origin}, enters the code and creates a passkey."
             )
-        if detail.get("access") == "organization":
-            return (
+        elif detail.get("access") == "organization":
+            first = (
                 f"The designated administrator signs in at {self.settings.origin} through the "
                 "identity provider within 30 minutes. Delete the bootstrap configuration file."
             )
-        return "Initial setup was already complete."
+        else:
+            first = "Initial setup was already complete."
+        backups = self.state.steps.get("backups")
+        if backups:
+            return (
+                f"{first}\nMove the recovery kit in {self.args.recovery_kit_out} off this machine, "
+                "then delete the file: without it the backups can't be read."
+            )
+        return (
+            f"{first}\nIki isn't backed up yet: configure backups with "
+            "install.py backup configure before relying on it (docs/installer.md)."
+        )
 
 
 class LoopbackHTTPS(http.client.HTTPSConnection):
@@ -2064,6 +2207,11 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
     if state.completed_at:
         print(f"  Completed {state.completed_at}", file=out)
         print(f"  Receipt {(state.receipt or {}).get('path')}", file=out)
+        if state.backup:
+            target = state.backup["configuration"]["target"]["location"]
+            print(f"  Backups to {target}: install.py backup status", file=out)
+        else:
+            print("  Backups aren't configured: install.py backup configure", file=out)
     else:
         print("  Incomplete: run the same install command again to resume.", file=out)
     return 0
@@ -2072,20 +2220,24 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     package = Path(__file__).resolve().parent
+    what = {"backup": "Backup", "restore-test": "Restore test"}.get(args.command, "Install")
     try:
         if args.command == "status":
             return status(Paths(), as_json=args.json)
+        if args.command in {"backup", "restore-test"}:
+            return int(backup_module().main(args, package))
         installer = Installer(args, package=package)
         return installer.install()
     except InstallError as error:
-        print(f"Install stopped: {error}", file=sys.stderr)
-        print(
-            "Completed steps are recorded. Correct the cause and run the same command again.",
-            file=sys.stderr,
-        )
+        print(f"{what} stopped: {error}", file=sys.stderr)
+        if args.command == "install":
+            print(
+                "Completed steps are recorded. Correct the cause and run the same command again.",
+                file=sys.stderr,
+            )
         return 1
     except (OSError, ValueError, KeyError) as error:
-        print(f"Install stopped: {type(error).__name__}", file=sys.stderr)
+        print(f"{what} stopped: {type(error).__name__}", file=sys.stderr)
         return 2
 
 
