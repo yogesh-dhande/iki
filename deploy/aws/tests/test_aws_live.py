@@ -80,6 +80,14 @@ pytestmark = pytest.mark.aws_live
 #: Bumped when what the suite checks changes: recorded with each passing run.
 SUITE_VERSION = "6"
 EKS_VERSION = "1.37"
+#: The database's PostgreSQL major version, the module's default, asked for by name so the
+#: preconditions can check RDS offers it.
+DATABASE_ENGINE = "18"
+#: The most nodes each pool may have: what the account's vCPU quota must allow.
+SYSTEM_NODES, RUNS_NODES = 3, 1
+#: Service Quotas' codes: VPCs per Region, and On-Demand Standard (A, C, D, H, I, M, R, T,
+#: Z) instances' vCPUs.
+VPC_QUOTA, STANDARD_VCPU_QUOTA = "L-F678F1CE", "L-1216C47A"
 #: The cluster's controllers, as the runbook installs them: (repository, chart, version).
 LOAD_BALANCER_CONTROLLER = (
     "https://aws.github.io/eks-charts",
@@ -583,8 +591,77 @@ def check_preconditions(aws: Aws, s: Settings, before: Inventory) -> None:
         )["InstanceTypeOfferings"]
         missing = set(s.zones) - {o["Location"] for o in offered}
         assert not missing, f"{kind} isn't offered in {sorted(missing)}: set IKI_AWS_ZONES"
-    # What the variables look up, looked up before anything is made.
+    # What the variables look up, and what AWS must offer and allow, before anything is made.
     kubernetes_version(aws)
+    check_capacity(aws, s)
+
+
+def check_capacity(aws: Aws, s: Settings) -> None:
+    """RDS offers the database's class and version in each zone the run puts it in (the read
+    replica's in the DR Region, unless the tier stays off); each Region has room for the
+    VPC the run adds there; and the nodes the pools may grow to fit in the vCPUs the account
+    may run besides what runs now."""
+    places = [(s.region, s.zones)]
+    if s.replica_mode != "off":
+        places.append((s.dr_region, s.dr_zones))
+    for region, zones in places:
+        options = aws.aws_json(
+            "rds",
+            "describe-orderable-db-instance-options",
+            "--engine",
+            "postgres",
+            "--db-instance-class",
+            s.database_class,
+            region=region,
+        )["OrderableDBInstanceOptions"]
+        offered = {
+            zone["Name"]
+            for option in options
+            if option["EngineVersion"].split(".")[0] == DATABASE_ENGINE
+            for zone in option["AvailabilityZones"]
+        }
+        missing = sorted(set(zones) - offered)
+        assert not missing, (
+            f"RDS doesn't offer PostgreSQL {DATABASE_ENGINE} on {s.database_class} in {missing}"
+        )
+        vpcs = len(aws.aws_json("ec2", "describe-vpcs", region=region)["Vpcs"])
+        allowed = quota(aws, "vpc", VPC_QUOTA, region)
+        assert vpcs < allowed, f"{region} has {vpcs} of its {allowed:g} VPCs: no room for one more"
+    types = aws.aws_json(
+        "ec2", "describe-instance-types", "--instance-types", s.system_type, s.runs_type
+    )["InstanceTypes"]
+    vcpus = {t["InstanceType"]: t["VCpuInfo"]["DefaultVCpus"] for t in types}
+    needed = SYSTEM_NODES * vcpus[s.system_type] + RUNS_NODES * vcpus[s.runs_type]
+    running = aws.aws_json(
+        "ec2",
+        "describe-instances",
+        "--filters",
+        "Name=instance-state-name,Values=pending,running",
+    )["Reservations"]
+    used = sum(
+        i["CpuOptions"]["CoreCount"] * i["CpuOptions"]["ThreadsPerCore"]
+        for r in running
+        for i in r["Instances"]
+        if i["InstanceType"][0] in "acdhimrtz"
+    )
+    allowed = quota(aws, "ec2", STANDARD_VCPU_QUOTA, s.region)
+    assert used + needed <= allowed, (
+        f"the nodes may need {needed} vCPUs, and {used} of the {allowed:g} allowed in "
+        f"{s.region} are in use"
+    )
+
+
+def quota(aws: Aws, service: str, code: str, region: str) -> float:
+    found: float = aws.aws_json(
+        "service-quotas",
+        "get-service-quota",
+        "--service-code",
+        service,
+        "--quota-code",
+        code,
+        region=region,
+    )["Quota"]["Value"]
+    return found
 
 
 def variables(
@@ -606,17 +683,18 @@ def variables(
             "system": {
                 "instance_types": [s.system_type],
                 "min_size": 2,
-                "max_size": 3,
+                "max_size": SYSTEM_NODES,
                 "disk_size_gib": 50,
             },
             "runs": {
                 "instance_types": [s.runs_type],
                 "min_size": 0,
-                "max_size": 1,
+                "max_size": RUNS_NODES,
                 "disk_size_gib": 50,
             },
         },
         "database": {
+            "engine_version": DATABASE_ENGINE,
             "instance_class": s.database_class,
             "allocated_storage_gib": 20,
             "max_allocated_storage_gib": 40,
@@ -1522,7 +1600,7 @@ def check_the_tier(deployment: Deployment) -> None:
     )
     if not deployment.replica_on:
         assert found.returncode != 0 and "DBInstanceNotFound" in found.stderr, found.stdout
-        assert aws.output_json("database_replica") is None
+        assert replica_output(aws) is None
         return
     assert found.returncode == 0, found.stderr
     (replica,) = json.loads(found.stdout)["DBInstances"]
@@ -1544,7 +1622,17 @@ def check_the_tier(deployment: Deployment) -> None:
     iki_live.check_aws_read_replica(
         replica, database, backups, lambda: replica_lag(aws, s, f"{s.name}-dr")
     )
-    assert aws.output_json("database_replica")["arn"] == replica["DBInstanceArn"]
+    named = replica_output(aws)
+    assert named and named["arn"] == replica["DBInstanceArn"], named
+
+
+def replica_output(aws: Aws) -> dict[str, Any] | None:
+    """The production root's database_replica output, or None while the tier is off:
+    OpenTofu keeps no output whose value is null, so `output database_replica` would say
+    there's no such output, and the outputs together just don't have it."""
+    outputs = json.loads(aws.run("tofu", "-chdir=deploy/aws/production", "output", "-json").stdout)
+    found: dict[str, Any] | None = (outputs.get("database_replica") or {}).get("value")
+    return found
 
 
 def replica_lag(aws: Aws, s: Settings, identifier: str) -> float | None:

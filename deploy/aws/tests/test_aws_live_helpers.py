@@ -572,3 +572,130 @@ def test_once_the_production_root_is_initialized_teardown_sh_tears_it_all_down(
     aws = FakeBootstrap(tmp_path, "aws_s3_bucket.state\n", [])
     live.run_teardown(aws, dataclasses.replace(SETTINGS, workdir=tmp_path))
     assert aws.calls == [("deploy/aws/scripts/teardown.sh", "iki-test-x", "--bootstrap", "--purge")]
+
+
+class FakeCapacity(FakeDeploymentAws):
+    """What RDS offers, the VPCs, the instance types and the quotas, per Region."""
+
+    def __init__(
+        self,
+        workdir: Path,
+        *,
+        offered: dict[str, list[str]],
+        vpcs: int = 1,
+        vcpu_quota: float = 16,
+        running: int = 0,
+    ) -> None:
+        super().__init__(workdir, {})
+        self.offered, self.vpcs, self.vcpu_quota, self.running = offered, vpcs, vcpu_quota, running
+
+    def aws_json(self, *args: str, region: str | None = None) -> Any:
+        self.calls.append((*args, f"region={region}"))
+        if args[:2] == ("rds", "describe-orderable-db-instance-options"):
+            assert region is not None
+            zones = [{"Name": z} for z in self.offered.get(region, [])]
+            return {
+                "OrderableDBInstanceOptions": [
+                    {"EngineVersion": "17.6", "AvailabilityZones": [{"Name": f"{region}z"}]},
+                    {"EngineVersion": "18.7", "AvailabilityZones": zones},
+                ]
+            }
+        if args[:2] == ("ec2", "describe-vpcs"):
+            return {"Vpcs": [{}] * self.vpcs}
+        if args[:2] == ("service-quotas", "get-service-quota"):
+            code = args[args.index("--quota-code") + 1]
+            return {"Quota": {"Value": 5.0 if code == live.VPC_QUOTA else self.vcpu_quota}}
+        if args[:2] == ("ec2", "describe-instance-types"):
+            return {
+                "InstanceTypes": [
+                    {"InstanceType": t, "VCpuInfo": {"DefaultVCpus": 2}} for t in args[3:]
+                ]
+            }
+        if args[:2] == ("ec2", "describe-instances"):
+            cpu = {"CoreCount": 1, "ThreadsPerCore": 2}
+            instances = [{"InstanceType": "m7i.large", "CpuOptions": cpu}] * self.running
+            return {"Reservations": [{"Instances": instances}]}
+        raise AssertionError(args)
+
+
+BOTH = {"us-east-1": ["us-east-1a", "us-east-1b"], "us-west-2": ["us-west-2a", "us-west-2b"]}
+
+
+def capacity_settings(tmp_path: Path, mode: str = "then-on") -> Settings:
+    return dataclasses.replace(
+        SETTINGS, workdir=tmp_path, replica_mode=mode, dr_zones=("us-west-2a", "us-west-2b")
+    )
+
+
+def test_the_capacity_a_run_needs_is_checked_in_both_regions(tmp_path: Path) -> None:
+    aws = FakeCapacity(tmp_path, offered=BOTH)
+    live.check_capacity(aws, capacity_settings(tmp_path))
+    asked = [c for c in aws.calls if c[1] == "describe-orderable-db-instance-options"]
+    assert [c[-1] for c in asked] == ["region=us-east-1", "region=us-west-2"]
+    assert all(c[4:6] == ("--db-instance-class", "db.t4g.micro") for c in asked)
+
+
+def test_a_dr_zone_without_the_database_is_refused_unless_the_tier_stays_off(
+    tmp_path: Path,
+) -> None:
+    offered = {**BOTH, "us-west-2": ["us-west-2a"]}
+    with pytest.raises(AssertionError, match=r"PostgreSQL 18 on db.t4g.micro in \['us-west-2b'\]"):
+        live.check_capacity(FakeCapacity(tmp_path, offered=offered), capacity_settings(tmp_path))
+    live.check_capacity(FakeCapacity(tmp_path, offered=offered), capacity_settings(tmp_path, "off"))
+
+
+def test_another_major_version_on_offer_isnt_enough(tmp_path: Path) -> None:
+    offered = {**BOTH, "us-east-1": []}
+    with pytest.raises(AssertionError, match="us-east-1a"):
+        live.check_capacity(FakeCapacity(tmp_path, offered=offered), capacity_settings(tmp_path))
+
+
+def test_a_region_with_no_room_for_a_vpc_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="5 VPCs"):
+        live.check_capacity(
+            FakeCapacity(tmp_path, offered=BOTH, vpcs=5), capacity_settings(tmp_path)
+        )
+
+
+@pytest.mark.parametrize(("quota", "running", "fits"), [(8, 0, True), (8, 1, False), (6, 0, False)])
+def test_the_nodes_must_fit_in_the_vcpu_quota_beside_what_runs(
+    tmp_path: Path, quota: float, running: int, fits: bool
+) -> None:
+    aws = FakeCapacity(tmp_path, offered=BOTH, vcpu_quota=quota, running=running)
+    if fits:
+        live.check_capacity(aws, capacity_settings(tmp_path))
+    else:
+        with pytest.raises(AssertionError, match="vCPUs"):
+            live.check_capacity(aws, capacity_settings(tmp_path))
+
+
+class FakeOutputs(FakeDeploymentAws):
+    """The production root's outputs as `tofu output -json` prints them all."""
+
+    def __init__(self, workdir: Path, outputs: dict[str, Any]) -> None:
+        super().__init__(workdir, {})
+        self.outputs = outputs
+
+    def run(self, *argv: str, check: bool = True, **_: Any) -> Any:
+        self.calls.append(argv)
+        if argv == ("tofu", "-chdir=deploy/aws/production", "output", "-json"):
+            return SimpleNamespace(returncode=0, stdout=json.dumps(self.outputs), stderr="")
+        if argv[:3] == ("aws", "rds", "describe-db-instances"):
+            error = "An error occurred (DBInstanceNotFound) when calling the DescribeDBInstances"
+            return SimpleNamespace(returncode=254, stdout="", stderr=error)
+        raise AssertionError(argv)
+
+
+def test_with_the_tier_off_the_replica_output_is_absent_not_null(tmp_path: Path) -> None:
+    # OpenTofu keeps no null output: `tofu output -json database_replica` would fail.
+    aws = FakeOutputs(tmp_path, {"vpc_id": {"value": "vpc-1", "type": "string"}})
+    assert live.replica_output(aws) is None
+    d = deployment_with(aws, tmp_path, "then-on")
+    live.check_the_tier(d)
+    assert not any("database_replica" in c for c in aws.calls)
+
+
+def test_with_the_tier_on_the_replica_output_names_it(tmp_path: Path) -> None:
+    named = {"identifier": "iki-test-x-dr", "arn": "arn:aws:rds:us-west-2:0:db:iki-test-x-dr"}
+    aws = FakeOutputs(tmp_path, {"database_replica": {"value": named}})
+    assert live.replica_output(aws) == named
