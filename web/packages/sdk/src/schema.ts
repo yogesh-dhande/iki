@@ -19188,10 +19188,9 @@ export interface components {
         NotebookSearchMatchOut: {
             /**
              * Block Id
-             * Format: uuid
-             * @description Focus this block in the numbered revision.
+             * @description Focus this block in the numbered revision; null for a note the entry shows above its document: an amendment's or a return's reason.
              */
-            block_id: string;
+            block_id: string | null;
             /**
              * Block Kind
              * @description The matched block's kind, as the document names it: section, prose, checklist, step, prompt, table, image or file.
@@ -19203,6 +19202,11 @@ export interface components {
              * @description For a captured value, the result's field.
              */
             field?: string | null;
+            /**
+             * Note
+             * @description Set when the match is what the entry says beside its document: what was done in place of a protocol step and why (deviation), why one was skipped (skip), why it amends a released entry (amendment), or why a review returned it for correction (return), opened at the revision that recorded it, or for a step's outcome or an amendment's reason, the entry's latest.
+             */
+            note?: ("deviation" | "skip" | "amendment" | "return") | null;
             /** @description For a captured value, the readable result revision it was read from. */
             result?: components["schemas"]["NotebookSearchResultOut"] | null;
             /**

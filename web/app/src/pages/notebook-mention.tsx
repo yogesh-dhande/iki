@@ -10,7 +10,7 @@
  * shown.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 
@@ -175,6 +175,10 @@ export function MentionChip({ id }: { id: string }) {
 
 export interface MentionSearch {
   choices: Choice[];
+  /** The choices are the answer for what's typed now. While they're not, the last text's
+   * stay on show, so the list doesn't flicker as people type, but none is chosen: Enter
+   * waits for this text's answer (ADR 0335). */
+  settled: boolean;
   /** What's announced: searching, what to type, nothing found, or how many there are. */
   announced: string;
   /** What's said under the list, when there's nothing to choose. */
@@ -185,17 +189,27 @@ export interface MentionSearch {
   retry: () => void;
 }
 
-/** What `typed` finds to mention, the person's recent and their project's first. */
+/** What `typed` finds to mention, the person's recent and their project's first, and never
+ * the entry it's typed in. */
 export function useMentionSearch(typed: string | null, projectId: string): MentionSearch {
+  const self = useEntryContext()?.entryId;
   const q = typed ?? "";
   const enough = searchable(q);
   const recent = useQuery({ ...mentionSearchQuery(""), enabled: typed !== null });
-  const found = useQuery({ ...mentionSearchQuery(q), enabled: typed !== null && enough });
+  const found = useQuery({
+    ...mentionSearchQuery(q),
+    enabled: typed !== null && enough,
+    placeholderData: keepPreviousData,
+  });
   const { refetch } = found;
   const retry = useCallback(() => {
     void refetch();
   }, [refetch]);
-  if (typed === null) return { choices: [], announced: "", empty: null, ranOut: false, retry };
+  if (typed === null) {
+    return { choices: [], settled: true, announced: "", empty: null, ranOut: false, retry };
+  }
+  // Another text's answer, kept on show while this one's is searched for.
+  const placeholder = enough && found.isPlaceholderData;
   const answer = enough ? found.data : recent.data;
   const pending = enough ? found.isPending : recent.isPending;
   // While too little is typed to search, what was used lately narrowed by it.
@@ -205,10 +219,15 @@ export function useMentionSearch(typed: string | null, projectId: string): Menti
       : choices.filter((c) =>
           `${c.title} ${c.hrid ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()),
         );
-  const choices = narrowed(rankChoices(answer, recent.data, projectId));
+  // Nothing of this text's yet: never what was used lately in its place.
+  const choices =
+    enough && answer === undefined
+      ? []
+      : narrowed(rankChoices(answer, recent.data, projectId, 8, self));
+  const settled = !pending && !placeholder;
   const failed = enough ? found.isError : recent.isError;
   // Of this text's answer, not the last text's kept on show meanwhile.
-  const ranOut = enough && !found.isPlaceholderData && mentionRanOut(found.data);
+  const ranOut = enough && !placeholder && mentionRanOut(found.data);
   const empty = failed
     ? "Couldn’t search. Try again in a moment."
     : pending
@@ -222,12 +241,14 @@ export function useMentionSearch(typed: string | null, projectId: string): Menti
             : q.trim()
               ? "Type 3 letters, or the start of an ID such as SMP-, to search."
               : "Type a name or an ID to search records, runs and files.";
-  const announced = choices.length
-    ? `${String(choices.length)} ${choices.length === 1 ? "match" : "matches"}. Up and down to choose, Enter to insert, Escape to close.${ranOut ? ` ${TOOK_TOO_LONG_PARTLY}` : ""}`
-    : ranOut
-      ? `${TOOK_TOO_LONG} Enter to search again, Escape to close.`
-      : (empty ?? "");
-  return { choices, announced, empty, ranOut, retry };
+  const announced = !settled
+    ? "Searching…"
+    : choices.length
+      ? `${String(choices.length)} ${choices.length === 1 ? "match" : "matches"}. Up and down to choose, Enter to insert, Escape to close.${ranOut ? ` ${TOOK_TOO_LONG_PARTLY}` : ""}`
+      : ranOut
+        ? `${TOOK_TOO_LONG} Enter to search again, Escape to close.`
+        : (empty ?? "");
+  return { choices, settled, announced, empty, ranOut, retry };
 }
 
 /** One choice in a list: its name, its ID and what it is. */
@@ -264,16 +285,22 @@ export function MentionList({
   return (
     <div className="nb-slash nb-mention-list menu">
       {search.choices.length ? (
-        <div id={id} role="listbox" aria-label="Mention a record, run or file">
+        <div
+          id={id}
+          role="listbox"
+          aria-label="Mention a record, run or file"
+          aria-busy={!search.settled}
+          data-settled={search.settled ? "true" : "false"}
+        >
           {search.choices.map((choice, i) => (
             <div
               key={choice.id}
               id={`${id}-${String(i)}`}
               role="option"
               tabIndex={-1}
-              aria-selected={i === index}
+              aria-selected={search.settled && i === index}
               className="menu-item"
-              data-focused={i === index ? "true" : undefined}
+              data-focused={search.settled && i === index ? "true" : undefined}
               // Keeps the caret in the text, where the mention goes.
               onMouseDown={(event) => {
                 event.preventDefault();
@@ -311,6 +338,7 @@ export function RecordPickerDialog({
 }) {
   const [chosen, setChosen] = useState<Choice | null>(null);
   const recent = useQuery(mentionSearchQuery("")).data;
+  const self = useEntryContext()?.entryId;
   return (
     <ConfirmDialog
       isOpen
@@ -334,7 +362,7 @@ export function RecordPickerDialog({
         help="By its name or ID, such as SMP-12. What you used lately comes first."
         value={chosen}
         onChange={setChosen}
-        find={{ query: (typed) => recordChoicesQuery(typed, recent, projectId) }}
+        find={{ query: (typed) => recordChoicesQuery(typed, recent, projectId, self) }}
         textOf={(choice) => (choice.hrid ? `${choice.title} (${choice.hrid})` : choice.title)}
         render={(choice) => (
           <span className="nb-choice">

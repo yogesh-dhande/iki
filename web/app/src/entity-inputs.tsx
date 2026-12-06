@@ -53,6 +53,7 @@ import {
   type Schemaed,
   type QuantityDraft,
 } from "./entity-values";
+import { exactFirst } from "./exact-first";
 import { FeaturesInput, type FeaturesContext } from "./feature-editor";
 import { FilePicker, takesText } from "./file-picker";
 import { UploadStatus } from "./file-upload";
@@ -782,7 +783,13 @@ function choicesQuery(name: string, places: readonly Place[], typed: string, eve
         places.map((p) => fetchOptionMatches(name, p.scope, typed, every, signal)),
       );
       return {
-        items: found.flatMap((f, index) => f.items.map((o) => choiceOf(o, places[index]?.group))),
+        // The one whose code or whole label is what's typed first, from whichever place.
+        items: exactFirst(
+          found.flatMap((f, index) => f.items.map((o) => choiceOf(o, places[index]?.group))),
+          typed,
+          (c) => c.code,
+          (c) => c.label,
+        ),
         more: found.some((f) => f.more),
       };
     },

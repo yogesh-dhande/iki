@@ -16,6 +16,7 @@ import { useState, type ReactNode, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
 import { ENTITIES, formatSize, searchEntities } from "../entities";
+import { exactFirst } from "../exact-first";
 import { required, useForm } from "../forms";
 import { SearchPicker, type Matches } from "../search-picker";
 import {
@@ -70,7 +71,8 @@ interface Offered {
 const COLLECTIONS_SHOWN = 20;
 
 /**
- * The project's collections whose ID or name has `typed` in it, the latest changed first:
+ * The project's collections whose ID or name has `typed` in it, the one whose ID or whole
+ * name is `typed` first, then the latest changed:
  * the first {@link COLLECTIONS_SHOWN}, and whether more match, for a picker that narrows as
  * people type. Any of them is found, however many the project has; with nothing typed, the
  * answer also says whether it has any. Its own collections only, of any collection type, as
@@ -96,7 +98,13 @@ function collectionsQuery(projectId: string, typed: string) {
         ),
       );
       return {
-        items: found.items.map((e) => ({ id: e.id, hrid: e.hrid, title: e.title })),
+        // The one whose ID or name is what's typed first, then the latest changed.
+        items: exactFirst(
+          found.items,
+          q,
+          (e) => e.hrid,
+          (e) => e.title,
+        ).map((e) => ({ id: e.id, hrid: e.hrid, title: e.title })),
         more: Boolean(found.next_cursor),
       };
     },
