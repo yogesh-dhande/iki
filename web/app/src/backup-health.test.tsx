@@ -195,7 +195,7 @@ describe("backup health's words", () => {
         stage: "files",
         message: "Restic couldn’t read pack 5f2c from the NAS.",
       }),
-    ).toBe("failed while restoring the files: Restic couldn’t read pack 5f2c from the NAS.");
+    ).toBe("failed while restoring the files: Restic couldn’t read pack 5f2c from the NAS");
     expect(
       tally([
         check({ key: "a", label: "", state: "failing" }),

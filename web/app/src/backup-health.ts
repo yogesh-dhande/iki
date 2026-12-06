@@ -129,7 +129,9 @@ const TEST_STAGE: Record<string, string> = {
 export function testOutcome(test: InstallerRestoreTest): string {
   if (test.result === "failed") {
     const doing = TEST_STAGE[test.stage ?? ""] ?? "running";
-    return `failed while ${doing}${test.message ? `: ${test.message}` : ""}`;
+    // The card ends the sentence, so the message's own full stop is dropped.
+    const message = test.message?.replace(/\.+$/, "");
+    return `failed while ${doing}${message ? `: ${message}` : ""}`;
   }
   let text = `passed in ${duration(test.duration_seconds ?? 0)}`;
   if (test.files_checked !== null) text += ` and checked ${plural(test.files_checked, "file")}`;
