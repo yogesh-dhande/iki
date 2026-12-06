@@ -15,6 +15,7 @@ import { createContext, useContext } from "react";
 
 import { everyPage, iki } from "./api";
 import { NOTEBOOK } from "./entities";
+import { exactness } from "./exact-first";
 import type { Matches } from "./search-picker";
 import type { Span } from "./notebook";
 import {
@@ -240,29 +241,34 @@ function choiceOf(result: SearchResult, project: string, recent: ReadonlySet<str
 }
 
 /**
- * What a search found that can be mentioned, best first: what the person used lately, then
- * what's in the entry's own project, then the rest, each in the order Iki ranked them.
- * With nothing typed, what they used lately, their project's first. `recent` is the
- * search's answer with nothing typed.
+ * What a search found that can be mentioned, best first: the one whose ID or whole name is
+ * what was typed (`typed`), then what the person used lately, then what's in the entry's
+ * own project, then the rest, each in the order Iki ranked them. With nothing typed, what
+ * they used lately, their project's first. `recent` is the search's answer with nothing
+ * typed. The entry being written (`self`) isn't offered: it can't be shown in itself, and a
+ * link to the page one is on goes nowhere.
  */
 export function rankChoices(
   answer: SearchAnswer | undefined,
   recent: SearchAnswer | undefined,
   project: string,
   limit = 8,
+  self?: string,
 ): Choice[] {
   const lately = new Set((recent?.recent ?? []).map((r) => r.id));
+  const typed = answer?.q ?? "";
   const found = answer?.q
     ? answer.groups.flatMap((g) => g.results)
     : (answer?.recent ?? recent?.recent ?? []);
   const seen = new Set<string>();
   const choices: Choice[] = [];
   for (const result of found) {
-    if (!MENTIONABLE.has(result.kind) || seen.has(result.id)) continue;
+    if (!MENTIONABLE.has(result.kind) || seen.has(result.id) || result.id === self) continue;
     seen.add(result.id);
     choices.push(choiceOf(result, project, lately));
   }
-  const rank = (c: Choice) => (c.recent ? 0 : 2) + (c.here ? 0 : 1);
+  const rank = (c: Choice) =>
+    exactness(typed, c.hrid, c.title) * 4 + (c.recent ? 0 : 2) + (c.here ? 0 : 1);
   return choices
     .map((choice, i) => ({ choice, i }))
     .sort((a, b) => rank(a.choice) - rank(b.choice) || a.i - b.i)
@@ -277,6 +283,8 @@ export function searchable(typed: string): boolean {
   return q.length >= MIN_TEXT || /^[A-Za-z]{2,}-\d*$/.test(q);
 }
 
+/** What `typed` finds to mention. Only ever its own answer: a list that keeps an older
+ * text's answer on show meanwhile says so itself (`useMentionSearch`). */
 export function mentionSearchQuery(typed: string) {
   const q = typed.trim();
   return queryOptions({
@@ -288,7 +296,6 @@ export function mentionSearchQuery(typed: string) {
           signal,
         }),
       ),
-    placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
 }
@@ -300,19 +307,20 @@ export function choiceLabel(choice: Choice): string {
     .join(", ");
 }
 
-/** What `typed` finds to show as a record block: as `rankChoices` orders them, narrowed by
- * what's typed while it's too little to search. */
+/** What `typed` finds to show as a record block in entry `self`: as `rankChoices` orders
+ * them, narrowed by what's typed while it's too little to search. */
 export function recordChoicesQuery(
   typed: string,
   recent: SearchAnswer | undefined,
   project: string,
+  self?: string,
 ) {
   const q = typed.trim();
   const enough = searchable(q);
   return queryOptions({
     ...mentionSearchQuery(enough ? q : ""),
     select: (answer: SearchAnswer): Matches<Choice> => {
-      const ranked = rankChoices(answer, recent, project, 20);
+      const ranked = rankChoices(answer, recent, project, 20, self);
       const lower = q.toLowerCase();
       const items =
         enough || !lower

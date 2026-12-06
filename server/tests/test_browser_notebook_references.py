@@ -131,6 +131,55 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     fits_a_phone(page)
 
 
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_an_author_types_a_whole_id_and_presses_enter_at_once(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
+    """The record whose ID is typed is the one Enter mentions, even pressed before its search
+    answers, and even when an entry the author changed lately mentions that ID too. The
+    entry being written never offers itself (QC3-003)."""
+    notebook(world)
+    made_sample = entities.create(
+        world.users["admin"], SAMPLE, world.project, {"label": "His6-PRK Ni-NTA pool"}
+    )
+    pool = Entity.objects.get(pk=made_sample.entity.pk)
+    # Changed lately by the author, and mentioning the pool's ID: listed first by recency.
+    lately = entry(
+        world,
+        "His6-PRK purification, run 2",
+        [section("Ni-NTA"), text(f"Eluted {pool.hrid} with 250 mM imidazole.")],
+    )
+    made = entry(world, "His6-PRK SEC polish", [section("SEC")])
+    page = open_as("editor", f"/entities/{made.hrid}/", color_scheme)
+    doc: Locator = document(page, made.title)
+    doc.get_by_role("textbox", name="Text").last.click()
+    page.keyboard.type("Loaded @")
+    choices = doc.get_by_role("listbox", name="Mention a record, run or file")
+    expect(choices.get_by_role("option", name=re.compile(rf"^{lately.title}"))).to_be_visible()
+    # What it was used for lately leaves out the entry itself.
+    expect(choices.get_by_role("option", name=re.compile(rf"^{made.title}"))).to_have_count(0)
+    page.keyboard.type(pool.hrid)
+    page.keyboard.press("Enter")
+    expect(choices).to_have_count(0)
+    line = doc.get_by_role("textbox", name="Text").filter(has_text="Loaded")
+    mentioned = line.locator("[data-mention]")
+    expect(mentioned).to_have_count(1)
+    expect(mentioned).to_contain_text(pool.hrid)
+    expect(line).not_to_contain_text(lately.hrid)
+    page.keyboard.type("onto the Superdex 200.")
+    expect(line).to_contain_text(f"Loaded {pool.hrid} onto the Superdex 200.")
+    expect(doc.get_by_role("status").first).to_have_text(re.compile(r"^Saved at "))
+    assert_clean(page)
+
+    # Its own ID finds nothing to mention: an entry links to itself only by being itself.
+    page.keyboard.press("Enter")
+    page.keyboard.type(f"See @{made.hrid}")
+    expect(doc).to_contain_text(f"No record, run or file you can open matches “{made.hrid}”.")
+    expect(choices.get_by_role("option")).to_have_count(0)
+    assert_clean(page)
+    fits_a_phone(page)
+
+
 def test_a_mention_whose_search_ran_out_of_time_says_so_and_searches_again(
     open_as: Any, world: World
 ) -> None:

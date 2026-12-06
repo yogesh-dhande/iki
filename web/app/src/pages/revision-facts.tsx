@@ -125,11 +125,14 @@ export function RevisionFacts({
   entity,
   revision,
   labels,
+  reasonId,
 }: {
   /** The record, whose signatures set its states: none for a registry entry's own page. */
   entity: Entity | undefined;
   revision: Revision;
   labels: ReadonlyMap<string, string>;
+  /** Its reason's ID, on the revision's own page: what a search for a reason opens on. */
+  reasonId?: string;
 }) {
   const changed = revision.changed_fields.map((n) => labels.get(n) ?? n);
   return (
@@ -144,7 +147,11 @@ export function RevisionFacts({
         )}
         {changed.length ? ` · ${changed.join(", ")}` : ""}
       </p>
-      {revision.reason ? <p className="row-reason">“{revision.reason}”</p> : null}
+      {revision.reason ? (
+        <p className="row-reason" id={reasonId}>
+          “{revision.reason}”
+        </p>
+      ) : null}
       {/* Its identity as it was given, spelled other than its registry entry (ADR 0138). */}
       {revision.submitted ? (
         <p className="row-submitted">

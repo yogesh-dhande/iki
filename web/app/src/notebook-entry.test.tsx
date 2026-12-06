@@ -1132,6 +1132,81 @@ describe("records in an entry", () => {
     });
   });
 
+  it("waits for the search of what's typed before Enter chooses, never an older list", async () => {
+    onEntry();
+    // The search for the whole ID is slow; what was found for less is already listed.
+    let release: () => void = () => undefined;
+    answer("GET /api/v1/search", (call: Sent) =>
+      call.query.get("q") === "SMP-000001"
+        ? new Promise((resolve) => {
+            release = () => {
+              resolve(searching(call));
+            };
+          })
+        : searching(call),
+    );
+    answer(`GET ${REFERENCES}`, page([]));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const empty = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.click(empty);
+    await user.keyboard("Lysed in @");
+    const list = await within(doc).findByRole("listbox", { name: "Mention a record, run or file" });
+    await within(list).findByRole("option", { name: /RIPA lysis buffer/ });
+    await user.keyboard("SMP-000001{Enter}");
+    // Nothing's chosen from what was listed before, and the list says it's searching.
+    expect(empty).toHaveTextContent("Lysed in @SMP-000001");
+    const busy = within(doc).getByRole("listbox", { name: "Mention a record, run or file" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(empty).not.toHaveAttribute("aria-activedescendant");
+    expect(within(busy).queryByRole("option", { selected: true })).toBeNull();
+    expect(within(doc).getByText(/^Searching/)).toHaveAttribute("role", "status");
+    // Its answer arrives: Enter chose the record whose ID was typed.
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(empty).toHaveTextContent("Lysed in HEK293 lysate SMP-000001");
+    });
+    expect(within(doc).queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("waits for the newer search when more is typed, and chooses from that", async () => {
+    onEntry();
+    let release: () => void = () => undefined;
+    answer("GET /api/v1/search", (call: Sent) =>
+      call.query.get("q") === "RIPA"
+        ? new Promise((resolve) => {
+            release = () => {
+              resolve(searching(call));
+            };
+          })
+        : searching(call),
+    );
+    answer(`GET ${REFERENCES}`, page([]));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const empty = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.click(empty);
+    // "lys" lists the lysate first; "RIPA" only the buffer, once it's found.
+    await user.keyboard("Lysed in @lys");
+    const list = await within(doc).findByRole("listbox", { name: "Mention a record, run or file" });
+    await waitFor(() => {
+      expect(within(list).getAllByRole("option")).toHaveLength(2);
+    });
+    await user.keyboard("{Backspace}{Backspace}{Backspace}RIPA{Enter}");
+    expect(empty).toHaveTextContent("Lysed in @RIPA");
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(empty).toHaveTextContent("Lysed in RIPA lysis buffer BUF-000002");
+    });
+    expect(empty).not.toHaveTextContent("HEK293 lysate");
+  });
+
   it("says a mention's search took too long, never that nothing matches, and searches again", async () => {
     onEntry();
     // Each text's first search runs out of time (ADR 0176): no count, nothing found.

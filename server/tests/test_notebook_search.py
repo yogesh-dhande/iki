@@ -84,6 +84,7 @@ def test_idle_checkpoint_makes_text_searchable_at_commit(world: World) -> None:
         "field": None,
         "unit": None,
         "result": None,
+        "note": None,
     }
     for results in section_results(reader, world, "CALIBRATED   detector"):
         [found] = results
@@ -351,6 +352,7 @@ def test_captured_values_follow_capture_and_checkpoint_order_at_their_pins(world
         "row_id": good["id"],
         "block_kind": "table",
         "section": None,
+        "note": None,
     }
     expected = {
         "calibrant a7": ("label", {"before": "", "match": "Calibrant A7", "after": ""}, None),
