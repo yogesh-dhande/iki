@@ -780,40 +780,51 @@ def capture_request(operation: str) -> Build:
     return build
 
 
+def _protocol_approval(w: World) -> None:
+    from iki_server.entities import protocols
+    from iki_server.reviews import choices
+
+    choices.choose(
+        w.users["admin"],
+        project=w.project,
+        type_name=protocols.VERSION,
+        procedure="iki/core.notebook_protocol_review@1",
+        flow="approval",
+        binding={"author": "iki/core.notebook_author", "approver": "iki/core.protocol_approver"},
+    )
+
+
+def new_notebook_protocol(w: World) -> tuple[Any, ...]:
+    _protocol_approval(w)
+    first = {"version": "1", "effective_from": "2026-12-01", "body": []}
+    return "/notebook-protocols", {
+        "project": str(w.project.pk),
+        "title": "Method",
+        "first_version": first,
+    }
+
+
 def notebook_protocol(
     suffix: str = "", body: dict[str, Any] | None = None, *, version: bool = False
 ) -> Build:
     def build(w: World) -> tuple[Any, ...]:
-        from iki_server.entities import protocols, services
+        from iki_server.entities import protocols
         from iki_server.org.models import LabRoleGrant
-        from iki_server.reviews import choices
 
-        author = w.users["editor"]
-        method = services.create(author, protocols.PROTOCOL, w.project, {"title": "Method"})
+        _protocol_approval(w)
+        method, made = protocols.create(
+            w.users["editor"],
+            w.project,
+            {"title": "Method"},
+            {"version": "1", "effective_from": "2026-12-01"},
+        )
         if not version:
             return f"/notebook-protocols/{method.entity.pk}{suffix}", body, {"If-Match": '"1"'}
-        choices.choose(
-            w.users["admin"],
-            project=w.project,
-            type_name=protocols.VERSION,
-            procedure="iki/core.notebook_protocol_review@1",
-            flow="approval",
-            binding={
-                "author": "iki/core.notebook_author",
-                "approver": "iki/core.protocol_approver",
-            },
-        )
         if suffix == "/publication":
             LabRoleGrant.objects.create(
                 membership=w.project.memberships.get(user=w.users["admin"]),
                 role="iki/core.protocol_publisher",
             )
-        made = services.create(
-            author,
-            protocols.VERSION,
-            w.project,
-            {"protocol": str(method.entity.pk), "version": "1", "effective_from": "2026-12-01"},
-        )
         body_for_request = body
         if suffix == "/start-from":
             body_for_request = {
@@ -3393,7 +3404,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     (
         "POST",
         "/notebook-protocols",
-        lambda w: ("/notebook-protocols", {"project": str(w.project.pk), "title": "Method"}),
+        new_notebook_protocol,
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
     ),
     ("GET", "/notebook-protocols/{ref}", notebook_protocol(), readers(200)),
@@ -3413,9 +3424,9 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "POST",
         "/notebook-protocols/{ref}/versions",
         notebook_protocol(
-            "/versions", {"version": "1", "effective_from": "2026-12-01", "body": []}
+            "/versions", {"version": "2", "effective_from": "2026-12-02", "body": []}
         ),
-        editors(409),  # Authorized editors reach the missing procedure check.
+        editors(201),
     ),
     (
         "GET",

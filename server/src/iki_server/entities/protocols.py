@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -51,8 +52,16 @@ STEP_PROBLEM = (
     "Keep every published protocol step in its original order and wording. "
     "Record a departure as a deviation."
 )
+WITH_FIRST_VERSION = (
+    "A protocol is made with its first version. Create it in Notebook → Protocols, or with "
+    "POST /api/v1/notebook-protocols."
+)
 Outcome = Literal["done", "done_with_deviation", "skipped"]
 STEPS_NEEDED = "Record an outcome for each required protocol step before signing or locking."
+
+
+#: Set while :func:`create` makes a protocol with its first version, the only way one is made.
+_creating: ContextVar[bool] = ContextVar("creating_protocol", default=False)
 
 
 @dataclass
@@ -125,6 +134,29 @@ def current_version(protocol: UUID, project: UUID | None) -> UUID | None:
 
 def catalogue(project: Project) -> QuerySet[NotebookProtocol]:
     return notebook_library.available(NotebookProtocol.objects.all(), project)
+
+
+def create(
+    user: User, project: Project, values: Mapping[str, Any], first_version: Mapping[str, Any]
+) -> tuple[services.Saved, services.Saved]:
+    """A new protocol and the draft of its first version, made together: a protocol is
+    where a method's versions are kept, so it never exists without one, and a refusal of
+    either, such as a project that hasn't chosen how its versions are approved, leaves
+    nothing behind."""
+    from iki_server.entities import services
+
+    # The version's review procedure first, so a refusal draws no protocol identifier.
+    pins.stamp(project, VERSION, first_version)
+    token = _creating.set(True)
+    try:
+        with transaction.atomic():
+            family = services.create(user, PROTOCOL, project, values)
+            version = services.create(
+                user, VERSION, project, {**first_version, "protocol": str(family.entity.pk)}
+            )
+    finally:
+        _creating.reset(token)
+    return family, version
 
 
 def available_version(family: NotebookProtocol) -> NotebookProtocolVersion:
@@ -313,6 +345,10 @@ def state_problem(
 
 
 def validate_plan(plan: pipeline.Plan) -> None:
+    if plan.new and registry.is_a(plan.type_name, PROTOCOL) and not _creating.get():
+        # Not through the entities API, a spreadsheet or an action: a protocol without a
+        # version is a method no one can write.
+        raise Refused(WITH_FIRST_VERSION)
     if registry.is_a(plan.type_name, PROTOCOL) and notebook_library.SHARING in plan.values:
         assert plan.project is not None  # noqa: S101 - a protocol belongs to a project
         notebook_library.validate_sharing(plan.project, plan.values[notebook_library.SHARING])

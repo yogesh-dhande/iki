@@ -87,6 +87,7 @@ if TYPE_CHECKING:
         NotebookEditOut,
         NotebookEntrySummaryOut,
         NotebookMentionOut,
+        NotebookProtocolCreatedOut,
         NotebookProtocolIn,
         NotebookProtocolOut,
         NotebookProtocolPatch,
@@ -1307,9 +1308,13 @@ class Notebooks(_Part):
             ),
         )
 
-    def create_protocol(self, payload: NotebookProtocolIn) -> CreatedOut:
-        """Create a protocol catalogue record in its owning project."""
-        return cast("CreatedOut", self._client.request("POST", "/notebook-protocols", json=payload))
+    def create_protocol(self, payload: NotebookProtocolIn) -> NotebookProtocolCreatedOut:
+        """Create a protocol in its owning project with its first version's draft, together:
+        if either is refused, neither is made."""
+        return cast(
+            "NotebookProtocolCreatedOut",
+            self._client.request("POST", "/notebook-protocols", json=payload),
+        )
 
     def edit_protocol(
         self, ref: str, payload: NotebookProtocolPatch, *, revision: int

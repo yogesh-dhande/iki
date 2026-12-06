@@ -36,6 +36,22 @@ export function startersQuery(projectId: string) {
   });
 }
 
+/** What a project's new records of a type follow: its choice, or the deployment's default
+ * (ADR 0302). Null when no one has chosen, and Iki refuses to make one. Applying a starter
+ * or setting a default refreshes it, with the starters. */
+export function reviewChoiceQuery(type: string, projectId: string) {
+  return queryOptions({
+    queryKey: [...STARTERS, "choice", type, projectId],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/review-choices/{name}", {
+          params: { path: { name: type }, query: { project: projectId } },
+          signal,
+        }),
+      ).effective ?? null,
+  });
+}
+
 export async function previewStarter(id: string, setup: StarterSetup): Promise<StarterPlan> {
   return unwrap(
     await iki.POST("/api/v1/starters/{name}/preview", {

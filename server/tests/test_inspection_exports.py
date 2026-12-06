@@ -20,8 +20,8 @@ from test_bundle_exports import TRUSTED, run_tasks
 from test_notebook_capture import row, submit, table
 from test_notebook_capture import world as world
 from test_notebook_entries import draft_path, make, prose, response, section
-from test_notebook_protocols import approve, family, publish, run_url, start_with, step
-from test_notebook_protocols import draft as protocol_draft
+from test_notebook_protocols import approve, publish, run_url, start_with, step
+from test_notebook_protocols import protocol as new_protocol
 from test_notebook_protocols import world as protocol_world
 from test_oauth import bearer, signed_in_token
 from test_problems import answers_as_documented
@@ -132,7 +132,7 @@ def test_copy_paginates_notebook_content_and_embeds_the_checked_image(
 
 def test_copy_matches_a_protocol_outcome_to_the_instruction(protocol_world: World) -> None:
     world = protocol_world
-    source = protocol_draft(world, family(world), "1", body=[step("Use the primary instrument.")])
+    source = new_protocol(world, "1", body=[step("Use the primary instrument.")])[1]
     approve(world, source)
     response(publish(world, source))
     entry = response(start_with(world, source), 201)

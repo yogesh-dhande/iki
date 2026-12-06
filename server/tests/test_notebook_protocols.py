@@ -54,23 +54,45 @@ def api(world: World, who: str = "editor") -> Api:
     return Api(world.browser(who))
 
 
-def family(world: World) -> str:
-    answer = response(
-        api(world).post(
-            "/notebook-protocols", {"project": str(world.project.pk), "title": "Controlled method"}
-        ),
-        201,
-    )
-    assert answer["hrid"].startswith("NPT-")
-    return str(answer["id"])
-
-
 def date_in(days: int = 0) -> str:
     return (datetime.now(UTC).date() + timedelta(days=days)).isoformat()
 
 
 def step(text: str, *, required: bool = True) -> dict[str, Any]:
     return {"kind": "step", "instruction": text, "required": required}
+
+
+def version_in(
+    label: str, *, days: int = 0, body: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    return {
+        "version": label,
+        "effective_from": date_in(days),
+        "body": body
+        if body is not None
+        else [section("Setup"), step("Record the instrument status."), step("Review the log.")],
+    }
+
+
+def protocol(
+    world: World, label: str = "1", *, days: int = 0, body: list[dict[str, Any]] | None = None
+) -> tuple[str, str]:
+    """A protocol and its first version's draft, made together: their IDs."""
+    answer = response(
+        api(world).post(
+            "/notebook-protocols",
+            {
+                "project": str(world.project.pk),
+                "title": "Controlled method",
+                "first_version": version_in(label, days=days, body=body),
+            },
+        ),
+        201,
+    )
+    assert answer["protocol"]["hrid"].startswith("NPT-")
+    assert answer["first_version"]["hrid"].startswith("NPV-")
+    assert answer["first_version"]["protocol"] == answer["protocol"]["id"]
+    return str(answer["protocol"]["id"]), str(answer["first_version"]["id"])
 
 
 def draft(
@@ -81,20 +103,10 @@ def draft(
     days: int = 0,
     body: list[dict[str, Any]] | None = None,
 ) -> str:
+    """A later version's draft."""
     answer = response(
         api(world).post(
-            f"/notebook-protocols/{method}/versions",
-            {
-                "version": label,
-                "effective_from": date_in(days),
-                "body": body
-                if body is not None
-                else [
-                    section("Setup"),
-                    step("Record the instrument status."),
-                    step("Review the log."),
-                ],
-            },
+            f"/notebook-protocols/{method}/versions", version_in(label, days=days, body=body)
         ),
         201,
     )
@@ -142,8 +154,7 @@ def run_url(entry: dict[str, Any]) -> str:
 
 
 def test_approval_locks_the_method_and_publication_uses_roles_and_signatures(world: World) -> None:
-    method = family(world)
-    ref = draft(world, method, "1")
+    method, ref = protocol(world)
     initial = current(world, ref)
     assert initial["review"] == "recorded"
     assert initial["review_procedure"] == "iki/core.notebook_protocol_review@1"
@@ -215,7 +226,6 @@ def test_approval_locks_the_method_and_publication_uses_roles_and_signatures(wor
 
 
 def test_only_the_current_effective_version_can_start_and_pins_do_not_move(world: World) -> None:
-    method = family(world)
     attachment = fixture_file(world, "image/png", "a")
     body = [
         section("Setup"),
@@ -223,7 +233,7 @@ def test_only_the_current_effective_version_can_start_and_pins_do_not_move(world
         {"kind": "image", "image": str(attachment.pk), "caption": "Display"},
         step("Check the display."),
     ]
-    first = draft(world, method, "1", days=-1, body=body)
+    method, first = protocol(world, "1", days=-1, body=body)
     approve(world, first)
     response(publish(world, first))
     entry = response(start_with(world, first), 201)
@@ -272,10 +282,8 @@ def test_only_the_current_effective_version_can_start_and_pins_do_not_move(world
 
 
 def test_required_outcomes_are_attributed_and_part_of_the_signature(world: World) -> None:
-    method = family(world)
-    source = draft(
+    _, source = protocol(
         world,
-        method,
         "1",
         body=[
             step("Confirm the reading."),
@@ -371,8 +379,7 @@ def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a
 ) -> None:
     from test_notebook_capture import row, table
 
-    method = family(world)
-    ref = draft(world, method, "1", days=-1)
+    method, ref = protocol(world, "1", days=-1)
     approve(world, ref)
     response(publish(world, ref))
     entry = response(start_with(world, ref), 201)
@@ -449,8 +456,7 @@ def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a
 
 
 def test_foreign_projects_cannot_read_or_run_the_method(world: World) -> None:
-    method = family(world)
-    ref = draft(world, method, "1")
+    method, ref = protocol(world)
     approve(world, ref)
     response(publish(world, ref))
     foreign = build_world("foreign-")
@@ -470,8 +476,8 @@ def test_legacy_draft_snapshots_do_not_report_edits_for_new_empty_cells() -> Non
 def test_two_approved_versions_cannot_both_publish_on_the_same_date(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    method = family(world)
-    first, second = draft(world, method, "1"), draft(world, method, "2")
+    method, first = protocol(world, "1")
+    second = draft(world, method, "2")
     for ref in (first, second):
         approve(world, ref)
 
@@ -532,7 +538,7 @@ def test_research_author_signs_and_publishes_their_own_method(world: World) -> N
         binding={"author": AUTHOR, "approver": APPROVER},
     )
     roles(world, admin=(AUTHOR, PUBLISHER))
-    ref = draft(world, family(world), "Research 1")
+    ref = protocol(world, "Research 1")[1]
     assert current(world, ref)["review_flow"] == "research"
     assert publish(world, ref, who="editor").status_code == 409
     signed(world, "editor", ref, "signed", field="review")
@@ -557,7 +563,7 @@ def test_regulated_preset_allows_a_signed_return_and_independent_approval(world:
         binding={"author": AUTHOR, "approver": APPROVER},
     )
     roles(world, editor=(AUTHOR, APPROVER))
-    ref = draft(world, family(world), "Regulated 1")
+    ref = protocol(world, "Regulated 1")[1]
     signed(world, "editor", ref, "submitted", field="review")
     with pytest.raises(Refused):
         begin(world, "editor", ref, "approved", field="review")
@@ -575,7 +581,7 @@ def test_regulated_preset_allows_a_signed_return_and_independent_approval(world:
 
 
 def test_steps_keep_exact_ids_and_wording_through_draft_and_entity_writes(world: World) -> None:
-    ref = draft(world, family(world), "1", body=[step("Check the display.")] * 2)
+    ref = protocol(world, "1", body=[step("Check the display.")] * 2)[1]
     approve(world, ref)
     response(publish(world, ref))
     entry = response(start_with(world, ref), 201)
@@ -631,7 +637,7 @@ def test_steps_keep_exact_ids_and_wording_through_draft_and_entity_writes(world:
 
 
 def test_deviation_is_required_and_bulk_done_keeps_it_in_the_signed_content(world: World) -> None:
-    ref = draft(world, family(world), "1")
+    ref = protocol(world, "1")[1]
     approve(world, ref)
     response(publish(world, ref))
     entry = response(start_with(world, ref), 201)
@@ -669,11 +675,9 @@ def test_the_running_project_controls_use_of_shared_publications(world: World) -
     receiving = build_world("receiving-")
     other = build_world("unshared-")
     choose(receiving, "author_signed")
-    method = family(world)
     file = fixture_file(world, "image/png", "d")
-    ref = draft(
+    method, ref = protocol(
         world,
-        method,
         "1",
         body=[
             step("Check the display."),
@@ -734,7 +738,7 @@ def test_the_running_project_controls_use_of_shared_publications(world: World) -
 
 
 def test_earlier_runs_keep_exact_step_links_from_creation_history(world: World) -> None:
-    ref = draft(world, family(world), "1", body=[step("Check the display.")] * 2)
+    ref = protocol(world, "1", body=[step("Check the display.")] * 2)[1]
     approve(world, ref)
     response(publish(world, ref))
     publication = current(world, ref)

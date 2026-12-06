@@ -744,8 +744,7 @@ def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World
         APPROVER,
         PUBLISHER,
         approve,
-        draft,
-        family,
+        protocol,
         publish,
         run_url,
         start_with,
@@ -765,7 +764,7 @@ def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World
         flow="approval",
         binding={"author": AUTHOR, "approver": APPROVER},
     )
-    version = draft(world, family(world), "1", body=[step("Record the display", required=True)])
+    version = protocol(world, "1", body=[step("Record the display", required=True)])[1]
     approve(world, version)
     response(publish(world, version))
     entry = response(start_with(world, version), 201)

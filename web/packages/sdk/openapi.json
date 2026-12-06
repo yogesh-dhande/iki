@@ -23280,9 +23280,30 @@
         "title": "NotebookOriginPin",
         "type": "object"
       },
+      "NotebookProtocolCreatedOut": {
+        "properties": {
+          "first_version": {
+            "$ref": "#/components/schemas/ProtocolVersionSummary",
+            "description": "Its first version's draft, which follows the project's protocol approval."
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/NotebookProtocolOut"
+          }
+        },
+        "required": [
+          "protocol",
+          "first_version"
+        ],
+        "title": "NotebookProtocolCreatedOut",
+        "type": "object"
+      },
       "NotebookProtocolIn": {
         "additionalProperties": false,
         "properties": {
+          "first_version": {
+            "$ref": "#/components/schemas/ProtocolVersionIn",
+            "description": "The draft of its first version, made with it: its identifier, the date it takes effect and its method, which can be empty and written later."
+          },
           "project": {
             "format": "uuid",
             "title": "Project",
@@ -23307,7 +23328,8 @@
         },
         "required": [
           "project",
-          "title"
+          "title",
+          "first_version"
         ],
         "title": "NotebookProtocolIn",
         "type": "object"
@@ -89637,7 +89659,7 @@
         ]
       },
       "post": {
-        "description": "Create the method's catalogue record. Add a version to write the method itself.",
+        "description": "Create the method's catalogue record and its first version's draft, together: if\neither is refused, neither is made. The draft follows the project's chosen protocol\napproval; without one, it's refused (409 `procedure_not_chosen`) and a project Admin\nchooses one in its starters.",
         "operationId": "iki_server_api_protocols_create_notebook_protocol",
         "parameters": [],
         "requestBody": {
@@ -89655,7 +89677,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreatedOut"
+                  "$ref": "#/components/schemas/NotebookProtocolCreatedOut"
                 }
               }
             },
@@ -89748,7 +89770,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Create a protocol",
+        "summary": "Create a protocol with its first version",
         "tags": [
           "notebook protocols"
         ]

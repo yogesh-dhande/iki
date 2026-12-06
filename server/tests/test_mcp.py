@@ -730,25 +730,32 @@ async def test_notebook_protocol_tools_use_the_published_method_and_pinned_step(
     await sync_to_async(configure)()
     token = await token_for(world, scope="read write")
     project = str(world.project.pk)
-    family = data(
+    made = data(
         await tool(
             token,
             "create_notebook_protocol",
-            protocol={"project": project, "title": "Method"},
+            protocol={
+                "project": project,
+                "title": "Method",
+                "first_version": {
+                    "version": "1",
+                    "effective_from": date_in(),
+                    "body": [step("Check the reading.")],
+                },
+            },
         )
     )
-    draft = data(
+    family, draft = made["protocol"], made["first_version"]
+    assert draft["protocol"] == family["id"] and draft["review"] == "recorded"
+    later = data(
         await tool(
             token,
             "create_notebook_protocol_version",
             ref=family["id"],
-            draft={
-                "version": "1",
-                "effective_from": date_in(),
-                "body": [step("Check the reading.")],
-            },
+            draft={"version": "2", "effective_from": date_in(1), "body": []},
         )
     )
+    assert later["hrid"].startswith("NPV-")
     lookup = data(await tool(token, "list_notebook_protocols", project=project))
     assert [row["id"] for row in lookup["items"]] == [family["id"]]
     await sync_to_async(publish_version)(draft["id"])
