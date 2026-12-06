@@ -102,6 +102,8 @@ ACTIONS: dict[str, str] = {
     "review.procedure_composed": "Composed a new version of a type's review stages",
     "recovery.point_prepared": "Prepared a marker for a deployment recovery point",
     "recovery.drill_passed": "Verified a deployment restore drill",
+    "recovery.drill_failed": "Recorded a failed restore test",
+    "backup.configured": "Changed where and how often the installer backs Iki up",
     "backup_health.alerted": "Told Org Admins of backup health conditions that lasted",
     "backup_health.cleared": "Told Org Admins that backup health conditions ended",
     "deployment.migration_started": "Began deployment migrations from a verified recovery point",

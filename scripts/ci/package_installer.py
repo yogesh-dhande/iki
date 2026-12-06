@@ -58,6 +58,23 @@ def validate_lock(lock: bytes, now: datetime) -> None:
         if archive["url"] != url or not re.fullmatch(SHA256, archive["sha256"]):
             raise ValueError(f"Invalid Helm pin for {arch}.")
 
+    restic = data["restic"]
+    restic_version = restic["version"]
+    restic_published = datetime.fromisoformat(restic["published_at"])
+    if restic_published.utcoffset() is None or now - restic_published < timedelta(days=3):
+        raise ValueError("The pinned restic release must be at least 72 hours old.")
+    pinned = restic["binaries"].keys() == assets.keys()
+    if not re.fullmatch(f"v{VERSION}", restic_version) or not pinned:
+        raise ValueError("Pin a restic binary for each supported architecture.")
+    for arch, binary in restic["binaries"].items():
+        number = restic_version[1:]
+        url = (
+            f"https://github.com/restic/restic/releases/download/{restic_version}/"
+            f"restic_{number}_linux_{arch}.bz2"
+        )
+        if binary["url"] != url or not re.fullmatch(SHA256, binary["sha256"]):
+            raise ValueError(f"Invalid restic pin for {arch}.")
+
     database = data["cloudnative_pg"]
     certificates = data["cert_manager"]
     if certificates["images"].keys() != {
@@ -133,6 +150,8 @@ def package_installer(
         "iki-release-manifest.json": manifest_payload,
         "install.py": (source / "install.py").read_bytes(),
         "preflight.py": (source / "preflight.py").read_bytes(),
+        "backup.py": (source / "backup.py").read_bytes(),
+        "backup_pod.py": (source / "backup_pod.py").read_bytes(),
         "release.json": (json.dumps(info, indent=2) + "\n").encode(),
         # The stock image's plugin lock, which the install writes for upgrade preflight.
         "stock-plugins/reconcile.py": (stock / "reconcile.py").read_bytes(),

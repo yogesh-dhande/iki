@@ -2,7 +2,9 @@
 # Build the installer and exercise it on a fresh, disposable Ubuntu server guest: the
 # read-only preflight and its refusals, then a real install that is interrupted while
 # Helm installs Iki and resumed, Iki's readiness, the owner's passkey sign-in, a record
-# written and read back, a no-op rerun, and the record again after k3s restarts.
+# written and read back, a no-op rerun, backups to a directory and an NFS share with
+# restore tests (one on a damaged backup, which must fail as an alert), a restart during a
+# backup that waits for it, and the record again after the restart.
 #
 # The server image is built here from this commit. The guest's k3s pulls it by digest
 # through a local HTTPS registry mirror, as an institution's mirror would serve it; every
@@ -154,6 +156,8 @@ guest=(
   -display none -serial file:console.log -monitor none -no-reboot
 )
 echo "Booting Ubuntu 24.04 $arch (${accel[1]%%,*}) for up to $minutes minutes"
+# The guest's steps as it reaches them; its whole console follows at the end.
+tail -n +1 -F --pid=$$ console.log 2>/dev/null | grep -a --line-buffered '^== ' &
 rc=0
 if command -v "$qemu" >/dev/null && command -v cloud-localds >/dev/null; then
   "${guest[@]}" || rc=$?
