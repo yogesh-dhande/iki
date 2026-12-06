@@ -22,7 +22,7 @@ from iki_server.audit.models import AuditEvent
 from iki_server.core import backup_health, recovery
 from iki_server.core.models import InstallerBackup
 
-SOURCE = "ghcr.io/example/iki-server@sha256:" + "a" * 64
+SOURCE = "ghcr.io/yogesh-dhande/iki-server@sha256:" + "a" * 64
 KEYS = {
     "iki-secret-key": "sha256:" + "1" * 64,
     "iki-encryption-keys": "sha256:" + "2" * 64,

@@ -30,7 +30,7 @@ RELEASE = {
     "tag": "v0.1.0",
     "chart": "iki-0.1.0.tgz",
     "chart_sha256": "a" * 64,
-    "server_image": f"ghcr.io/example/iki-server@{DIGEST}",
+    "server_image": f"ghcr.io/yogesh-dhande/iki-server@{DIGEST}",
 }
 MARKER = "7d1f0c56-3b8e-4f7a-9a51-2f4c8e6b9d10"
 KEYS = {
