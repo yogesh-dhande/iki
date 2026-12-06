@@ -186,8 +186,8 @@ revision history. The same `NotebookDocument` field group supplies the ordered b
 for a version and an entry. A step block has an instruction and a flag that says
 whether the run requires an outcome. Checklists remain ordinary document blocks.
 
-The project chooses its protocol version review during setup, from core's *Notebook
-protocol approval* starter (ADR 0303), in Research or Regulated QC; an Org Admin can make
+The project chooses its protocol version review during setup, from core's _Notebook
+protocol approval_ starter (ADR 0303), in Research or Regulated QC; an Org Admin can make
 either the deployment's default. A new version pins that choice. Until one is chosen, the
 Protocols page says so and links its Admins to the starter. A protocol is made with its
 first version's draft, in one request and one transaction: if either is refused, such as
