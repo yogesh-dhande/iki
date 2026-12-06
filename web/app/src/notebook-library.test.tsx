@@ -80,6 +80,7 @@ function template(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
     review: "signed",
     review_flow: "research",
     availability: "active",
+    retired: null,
     can_start: true,
     revision: 3,
     protocol: null,
@@ -290,6 +291,146 @@ describe("a project's templates", () => {
       expect(calls("POST", replacementStart)).toHaveLength(1);
     },
   );
+});
+
+const RETIRED_WHY =
+  "ADP-Glo kit discontinued at our supplier; assay moves to Kinase-Glo Max (SOP change CC-2291).";
+
+/** Edition 2 of the kinase assay's form, retired by Alice with the lab's reason. */
+function retiredAssay(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
+  return template({
+    id: REPLACEMENT_ID,
+    hrid: "NBT-000003",
+    title: "Kinase activity assay (ADP-Glo)",
+    family_id: TEMPLATE_ID,
+    edition: 2,
+    approved_revision: 2,
+    revision: 3,
+    availability: "retired",
+    can_start: false,
+    retired: {
+      at: "2026-12-06T18:46:00Z",
+      reason: RETIRED_WHY,
+      by: { id: ALICE.id, name: ALICE.name },
+      agent: null,
+    },
+    ...overrides,
+  });
+}
+
+/** A template as its editions list gives it: without its body and sharing. */
+function editionRow(of: Schemas["NotebookTemplateOut"]): Schemas["NotebookTemplateSummary"] {
+  const summary: Partial<Schemas["NotebookTemplateOut"]> = { ...of };
+  delete summary.body;
+  delete summary.sharing;
+  return summary as Schemas["NotebookTemplateSummary"];
+}
+
+describe("a project's retired templates", () => {
+  it("lists them under Retired, each with when, by whom and why, and offers none to use", async () => {
+    onNotebook(MANAGER);
+    answer("GET /api/v1/notebook-templates", (request: { query: URLSearchParams }) =>
+      page(
+        request.query.get("show") === "retired" || request.query.get("q") === "kinase"
+          ? [retiredAssay()]
+          : [],
+      ),
+    );
+    const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/templates/`);
+    expect(await screen.findByText("No templates yet.")).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Show" }), "retired");
+    expect(await screen.findByRole("heading", { name: "Retired templates" })).toBeVisible();
+    const row = (
+      await screen.findByRole("link", { name: "Kinase activity assay (ADP-Glo)" })
+    ).closest("tr");
+    expect(row).toHaveTextContent("Retired");
+    expect(row).toHaveTextContent(`by ${ALICE.name}`);
+    expect(row).toHaveTextContent(`Reason: ${RETIRED_WHY}`);
+    expect(screen.queryByRole("button", { name: /^Use / })).not.toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ show: "retired" });
+    expect(calls("GET", "/api/v1/notebook-templates").at(-1)?.query.get("show")).toBe("retired");
+
+    // Searching those in use finds it too, marked Retired.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Show" }), "in_use");
+    expect(await screen.findByText("No templates yet.")).toBeVisible();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Find templates by ID or title" }),
+      "kinase",
+    );
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    const found = (
+      await screen.findByRole("link", { name: "Kinase activity assay (ADP-Glo)" })
+    ).closest("tr");
+    expect(found).toHaveTextContent("Retired");
+    expect(router.state.location.search).toEqual({ q: "kinase" });
+    expect(calls("GET", "/api/v1/notebook-templates").at(-1)?.query.has("show")).toBe(false);
+  });
+
+  it("says on its page when, by whom and why it was retired, and drafts a new edition", async () => {
+    onNotebook(MANAGER);
+    const retired = retiredAssay();
+    answer("GET /api/v1/notebook-templates/NBT-000003", retired);
+    const summary = editionRow(retired);
+    answer(
+      "GET /api/v1/notebook-templates/" + REPLACEMENT_ID + "/editions",
+      page([
+        { ...summary, current: false, approved_at: "2026-12-06T18:30:00Z" },
+        {
+          ...summary,
+          id: TEMPLATE_ID,
+          hrid: "NBT-000002",
+          edition: 1,
+          availability: "active",
+          retired: null,
+          current: false,
+          approved_at: "2026-12-01T17:00:00Z",
+        },
+      ]),
+    );
+    const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/templates/NBT-000003/`);
+    const card = await screen.findByRole("region", { name: /^Kinase activity assay/ });
+    expect(within(card).getByRole("heading", { level: 2 })).toHaveTextContent("Retired");
+    expect(card).toHaveTextContent(`by ${ALICE.name}.`);
+    expect(card).toHaveTextContent(`Reason: ${RETIRED_WHY}`);
+    expect(card).toHaveTextContent(
+      "No new entries start from it until a new edition is published.",
+    );
+    expect(within(card).queryByRole("button", { name: "Use template" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Retire" })).not.toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Draft a new edition" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Draft edition 3 of “Kinase activity assay (ADP-Glo)”?",
+    });
+    expect(dialog).toHaveTextContent(
+      "Edition 2 stays retired: no entries start from this template until the new edition is published.",
+    );
+  });
+
+  it("says why an earlier edition is superseded once a later one is retired", async () => {
+    onNotebook(MANAGER);
+    const retired = retiredAssay();
+    const first = template({
+      hrid: "NBT-000002",
+      title: "Kinase activity assay (ADP-Glo)",
+      can_start: false,
+    });
+    answer("GET /api/v1/notebook-templates/NBT-000002", first);
+    const summary = editionRow(retired);
+    const earlier = editionRow(first);
+    answer(
+      "GET /api/v1/notebook-templates/" + TEMPLATE_ID + "/editions",
+      page([
+        { ...summary, current: false, approved_at: "2026-12-06T18:30:00Z" },
+        { ...earlier, current: false, approved_at: "2026-12-01T17:00:00Z" },
+      ]),
+    );
+    await renderApp(`/projects/${KINASE.slug}/notebook/templates/NBT-000002/`);
+    const card = await screen.findByRole("region", { name: /^Kinase activity assay/ });
+    expect(card).toHaveTextContent(
+      "Superseded: edition 2 was retired, so no edition is in use until a new one is published.",
+    );
+    expect(within(card).getByRole("heading", { level: 2 })).toHaveTextContent("Superseded");
+  });
 });
 
 describe("a project's protocols", () => {

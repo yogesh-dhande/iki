@@ -2291,9 +2291,11 @@ def build() -> MCPServer:
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
         q: str = "",
-        archived: bool = False,
+        show: Literal["in_use", "retired", "archived"] = "in_use",
     ) -> CallToolResult:
-        """List current publications and drafts you can see. Use can_start to select an edition."""
+        """List the templates in use, as their current editions, and drafts you can see; or
+        with show, the retired templates with why they were retired, or archived drafts. A
+        search of those in use finds retired ones too. Use can_start to select an edition."""
         return answer(
             await call(
                 "GET",
@@ -2303,7 +2305,7 @@ def build() -> MCPServer:
                     "limit": limit,
                     "cursor": cursor,
                     "q": q,
-                    "archived": archived,
+                    "show": show,
                 },
             )
         )

@@ -33,6 +33,7 @@ import {
   validateHistorySearch,
   validateNotebookSearch,
   validateTemplateCompareSearch,
+  validateTemplateLibrarySearch,
   validateTemplateSearch,
 } from "./notebook-search";
 import { validateLineageSearch } from "./lineage-search";
@@ -453,9 +454,11 @@ const projectProtocolRoute = createRoute({
   component: ProtocolPage,
 });
 
+// ?q=, ?show=retired|archived.
 const projectTemplatesRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "notebook/templates",
+  validateSearch: validateTemplateLibrarySearch,
   component: TemplateLibrary,
 });
 

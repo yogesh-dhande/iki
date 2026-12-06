@@ -2,7 +2,8 @@
 """A notebook template's editions (ADR 0335) in real browsers: a Template manager drafts the
 next edition of the one in use, changes it and compares it with the one before; once it's
 signed it's in use, an entry started from the earlier edition says so and keeps its own,
-and retiring the edition in use takes a reason. Under Regulated QC, a draft returned for
+and retiring the edition in use takes a reason. A retired template is found under Retired
+with why, and drafted again. Under Regulated QC, a draft returned for
 correction is changed with a reason and sent to its approver to sign. Each page passes axe,
 in light and dark, and fits a phone's width without moving once it's shown."""
 
@@ -242,3 +243,106 @@ def test_a_returned_draft_edition_is_changed_with_a_reason_and_approved_independ
     assert_clean(page)
     fits_a_phone(page)
     assert now(draft.pk)["body"][2]["prompt_label"] == "Blocking buffer (5% BSA or milk)"
+
+
+RETIRED_WHY = (
+    "ADP-Glo kit discontinued at our supplier; assay moves to Kinase-Glo Max (SOP change CC-2291)."
+)
+
+
+def kinase_assay(world: World, who: str) -> tuple[NotebookTemplate, NotebookTemplate]:
+    """A kinase assay's blank form, published as edition 1 and then edition 2."""
+    made = entities.create(
+        world.users[who],
+        notebook_templates.TYPE,
+        world.project,
+        {
+            "title": "Kinase activity assay (ADP-Glo)",
+            "entry_kind": "experiment",
+            "body": [
+                section("Enzyme lot and dilution"),
+                prose("Dilute PKA catalytic subunit to 2 nM in kinase buffer."),
+                {"kind": "prompt", "prompt_label": "Luminescence (RLU)"},
+            ],
+        },
+    )
+    first = NotebookTemplate.objects.get(pk=made.entity.pk)
+    signed(world, who, str(first.pk), "signed", field="review")
+    first.refresh_from_db()
+    drafted = notebook_templates.new_draft(
+        world.users[who],
+        first,
+        first.revision,
+        {"body": [section("Enzyme lot and dilution"), prose("Read signal-to-background.")]},
+    )
+    signed(world, who, str(drafted.entity.pk), "signed", field="review")
+    return first, NotebookTemplate.objects.get(pk=drafted.entity.pk)
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_retired_template_is_found_under_retired_with_why_and_drafted_again(
+    open_as: Any, world: World, color_scheme: str, browser_name: str
+) -> None:
+    notebook(world)
+    choose_template(world)
+    grant(world, "admin", MANAGER)
+    first, second = kinase_assay(world, "admin")
+    templates = f"/projects/{world.project.slug}/notebook/templates/"
+    who = world.users["admin"].get_full_name()
+
+    # Its Template manager retires the edition in use, with the lab's reason.
+    page = open_as("admin", f"{templates}{second.hrid}/", color_scheme)
+    card = page.get_by_role("region", name=re.compile("^Kinase activity assay"))
+    card.get_by_role("button", name="Retire").click()
+    dialog = page.get_by_role("alertdialog", name=re.compile("^Retire edition 2 of"))
+    dialog.get_by_role("textbox", name="Reason").fill(RETIRED_WHY)
+    dialog.get_by_role("button", name="Retire it").click()
+    expect(dialog).to_have_count(0)
+    # Its page says when, by whom and why first, and offers a new edition.
+    expect(card.get_by_role("heading", level=2)).to_contain_text("Retired")
+    note = card.locator(".nb-publishing")
+    expect(note).to_contain_text(re.compile(rf"Retired on .+ by {re.escape(who)}\."))
+    expect(note).to_contain_text(f"Reason: {RETIRED_WHY}")
+    expect(card.get_by_role("button", name="Draft a new edition")).to_be_visible()
+    expect(card.get_by_role("button", name="Use template")).to_have_count(0)
+    assert_clean(page)
+    fits_a_phone(page)
+    page.set_viewport_size({"width": 1280, "height": 900})
+
+    # It's gone from those in use, and found under Retired, and by a search.
+    page.goto(templates)
+    library = page.get_by_role("main")
+    expect(library.get_by_text("No templates yet.")).to_be_visible()
+    library.get_by_role("combobox", name="Show").select_option("retired")
+    page.wait_for_url(re.compile(r"/notebook/templates/\?show=retired$"))
+    expect(library.get_by_role("heading", name="Retired templates")).to_be_visible()
+    row = library.get_by_role("row", name=re.compile("Kinase activity assay"))
+    expect(row).to_contain_text("Retired")
+    expect(row).to_contain_text(f"Reason: {RETIRED_WHY}")
+    expect(row.get_by_role("button")).to_have_count(0)
+    unmoved(page, browser_name)
+    assert_clean(page)
+    fits_a_phone(page)
+    page.set_viewport_size({"width": 1280, "height": 900})
+    library.get_by_role("combobox", name="Show").select_option("in_use")
+    library.get_by_role("searchbox", name="Find templates by ID or title").fill(first.hrid)
+    library.get_by_role("button", name="Find").click()
+    expect(library.get_by_role("row", name=re.compile("Kinase activity assay"))).to_contain_text(
+        "Retired"
+    )
+    assert_clean(page)
+
+    # Opened from there, it drafts a new edition: the lab's replacement form.
+    library.get_by_role("link", name="Kinase activity assay (ADP-Glo)").click()
+    page.wait_for_url(re.compile(rf"/notebook/templates/{second.hrid}/$"))
+    page.get_by_role("button", name="Draft a new edition").click()
+    dialog = page.get_by_role("alertdialog", name=re.compile("^Draft edition 3 of"))
+    expect(dialog).to_contain_text("Edition 2 stays retired")
+    assert_clean(page)
+    dialog.get_by_role("button", name="Draft it").click()
+    page.wait_for_url(re.compile(r"/notebook/templates/NBT-\d+/\?edit=true$"))
+    third = NotebookTemplate.objects.get(
+        owner_project=world.project, original_template=first, pk__gt=second.pk
+    )
+    assert now(third.pk)["review"] == "recorded"
+    assert now(second.pk)["availability"] == "retired"

@@ -37,6 +37,9 @@ import {
   type Template,
   type TemplateEditionRow,
   type TemplateRow,
+  type TemplateRetired,
+  type TemplateShow,
+  retiredWhen,
 } from "../notebook-library";
 import { useProject } from "../project";
 import {
@@ -61,6 +64,7 @@ import {
   type FormBlock,
   UnsavedGuard,
 } from "./notebook-method";
+import type { TemplateLibrarySearch } from "../notebook-search";
 import { NotebookNav } from "./notebook-nav";
 import { TemplateStartDialog, templateOrder } from "./notebook-start";
 
@@ -75,23 +79,48 @@ function useProjectNames(): Map<string, string> {
 
 // --- The library ------------------------------------------------------------------------------
 
+const SHOWN: Record<TemplateShow, { title: string; option: string; empty: string }> = {
+  in_use: { title: "Templates", option: "In use and drafts", empty: "No templates yet." },
+  retired: {
+    title: "Retired templates",
+    option: "Retired",
+    empty: "No retired templates. A template retired with a reason is kept here.",
+  },
+  archived: {
+    title: "Archived templates",
+    option: "Archived drafts",
+    empty: "No archived drafts.",
+  },
+};
+
+/** The library's address with `changes`: the defaults, no search and those in use, left out. */
+function librarySearch(
+  prev: TemplateLibrarySearch,
+  changes: { q?: string; show?: TemplateShow },
+): TemplateLibrarySearch {
+  const q = changes.q ?? prev.q ?? "";
+  const show = changes.show ?? prev.show ?? "in_use";
+  return { ...(q ? { q } : {}), ...(show === "in_use" ? {} : { show }) };
+}
+
 export function TemplateLibrary() {
   const project = useProject();
   usePageTitle(`Templates · ${project.name}`);
   const id = useId();
+  const search = useSearch({ from: "/projects/$slug/notebook/templates" });
+  const navigate = useNavigate({ from: "/projects/$slug/notebook/templates" });
   const writes = project.can.edit && !project.archived;
   const manages = managesTemplates(project);
-  const [typed, setTyped] = useState("");
-  const [archived, setArchived] = useState(false);
-  const [q, setQ] = useState("");
-  const templates = useQuery(templatesQuery(project.id, { q, archived }));
+  const [typed, setTyped] = useState(search.q ?? "");
+  const show: TemplateShow = search.show ?? "in_use";
+  const q = search.q ?? "";
+  const templates = useQuery(templatesQuery(project.id, { q, show }));
   const names = useProjectNames();
   const [dialog, setDialog] = useState<
     { kind: "new"; experiment: boolean } | { kind: "use"; row: TemplateRow } | null
   >(null);
-  const rows = templateOrder(
-    (templates.data ?? []).filter((row) => row.can_start || row.approved_revision === null),
-  );
+  // The server lists what this project can see and use: each template once.
+  const rows = templateOrder(templates.data ?? []);
   const hasExperiment = rows.some(
     (r) => r.title === EXPERIMENT_TEMPLATE && r.owner_project === project.id,
   );
@@ -102,22 +131,12 @@ export function TemplateLibrary() {
         <div className="nb-list-head">
           <div>
             <h2 className="nb-list-title" id={`${id}-title`}>
-              {archived ? "Archived templates" : "Templates"}
+              {SHOWN[show].title}
             </h2>
-            <p className="nb-views">
-              <Button
-                variant="quiet"
-                onClick={() => {
-                  setArchived(!archived);
-                }}
-              >
-                {archived ? "Show the active templates" : "Show archived templates"}
-              </Button>
-            </p>
           </div>
           {manages ? (
             <div className="actions nb-list-actions">
-              {!hasExperiment && !archived && !q && templates.isSuccess ? (
+              {!hasExperiment && show === "in_use" && !q && templates.isSuccess ? (
                 <Button
                   onClick={() => {
                     setDialog({ kind: "new", experiment: true });
@@ -142,7 +161,7 @@ export function TemplateLibrary() {
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
-            setQ(typed.trim());
+            void navigate({ search: (prev) => librarySearch(prev, { q: typed.trim() }) });
           }}
         >
           <div className="field nb-search">
@@ -156,11 +175,27 @@ export function TemplateLibrary() {
               value={typed}
               onChange={(event) => {
                 setTyped(event.target.value);
-                if (!event.target.value) setQ("");
+                if (!event.target.value) {
+                  void navigate({ search: (prev) => librarySearch(prev, { q: "" }) });
+                }
               }}
             />
           </div>
           <Button type="submit">Find</Button>
+          <div className="nb-kind-filter">
+            <SelectField
+              label="Show"
+              compact
+              value={show}
+              onChange={(value) => {
+                void navigate({ search: (prev) => librarySearch(prev, { show: value }) });
+              }}
+              options={(["in_use", "retired", "archived"] as const).map((value) => ({
+                value,
+                label: SHOWN[value].option,
+              }))}
+            />
+          </div>
         </form>
         {!manages && writes ? (
           <p className="muted">
@@ -172,13 +207,7 @@ export function TemplateLibrary() {
         {templates.isPending ? <Loading label="Loading templates…" /> : null}
         {templates.isSuccess && !rows.length ? (
           <div className="nb-empty-list">
-            <p>
-              {q
-                ? `No template matches “${q}”.`
-                : archived
-                  ? "No archived templates."
-                  : "No templates yet."}
-            </p>
+            <p>{q ? `No template matches “${q}”.` : SHOWN[show].empty}</p>
           </div>
         ) : null}
         {rows.length ? (
@@ -207,14 +236,27 @@ export function TemplateLibrary() {
                       >
                         {row.title}
                       </Link>
+                      {row.retired ? (
+                        <>
+                          {" "}
+                          <Badge muted>Retired</Badge>
+                        </>
+                      ) : null}
                       <span className="cell-meta">
                         <span className="grid-id">{row.hrid}</span>
                         {row.owner_project === project.id
                           ? ` · edition ${String(row.edition)}`
                           : ""}
                         {row.protocol ? " · runs a protocol" : ""}
-                        {!row.can_start && !row.archived_at ? ` · ${templateStatus(row)}` : ""}
+                        {!row.can_start && !row.archived_at && !row.retired
+                          ? ` · ${templateStatus(row)}`
+                          : ""}
                       </span>
+                      {row.retired ? (
+                        <span className="cell-meta nb-retired-row">
+                          {retiredWhen(row.retired)} Reason: {row.retired.reason}
+                        </span>
+                      ) : null}
                     </td>
                     <td data-label="Starts">{KIND_LABEL[row.entry_kind]}</td>
                     <td data-label="Kept by">
@@ -514,11 +556,12 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
           ) : null}
           {seeds && !drafting ? (
             <Button
+              {...(template.retired ? { variant: "primary" as const } : {})}
               onClick={() => {
                 setDialog("edition");
               }}
             >
-              Draft the next edition
+              {template.retired ? "Draft a new edition" : "Draft the next edition"}
             </Button>
           ) : null}
           {retires ? (
@@ -548,9 +591,14 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
           project={project}
           template={template}
           current={current}
+          retiredLater={list.find((e) => e.availability === "retired")}
           drafting={seeds ? drafting : undefined}
           previous={previous}
         />
+      ) : template.retired ? (
+        <div className="nb-publishing">
+          <Retirement retired={template.retired} />
+        </div>
       ) : null}
       <NotebookDocument
         body={template.body}
@@ -587,12 +635,15 @@ function Publishing({
   project,
   template,
   current,
+  retiredLater,
   drafting,
   previous,
 }: {
   project: Project;
   template: Template;
   current: TemplateEditionRow | undefined;
+  /** The family's retired edition, if it was retired: no edition is in use. */
+  retiredLater: TemplateEditionRow | undefined;
   /** The next edition, already being drafted from this one. */
   drafting: TemplateEditionRow | undefined;
   /** The edition before this one, to compare it with. */
@@ -610,8 +661,9 @@ function Publishing({
   const signs = unsigned && (template.review === "submitted" || template.can_manage);
   return (
     <div className="nb-publishing">
+      {template.retired ? <Retirement retired={template.retired} /> : null}
       <p>
-        {templatePublishing(template, current)}
+        {templatePublishing(template, current, retiredLater)}
         {signs ? (
           <>
             {" "}
@@ -645,6 +697,18 @@ function Publishing({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** Why, when and by whom an edition was retired, as its page says it first. */
+function Retirement({ retired }: { retired: TemplateRetired }) {
+  return (
+    <>
+      <p className="nb-retired-when">{retiredWhen(retired)}</p>
+      <p>
+        <span className="nb-retired-label">Reason:</span> {retired.reason}
+      </p>
+    </>
   );
 }
 
@@ -784,11 +848,19 @@ function NewEditionDialog({
         });
       }}
     >
-      <p>
-        It starts as a copy of edition {template.edition}, to change and publish under the project’s
-        template approval. Until it’s published, entries keep starting from edition{" "}
-        {template.edition}.
-      </p>
+      {template.retired ? (
+        <p>
+          It starts as a copy of edition {template.edition}, to change and publish under the
+          project’s template approval. Edition {template.edition} stays retired: no entries start
+          from this template until the new edition is published.
+        </p>
+      ) : (
+        <p>
+          It starts as a copy of edition {template.edition}, to change and publish under the
+          project’s template approval. Until it’s published, entries keep starting from edition{" "}
+          {template.edition}.
+        </p>
+      )}
     </ConfirmDialog>
   );
 }
