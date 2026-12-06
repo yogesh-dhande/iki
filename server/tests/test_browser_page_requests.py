@@ -164,10 +164,13 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     copy.save()
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
+    # A record's page reads its discussion's threads (ADR 0362), to say how many there are:
+    # one request more than without it. The rest of the discussion, and its stream, wait
+    # until it's opened.
     for name, path, budget in (
-        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 8),
-        ("entry", f"/entities/{written.hrid}/", 13),
-        ("working entry", f"/entities/{working.hrid}/", 18),
+        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 9),
+        ("entry", f"/entities/{written.hrid}/", 14),
+        ("working entry", f"/entities/{working.hrid}/", 19),
         ("project", project, 8),
         ("records list", project + "entities/", 8),
         ("run", f"/runs/{run.hrid}/", 7),
@@ -218,12 +221,19 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 page.get_by_role("list", name="In folder", exact=True).get_by_role(
                     "link", name="Assays"
                 ).wait_for()
+            if name in ("record", "entry", "working entry"):
+                # Its discussion, once its threads are read: none yet.
+                main.get_by_role("button", name="Start a discussion").wait_for()
             catch_up = run_catch_up(page, asked, run.hrid) if name == "run" else 0
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
                 sys.stdout.write(f"  {count} × {request}\n")
             assert asked.total() <= budget + catch_up, (name, asked)
             run_page = f"GET /api/v1/runs/{run.hrid}/page"
+            # Its notebook blocks' buttons share the discussion's read of its threads.
+            threads = [r for r in asked if "/comment-threads" in r]
+            assert len(threads) == (name in ("record", "entry", "working entry")), asked
+            assert not any("/comment-events" in r for r in asked), asked
             assert all(
                 count == 1 + (catch_up if request == run_page else 0)
                 for request, count in asked.items()

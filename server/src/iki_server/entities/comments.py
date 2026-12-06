@@ -222,6 +222,26 @@ def set_resolved(locked: CommentThread, user: User, *, resolved: bool) -> Commen
     return locked
 
 
+def resolvers(threads: Sequence[CommentThread]) -> dict[UUID, User]:
+    """Who resolved each of the resolved ``threads``: the person of its latest resolution,
+    as its audit trail records it."""
+    if not threads:
+        return {}
+    found = (
+        AuditEvent.objects.filter(
+            action="comment.resolved",
+            target_type="entity",
+            target_id__in={str(thread.pin.entity_id) for thread in threads},
+            data__thread__in=[str(thread.pk) for thread in threads],
+            actor__isnull=False,
+        )
+        .select_related("actor")
+        .order_by("occurred_at", "pk")
+    )
+    # Oldest first, so each thread keeps its latest.
+    return {UUID(event.data["thread"]): event.actor for event in found if event.actor}
+
+
 def audit_events(user: User, records: Collection[UUID | str]) -> QuerySet[AuditEvent]:
     """The discussion events on those of ``records`` the user can read now.
 

@@ -53,6 +53,10 @@ write restrictions. The target's content editing lock is independent of
 discussion. Mentions use explicit person IDs and carry no permission grant.
 The write response identifies selected people who cannot open the target.
 Unknown and unavailable recipients share the same outcome.
+Mention suggestions list active people who are members, directly or by team,
+at Viewer or above of the target's linked projects that the caller can read.
+They reveal no membership of a project the caller can't read. A suggestion is
+a convenience, not a check: delivery still checks each recipient's access.
 
 The existing notification service delivers accessible mentions by the
 recipient's preferences ([ADR 0030](0030-tasks-live-updates-and-notifications.md),
@@ -106,6 +110,11 @@ inspection copy must freeze both record and discussion evidence.
    agreement between the manifest and PDF.
 4. MCP reads, search and writes through REST. Test OAuth scopes, agent and
    person attribution, and parity with the API.
+5. The web app: threads beside the record and beside each notebook block,
+   their pins, mentions picked from the suggestions, replies from the inbox,
+   discussion in the audit trail, and comment matches in search everything.
+   Thread reads give the resolver, the message count and whether the caller
+   may resolve, so the page needs no read per thread to show them.
 
 Each pull request has a UI follow-up section with the response fields and
 actions the web app needs.

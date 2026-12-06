@@ -1808,6 +1808,297 @@ main.admin-main {
   margin: 0 0 0.5rem;
 }
 
+/* --- Discussion on a record (ADR 0362) ------------------------------------- */
+
+/* The card's own padding, below its head, which runs edge to edge as other sections' do. */
+.record-section.discussion {
+  padding: 0 calc(14rem / 13) calc(2rem / 13);
+}
+
+.record-section.discussion > .section-head {
+  margin: 0 calc(-14rem / 13) calc(12rem / 13);
+}
+
+.discussion-head .section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.discussion-count {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.discussion-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.comment-threads {
+  display: grid;
+  gap: 1rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.comment-thread {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.comment-thread[data-resolved] {
+  background: var(--bg);
+}
+
+.comment-thread-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.25rem 1rem;
+}
+
+.comment-thread-what {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.comment-thread-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.comment-thread-title:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.comment-pin,
+.comment-resolved-by,
+.comment-closed {
+  margin: 0.2rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.comment-pin strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.comment-thread-actions,
+.comment-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.comments {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comment {
+  padding: 0 0 0 0.75rem;
+  border-left: 2px solid var(--border);
+}
+
+.comment-meta {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.comment-author {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.comment-body {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}
+
+.comment-mention {
+  padding: 0 0.15em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.comment-deleted {
+  margin: 0.2rem 0 0;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.comment-edited {
+  min-height: 1.5rem;
+  padding: 0 0.3rem;
+  font-size: var(--text-sm);
+}
+
+.comment-quote {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0.75rem;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text);
+}
+
+.comment-quote .comment-body {
+  margin: 0;
+}
+
+.comment-new {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.comment-new-title {
+  margin: 0 0 0.5rem;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.comment-anchor select {
+  max-width: 100%;
+}
+
+.comment-composer {
+  margin: 0.5rem 0 0;
+}
+
+.comment-box {
+  position: relative;
+}
+
+.comment-input {
+  display: block;
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+  font: inherit;
+}
+
+.comment-people {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  min-width: min(18rem, 100%);
+  max-width: min(28rem, 100%);
+  margin-top: 0.25rem;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-menu);
+}
+
+.comment-people [role="option"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  min-height: 1.5rem;
+}
+
+.comment-person-name {
+  font-weight: 500;
+}
+
+.comment-person-email {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.comment-hint,
+.comment-count,
+.comment-pin-note {
+  margin: 0.25rem 0 0;
+  font-size: var(--text-sm);
+}
+
+.comment-actions {
+  margin-top: 0.5rem;
+}
+
+.comment-moved,
+.comment-not-told {
+  margin: 0.5rem 0 0;
+}
+
+.comment-resolved > .comment-threads {
+  margin-top: 0.75rem;
+}
+
+.comment-history {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+/* A block's discussion button, beside the block, after its menu when it has one. */
+.nb-block:has(> .nb-discuss) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.nb-discuss {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  opacity: 0;
+}
+
+.nb-discuss[data-open],
+.nb-block:hover .nb-discuss,
+.nb-block:focus-within .nb-discuss {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .nb-discuss {
+    opacity: 1;
+  }
+}
+
+.nb-discuss-count {
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.discussion-event-body > .row-title,
+.discussion-event-body > .trail-meta {
+  margin: 0;
+}
+
+/* A reply to a mention, opened in its notification's row. */
+.row-reply {
+  flex-basis: 100%;
+}
+
+.palette-comment {
+  font-style: italic;
+}
+
 /* --- A team's roster (ADR 0341) --------------------------------------------- */
 
 /* Its heading, with the link to its changes in the audit log on the right. */

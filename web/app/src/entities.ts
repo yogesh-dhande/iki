@@ -331,6 +331,8 @@ export interface EntityPageSearch {
   project?: string | undefined;
   /** The signing the identity provider sent the person back from (ADR 0126). */
   signing?: string | undefined;
+  /** A thread of its discussion to show (ADR 0362), as a mention's notification links it. */
+  comment_thread?: string | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -342,6 +344,9 @@ export function validateEntityPageSearch(search: Record<string, unknown>): Entit
   }
   if (typeof search["signing"] === "string" && UUID.test(search["signing"])) {
     out.signing = search["signing"];
+  }
+  if (typeof search["comment_thread"] === "string" && UUID.test(search["comment_thread"])) {
+    out.comment_thread = search["comment_thread"];
   }
   return out;
 }

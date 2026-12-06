@@ -6091,6 +6091,49 @@
         "title": "CommentIn",
         "type": "object"
       },
+      "CommentMatchOut": {
+        "description": "A message found in a record's discussion, as it reads now.",
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/CommentAnchor"
+          },
+          "author": {
+            "description": "Who wrote it, by name.",
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "description": "Its current text: literal text, never markup.",
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The record revision its thread is pinned to.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "thread": {
+            "format": "uuid",
+            "title": "Thread",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread",
+          "revision",
+          "anchor",
+          "author",
+          "body",
+          "created_at"
+        ],
+        "title": "CommentMatchOut",
+        "type": "object"
+      },
       "CommentMessageOut": {
         "properties": {
           "agent": {
@@ -6138,6 +6181,14 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "mentions": {
+            "description": "The people it mentions who could open the record when they were named.",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "title": "Mentions",
+            "type": "array"
           },
           "thread": {
             "format": "uuid",
@@ -6217,6 +6268,51 @@
         "title": "CommentMessageVersionOut",
         "type": "object"
       },
+      "CommentPeopleParams": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "q": {
+            "default": "",
+            "description": "Part of their name or email address.",
+            "maxLength": 200,
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "title": "CommentPeopleParams",
+        "type": "object"
+      },
       "CommentPositionOut": {
         "properties": {
           "block_index": {
@@ -6291,6 +6387,14 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "mentions": {
+            "description": "The people it mentions who could open the record when they were named.",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "title": "Mentions",
+            "type": "array"
           },
           "record": {
             "format": "uuid",
@@ -6384,6 +6488,20 @@
         "title": "CommentSearchParams",
         "type": "object"
       },
+      "CommentThreadCan": {
+        "properties": {
+          "resolve": {
+            "description": "Resolve or reopen it: its author, or a manager of the record's project.",
+            "title": "Resolve",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resolve"
+        ],
+        "title": "CommentThreadCan",
+        "type": "object"
+      },
       "CommentThreadIn": {
         "properties": {
           "anchor": {
@@ -6468,6 +6586,10 @@
             ],
             "title": "Block Id"
           },
+          "can": {
+            "$ref": "#/components/schemas/CommentThreadCan",
+            "description": "What the caller may do with it."
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -6491,6 +6613,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "message_count": {
+            "description": "Its messages, tombstones included.",
+            "title": "Message Count",
+            "type": "integer"
           },
           "original_position": {
             "anyOf": [
@@ -6518,6 +6645,17 @@
               }
             ],
             "title": "Resolved At"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who resolved it, while it's resolved: the person of its last resolution."
           },
           "revision": {
             "title": "Revision",
@@ -6562,7 +6700,10 @@
           "author",
           "created_at",
           "resolved_at",
-          "version"
+          "resolved_by",
+          "message_count",
+          "version",
+          "can"
         ],
         "title": "CommentThreadOut",
         "type": "object"
@@ -44275,6 +44416,7 @@
                   "requests",
                   "runs",
                   "files",
+                  "comments",
                   "projects",
                   "saved_views",
                   "people"
@@ -44333,6 +44475,7 @@
               "requests",
               "runs",
               "files",
+              "comments",
               "projects",
               "saved_views",
               "people"
@@ -44519,6 +44662,17 @@
       },
       "SearchResultOut": {
         "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentMatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a comment: the message found. The rest names its record."
+          },
           "detail": {
             "description": "What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.",
             "title": "Detail",
@@ -44552,6 +44706,7 @@
               "request",
               "run",
               "file",
+              "comment",
               "project",
               "saved_view",
               "person"
@@ -68153,6 +68308,178 @@
           }
         ],
         "summary": "List a record's discussion events",
+        "tags": [
+          "comments"
+        ]
+      }
+    },
+    "/api/v1/entities/{ref}/comment-people": {
+      "get": {
+        "description": "Active people, other than you, who read the record through a project you can read\ntoo, for mentioning: best matches first, as ``GET /projects/{id}/people`` orders them.\nNobody is listed from a project you can't read, so the list reveals no one you couldn't\nsee on its Members page.",
+        "operationId": "iki_server_api_comments_list_comment_people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Part of their name or email address.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Part of their name or email address.",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NameableOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Whom discussion on a record can mention",
         "tags": [
           "comments"
         ]
@@ -111286,7 +111613,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Records, requests, runs, projects, people and saved views matching `q`, across every\nproject you can read, grouped by kind: each kind by its own reading rules, so nothing\nyou couldn't open is found, or counted. Records, requests and runs are found by their\nHRID (or its start), or text in their title, notebook document or action. The other\ngroups match names. With no `q`, `recent` lists what you changed or ran lately.",
+        "description": "Records, requests, runs, files, comments, projects, people and saved views matching\n`q`, across every project you can read, grouped by kind: each kind by its own reading\nrules, so nothing you couldn't open is found, or counted. Records, requests and runs are\nfound by their HRID (or its start), or text in their title, notebook document or action;\ncomments by their current text, each with the record it's on. The other groups match\nnames. With no `q`, `recent` lists what you changed or ran lately.",
         "operationId": "iki_server_api_everything_search_everything",
         "parameters": [
           {
@@ -111315,6 +111642,7 @@
                     "requests",
                     "runs",
                     "files",
+                    "comments",
                     "projects",
                     "saved_views",
                     "people"

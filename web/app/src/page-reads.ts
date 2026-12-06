@@ -68,6 +68,12 @@ export function isLeaving(): boolean {
   return restored !== undefined;
 }
 
+/** Settles once the document is staying: at once, or when its departure is called off or it's
+ * restored from the back/forward cache. */
+export function staying(): Promise<void> {
+  return restored ?? Promise.resolve();
+}
+
 /** For what a page holds open rather than reads: a live-update stream. `leave` is called as
  * the document begins to leave (at beforeunload, or pagehide if that comes first), and `back`
  * when the departure is called off or the page is restored from the back/forward cache. Returns

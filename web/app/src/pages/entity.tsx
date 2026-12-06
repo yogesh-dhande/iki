@@ -95,6 +95,7 @@ import {
   useMiniMap,
   type MapOf,
 } from "./record-map";
+import { DiscussionSection } from "./discussion-section";
 import { UtcTime, Via } from "./revision-text";
 import { Button, ConfirmDialog, Loading, ProblemAlert, RelativeTime, TextField, Time } from "../ui";
 import { refreshFor } from "../refreshed-when";
@@ -1295,6 +1296,7 @@ export function EntityOverview() {
           {editor.dialog}
           {collection ? <CollectionMembers entity={entity} types={types} /> : null}
           {app ? <AppSpec app={entity} /> : null}
+          <DiscussionSection entity={entity} type={type} />
         </div>
         <aside className="record-rail" aria-label="About this record">
           {map ? (
