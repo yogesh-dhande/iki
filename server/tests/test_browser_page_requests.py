@@ -253,6 +253,63 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 assert not any("/graph?" in request for request in asked), asked
 
 
+def test_requests_on_fresh_template_edition_loads(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """A template's page reads it and then its editions, once each, and is shown with both;
+    comparing two editions reads the later one, the editions and the earlier one, once each
+    (ADR 0335). Neither reads an edition's revisions."""
+    from test_browser_notebook_template_editions import grant, transfer
+    from test_notebook_templates import MANAGER, choose_template
+    from test_signatures import signed
+
+    from iki_server.entities import notebook_templates
+
+    notebook(world)
+    choose_template(world)
+    grant(world, "admin", MANAGER)
+    first = transfer(world, "admin")
+    signed(world, "admin", str(first.pk), "signed", field="review")
+    first.refresh_from_db()
+    made = notebook_templates.new_draft(
+        world.users["admin"],
+        first,
+        first.revision,
+        {"body": [{"kind": "prompt", "prompt_label": "Blocking buffer and time"}]},
+    )
+    second = Entity.objects.get(pk=made.entity.pk)
+    signed(world, "admin", str(second.pk), "signed", field="review")
+    cookie = session_cookie(world.users["admin"])
+    templates = f"/projects/{world.project.slug}/notebook/templates/"
+    for name, path, budget in (
+        # What every project page reads, then the edition and its editions; comparing
+        # reads the earlier edition too.
+        ("template", f"{templates}{second.hrid}/", 10),
+        ("compare", f"{templates}{second.hrid}/compare/?from={first.hrid}", 11),
+    ):
+        with browser.new_context(base_url=server.url) as context:
+            context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
+            page = context.new_page()
+            main = page.get_by_role("main")
+            contents = {
+                "template": main.get_by_role("table", name="Editions").get_by_role(
+                    "link", name="Edition 1", exact=True
+                ),
+                "compare": main.get_by_role("list", name="Differences, block by block"),
+            }
+            tab = page.get_by_role("navigation", name="Notebook").get_by_role(
+                "link", name="Templates"
+            )
+            asked = measured(page, path, contents[name], tab)
+            sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
+            for request, count in sorted(asked.items()):
+                sys.stdout.write(f"  {count} × {request}\n")
+            assert asked.total() <= budget, (name, asked)
+            assert all(count == 1 for count in asked.values()), (name, asked)
+            assert sum("/editions" in request for request in asked) == 1, asked
+            assert not any("/revisions" in request for request in asked), asked
+
+
 def test_requests_on_a_fresh_compute_workers_load(
     browser: Browser, server: Server, world: World
 ) -> None:

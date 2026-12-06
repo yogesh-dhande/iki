@@ -85,6 +85,8 @@ import {
 import { PluginPlace } from "./plugin-place";
 import { ReassignDialog } from "./reassign";
 import { RecordsFilingDialog } from "./record-folders";
+import { isNotebookType } from "../notebook";
+import { MatchLink, matchPlace, type NotebookMatch } from "../notebook-matches";
 import { AmendmentPill, amendmentPillText } from "./notebook-amendments";
 import { RecordSheet } from "./record-sheet";
 import { ExportRecords, manyFormats } from "./records-export";
@@ -471,6 +473,38 @@ const CAUGHT: Column = {
   },
 };
 
+/** A record found by what its notebook says (ADR 0363): where, as its first match. */
+type Found = Entity & { notebook_matches?: NotebookMatch[] };
+
+/** For a search that finds notebook entries by their text: where each one's words are. */
+function foundColumn(types: readonly EntityType[]): Column {
+  const matchesOf = (e: Entity) => (e as Found).notebook_matches ?? [];
+  return {
+    key: "found",
+    label: "Found in",
+    width: "minmax(calc(256rem / 13), 2fr)",
+    text: (e) => {
+      const [first, ...more] = matchesOf(e);
+      if (!first) return "";
+      const passage = first.excerpt
+        ? ` ${first.excerpt.before}${first.excerpt.match}${first.excerpt.after}`
+        : "";
+      const others = more.length ? ` (${String(more.length)} more)` : "";
+      return `${matchPlace(first, types)}, revision ${String(first.revision)}${passage}${others}`;
+    },
+    cell: (e) => {
+      const [first, ...more] = matchesOf(e);
+      if (!first) return <span className="muted">Its name or values</span>;
+      return (
+        <span className="grid-found">
+          <MatchLink entry={e.hrid} match={first} types={types} compact />
+          {more.length ? <span className="cell-meta">({more.length} more)</span> : null}
+        </span>
+      );
+    },
+  };
+}
+
 function unitOf(field: FieldDef): string {
   if (field.display_scale != null && field.display_unit) {
     return field.display_unit_symbol ?? field.display_unit;
@@ -777,6 +811,8 @@ export function EntityGrid({
     ...(selectable ? [select] : []),
     ...(id ? [id] : []),
     ...(caught ? [CAUGHT] : []),
+    // Notebook entries a search finds by what they say show where (ADR 0363).
+    ...(search.q?.trim() && (!type || isNotebookType(type)) ? [foundColumn(types)] : []),
     ...shownOthers,
   ];
   const csvColumns = [

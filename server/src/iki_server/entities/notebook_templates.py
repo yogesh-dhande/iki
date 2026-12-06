@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
@@ -70,14 +71,50 @@ def family_of(edition: NotebookTemplate) -> UUID:
     return edition.original_template_id or edition.pk
 
 
+def family(root: UUID) -> QuerySet[NotebookTemplate]:
+    """Every edition of a template, the first included."""
+    return _family_editions(root)
+
+
+def edition_numbers(editions: Iterable[NotebookTemplate]) -> dict[UUID, int]:
+    """Each edition's number in its family, counted from 1 in the order they were created.
+    Every edition is counted, a draft later archived or purged too, so a number always
+    names the same edition."""
+    roots = {family_of(e) for e in editions}
+    if not roots:
+        return {}
+    numbers: dict[UUID, int] = {}
+    seen: dict[UUID, int] = defaultdict(int)
+    rows = NotebookTemplate.objects.filter(
+        Q(pk__in=roots) | Q(original_template_id__in=roots)
+    ).order_by("pk")
+    for pk, first in rows.values_list("pk", "original_template_id"):
+        # The first edition has none: it's its own family.
+        original = cast("UUID | None", first)
+        root = pk if original is None else original
+        seen[root] += 1
+        numbers[pk] = seen[root]
+    return numbers
+
+
+def current_in(project: Project, root: UUID) -> NotebookTemplate | None:
+    """The family's edition entries start from in the project, if any."""
+    return catalogue(project).filter(Q(pk=root) | Q(original_template_id=root)).first()
+
+
 class _ApprovalRevision(TypedDict):
     approval_revision: int | None
 
 
 def _approval() -> QuerySet[Revision]:
+    # Only a final signature approves it: a signed return for correction (to "recorded")
+    # or a submission is a signed review revision too, but not an approval.
     return (
         Revision.objects.filter(
-            entity_id=OuterRef("pk"), state_field=REVIEW, state_to=OuterRef(REVIEW)
+            entity_id=OuterRef("pk"),
+            state_field=REVIEW,
+            state_to=OuterRef(REVIEW),
+            state_to__in=FINAL,
         )
         .exclude(signatures=[])
         .order_by("-number")

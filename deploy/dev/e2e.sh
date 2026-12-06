@@ -48,6 +48,13 @@ case ${IKI_DEV_FIXTURES:-0} in
     ;;
   *) fail "IKI_DEV_FIXTURES must be 0 or 1" ;;
 esac
+# The product checks run several at once, each in its own project (sso.py's --jobs, at most
+# the CPUs); IKI_E2E_SERIAL=1 runs them one at a time, in order, to read one's output alone.
+case ${IKI_E2E_SERIAL:-0} in
+  0) ;;
+  1) sso_args+=(--serial) ;;
+  *) fail "IKI_E2E_SERIAL must be 0 or 1" ;;
+esac
 echo "Iki dev cluster end-to-end checks ($profile)"
 
 # Wait for every rollout in progress, so logs, execs and port-forwards hit the current

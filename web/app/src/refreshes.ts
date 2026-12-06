@@ -108,6 +108,7 @@ export const REFRESHES = {
   "POST /api/v1/notebook-protocol-versions/{ref}/start-from": () => [ENTITIES, VIEWS],
   "POST /api/v1/notebook-templates": () => [ENTITIES],
   "PATCH /api/v1/notebook-templates/{ref}": () => [ENTITIES],
+  "POST /api/v1/notebook-templates/{ref}/editions": () => [ENTITIES],
   "POST /api/v1/notebook-templates/{ref}/start-from": () => [ENTITIES, VIEWS],
   "POST /api/v1/entities/assign": () => [WORK, ENTITIES],
   "POST /api/v1/entities/{ref}/take": () => [WORK, ENTITIES],

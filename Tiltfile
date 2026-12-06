@@ -186,36 +186,43 @@ custom_build(
 )
 
 # Tilt builds a resource's image only once the resource may start, and the worker waits for its
-# registration token (worker-registration, after the web pod): its image then built after
-# everything else, 8 to 12 minutes at the end of `tilt ci` (2026-12-05). This Job waits for
-# nothing, so the worker's image builds beside the server's; the worker deploys what it built.
-k8s_yaml(encode_yaml({
-    'apiVersion': 'batch/v1',
-    'kind': 'Job',
-    'metadata': {'name': 'iki-worker-image', 'namespace': 'iki'},
-    'spec': {
-        'backoffLimit': 0,
-        'template': {'spec': {
-            'restartPolicy': 'Never',
-            'automountServiceAccountToken': False,
-            'securityContext': {'runAsNonRoot': True, 'seccompProfile': {'type': 'RuntimeDefault'}},
-            'containers': [{
-                'name': 'image',
-                'image': 'iki-worker',
-                'command': ['true'],
-                'resources': {
-                    'requests': {'cpu': '10m', 'memory': '16Mi'},
-                    'limits': {'cpu': '100m', 'memory': '64Mi'},
-                },
-                'securityContext': {
-                    'allowPrivilegeEscalation': False,
-                    'capabilities': {'drop': ['ALL']},
-                },
-            }],
-        }},
-    },
-}))
-k8s_resource('iki-worker-image', labels=['iki'])
+# registration token (worker-registration, after the web pod): its image then builds after
+# everything else, 8 to 12 minutes at the end of `tilt ci` on the test VM (2026-12-05). With
+# the CPUs to spare, a Job that waits for nothing builds it beside the server's, and the worker
+# deploys what it built. Without them the two builds share the CPUs the cluster starts on: on
+# GitHub's 4-CPU runner the worker's build took 630 seconds instead of 278, `tilt ci` was no
+# faster, and Shibboleth's JVM, starting beside both builds, wasn't ready in Tilt's five
+# minutes (2026-12-06). There the worker's image builds once the cluster has started.
+# The CPUs are Docker's, which builds the images and runs the cluster.
+build_cpus = int(str(local("docker info --format '{{.NCPU}}'", quiet=True, echo_off=True)).strip())
+if build_cpus >= 16:
+    k8s_yaml(encode_yaml({
+        'apiVersion': 'batch/v1',
+        'kind': 'Job',
+        'metadata': {'name': 'iki-worker-image', 'namespace': 'iki'},
+        'spec': {
+            'backoffLimit': 0,
+            'template': {'spec': {
+                'restartPolicy': 'Never',
+                'automountServiceAccountToken': False,
+                'securityContext': {'runAsNonRoot': True, 'seccompProfile': {'type': 'RuntimeDefault'}},
+                'containers': [{
+                    'name': 'image',
+                    'image': 'iki-worker',
+                    'command': ['true'],
+                    'resources': {
+                        'requests': {'cpu': '10m', 'memory': '16Mi'},
+                        'limits': {'cpu': '100m', 'memory': '64Mi'},
+                    },
+                    'securityContext': {
+                        'allowPrivilegeEscalation': False,
+                        'capabilities': {'drop': ['ALL']},
+                    },
+                }],
+            }},
+        },
+    }))
+    k8s_resource('iki-worker-image', labels=['iki'])
 
 k8s_yaml(helm(
     'deploy/helm/iki',

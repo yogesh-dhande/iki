@@ -97,6 +97,7 @@ if TYPE_CHECKING:
         NotebookStartOut,
         NotebookTemplateChanges,
         NotebookTemplateEdition,
+        NotebookTemplateEditionRow,
         NotebookTemplateIn,
         NotebookTemplateOut,
         NotebookTemplatePatch,
@@ -1485,6 +1486,14 @@ class Notebooks(_Part):
                 json=changes if changes is not None else {},
                 headers=if_match(revision),
             ),
+        )
+
+    def template_editions(
+        self, ref: str, *, limit: int = DEFAULT_LIMIT
+    ) -> Results[NotebookTemplateEditionRow]:
+        """List a template's editions you may read, newest first, with which is current."""
+        return _pages(
+            self._client, _path("/notebook-templates/{ref}/editions", ref=ref), limit=limit
         )
 
     def template_revisions(

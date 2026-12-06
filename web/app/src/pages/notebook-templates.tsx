@@ -1,9 +1,12 @@
 /**
- * The project's entry templates (ADR 0335, 62v): reusable documents an entry starts from,
- * with sections, instructions, prompts for what to record and result tables' columns, and
- * the protocol its entries run, if any. Anyone who writes in the project starts entries
- * from them; its Template managers write them, share them and archive them. A template
- * has plain revisions, never signatures: what an entry records is signed in the entry.
+ * The project's entry templates (ADR 0335, 62u and 62v): reusable blank forms an entry
+ * starts from, with sections, instructions, prompts for what to record and result tables'
+ * columns, and the protocol its entries run, if any. Anyone who writes in the project starts
+ * entries from a template's current edition; its Template managers write, share and archive
+ * its drafts. Each edition is published under the project's template approval: by its author
+ * in a research project, or signed by an independent approver under Regulated QC, signed on
+ * its record's page. A template's page lists its editions, drafts the next from the one in
+ * use, retires one with a reason, and compares any two.
  *
  * The Experiment template, with prompts for an experiment's purpose, method and
  * observations, is one any project can add, and starts experiments with those questions.
@@ -15,20 +18,24 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { useId, useState } from "react";
 
 import { fieldErrors, iki, problemOf, projectsQuery, useApiMutation, type Project } from "../api";
-import { typesQuery } from "../entities";
+import { formatDateTime, typesQuery } from "../entities";
 import { usePageTitle } from "../layout";
-import { NOTEBOOK } from "../notebook";
+import { alignEditions, NOTEBOOK } from "../notebook";
 import {
   KIND_LABEL,
   managesTemplates,
   PRIVATE,
   protocolsQuery,
   sharingText,
+  templateEditionsQuery,
+  templatePublishing,
   templateQuery,
   templatesQuery,
+  templateStatus,
   type EntryKind,
   type Sharing,
   type Template,
+  type TemplateEditionRow,
   type TemplateRow,
 } from "../notebook-library";
 import { useProject } from "../project";
@@ -44,7 +51,7 @@ import {
   TextField,
   useMessages,
 } from "../ui";
-import { NotebookDocument } from "./notebook-document";
+import { NotebookDiff, NotebookDocument } from "./notebook-document";
 import {
   blockProblem,
   fromForm,
@@ -202,6 +209,9 @@ export function TemplateLibrary() {
                       </Link>
                       <span className="cell-meta">
                         <span className="grid-id">{row.hrid}</span>
+                        {row.owner_project === project.id
+                          ? ` · edition ${String(row.edition)}`
+                          : ""}
                         {row.protocol ? " · runs a protocol" : ""}
                         {!row.can_start && !row.archived_at ? ` · ${templateStatus(row)}` : ""}
                       </span>
@@ -362,20 +372,12 @@ export function TemplatePage() {
     <div className="nb-page">
       <NotebookNav slug={project.slug} current="templates" />
       {read.error ? <ProblemAlert problem={problemOf(read.error)} /> : null}
-      {read.data ? <TemplateDetail project={project} template={read.data} /> : null}
+      {read.data ? (
+        <TemplateDetail key={read.data.id} project={project} template={read.data} />
+      ) : null}
       {read.isPending ? <Loading label="Loading the template…" /> : null}
     </div>
   );
-}
-
-function templateStatus(template: TemplateRow): string {
-  if (template.archived_at) return "Archived";
-  if (template.availability === "retired") return "Retired";
-  if (template.can_start) return "Approved";
-  if (template.approved_revision !== null) return "Unavailable";
-  if (template.review === "submitted") return "In review";
-  if (template.review === "legacy") return "Needs approval";
-  return "Draft";
 }
 
 function TemplateDetail({ project, template }: { project: Project; template: Template }) {
@@ -387,15 +389,42 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
     manages && template.approved_revision === null && template.review !== "submitted";
   const archived = Boolean(template.archived_at);
   const names = useProjectNames();
-  const protocols = useQuery(protocolsQuery(project.id)).data ?? [];
+  // Read only to name the protocol it runs.
+  const protocols =
+    useQuery({ ...protocolsQuery(project.id), enabled: Boolean(template.protocol) }).data ?? [];
   const protocol = template.protocol ? protocols.find((p) => p.id === template.protocol) : null;
+  // Its editions are its own project's to see: another project starts from the current one.
+  const editions = useQuery({ ...templateEditionsQuery(template.id), enabled: own });
+  const list = editions.data ?? [];
+  const current = list.find((e) => e.current);
+  // A new edition is drafted from the latest published one, or from a form written before
+  // templates were approved; one already being drafted is continued instead.
+  const latest = list.find((e) => e.approved_revision !== null);
+  const drafting = list.find(
+    (e) =>
+      e.approved_revision === null &&
+      !e.archived_at &&
+      e.review !== "legacy" &&
+      (!latest || e.edition > latest.edition),
+  );
+  const seeds =
+    manages &&
+    !archived &&
+    editions.isSuccess &&
+    (latest ? latest.id === template.id : template.review === "legacy");
+  const retires =
+    manages && current?.id === template.id && template.availability === "active" && !archived;
   const navigate = useNavigate();
   const { edit } = useSearch({ from: "/projects/$slug/notebook/templates/$ref" });
   const [editing, setEditing] = useState(Boolean(edit));
-  const [dialog, setDialog] = useState<"use" | "share" | "archive" | null>(null);
+  const [dialog, setDialog] = useState<"use" | "share" | "archive" | "edition" | "retire" | null>(
+    null,
+  );
   const close = () => {
     setDialog(null);
   };
+  // Shown with its editions, so what it says about them doesn't move it once they're read.
+  if (own && editions.isPending) return <Loading label="Loading the template’s editions…" />;
   if (editing && controls && !archived) {
     return (
       <TemplateEditor
@@ -414,15 +443,23 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
       />
     );
   }
+  const previous = list.find((e) => e.edition < template.edition);
   return (
     <section className="card nb-library-item" aria-labelledby={`${id}-title`}>
       <div className="section-head">
         <div>
           <h2 className="nb-list-title" id={`${id}-title`}>
-            {template.title} <Badge muted={!template.can_start}>{templateStatus(template)}</Badge>
+            {template.title}{" "}
+            <Badge muted={!template.can_start}>
+              {templateStatus(
+                template,
+                own && editions.isSuccess ? current?.id === template.id : undefined,
+              )}
+            </Badge>
           </h2>
           <p className="muted">
-            <span className="grid-id">{template.hrid}</span> · Starts{" "}
+            <span className="grid-id">{template.hrid}</span>
+            {own ? ` · Edition ${String(template.edition)}` : ""} · Starts{" "}
             {KIND_LABEL[template.entry_kind].toLowerCase()}s ·{" "}
             {own
               ? sharingText(template.sharing, names)
@@ -475,6 +512,25 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
               </Button>
             </>
           ) : null}
+          {seeds && !drafting ? (
+            <Button
+              onClick={() => {
+                setDialog("edition");
+              }}
+            >
+              Draft the next edition
+            </Button>
+          ) : null}
+          {retires ? (
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setDialog("retire");
+              }}
+            >
+              Retire
+            </Button>
+          ) : null}
           {controls ? (
             <Button
               variant="quiet"
@@ -487,10 +543,22 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
           ) : null}
         </div>
       </div>
+      {own ? (
+        <Publishing
+          project={project}
+          template={template}
+          current={current}
+          drafting={seeds ? drafting : undefined}
+          previous={previous}
+        />
+      ) : null}
       <NotebookDocument
         body={template.body}
         empty="Nothing in it yet: entries started from it begin blank."
       />
+      {own ? (
+        <Editions project={project} template={template} editions={list} error={editions.error} />
+      ) : null}
       {dialog === "use" ? (
         <TemplateStartDialog project={project} template={template} onClose={close} />
       ) : null}
@@ -503,7 +571,291 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
         />
       ) : null}
       {dialog === "archive" ? <ArchiveDialog template={template} onClose={close} /> : null}
+      {dialog === "edition" ? (
+        <NewEditionDialog project={project} template={template} onClose={close} />
+      ) : null}
+      {dialog === "retire" ? <RetireDialog template={template} onClose={close} /> : null}
     </section>
+  );
+}
+
+/**
+ * Where its publishing has got to and what's next: signing happens on the edition's record
+ * page, with its Signatures, which leave for the identity provider and come back there.
+ */
+function Publishing({
+  project,
+  template,
+  current,
+  drafting,
+  previous,
+}: {
+  project: Project;
+  template: Template;
+  current: TemplateEditionRow | undefined;
+  /** The next edition, already being drafted from this one. */
+  drafting: TemplateEditionRow | undefined;
+  /** The edition before this one, to compare it with. */
+  previous: TemplateEditionRow | undefined;
+}) {
+  const unsigned =
+    template.approved_revision === null && !template.archived_at && template.review !== "legacy";
+  const sign =
+    template.review === "submitted"
+      ? "Review it and sign its approval"
+      : template.review_flow === "research"
+        ? "Sign it to publish it"
+        : "Sign it and submit it";
+  // Its author signs a draft; under Regulated QC, its approver signs what's submitted.
+  const signs = unsigned && (template.review === "submitted" || template.can_manage);
+  return (
+    <div className="nb-publishing">
+      <p>
+        {templatePublishing(template, current)}
+        {signs ? (
+          <>
+            {" "}
+            <Link to="/entities/$ref/" params={{ ref: template.hrid }}>
+              {sign}
+            </Link>
+            {" on its record’s page."}
+          </>
+        ) : null}
+      </p>
+      {drafting ? (
+        <p>
+          Edition {drafting.edition} is being drafted from it.{" "}
+          <Link
+            to="/projects/$slug/notebook/templates/$ref/"
+            params={{ slug: project.slug, ref: drafting.hrid }}
+          >
+            Open edition {drafting.edition}
+          </Link>
+        </p>
+      ) : null}
+      {previous ? (
+        <p>
+          <Link
+            to="/projects/$slug/notebook/templates/$ref/compare/"
+            params={{ slug: project.slug, ref: template.hrid }}
+            search={{ from: previous.hrid }}
+          >
+            What changed since edition {previous.edition}
+          </Link>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Every edition of the template its reader may see, newest first. */
+function Editions({
+  project,
+  template,
+  editions,
+  error,
+}: {
+  project: Project;
+  template: Template;
+  editions: readonly TemplateEditionRow[];
+  error: Error | null;
+}) {
+  const id = useId();
+  return (
+    <div className="nb-editions">
+      <h3 className="section-title" id={`${id}-title`}>
+        Editions
+      </h3>
+      {error ? <ProblemAlert problem={problemOf(error)} /> : null}
+      {editions.length ? (
+        <div className="list-table-box">
+          <table className="list-table nb-table" aria-labelledby={`${id}-title`}>
+            <thead>
+              <tr>
+                <th scope="col" className="list-fill">
+                  Edition
+                </th>
+                <th scope="col">Published</th>
+                <th scope="col">Status</th>
+                <th scope="col">
+                  <span className="visually-hidden">Compare</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {editions.map((e, i) => {
+                const before = editions[i + 1];
+                const here = e.id === template.id;
+                return (
+                  <tr key={e.id} aria-current={here ? "page" : undefined}>
+                    <td className="list-fill">
+                      {here ? (
+                        <span className="nb-row-title">Edition {e.edition} (this one)</span>
+                      ) : (
+                        <Link
+                          to="/projects/$slug/notebook/templates/$ref/"
+                          params={{ slug: project.slug, ref: e.hrid }}
+                          className="nb-row-title"
+                        >
+                          Edition {e.edition}
+                        </Link>
+                      )}
+                      <span className="cell-meta">
+                        <span className="grid-id">{e.hrid}</span>
+                        {e.title !== template.title ? ` · ${e.title}` : ""}
+                      </span>
+                    </td>
+                    <td>
+                      {e.approved_at ? (
+                        formatDateTime(e.approved_at)
+                      ) : (
+                        <span className="muted">Not yet</span>
+                      )}
+                    </td>
+                    <td>
+                      <Badge muted={!e.current}>{templateStatus(e, e.current)}</Badge>
+                    </td>
+                    <td>
+                      {before ? (
+                        <Link
+                          to="/projects/$slug/notebook/templates/$ref/compare/"
+                          params={{ slug: project.slug, ref: e.hrid }}
+                          search={{ from: before.hrid }}
+                        >
+                          Compare with edition {before.edition}
+                        </Link>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Drafting the next edition from this one: a copy of it, reviewed on its own, while this
+ * one stays in use until the new one is published. */
+function NewEditionDialog({
+  project,
+  template,
+  onClose,
+}: {
+  project: Project;
+  template: Template;
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const { say } = useMessages();
+  const create = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/notebook-templates/{ref}/editions", {
+        params: { path: { ref: template.id }, header: ifMatch(template.revision) },
+        body: {},
+      }),
+    ),
+  );
+  return (
+    <ConfirmDialog
+      isOpen
+      title={`Draft edition ${String(template.edition + 1)} of “${template.title}”?`}
+      confirmLabel="Draft it"
+      confirmVariant="primary"
+      busy={create.isPending}
+      problem={create.error ? problemOf(create.error) : undefined}
+      onCancel={onClose}
+      onConfirm={() => {
+        create.mutate(undefined, {
+          onSuccess: (made) => {
+            onClose();
+            void client.invalidateQueries({ queryKey: [...NOTEBOOK, "library"] });
+            if (!made) return;
+            say(`Drafted edition ${String(made.edition)}, ${made.hrid}.`);
+            void navigate({
+              to: "/projects/$slug/notebook/templates/$ref/",
+              params: { slug: project.slug, ref: made.hrid },
+              search: { edit: true },
+            });
+          },
+        });
+      }}
+    >
+      <p>
+        It starts as a copy of edition {template.edition}, to change and publish under the project’s
+        template approval. Until it’s published, entries keep starting from edition{" "}
+        {template.edition}.
+      </p>
+    </ConfirmDialog>
+  );
+}
+
+/** Retiring the edition in use: no new entries start from it, and entries started from it
+ * keep it. It needs a reason, kept in its history. */
+function RetireDialog({ template, onClose }: { template: Template; onClose: () => void }) {
+  const client = useQueryClient();
+  const { say } = useMessages();
+  const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
+  const retire = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/entities/{ref}/states/{field}", {
+        params: {
+          path: { ref: template.id, field: "availability" },
+          header: ifMatch(template.revision),
+        },
+        body: { state: "retired", reason: reason.trim() },
+      }),
+    ),
+  );
+  const problem = retire.error ? problemOf(retire.error) : undefined;
+  const errors = fieldErrors(problem);
+  return (
+    <ConfirmDialog
+      isOpen
+      title={`Retire edition ${String(template.edition)} of “${template.title}”?`}
+      confirmLabel="Retire it"
+      confirmVariant="danger"
+      busy={retire.isPending}
+      problem={problem && !errors["reason"] ? problem : undefined}
+      onCancel={onClose}
+      onConfirm={() => {
+        if (!reason.trim()) {
+          setMissing(true);
+          return;
+        }
+        retire.mutate(undefined, {
+          onSuccess: () => {
+            onClose();
+            void client.invalidateQueries({ queryKey: [...NOTEBOOK, "library"] });
+            say(`Retired edition ${String(template.edition)} of ${template.title}.`);
+          },
+        });
+      }}
+    >
+      <p>
+        No new entries start from it, here or in projects it’s shared with, until a new edition is
+        published. Entries already started from it keep it. Retiring can’t be undone.
+      </p>
+      <TextField
+        label="Reason"
+        value={reason}
+        onChange={(value) => {
+          setReason(value);
+          setMissing(false);
+        }}
+        maxLength={2000}
+        multiline
+        error={
+          errors["reason"] ??
+          (missing ? "Say why it’s retired: it’s kept in its history." : undefined)
+        }
+        help="Why, for the record, such as the method it records being withdrawn."
+      />
+    </ConfirmDialog>
   );
 }
 
@@ -517,11 +869,13 @@ function usePatchTemplate(template: Template) {
       body?: TemplateBody;
       sharing?: Sharing;
       archived?: boolean;
+      /** Why, when a draft returned for correction is changed. */
+      reason?: string;
     }) => {
       const saved = unwrap(
         await iki.PATCH("/api/v1/notebook-templates/{ref}", {
           params: { path: { ref: template.id }, header: ifMatch(template.revision) },
-          body: { ...body, reason: "" },
+          body: { reason: "", ...body },
         }),
       );
       await client.invalidateQueries({ queryKey: [...NOTEBOOK, "library"] });
@@ -548,6 +902,9 @@ function TemplateEditor({
   const [blocks, setBlocks] = useState<FormBlock[]>(() => toForm(template.body));
   const [tried, setTried] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // A draft returned for correction says why each change was made (ADR 0335).
+  const [reason, setReason] = useState("");
+  const needsReason = template.edit_reason_required;
   const save = usePatchTemplate(template);
   const problem = save.error ? problemOf(save.error) : undefined;
   const errors = fieldErrors(problem);
@@ -605,6 +962,22 @@ function TemplateEditor({
           touch();
         }}
       />
+      {needsReason ? (
+        <TextField
+          label="Reason for these changes"
+          value={reason}
+          onChange={setReason}
+          maxLength={2000}
+          multiline
+          error={
+            errors["reason"] ??
+            (tried && !reason.trim()
+              ? "It was returned for correction: say what you changed and why."
+              : undefined)
+          }
+          help="It was returned for correction. The reason is kept with the change, for its approver."
+        />
+      ) : null}
       <ProblemAlert
         problem={problem && !Object.keys(errors).length ? problem : undefined}
         pending={save.isPending}
@@ -621,12 +994,14 @@ function TemplateEditor({
               say("Some blocks need something written in them first.");
               return;
             }
+            if (needsReason && !reason.trim()) return;
             save.mutate(
               {
                 title: title.trim(),
                 entry_kind: kind,
                 protocol: protocol || null,
                 body: fromForm<TemplateBody[number]>(blocks),
+                ...(needsReason ? { reason: reason.trim() } : {}),
               },
               {
                 onSuccess: () => {
@@ -728,4 +1103,161 @@ function ArchiveDialog({ template, onClose }: { template: Template; onClose: () 
       </p>
     </ConfirmDialog>
   );
+}
+
+// --- Comparing editions -------------------------------------------------------------------------
+
+/**
+ * Two editions of a template side by side, as one reads after the other: what its later
+ * edition changed in its title, the entries it starts, its protocol and its contents, block
+ * by block. `$ref` is the later edition; `?from=` the earlier, the one before it unless said.
+ */
+export function TemplateCompare() {
+  const project = useProject();
+  const { ref } = useParams({ from: "/projects/$slug/notebook/templates/$ref/compare" });
+  const search = useSearch({ from: "/projects/$slug/notebook/templates/$ref/compare" });
+  const navigate = useNavigate();
+  const to = useQuery(templateQuery(ref, project.id));
+  const editions = useQuery({
+    ...templateEditionsQuery(to.data?.id ?? ref),
+    enabled: Boolean(to.data),
+  });
+  const list = editions.data ?? [];
+  const later = list.find((e) => e.hrid === ref || e.id === ref);
+  const earlier =
+    list.find((e) => e.hrid === search.from) ??
+    (later ? list.find((e) => e.edition < later.edition) : undefined);
+  const from = useQuery({
+    ...templateQuery(earlier?.hrid ?? "", project.id),
+    enabled: Boolean(earlier),
+  });
+  const [same, setSame] = useState(false);
+  const title = to.data ? `Compare editions of ${to.data.title}` : "Compare editions";
+  usePageTitle(`${title} · Templates`);
+  const id = useId();
+  const problem = to.error ?? editions.error ?? from.error;
+  const options = list.map((e) => ({
+    value: e.hrid,
+    label: `Edition ${String(e.edition)} · ${templateStatus(e, e.current)}`,
+  }));
+  const go = (later: string, earlier: string | undefined) => {
+    void navigate({
+      to: "/projects/$slug/notebook/templates/$ref/compare/",
+      params: { slug: project.slug, ref: later },
+      search: earlier ? { from: earlier } : {},
+      replace: true,
+    });
+  };
+  return (
+    <div className="nb-page">
+      <NotebookNav slug={project.slug} current="templates" />
+      <section className="card nb-library-item" aria-labelledby={`${id}-title`}>
+        <div className="section-head">
+          <div>
+            <h2 className="nb-list-title" id={`${id}-title`}>
+              {title}
+            </h2>
+            {to.data ? (
+              <p className="muted">
+                <Link
+                  to="/projects/$slug/notebook/templates/$ref/"
+                  params={{ slug: project.slug, ref: to.data.hrid }}
+                >
+                  Back to edition {to.data.edition}
+                </Link>
+              </p>
+            ) : null}
+          </div>
+        </div>
+        {problem ? <ProblemAlert problem={problemOf(problem)} /> : null}
+        {to.isPending || editions.isPending ? <Loading label="Loading its editions…" /> : null}
+        {later && options.length > 1 ? (
+          <div className="nb-compare-pick">
+            <SelectField
+              label="Earlier edition"
+              value={earlier?.hrid ?? ""}
+              onChange={(value) => {
+                go(later.hrid, value);
+              }}
+              options={options}
+            />
+            <SelectField
+              label="Later edition"
+              value={later.hrid}
+              onChange={(value) => {
+                go(value, earlier?.hrid);
+              }}
+              options={options}
+            />
+          </div>
+        ) : null}
+        {editions.isSuccess && options.length < 2 ? (
+          <p className="muted">It has one edition so far: there’s nothing to compare it with.</p>
+        ) : null}
+        {from.isPending && earlier ? <Loading label="Loading the earlier edition…" /> : null}
+        {to.data && from.data ? <EditionChanges before={from.data} after={to.data} /> : null}
+        {to.data && from.data ? (
+          <CheckboxField label="Show unchanged blocks too" checked={same} onChange={setSame} />
+        ) : null}
+        {to.data && from.data ? (
+          <EditionDiff before={from.data} after={to.data} same={same} />
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+/** What it says about itself that changed: its title, its entries' kind, its protocol. */
+function EditionChanges({ before, after }: { before: Template; after: Template }) {
+  // Read only to name the protocols, when its later edition runs another.
+  const protocols =
+    useQuery({
+      ...protocolsQuery(after.owner_project),
+      enabled: before.protocol !== after.protocol,
+    }).data ?? [];
+  const named = (id: string | null) =>
+    id ? (protocols.find((p) => p.id === id)?.title ?? "A protocol") : "None";
+  const changes = [
+    before.title !== after.title ? ["Title", before.title, after.title] : null,
+    before.entry_kind !== after.entry_kind
+      ? ["Entries it starts", KIND_LABEL[before.entry_kind], KIND_LABEL[after.entry_kind]]
+      : null,
+    before.protocol !== after.protocol
+      ? ["Protocol its entries run", named(before.protocol), named(after.protocol)]
+      : null,
+  ].filter((c): c is string[] => c !== null);
+  return (
+    <div className="nb-compare-facts">
+      <h3 className="section-title">
+        Edition {before.edition} to edition {after.edition}
+      </h3>
+      {changes.length ? (
+        <dl className="rail-facts">
+          {changes.map(([label, was, now]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                <del>{was}</del> → <ins>{now}</ins>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="muted">Its title, the entries it starts and its protocol are the same.</p>
+      )}
+    </div>
+  );
+}
+
+function EditionDiff({
+  before,
+  after,
+  same,
+}: {
+  before: Template;
+  after: Template;
+  same: boolean;
+}) {
+  const aligned = alignEditions(before.body, after.body);
+  return <NotebookDiff before={aligned.before} after={aligned.after} showSame={same} />;
 }

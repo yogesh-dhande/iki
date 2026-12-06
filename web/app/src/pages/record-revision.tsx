@@ -9,8 +9,8 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
-import { useId, useState, type ReactNode } from "react";
+import { Link, useParams, useRouterState } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { problemOf } from "../api";
 import {
@@ -364,6 +364,39 @@ function RevisionBody({
   );
 }
 
+/**
+ * What a link names, as a search match opens it (notebook-matches.tsx): a block
+ * (#block-…), or a captured value's cell in a result table (#cell-…). Once it's shown, it's
+ * scrolled to the middle of the screen, focused, and marked as the one found, its block
+ * too, each time the link is followed. Drawn after the document, so it's there by then.
+ */
+function FoundInDocument() {
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const done = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hash.startsWith("block-") && !hash.startsWith("cell-")) {
+      done.current = null;
+      return;
+    }
+    if (done.current === hash) return;
+    const found = document.getElementById(hash);
+    if (!found) return;
+    done.current = hash;
+    for (const was of document.querySelectorAll(".nb-block-found, .nb-cell-found")) {
+      was.classList.remove("nb-block-found", "nb-cell-found");
+    }
+    found.closest(".nb-block")?.classList.add("nb-block-found");
+    if (hash.startsWith("cell-")) {
+      found.classList.add("nb-cell-found");
+      found.closest("tr")?.classList.add("nb-cell-found");
+    }
+    found.tabIndex = -1;
+    found.scrollIntoView({ block: "center" });
+    found.focus({ preventScroll: true });
+  });
+  return null;
+}
+
 /** Every value it had: the type's fields, then any since removed, as history keeps them. */
 function RevisionValues({
   detail,
@@ -411,7 +444,9 @@ function RevisionValues({
             </dt>
             <dd>
               <div className="field-value">
-                <pre className="code">
+                {/* Scrolled sideways when it's wide: so reachable from the keyboard. */}
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region */}
+                <pre className="code" tabIndex={0} role="region" aria-label={`${name} as JSON`}>
                   <code>{JSON.stringify(values[name], null, 2)}</code>
                 </pre>
               </div>
@@ -436,6 +471,7 @@ function RevisionValues({
                 entryId ? { entry: entryId, draft: false, revision: detail.number } : undefined
               }
             />
+            <FoundInDocument />
           </WithReferences>
         </div>
       ) : null}
