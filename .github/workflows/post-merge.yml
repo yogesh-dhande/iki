@@ -162,6 +162,12 @@ jobs:
         with:
           name: shard-durations
           path: ${{ runner.temp }}/shard-durations
+      # The installer's firewall tests load its nftables rules in a network namespace of
+      # their own, unprivileged. Ubuntu 24.04's AppArmor forbids unprivileged user
+      # namespaces by default; this throwaway runner allows them so those tests run
+      # rather than skip, which the gate refuses.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: pytest (includes Helm chart policy tests)
         env:
           SHARD: ${{ matrix.kind }}:${{ matrix.shard }}/${{ matrix.shards }}
