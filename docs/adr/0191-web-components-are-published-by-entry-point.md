@@ -72,12 +72,12 @@ identified by the caller. Site discovery continues to run in the plasmid action.
 ### Third-party notices in the science package
 
 The npm build collects the licence texts for the Rust libraries Cargo compiles into
-the parser module. The crates.io archive for `cel 0.16.0` declares MIT in its
+the parser module. The crates.io archive for `cel 0.16.1` declares MIT in its
 manifest and omits the upstream workspace's licence file. Iki retains that file
 verbatim. The build verifies the crate's recorded source revision and the retained
 file's SHA-256, then includes its full text and source URL in `dist/licenses/rust-wasm.txt`.
 This works offline. Updating the dependency requires reviewing the notice again.
-[Upstream licence at the packaged revision](https://github.com/cel-rust/cel-rust/blob/92af54eb79f3b6cc64791fa5c3806562b904ce67/LICENSE)
+[Upstream licence at the packaged revision](https://github.com/cel-rust/cel-rust/blob/0a64e8e33005a12674039a154d73db1a005f7eab/LICENSE)
 
 ## Consequences
 
