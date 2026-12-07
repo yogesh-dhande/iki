@@ -28,6 +28,10 @@ UDP_PORTS = (8472,)
 #: Personal access on this machine only (``--loopback``): Iki at http://localhost:PORT and
 #: its file store at the next port, both bound to the loopback addresses alone.
 LOOPBACK_PORT = 8460
+#: The Linux guests iki-personal runs Iki in on a laptop without Linux (ADR 0376): Lima on
+#: macOS and WSL 2 on Windows. Iki there listens on the guest's loopback, which the guest
+#: brings to the laptop's own, and its pods never reach the laptop.
+MANAGED_GUESTS = ("lima", "wsl")
 CLUSTER_TCP_PORTS = (6443, 10250)
 ARCHITECTURES = {"x86_64": "amd64", "aarch64": "arm64"}
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -229,6 +233,12 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
         help=f"with --loopback: Iki's port on this machine; its files use the next one "
         f"(default {LOOPBACK_PORT})",
     )
+    parser.add_argument(
+        "--managed-guest",
+        choices=MANAGED_GUESTS,
+        help="with --loopback: this machine is the Linux guest iki-personal runs on a Mac (lima) "
+        "or Windows (wsl) laptop; set by iki-personal",
+    )
     parser.add_argument("--data-dir", required=True, type=Path, help="absolute path for Iki data")
     parser.add_argument(
         "--access",
@@ -292,6 +302,8 @@ def validate_loopback(parser: argparse.ArgumentParser, args: argparse.Namespace)
 
 
 def validate_network(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if getattr(args, "managed_guest", None):
+        parser.error("Use --managed-guest only with --loopback.")
     if args.port != LOOPBACK_PORT:
         parser.error("Use --port only with --loopback.")
     if not args.hostname or not args.address or not args.tls:
@@ -544,6 +556,14 @@ def origin(args: argparse.Namespace) -> str:
     return f"http://localhost:{args.port}" if args.loopback else f"https://{args.hostname}"
 
 
+def listen(args: argparse.Namespace) -> str:
+    if not args.loopback:
+        return "The network"
+    if getattr(args, "managed_guest", None):
+        return "This computer only (loopback, through its managed Linux guest)"
+    return "This machine only (loopback)"
+
+
 def object_origin(args: argparse.Namespace) -> str | None:
     if args.loopback:
         return f"http://localhost:{args.port + 1}"
@@ -589,7 +609,8 @@ def build_plan(
         else "External S3 bucket",
         "origin": origin(args),
         "object_origin": object_origin(args),
-        "listen": "This machine only (loopback)" if args.loopback else "The network",
+        "listen": listen(args),
+        "managed_guest": getattr(args, "managed_guest", None),
         "tls": TLS_PLAN[args.tls or "none"],
         "data_directory": str(args.data_dir),
         "ports": {"tcp": tcp_ports(args), "udp": UDP_PORTS},

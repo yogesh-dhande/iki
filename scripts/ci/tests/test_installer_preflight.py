@@ -270,3 +270,25 @@ def test_loopback_checks_its_own_ports(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(preflight, "run_readonly", ss)
     assert preflight.conflicting_ports((8460, 8461, 6443, 10250)) == ["TCP 8460"]
+
+
+@pytest.mark.usefixtures("ubuntu")
+def test_a_managed_guests_plan_says_iki_stays_on_the_laptop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_package(tmp_path, monkeypatch)
+    lock = json.loads((tmp_path / "dependencies.json").read_text())
+    lock["k3s"]["support_ends_on"] = "2099-01-01"
+    (tmp_path / "dependencies.json").write_text(json.dumps(lock))
+    assert preflight.main(loopback(tmp_path / "iki", "--managed-guest", "wsl")) == 0
+    plan = json.loads(capsys.readouterr().out)["plan"]
+    assert plan["managed_guest"] == "wsl"
+    assert plan["listen"] == "This computer only (loopback, through its managed Linux guest)"
+    assert plan["origin"] == "http://localhost:8460"
+    # A server's plan names no guest.
+    parser = Recording()
+    with pytest.raises(SystemExit):
+        preflight.validate_plan(
+            parser, parser.parse_args([*options(tmp_path), "--managed-guest", "lima"])
+        )
+    assert parser.errors == ["Use --managed-guest only with --loopback."]
