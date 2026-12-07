@@ -74,8 +74,10 @@ gcs-restore` into its own bucket. `restored_files` names the source's bucket, an
 | `backupdr.dataSourceReferences.getForCloudSqlInstance`, `fetchForCloudSqlInstance`, `list`   | Read what the vault holds for the instance         |
 | `backupdr.locations.get`, `backupdr.operations.get`, `list`                                  | Follow the operations they start                   |
 | `cloudsql.instances.get`                                                                     | Read the instance the plan protects                |
+| `cloudsql.instances.updateBackupDrConfig`                                                    | Cloud SQL's side of attaching the plan             |
 
-None of it can change the instance, its data, its key or anyone's access. The plan
+None of it can change the instance, its data, its key or anyone's access. The only
+setting of the instance's it reaches is which plan protects it. The plan
 tests check that. The root also makes the vault's service account a
 `roles/backupdr.cloudSqlOperator` in the source project, the role Backup and DR
 documents for backing up Cloud SQL from another project's vault. The recovery-copies

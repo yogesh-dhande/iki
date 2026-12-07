@@ -136,12 +136,19 @@ def expected_locked(section: str, line: str, rs: RecoverySettings) -> bool:
         case "buckets":
             return line == locked_bucket(rs)
         case "backup vaults":
-            return line.endswith(vault)
+            # gcloud lists a vault by its name alone.
+            return line.rsplit("/", 1)[-1] == copies_name(rs)
         case "backup data sources" | "backups":
             return f"{vault}/dataSources/" in line
         case "backup plans":
             return line.endswith(f"/backupPlans/{copies_name(rs)}")
     return False
+
+
+def vault_name(rs: RecoverySettings, listed: str) -> str:
+    """A vault's full resource name, from its listing (its name alone)."""
+    name = listed.rsplit("/", 1)[-1]
+    return f"projects/{rs.project}/locations/{rs.source.region}/backupVaults/{name}"
 
 
 def copies_key(key: str, rs: RecoverySettings) -> bool:
@@ -269,6 +276,14 @@ def teardown_recovery_state(recovery_gcp: Gcp, rs: RecoverySettings) -> None:
     the production root, or, if the run never reached it, no state of it in the bucket."""
     if not _initialized(recovery_gcp, "bootstrap"):
         return
+    # The copies' state is in the same bucket: while it holds anything, deleting the
+    # bucket would lose what's left of them (live run ikic-12070343 did).
+    left = (
+        _in_state(recovery_gcp, "recovery-copies")
+        if _initialized(recovery_gcp, "recovery-copies")
+        else []
+    )
+    assert not left, f"the copies' state still holds {len(left)} resources: kept the state"
     live.run_teardown(recovery_gcp, rs.restored)
 
 
@@ -361,9 +376,11 @@ def teardown_copies(copies_gcp: Gcp, rs: RecoverySettings) -> None:
             *targets,
             log="copies.log",
         )
-    for address in state:
-        if address.split("[")[0] in LOCKED_ADDRESSES:
-            copies_gcp.run("tofu", "-chdir=deploy/gcp/recovery-copies", "state", "rm", address)
+    # In one call: each call rewrites the state object, and Cloud Storage refuses more than
+    # about one write a second to an object (429).
+    locked = [a for a in state if a.split("[")[0] in LOCKED_ADDRESSES]
+    if locked:
+        copies_gcp.run("tofu", "-chdir=deploy/gcp/recovery-copies", "state", "rm", *locked)
     copies_gcp.tofu(
         "recovery-copies", "destroy", "-input=false", "-auto-approve", *overrides, log="copies.log"
     )
@@ -586,7 +603,8 @@ def followup(
     lines += [
         f"g backup-dr backups delete {q(b)} || true" for b in locked_left(after, "backups", rs)
     ]
-    for vault in locked_left(after, "backup vaults", rs):
+    for listed in locked_left(after, "backup vaults", rs):
+        vault = vault_name(rs, listed)
         lines += [
             f"g backup-dr backup-vaults delete {q(vault)} --ignore-inactive-datasources \\",
             "  --ignore-backup-plan-references --no-async",

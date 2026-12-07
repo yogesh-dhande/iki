@@ -13,11 +13,13 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import iki_live
 import live_cost
 import pytest
+import requests
 
 
 def command(tmp_path: Path, body: str) -> str:
@@ -182,6 +184,26 @@ def test_the_live_gcp_check_rejects_a_short_soft_delete_window() -> None:
         iki_live.check_gcp_file_recovery_window(
             database, {"softDeletePolicy": {"retentionDurationSeconds": str(34 * 86400)}}
         )
+
+
+def test_the_live_gcp_check_takes_the_deployments_own_window() -> None:
+    """A deployment with recovery copies keeps PITR for their window (7 days in the live
+    recovery run), not the default 35: the check reads the configured window."""
+    database = {
+        "settings": {
+            "backupConfiguration": {
+                "pointInTimeRecoveryEnabled": True,
+                "transactionLogRetentionDays": 7,
+            }
+        }
+    }
+    bucket = {"softDeletePolicy": {"retentionDurationSeconds": str(35 * 86400)}}
+    iki_live.check_gcp_file_recovery_window(database, bucket, 7)
+    with pytest.raises(AssertionError):
+        iki_live.check_gcp_file_recovery_window(database, bucket)
+    short = {"softDeletePolicy": {"retentionDurationSeconds": str(6 * 86400)}}
+    with pytest.raises(AssertionError):
+        iki_live.check_gcp_file_recovery_window(database, short, 7)
 
 
 def test_a_token_is_written_whole_and_private(tmp_path: Path) -> None:
@@ -818,3 +840,35 @@ def test_an_upgrade_counts_only_when_its_record_names_the_verified_point() -> No
         iki_live.recorded_upgrade(
             EVIDENCE, log, point(attempt="01a24cc0-0000-7000-8000-00000000000f")
         )
+
+
+def test_a_lost_port_forward_is_made_again_and_the_request_sent_once_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rollout takes the forward's pod away (live run ikic-12070343's lab check lost
+    its forward that way): the client forwards to a ready pod and asks again, once."""
+    ports = iter([2002])
+    client = iki_live.Iki(2001, "iki.example.com", lambda: next(ports))
+    sent: list[str] = []
+
+    def request(method: str, url: str, **_: Any) -> Any:
+        sent.append(url)
+        if ":2001/" in url:
+            raise requests.ConnectionError("Remote end closed connection without response")
+        return SimpleNamespace(status_code=200, cookies=[])
+
+    monkeypatch.setattr(client.http, "request", request)
+    assert client.request("GET", "/projects/").status_code == 200
+    assert sent == ["http://127.0.0.1:2001/projects/", "http://127.0.0.1:2002/projects/"]
+    assert client.port == 2002
+
+
+def test_without_a_way_to_reconnect_a_lost_forward_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = iki_live.Iki(2001, "iki.example.com")
+
+    def request(*_: Any, **__: Any) -> Any:
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr(client.http, "request", request)
+    with pytest.raises(requests.ConnectionError):
+        client.request("GET", "/projects/")

@@ -460,6 +460,18 @@ def granted(token: str, url: str, permissions: list[str]) -> set[str]:
     return set(answer.json().get("permissions", []))
 
 
+#: What would let anyone delete or shorten the vault's plan, the vault or its backups,
+#: asked of the recovery project.
+BACKUP_PROJECT_PERMISSIONS = [
+    "backupdr.backupPlans.delete",
+    "backupdr.backupPlans.update",
+    "backupdr.backupVaults.delete",
+    "backupdr.backupVaults.update",
+    "backupdr.bvbackups.delete",
+    "backupdr.bvbackups.update",
+]
+
+
 def test_the_sources_identity_cannot_delete_or_shorten_the_recovery_copies(
     deployment: RecoveryDeployment,
 ) -> None:
@@ -480,18 +492,22 @@ def test_the_sources_identity_cannot_delete_or_shorten_the_recovery_copies(
         ],
     )
     assert not held, f"the source's identity can change the locked bucket: {held}"
-    for resource in (configuration["vault"], configuration["plan"]):
-        held = granted(
-            token,
-            f"https://backupdr.googleapis.com/v1/{resource}:testIamPermissions",
-            [
-                "backupdr.backupVaults.delete",
-                "backupdr.backupVaults.update",
-                "backupdr.backupPlans.delete",
-                "backupdr.backupPlans.update",
-            ],
-        )
-        assert not held, f"the source's identity can change {resource}: {held}"
+    # The vault answers for its own permissions only (asked others, it refuses the
+    # question); plans have no testIamPermissions, so theirs, and the backups', are asked
+    # of the recovery project, where a role holding them would be granted.
+    vault = configuration["vault"]
+    held = granted(
+        token,
+        f"https://backupdr.googleapis.com/v1/{vault}:testIamPermissions",
+        ["backupdr.backupVaults.delete", "backupdr.backupVaults.update"],
+    )
+    assert not held, f"the source's identity can change the vault: {held}"
+    held = granted(
+        token,
+        f"https://cloudresourcemanager.googleapis.com/v1/projects/{d.rs.project}:testIamPermissions",
+        BACKUP_PROJECT_PERMISSIONS,
+    )
+    assert not held, f"the source's identity can change the copies in their project: {held}"
     key_ring = configuration["database_key"].rsplit("/cryptoKeys/", 1)[0]
     for key in ("files", "database", "vault", "escrow", "images"):
         held = granted(

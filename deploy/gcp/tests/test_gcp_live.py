@@ -1722,7 +1722,9 @@ def test_file_soft_delete_covers_the_database_recovery_window(deployment: Deploy
     database = gcp.gcloud_json("sql", "instances", "describe", instance)
     bucket = yaml.safe_load(gcp.output("helm_values"))["files"]["bucket"]
     config = gcp.gcloud_json("storage", "buckets", "describe", f"gs://{bucket}", "--raw")
-    iki_live.check_gcp_file_recovery_window(database, config)
+    tfvars = deployment.settings.workdir / "deploy/gcp/production/terraform.tfvars.json"
+    days = json.loads(tfvars.read_text()).get("database_backup_retention_days", 35)
+    iki_live.check_gcp_file_recovery_window(database, config, days)
 
 
 def test_backend_workers_reach_the_server_only_at_its_load_balancers_address(

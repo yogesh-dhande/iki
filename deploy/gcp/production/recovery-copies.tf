@@ -84,6 +84,9 @@ locals {
     "backupdr.operations.get",
     "backupdr.operations.list",
     "cloudsql.instances.get",
+    # Cloud SQL's side of attaching: which plan protects the instance. Live run
+    # ikic-12070343 was refused the association without it.
+    "cloudsql.instances.updateBackupDrConfig",
   ]
 }
 

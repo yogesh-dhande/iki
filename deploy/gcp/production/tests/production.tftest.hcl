@@ -448,14 +448,18 @@ run "the_recovery_administrators_may_attach_and_back_up_and_nothing_more" {
   assert {
     condition = alltrue([
       for p in google_project_iam_custom_role.recovery_attach[0].permissions :
-      endswith(p, "ForCloudSqlInstance") || endswith(p, ".get") || endswith(p, ".list")
+      endswith(p, "ForCloudSqlInstance") || endswith(p, ".get") || endswith(p, ".list") || p == "cloudsql.instances.updateBackupDrConfig"
     ])
     error_message = "The recovery administrators may act only on Cloud SQL's associations, and read."
   }
   assert {
+    condition     = contains(google_project_iam_custom_role.recovery_attach[0].permissions, "cloudsql.instances.updateBackupDrConfig")
+    error_message = "Cloud SQL refuses to attach a plan without its instance's backup DR configuration permission."
+  }
+  assert {
     condition = length([
       for p in google_project_iam_custom_role.recovery_attach[0].permissions : p
-      if can(regex("^(cloudsql[.]instances[.](update|delete|restoreBackup|clone|export)|cloudsql[.]users|cloudsql[.]databases|iam[.]|resourcemanager[.]|cloudkms[.])", p))
+      if can(regex("^(cloudsql[.]instances[.](update|delete|restoreBackup|clone|export)$|cloudsql[.]users|cloudsql[.]databases|iam[.]|resourcemanager[.]|cloudkms[.])", p))
     ]) == 0
     error_message = "Nothing in the attach role changes the instance, its data, its key or who may do what."
   }

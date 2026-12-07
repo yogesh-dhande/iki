@@ -80,7 +80,8 @@ class Fake:
             if "state" in argv and "list" in argv:
                 return SimpleNamespace(returncode=0, stdout="\n".join(self.state), stderr="")
             if "state" in argv and "rm" in argv:
-                self.state.remove(argv[-1])
+                for address in argv[argv.index("rm") + 1 :]:
+                    self.state.remove(address)
             if "output" in argv:
                 body = json.dumps({"vault_service_account": "vault-agent@x.test"})
                 return SimpleNamespace(returncode=0, stdout=body, stderr="")
@@ -411,9 +412,12 @@ def test_teardown_deletes_the_association_before_the_source_loses_the_grants(
         i
         for i, c in enumerate(log)
         if c[1:5] == ("tofu", "-chdir=deploy/gcp/recovery-copies", "state", "rm")
-        and c[-1] in LOCKED_STATE
+        and set(c[5:]) & set(LOCKED_STATE)
     )
     assert protected_off < first_forgotten
+    # All in one write of the state: Cloud Storage refuses rapid rewrites of one object.
+    (forgotten,) = [c for c in log if set(c[5:]) & set(LOCKED_STATE)]
+    assert set(forgotten[5:]) == set(LOCKED_STATE)
     assert (
         "deletion_protection=false" in log[destroy]
         and "deletion_protection=false" in log[protected_off]
@@ -995,3 +999,21 @@ def test_the_check_is_due_when_the_lock_is_and_ticked_when_it_passes(
     path = locks.record_result(rs, {"passed": True})
     assert f"- [x] {RUN} day 2:" in ledger.read_text()
     assert json.loads(path.read_text()) == {"passed": True}
+
+
+def test_the_kept_vault_is_recognized_by_the_name_gcloud_lists_it_by(tmp_path: Path) -> None:
+    rs = settings(tmp_path)
+    assert rec.expected_locked("backup vaults", f"{RUN}-recovery", rs)
+    assert rec.expected_locked("backup vaults", VAULT, rs)
+    assert not rec.expected_locked("backup vaults", f"{RUN}-other", rs)
+    assert rec.vault_name(rs, f"{RUN}-recovery") == VAULT
+
+
+def test_the_shared_state_stays_while_the_copies_state_holds_anything(tmp_path: Path) -> None:
+    rs = settings(tmp_path)
+    recovery = Fake(RECOVERY, tmp_path / "recovery", state=["google_service_account.replicator"])
+    for root in ("bootstrap", "recovery-copies"):
+        (tmp_path / "recovery" / "deploy" / "gcp" / root / ".terraform").mkdir(parents=True)
+    with pytest.raises(AssertionError, match="kept the state"):
+        rec.teardown_recovery_state(recovery, rs)  # type: ignore[arg-type]
+    assert not [c for c in recovery.log if "deploy/gcp/scripts/teardown.sh" in c]

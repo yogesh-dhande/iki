@@ -35,7 +35,7 @@ import re
 import shutil
 import tarfile
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -202,6 +202,15 @@ def lab_command(step: str, arg: str = "") -> list[str]:
         step,
         arg,
     ]
+
+
+def newest_enabled(versions: Sequence[Mapping[str, Any]] | None) -> str:
+    """A secret's newest enabled version, by its full resource name (gcloud's JSON): its
+    value(name) is the version's number alone, which isn't one."""
+    enabled = [v for v in versions or [] if v.get("state") == "ENABLED"]
+    if not enabled:
+        return ""
+    return str(max(enabled, key=lambda v: str(v.get("createTime", "")))["name"])
 
 
 def key_versions(names: Mapping[str, str]) -> dict[str, str]:
@@ -562,18 +571,12 @@ class _Exercise:
         """migrate.recovery.keyVersions, which a point needs outside dev and test: the
         keyed secrets' versions, in a values file the chart takes from now on. The upgrade
         that sets it keeps the build and changes no schema: it needs no recovery point."""
-        latest = {}
-        for secret in KEYED_SECRETS:
-            latest[secret] = self.gcp.gcloud(
-                "secrets",
-                "versions",
-                "list",
-                f"{self.s.name}-{secret}",
-                "--filter=state=ENABLED",
-                "--sort-by=~createTime",
-                "--limit=1",
-                "--format=value(name)",
-            ).strip()
+        latest = {
+            secret: newest_enabled(
+                self.gcp.gcloud_json("secrets", "versions", "list", f"{self.s.name}-{secret}")
+            )
+            for secret in KEYED_SECRETS
+        }
         values = self.s.workdir / "deploy/gcp/production/values-release.yaml"
         values.write_text(yaml.safe_dump(release_values(key_versions(latest))))
         self.chart = (*self.chart, "-f", str(values))

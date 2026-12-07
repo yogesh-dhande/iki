@@ -309,3 +309,17 @@ def test_what_is_outside_the_state_is_listed_until_adopted(tmp_path: Path) -> No
         "iki-dr",
     ]
     assert json.loads(path.read_text()) == {"sql instances": ["iki-point", "iki", "iki-dr"]}
+
+
+def test_a_secrets_newest_enabled_version_is_named_in_full() -> None:
+    """gcloud's value(name) gives a version's number alone ("1"): live run ikic-12070343
+    recorded that, and the release exercise stopped there."""
+    base = "projects/123/secrets/iki-test-x-secret-key/versions"
+    versions = [
+        {"name": f"{base}/1", "state": "ENABLED", "createTime": "2026-12-07T03:50:00Z"},
+        {"name": f"{base}/2", "state": "ENABLED", "createTime": "2026-12-07T04:10:00Z"},
+        {"name": f"{base}/3", "state": "DISABLED", "createTime": "2026-12-07T04:20:00Z"},
+    ]
+    assert release.newest_enabled(versions) == f"{base}/2"
+    assert release.newest_enabled([versions[2]]) == ""
+    assert release.newest_enabled(None) == ""

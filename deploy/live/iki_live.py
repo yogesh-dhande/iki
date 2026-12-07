@@ -694,9 +694,12 @@ class Iki:
     send it: the Host it names, HTTPS as the load balancer forwards it. Iki's cookies are
     __Host- (Secure), so they're kept here and sent by hand over the forward's plain HTTP."""
 
-    def __init__(self, port: int, host: str) -> None:
+    def __init__(self, port: int, host: str, reconnect: Callable[[], int] | None = None) -> None:
         self.port = port
         self.base = f"http://127.0.0.1:{port}"
+        #: A fresh port-forward to a ready web pod, its local port: for when a rollout took
+        #: the forward's pod away (the session is in the database, so any pod serves it).
+        self.reconnect = reconnect
         self.public = f"https://{host}"
         self.host = host
         self.cookies: dict[str, str] = {}
@@ -715,14 +718,27 @@ class Iki:
         }
         if self.cookies:
             headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
-        response = self.http.request(
-            method,
-            f"{self.base}{path}",
-            headers=headers,
-            allow_redirects=False,
-            timeout=60,
-            **kwargs,
-        )
+
+        def send() -> requests.Response:
+            return self.http.request(
+                method,
+                f"{self.base}{path}",
+                headers=headers,
+                allow_redirects=False,
+                timeout=60,
+                **kwargs,
+            )
+
+        try:
+            response = send()
+        except requests.ConnectionError:
+            # The forward lost its pod: the request never reached Iki, so it's sent again,
+            # once, through a forward to a pod that's ready.
+            if self.reconnect is None:
+                raise
+            self.port = self.reconnect()
+            self.base = f"http://127.0.0.1:{self.port}"
+            response = send()
         for cookie in response.cookies:
             if cookie.value:
                 self.cookies[cookie.name] = cookie.value
@@ -788,7 +804,12 @@ def wait_for_secrets(tools: Tools, names: tuple[str, ...], within: float = 300) 
 
 
 def forward_to_web(tools: Tools, forwards: list[subprocess.Popen[bytes]], host: str) -> Iki:
-    """A port-forward to a ready web pod, with no one signed in."""
+    """A port-forward to a ready web pod, with no one signed in; made again if it's lost."""
+    return Iki(forward_web_port(tools, forwards), host, lambda: forward_web_port(tools, forwards))
+
+
+def forward_web_port(tools: Tools, forwards: list[subprocess.Popen[bytes]]) -> int:
+    """A new port-forward to a ready web pod: its local port, once it listens."""
     pods = json.loads(
         tools.kubectl(
             "-n", "iki", "get", "pods", "-l", "app.kubernetes.io/component=web", "-o", "json"
@@ -819,7 +840,7 @@ def forward_to_web(tools: Tools, forwards: list[subprocess.Popen[bytes]], host: 
             return probe.connect_ex(("127.0.0.1", port)) == 0
 
     until("the port-forward", listening, 30, every=0.5)
-    return Iki(port, host)
+    return port
 
 
 def sign_in_admin(tools: Tools, iki: Iki, label: str) -> tuple[Iki, str]:
@@ -849,7 +870,7 @@ name = settings.SESSION_COOKIE_NAME
 print(json.dumps({{"name": name, "value": client.cookies[name].value, "team": str(team.id)}}))
 """)
     session = json.loads(made.strip().splitlines()[-1])
-    signed_in = Iki(iki.port, iki.host)
+    signed_in = Iki(iki.port, iki.host, iki.reconnect)
     signed_in.cookies[session["name"]] = session["value"]
     return signed_in, str(session["team"])
 
@@ -1150,10 +1171,15 @@ def check_aws_external_keys(expected: Mapping[str, str], observed: Mapping[str, 
         assert observed.get(role) == arn, f"{role}: expected {arn}, got {observed.get(role)}"
 
 
-def check_gcp_file_recovery_window(database: Mapping[str, Any], bucket: Mapping[str, Any]) -> None:
-    """The dual-region bucket must keep deleted file generations through Cloud SQL PITR."""
+def check_gcp_file_recovery_window(
+    database: Mapping[str, Any], bucket: Mapping[str, Any], retention_days: int = 35
+) -> None:
+    """The dual-region bucket must keep deleted file generations through Cloud SQL PITR,
+    whose window is the deployment's database_backup_retention_days (35 by default; a
+    deployment with recovery copies sets it to their window)."""
     config = database["settings"]["backupConfiguration"]
-    assert config["pointInTimeRecoveryEnabled"] and int(config["transactionLogRetentionDays"]) == 35
+    assert config["pointInTimeRecoveryEnabled"]
+    assert int(config["transactionLogRetentionDays"]) == retention_days, config
     policy = bucket["softDeletePolicy"]
     assert (
         int(policy["retentionDurationSeconds"])
