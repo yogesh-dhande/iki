@@ -79,8 +79,10 @@ class Measured(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> "Measured":
-        newest = min(t for t in (self.newest_record_at, self.newest_file_at) if t is not None)
-        if not newest <= self.restored_to <= self.incident_at <= self.recovered_at:
+        held = [t for t in (self.newest_record_at, self.newest_file_at) if t is not None]
+        # The kind restored least recently bounds what was lost.
+        newest = min(held)
+        if not max(held) <= self.restored_to <= self.incident_at <= self.recovered_at:
             raise ValueError(
                 "Times must run newest record and file, restore point, incident, recovery."
             )
