@@ -110,6 +110,8 @@ SHARED = (
     "server/src/iki_server/core/recovery_reconcile.py",
     "server/src/iki_server/core/recovery_receipts.py",
     "server/src/iki_server/core/recovery_files.py",
+    # Where a restored deployment's machines pull the images pinned in a lost registry.
+    "server/src/iki_server/runs/images.py",
     "server/src/iki_server/core/fence.py",
     "server/src/iki_server/core/management/commands/recovery_mode.py",
     "server/src/iki_server/core/migrations/0006_recovery_session.py",
