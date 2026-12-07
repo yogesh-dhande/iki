@@ -37,6 +37,7 @@ import tarfile
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -394,6 +395,11 @@ def point_after(marker_output: str, now: datetime.datetime) -> tuple[str, str]:
 # --- The exercise ---------------------------------------------------------------------------
 
 
+def busy(stderr: str) -> bool:
+    """Whether Cloud SQL refused a change because another operation is running (409)."""
+    return "HTTPError 409" in stderr and "another operation" in stderr.lower()
+
+
 #: The CronJobs a fence suspends, whose Jobs it deletes.
 FENCED_CRONJOBS = ("iki-maintenance", "iki-backup-health")
 
@@ -688,9 +694,35 @@ class _Exercise:
 
     def delete_instance(self, instance: str) -> None:
         """Deletes an instance made for the exercise and no longer needed (its deletion
-        protection came with it from the source), without waiting."""
-        self.gcp.gcloud("sql", "instances", "patch", instance, "--no-deletion-protection")
-        self.gcp.gcloud("sql", "instances", "delete", instance, "--async", "--quiet")
+        protection came with it from the source), without waiting. A new instance is busy
+        for a while after it's ready (its first backup): Cloud SQL refuses a change while
+        another runs (409), so each waits for its operations to end."""
+        for change in (
+            ("patch", instance, "--no-deletion-protection"),
+            ("delete", instance, "--async", "--quiet"),
+        ):
+            until(f"{instance}: {change[0]}", partial(self.when_idle, instance, change), 1800, 30)
+
+    def when_idle(self, instance: str, change: tuple[str, ...]) -> bool:
+        """Makes `change` once the instance runs no operation; False to try again."""
+        running = self.gcp.gcloud(
+            "sql",
+            "operations",
+            "list",
+            "--instance",
+            instance,
+            "--filter=status!=DONE",
+            "--format=value(name)",
+        )
+        if running.strip():
+            return False
+        done = self.gcp.run(
+            "gcloud", "sql", "instances", *change, "--project", self.s.project, check=False
+        )
+        if done.returncode == 0:
+            return True
+        assert busy(done.stderr), f"gcloud sql instances {change[0]} {instance}: {done.stderr}"
+        return False
 
     def restore_through_the_root(self, clone: str, point: str) -> None:
         """The production root's restore_database (ADR 0375): its network and keys applied

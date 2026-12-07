@@ -3,7 +3,8 @@
 # ADR 0375): a point-in-time restore, into the deployment's network and under its key.
 #
 #   deploy/gcp/scripts/restore-database.sh <project> <instance> <region> <network> \
-#     <allocated-range> <kms-key> <point-in-time> (--data-source <ds> | --source-instance <i>)
+#     <allocated-range> <kms-key> <edition> <tier> <point-in-time> \
+#     (--data-source <ds> | --source-instance <i>)
 #
 # All of it is what deploy/gcp/production's restore_database output names:
 #
@@ -22,11 +23,11 @@
 set -euo pipefail
 
 usage() {
-  sed -n '5,6p' "$0" >&2
+  sed -n '5,7p' "$0" >&2
   exit 2
 }
-[[ $# -eq 9 ]] || usage
-project=$1 instance=$2 region=$3 network=$4 range=$5 key=$6 point=$7 kind=$8 from=$9
+[[ $# -eq 11 ]] || usage
+project=$1 instance=$2 region=$3 network=$4 range=$5 key=$6 edition=$7 tier=$8 point=$9 kind=${10} from=${11}
 case $kind in
   --data-source | --source-instance) ;;
   *) usage ;;
@@ -44,9 +45,16 @@ fi
 if [[ $kind == --data-source ]]; then
   # Into this deployment's VPC, with a private address only, under its own key: the
   # source's network and key are the source's, and gone with it.
+  # Into another project, what's given here replaces the source's settings, and gcloud
+  # fills in its own defaults for the rest (a db-n1-standard-1 tier, no network): so the
+  # instance is described as the database module makes it, its network given for the
+  # instance (--network) as well as for the restore (--private-network). The next apply
+  # sets the rest.
   gcloud sql instances point-in-time-restore "$from" "$instance" "$point" \
     --project "$project" --region "$region" \
-    --private-network "$network" --allocated-ip-range-name "$range" --no-assign-ip \
+    --private-network "$network" --network "$network" --allocated-ip-range-name "$range" \
+    --no-assign-ip --ssl-mode ENCRYPTED_ONLY \
+    --edition "$edition" --tier "$tier" --availability-type REGIONAL \
     --disk-encryption-key "$key" --deletion-protection --quiet
 else
   # Beside the instance it's cloned from, in its network and range, under its key: a clone

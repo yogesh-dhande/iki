@@ -28,7 +28,12 @@ resource "google_cloud_run_v2_job" "replicate" {
       containers {
         image   = var.replicator_image
         command = ["python", "-m", "iki_server.core.recovery_files"]
-        args    = ["gcs-replicate", local.source_bucket, google_storage_bucket.files.name, "--prefix", var.files_prefix]
+        # Cloud Run drops an empty argument, which would leave --prefix without its value:
+        # the prefix goes only when there is one.
+        args = concat(
+          ["gcs-replicate", local.source_bucket, google_storage_bucket.files.name],
+          var.files_prefix == "" ? [] : ["--prefix", var.files_prefix],
+        )
         resources {
           limits = { cpu = "1", memory = "512Mi" }
         }

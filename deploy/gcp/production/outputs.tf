@@ -228,7 +228,8 @@ output "restore_database" {
     [
       "deploy/gcp/scripts/restore-database.sh", var.project_id, var.restored_database.instance,
       var.region, module.network.network_id, module.network.managed_services_range_name,
-      local.database_key, var.restored_database.point_in_time,
+      local.database_key, module.database.machine.edition, module.database.machine.tier,
+      var.restored_database.point_in_time,
     ],
     var.restored_database.data_source != null
     ? ["--data-source", var.restored_database.data_source]

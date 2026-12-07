@@ -5,7 +5,9 @@ the live recovery test."""
 import datetime
 import json
 import subprocess
+import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import gcp_release_exercise as release
@@ -397,3 +399,49 @@ def test_a_secrets_newest_enabled_version_is_named_in_full() -> None:
         {"name": f"{base}/9", "state": "ENABLED", "createTime": "2026-12-07T04:10:00.123456Z"},
     ]
     assert release.newest_enabled(same_second) == f"{base}/10"
+
+
+class BusyInstance:
+    """Cloud SQL as attempt 4 met it: a clone just ready is still running an operation, and
+    a change meanwhile is refused (409); then it's idle."""
+
+    MESSAGE = (
+        "ERROR: (gcloud.sql.instances.patch) HTTPError 409: Operation failed because another "
+        "operation was already in progress. Try your request after the current operation is "
+        "complete."
+    )
+
+    def __init__(self) -> None:
+        self.listed = 0
+        self.refused = 1
+        self.changes: list[tuple[str, ...]] = []
+
+    def gcloud(self, *args: str) -> str:
+        assert args[:3] == ("sql", "operations", "list"), args
+        self.listed += 1
+        return "op-backup\n" if self.listed == 1 else ""
+
+    def run(self, *argv: str, check: bool = True) -> SimpleNamespace:
+        assert not check
+        if self.refused:
+            self.refused -= 1
+            return SimpleNamespace(returncode=1, stderr=self.MESSAGE)
+        self.changes.append(argv[3:5])
+        return SimpleNamespace(returncode=0, stderr="")
+
+
+def test_an_instance_is_deleted_once_it_runs_no_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    exercise = object.__new__(release._Exercise)
+    exercise.gcp = BusyInstance()  # type: ignore[assignment]
+    exercise.s = SimpleNamespace(project="p")  # type: ignore[assignment]
+    exercise.delete_instance("iki-test-point")
+    assert exercise.gcp.changes == [  # type: ignore[attr-defined]
+        ("patch", "iki-test-point"),
+        ("delete", "iki-test-point"),
+    ]
+    assert exercise.gcp.listed >= 3  # type: ignore[attr-defined]
+    assert release.busy(BusyInstance.MESSAGE)
+    assert not release.busy("ERROR: (gcloud.sql.instances.patch) HTTPError 403: Forbidden")

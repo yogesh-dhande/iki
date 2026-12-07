@@ -655,15 +655,46 @@ def test_the_copy_is_complete_through_its_newest_watermark() -> None:
     assert gcp_recovery.copied_through("") is None
 
 
-def test_replica_lag_is_read_from_monitorings_points() -> None:
-    series = {
+def point(at: str, value: dict[str, Any]) -> dict[str, Any]:
+    return {"interval": {"startTime": at, "endTime": at}, "value": value}
+
+
+def test_replica_lag_is_read_from_monitorings_points_oldest_first() -> None:
+    series = {  # newest first, as Monitoring answers
         "timeSeries": [
-            {"points": [{"value": {"doubleValue": 1.5}}, {"value": {"int64Value": "3"}}]},
-            {"points": [{"value": {}}]},
+            {
+                "points": [
+                    point("2026-12-07T08:44:00Z", {"int64Value": "3"}),
+                    point("2026-12-07T08:43:00Z", {"doubleValue": 1.5}),
+                ]
+            },
+            {"points": [point("2026-12-07T08:45:00Z", {})]},
         ]
     }
-    assert gcp_recovery.lag_points(series) == [1.5, 3.0]
+    assert gcp_recovery.lag_points(series) == [
+        ("2026-12-07T08:43:00Z", 1.5),
+        ("2026-12-07T08:44:00Z", 3.0),
+    ]
     assert gcp_recovery.lag_points({}) == []
+
+
+def test_a_new_replica_is_held_to_the_target_from_when_it_first_caught_up() -> None:
+    """Attempt 4's replica: its first point (383 s) was its first copy of the database, made
+    with the source; every point after it was within 3 s."""
+    points = [
+        ("2026-12-07T08:42:00Z", 383.147402),
+        ("2026-12-07T08:43:00Z", 0.0),
+        ("2026-12-07T08:54:00Z", 1.107411),
+        ("2026-12-07T08:58:00Z", 2.750547),
+    ]
+    seeding, held = gcp_recovery.since_caught_up(points, 300)
+    assert seeding == points[:1] and held == points[1:]
+    # Falling behind after catching up counts.
+    late = [*points, ("2026-12-07T09:10:00Z", 301.0)]
+    assert max(lag for _, lag in gcp_recovery.since_caught_up(late, 300)[1]) == 301.0
+    # A replica that never caught up is held to the target throughout.
+    never = [("2026-12-07T08:42:00Z", 900.0), ("2026-12-07T08:43:00Z", 600.0)]
+    assert gcp_recovery.since_caught_up(never, 300) == ([], never)
 
 
 SERVER = "us-central1-docker.pkg.dev/shared-lab/ikic-12071530-server"

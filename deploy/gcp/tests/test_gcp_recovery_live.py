@@ -97,6 +97,8 @@ CRANE = (
 VAULT_LOCK_DELAY = datetime.timedelta(days=1, hours=1)
 #: How long the markers run after the vault's backup before the incident is declared.
 MARKER_MINUTES = 8
+#: The regional promise on Google Cloud: a promoted DR replica loses at most 5 minutes.
+REGIONAL_TARGET_SECONDS = 300
 #: Where commands in a pod write what is read back.
 POD_TMP = "/tmp"  # noqa: S108 - in the pod, which only the run uses
 
@@ -574,22 +576,32 @@ def test_the_dr_replica_keeps_within_the_regional_target(deployment: RecoveryDep
     s = d.settings
     replica = d.gcp.output("database_replica").strip()
     assert replica, "the source has no DR replica"
-    lags = until(
+    points = until(
         "Cloud Monitoring's replica lag points",
         lambda: replica_lag(d.gcp, s.project, replica, minutes=60) or None,
         900,
         every=60,
     )
+    # The replica was made with the source: its first point is its first copy. Recorded,
+    # and held to the target from the point it first caught up.
+    seeding, held = gcp_recovery.since_caught_up(points, REGIONAL_TARGET_SECONDS)
+    lags = [lag for _, lag in held]
     worst = max(lags)
     d.facts["replica_lag_seconds"] = {
         "points": len(lags),
         "max": worst,
         "median": sorted(lags)[len(lags) // 2],
+        "from": held[0][0],
+        "first_copy": [{"at": at, "seconds": lag} for at, lag in seeding],
     }
-    assert worst <= 300, f"the DR replica lagged {worst} s, beyond the 5-minute target"
+    assert worst <= REGIONAL_TARGET_SECONDS, (
+        f"the DR replica lagged {worst} s, beyond the 5-minute target: {held}"
+    )
 
 
-def replica_lag(gcp: live.Gcp, where: str, replica: str, *, minutes: int) -> list[float]:
+def replica_lag(
+    gcp: live.Gcp, where: str, replica: str, *, minutes: int
+) -> list[tuple[str, float]]:
     end = datetime.datetime.now(datetime.UTC)
     start = end - datetime.timedelta(minutes=minutes)
     answer = requests.get(

@@ -521,7 +521,7 @@ run "restored_from_the_vault_into_this_projects_network_under_its_own_key" {
     condition = output.restore_database == join(" ", [
       "deploy/gcp/scripts/restore-database.sh iki-test-project iki-test europe-west1",
       "projects/iki-test-project/global/networks/iki-test", module.network.managed_services_range_name,
-      module.kms.keys["database"], "2026-12-07T09:41:00Z --data-source",
+      module.kms.keys["database"], "ENTERPRISE_PLUS", var.database_tier, "2026-12-07T09:41:00Z --data-source",
       "projects/iki-recovery-test/locations/europe-west1/backupVaults/iki-test-recovery/dataSources/ds-1",
     ])
     error_message = "The restore lands in this deployment's network, under its own database key: the source's are the source's."

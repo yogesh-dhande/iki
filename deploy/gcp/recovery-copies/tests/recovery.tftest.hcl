@@ -69,6 +69,22 @@ run "shared_retention_and_limited_identities" {
     condition     = alltrue([for permission in google_project_iam_custom_role.observe.permissions : endswith(permission, ".get") || endswith(permission, ".list")])
     error_message = "The source health role must not be able to change the backup plan, vault or any recovery point."
   }
+  assert {
+    condition     = jsonencode(one(one(one(google_cloud_run_v2_job.replicate[0].template).template).containers).args) == jsonencode(["gcs-replicate", "iki-test-files-iki-workload-test", google_storage_bucket.files.name])
+    error_message = "With no files prefix, the copy job passes none: Cloud Run drops an empty argument, leaving --prefix without its value."
+  }
+}
+
+run "the_copy_job_passes_a_files_prefix" {
+  command = plan
+  variables {
+    association_enabled = true
+    files_prefix        = "lab-a/"
+  }
+  assert {
+    condition     = jsonencode(one(one(one(google_cloud_run_v2_job.replicate[0].template).template).containers).args) == jsonencode(["gcs-replicate", "iki-test-files-iki-workload-test", google_storage_bucket.files.name, "--prefix", "lab-a/"])
+    error_message = "The copy job copies only the deployment's files prefix."
+  }
 }
 
 run "reject_same_project" {

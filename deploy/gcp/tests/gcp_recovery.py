@@ -160,16 +160,28 @@ def copied_through(listing: str) -> datetime.datetime | None:
     return max(found, default=None)
 
 
-def lag_points(series: Mapping[str, Any]) -> list[float]:
-    """Cloud Monitoring's points, in seconds, from a timeSeries.list answer."""
+def lag_points(series: Mapping[str, Any]) -> list[tuple[str, float]]:
+    """Cloud Monitoring's points from a timeSeries.list answer: each one's end time and
+    reading in seconds, oldest first."""
     found = []
     for one in series.get("timeSeries", []):
         for point in one.get("points", []):
             value = point.get("value", {})
             reading = value.get("doubleValue", value.get("int64Value"))
             if reading is not None:
-                found.append(float(reading))
-    return found
+                found.append((str(point.get("interval", {}).get("endTime", "")), float(reading)))
+    return sorted(found)
+
+
+def since_caught_up(
+    points: Sequence[tuple[str, float]], target: float
+) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
+    """A new replica's points split where it first caught up (lag within `target`): before,
+    its first copy of the database, which no promise covers, as there was no replica yet;
+    from then on, what the regional target holds it to. A replica that never caught up
+    is held to it throughout."""
+    first = next((i for i, (_, lag) in enumerate(points) if lag <= target), 0)
+    return list(points[:first]), list(points[first:])
 
 
 def image_name(ref: str) -> str:
