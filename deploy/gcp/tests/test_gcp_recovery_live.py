@@ -79,7 +79,9 @@ globals().update({name: getattr(live, name) for name in STANDARD})
 
 pytestmark = pytest.mark.gcp_live
 
-#: Bumped when what this suite checks changes.
+#: Bumped when what this suite checks beyond the standard suite changes. A passing run is
+#: recorded as the standard suite's version, which it runs whole, of the variant
+#: recovery=<this>: it counts as GCP's release-gate run.
 SUITE_VERSION = "1"
 OPERATOR = "live-recovery-harness"
 #: crane, to copy images between registries by digest (go-containerregistry's release,
@@ -1394,7 +1396,8 @@ def deployment(request: pytest.FixtureRequest) -> Iterator[RecoveryDeployment]:
         name=s.name,
         workdir=s.workdir,
         tools=live.Gcp(s),
-        suite_version=SUITE_VERSION,
+        suite_version=live.SUITE_VERSION,
+        variant=f"recovery={SUITE_VERSION}",
         settings=s,
         cap_seconds=s.cap_hours * 3600,
         recovery=rs,
