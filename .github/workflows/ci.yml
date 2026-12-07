@@ -639,11 +639,42 @@ jobs:
           base-ref: ${{ github.event.pull_request.base.sha || github.event.before }}
           head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-  # One concurrency slot for the whole suite, including both matrices.
-  post-merge:
-    name: Post-merge suites
+  # Whether this push still has the newest code on main. Push runs can reach the
+  # post-merge suites out of order, and entering their concurrency slot cancels the
+  # run inside it, so a stale run must skip them rather than cancel a newer run's.
+  # Checked last thing before the suites, so the window for a newer push is seconds.
+  newest:
+    name: Newest code on main
     needs: changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      newest: ${{ steps.check.outputs.newest }}
+    steps:
+      # History, to tell whether only documentation changed since this commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: check
+        env:
+          # Read-only token: the head of main, from the API.
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: scripts/ci/newest-on-main.sh
+
+  # One concurrency slot for the whole suite, including both matrices. Only the
+  # newest code on main enters it, so a newer push still supersedes an older run.
+  post-merge:
+    name: Post-merge suites
+    needs: [changes, newest]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
+      && needs.newest.outputs.newest == 'true'
     concurrency:
       group: ci-post-merge-${{ github.ref }}
       cancel-in-progress: true
@@ -654,7 +685,8 @@ jobs:
       migrations: ${{ needs.changes.outputs.migrations }}
 
   # A single required status check for the light jobs. The post-merge suite
-  # reports its own conclusion, including when a newer push supersedes it.
+  # reports its own conclusion, including when a newer push supersedes it, and
+  # neither it nor the newest-code check is needed here: a stale push skips them.
   ci-ok:
     name: CI passed
     if: always()
