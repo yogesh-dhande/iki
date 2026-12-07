@@ -7,8 +7,9 @@ always before a release is tagged.
 
 Each passing run appends an entry to deploy/live-runs.json (the harness writes it; commit
 it): the cloud, the commit tested, with the tree clean, when it began, how long it took,
-its cost at list prices, the suite's version, and the checks that passed. Nothing about
-the account it ran in. A failed run, or one of a tree with changes, records nothing.
+its cost at list prices, the suite's version, the checks that passed, and the variant of
+the deployment it made when the suite has more than one. Nothing about the account it ran
+in. A failed run, or one of a tree with changes, records nothing.
 
 RELEVANT lists, for each cloud, the paths a change to which the last passing run didn't
 test. Then:
@@ -18,7 +19,8 @@ test. Then:
 
 ``due`` says, for each cloud, its last passing run and what relevant paths changed since
 (exit 1 for any due only with --strict). ``gate`` is the release workflow's: for a tag,
-every cloud needs a passing run of an ancestor of it with no relevant change between them.
+every cloud needs a passing run of an ancestor of it with no relevant change between them,
+of a variant that exercises everything the cloud's suite can (REQUIRED_VARIANT).
 
 Only the standard library and git: the release workflow runs it with the runner's Python.
 """
@@ -114,6 +116,7 @@ SHARED = (
     "server/src/iki_server/core/migrations/0007_recovery_reconciliation.py",
     "server/src/iki_server/core/migrations/0008_locked_backup_health.py",
     "server/src/iki_server/core/migrations/0009_backup_alerts.py",
+    "server/src/iki_server/core/migrations/0011_backup_copy_health.py",
     "server/src/iki_server/plugins/migrations/0008_sql_uuidv7.py",
     "server/src/iki_server/runs/migrations/0064_recovery_reconciliation.py",
     "server/src/iki_server/runs/api_gateway.py",
@@ -201,14 +204,30 @@ RELEVANT: dict[str, tuple[str, ...]] = {
         "deploy/aws/",
         "docs/disaster-recovery.md",
         "docs/adr/0356-aws-deployments-can-use-independently-managed-keys.md",
+        "docs/adr/0368-aws-can-keep-a-read-replica-in-its-other-region.md",
         "server/src/iki_server/runs/ec2.py",
         "server/src/iki_server/runs/ec2_fleet.py",
         "server/src/iki_server/runs/ec2_volumes.py",
     ),
 }
 CLOUDS = tuple(RELEVANT)
-#: What an entry holds, and nothing more: no account, project, email or token.
-FIELDS = ("cloud", "commit", "started", "duration_seconds", "cost_usd", "suite_version", "checks")
+#: The variant a cloud's run must be of to count, where its suite has more than one: AWS's
+#: run starts without the regional recovery tier and turns it on, so one run checks both
+#: tier states (ADR 0368).
+REQUIRED_VARIANT: dict[str, str] = {"aws": "database_replica=then-on"}
+#: What an entry holds, and nothing more: no account, project, email or token. variant is
+#: left out of the entries of runs before it was recorded.
+FIELDS = (
+    "cloud",
+    "commit",
+    "started",
+    "duration_seconds",
+    "cost_usd",
+    "suite_version",
+    "checks",
+    "variant",
+)
+OPTIONAL = {"variant"}
 
 
 @dataclass(frozen=True)
@@ -220,6 +239,9 @@ class Entry:
     cost_usd: float | None
     suite_version: str
     checks: list[str]
+    #: What the run's deployment was, as ``<setting>=<value>``; empty for runs before it
+    #: was recorded, or of a suite with one variant.
+    variant: str = ""
 
     def problems(self) -> list[str]:
         found = []
@@ -235,6 +257,15 @@ class Entry:
             found.append("cost_usd is negative")
         if not self.checks or not all(re.fullmatch(r"test_\w+", c) for c in self.checks):
             found.append(f"checks {self.checks!r} aren't the tests' names")
+        if self.variant and not re.fullmatch(r"[a-z_]+=[a-z0-9-]+", self.variant):
+            found.append(f"variant {self.variant!r} isn't <setting>=<value>")
+        return found
+
+    def row(self) -> dict[str, Any]:
+        """The entry as the record keeps it: an empty variant left out."""
+        found = asdict(self)
+        if not self.variant:
+            del found["variant"]
         return found
 
 
@@ -247,8 +278,11 @@ def load(path: Path = RECORD) -> list[Entry]:
         raise ValueError(f"{path} isn't a JSON list")
     entries = []
     for item in raw:
-        if not isinstance(item, dict) or set(item) != set(FIELDS):
-            raise ValueError(f"{path}: an entry must have exactly {', '.join(FIELDS)}: {item!r}")
+        if not isinstance(item, dict) or not set(FIELDS) - OPTIONAL <= set(item) <= set(FIELDS):
+            raise ValueError(
+                f"{path}: an entry must have exactly {', '.join(FIELDS)} "
+                f"({', '.join(sorted(OPTIONAL))} optional): {item!r}"
+            )
         entries.append(Entry(**item))
     return entries
 
@@ -257,7 +291,7 @@ def append(entry: Entry, path: Path = RECORD) -> None:
     problems = entry.problems()
     if problems:
         raise ValueError("; ".join(problems))
-    entries = [asdict(e) for e in load(path)] + [asdict(entry)]
+    entries = [e.row() for e in load(path)] + [entry.row()]
     path.write_text(pretty(entries) + "\n")
 
 
@@ -356,10 +390,13 @@ class Verdict:
 
     def text(self) -> str:
         if self.entry is None or self.paths is None:
-            return f"{self.cloud}: due: no passing run recorded of a commit this branch has"
+            required = REQUIRED_VARIANT.get(self.cloud)
+            of = f" with {required}" if required else ""
+            return f"{self.cloud}: due: no passing run{of} recorded of a commit this branch has"
+        variant = f", {self.entry.variant}" if self.entry.variant else ""
         run = (
             f"last passed at {self.entry.commit[:12]} ({self.entry.started}, "
-            f"{_cost(self.entry.cost_usd)}, suite {self.entry.suite_version})"
+            f"{_cost(self.entry.cost_usd)}, suite {self.entry.suite_version}{variant})"
         )
         if not self.paths:
             return f"{self.cloud}: not due: {run}, and nothing it tests has changed since"
@@ -373,11 +410,15 @@ def _cost(usd: float | None) -> str:
 
 
 def verdict(cloud: str, ref: str, entries: list[Entry], repo: Path = REPO) -> Verdict:
-    """The cloud's best passing run for ref: of an ancestor of ref (or ref itself), with
-    the fewest relevant changes since, the latest among those."""
+    """The cloud's best passing run for ref: of an ancestor of ref (or ref itself), of the
+    variant the cloud requires if it requires one, with the fewest relevant changes since,
+    the latest among those."""
     best: Verdict | None = None
+    required = REQUIRED_VARIANT.get(cloud)
     for entry in sorted(
-        (e for e in entries if e.cloud == cloud), key=lambda e: e.started, reverse=True
+        (e for e in entries if e.cloud == cloud and (required is None or e.variant == required)),
+        key=lambda e: e.started,
+        reverse=True,
     ):
         if not is_ancestor(entry.commit, ref, repo):
             continue

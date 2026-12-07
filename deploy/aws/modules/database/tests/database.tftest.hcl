@@ -94,6 +94,13 @@ run "connections_need_tls_and_are_logged" {
     error_message = "Every connection should use TLS."
   }
   assert {
+    condition = toset([
+      for p in aws_db_parameter_group.this.parameter : p.apply_method
+      if contains(["rds.force_ssl", "ssl_min_protocol_version"], p.name)
+    ]) == toset(["pending-reboot"])
+    error_message = "RDS reads the TLS parameters back as pending-reboot: asked for otherwise, every plan changes the group."
+  }
+  assert {
     condition     = contains([for p in aws_db_parameter_group.this.parameter : "${p.name}=${p.value}"], "log_connections=receipt,authentication,authorization")
     error_message = "Connections should be logged."
   }
@@ -107,10 +114,31 @@ run "connections_need_tls_and_are_logged" {
   }
 }
 
-run "the_master_password_never_enters_the_state" {
+run "a_read_replica_gets_the_same_parameters" {
   assert {
-    condition     = aws_db_instance.this.manage_master_user_password && aws_db_instance.this.password == null
-    error_message = "RDS should keep the master password in Secrets Manager itself."
+    condition     = toset([for p in output.parameters : "${p.name}=${p.value}"]) == toset([for p in aws_db_parameter_group.this.parameter : "${p.name}=${p.value}"]) && output.parameter_family == "postgres18"
+    error_message = "The parameters handed to the read replica should be exactly the database's."
+  }
+}
+
+run "no_master_password_is_kept_anywhere" {
+  # A random one is written once (write-only), and RDS manages none in Secrets Manager:
+  # it couldn't make a read replica of the database if it did (ADR 0371).
+  assert {
+    condition     = aws_db_instance.this.password == null && aws_db_instance.this.password_wo == null && aws_db_instance.this.password_wo_version == 1
+    error_message = "The master password should be write-only, never in state or plan."
+  }
+  assert {
+    condition     = aws_db_instance.this.manage_master_user_password != true && length(aws_db_instance.this.master_user_secret) == 0
+    error_message = "RDS shouldn't manage the master password in Secrets Manager: no read replica could be made."
+  }
+  assert {
+    condition     = aws_db_instance.this.iam_database_authentication_enabled && aws_db_instance.this.username == "iki_admin"
+    error_message = "The master user signs in with IAM tokens, so IAM authentication should be on."
+  }
+  assert {
+    condition     = output.master_user_arn == "arn:aws:rds-db:eu-west-1:123456789012:dbuser:${aws_db_instance.this.resource_id}/iki_admin"
+    error_message = "master_user_arn should be what rds-db:connect names for the master user."
   }
 }
 
@@ -249,7 +277,6 @@ run "externally_administered_keys_are_read_only" {
     kms_key_arns = {
       storage              = "arn:aws:kms:eu-west-1:222222222222:key/11111111-1111-4111-8111-111111111111"
       performance_insights = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
-      master_secret        = "arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"
       logs                 = "arn:aws:kms:eu-west-1:222222222222:key/44444444-4444-4444-8444-444444444444"
       backup_replica       = "arn:aws:kms:eu-central-1:222222222222:key/55555555-5555-4555-8555-555555555555"
     }
@@ -269,17 +296,6 @@ run "externally_administered_keys_are_read_only" {
     target = module.external_keys.data.aws_kms_key.external["performance_insights"]
     values = {
       arn         = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
-      enabled     = true
-      key_state   = "Enabled"
-      key_manager = "CUSTOMER"
-      key_spec    = "SYMMETRIC_DEFAULT"
-      key_usage   = "ENCRYPT_DECRYPT"
-    }
-  }
-  override_data {
-    target = module.external_keys.data.aws_kms_key.external["master_secret"]
-    values = {
-      arn         = "arn:aws:kms:eu-west-1:222222222222:key/33333333-3333-4333-8333-333333333333"
       enabled     = true
       key_state   = "Enabled"
       key_manager = "CUSTOMER"
@@ -310,8 +326,8 @@ run "externally_administered_keys_are_read_only" {
     }
   }
   assert {
-    condition     = aws_db_instance.this.kms_key_id == var.kms_key_arns.storage && aws_db_instance.this.performance_insights_kms_key_id == var.kms_key_arns.performance_insights && aws_db_instance.this.master_user_secret_kms_key_id == var.kms_key_arns.master_secret
-    error_message = "RDS storage, Performance Insights and the master secret use their own supplied keys."
+    condition     = aws_db_instance.this.kms_key_id == var.kms_key_arns.storage && aws_db_instance.this.performance_insights_kms_key_id == var.kms_key_arns.performance_insights
+    error_message = "RDS storage and Performance Insights use their own supplied keys."
   }
   assert {
     condition     = alltrue([for g in aws_cloudwatch_log_group.database : g.kms_key_id == var.kms_key_arns.logs])

@@ -149,6 +149,15 @@ class SetupErrorOut(Schema):
     message: str
 
 
+class VolumeContentsOut(Schema):
+    files: int = Field(description="Regular files and symbolic links in it.")
+    bytes: int = Field(description="The regular files' sizes, added up.")
+    sha256: str = Field(
+        description="Of its canonical listing (ADR 0373): a rebuilt or restored copy with the "
+        "same value holds the same files."
+    )
+
+
 class SetupVolumeOut(Schema):
     name: str
     state: Literal["creating", "ready", "failed", "deleted"] = Field(
@@ -164,6 +173,9 @@ class SetupVolumeOut(Schema):
     handle: str = Field(
         description="Where it is: its snapshot's name or ID, or its directory on a shared "
         "file system or in a bucket."
+    )
+    contents: VolumeContentsOut | None = Field(
+        None, description="What it held when its script succeeded, as its worker read it."
     )
     message: str
 
@@ -261,6 +273,7 @@ def _out(build: SetupBuild) -> dict[str, Any]:
                 else "snapshot",
                 "handle": v.handle,
                 "message": v.message,
+                "contents": build.manifests.get(v.name),
             }
             for v in ManagedVolume.objects.filter(build=build).order_by("name")
         ],

@@ -497,6 +497,17 @@ def copy(source: str, target: str) -> None:
                 return
 
 
+def restore_version(bucket_name: str, key: str, version: str) -> str:
+    source = _blob(bucket_name, key, version)
+    if source is None:
+        raise StorageError(404, "NoSuchVersion", f"{key} has no generation {version!r}.")
+    into, token = _bucket(bucket_name).blob(key), None
+    while True:
+        token, _, _ = into.rewrite(source, token=token, if_source_generation_match=int(version))
+        if token is None:
+            return str(into.generation or "")
+
+
 def download_file(key: str, path: Any) -> None:  # noqa: ANN401 - a Path
     _ours().blob(key).download_to_filename(str(path))
 
@@ -581,6 +592,7 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
         head,
         locked_until,
         stage_registration,
+        restore_version,
         copy,
         download_file,
         upload_file,

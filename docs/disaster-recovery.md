@@ -6,10 +6,11 @@ losing data or its region, and how you prove it would.
 [ADR 0097](adr/0097-reference-aws-infrastructure-in-opentofu.md) sets the
 targets. Losing the region loses at most **30 minutes of data** (RPO): the
 database's copy in the DR region is RDS's replicated automated backups, whose
-latest restorable time a drill measured 7 to 21 minutes behind. Restoring in the same region
+latest restorable time a drill measured 7 to 21 minutes behind. With the
+[regional recovery tier](#the-regional-recovery-tier) on, a read replica in the
+DR region brings that to about **5 minutes**. Restoring in the same region
 uses point-in-time recovery, to within 5 minutes. Either way, Iki serves again
-**within 4 hours** (RTO). Thirty minutes is AWS's default: an optional 5-minute
-tier, with a cross-Region read replica, is planned (roadmap row 62an).
+**within 4 hours** (RTO).
 [ADR 0099](adr/0099-restores-are-checked-and-tested-automatically.md) and
 [ADR 0100](adr/0100-recovering-from-a-lost-region-from-the-same-code.md)
 cover the checks and the recovery. On Google Cloud
@@ -23,12 +24,12 @@ has the provider-specific steps. Both clouds use the fencing and verification be
 Commands run from the repository's root, with the production runbook's
 helper: `out() { tofu -chdir=deploy/aws/production output -raw "$1"; }`.
 
-| What               | Kept                                                      | Copied to the DR region                                       |
-| ------------------ | --------------------------------------------------------- | ------------------------------------------------------------- |
-| The database       | Multi-AZ with 35 days of point-in-time recovery           | Automated backups and transaction logs for 35 days by default |
-| Durable files      | S3 keeps earlier versions without a lifecycle expiry      | S3 replicates versions to the DR bucket                       |
-| Secrets            | Secrets Manager, with a key of their own                  | Replicas, with a key there                                    |
-| The infrastructure | This repository's OpenTofu, and its state in the region's | Rebuilt from the same code (below)                            |
+| What               | Kept                                                      | Copied to the DR region                                                                                           |
+| ------------------ | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| The database       | Multi-AZ with 35 days of point-in-time recovery           | Automated backups and transaction logs for 35 days by default, and a read replica with the regional recovery tier |
+| Durable files      | S3 keeps earlier versions without a lifecycle expiry      | S3 replicates versions to the DR bucket                                                                           |
+| Secrets            | Secrets Manager, with a key of their own                  | Replicas, with a key there                                                                                        |
+| The infrastructure | This repository's OpenTofu, and its state in the region's | Rebuilt from the same code (below)                                                                                |
 
 `iki-server check_restore` decides whether a restore is whole, whichever
 way it was made. It checks that every migration is applied, every encrypted
@@ -45,9 +46,52 @@ also says how far the data reaches. Run it before anyone signs in.
   loss doesn't take**, such as your Git host.
 - **Watch replication** on [Admin → Backup health](#backup-health). It reads
   the files' replication lag from S3 (`ReplicationLatency`, with
-  `replication_time_control`), and the backups' from RDS
-  (`describe-db-instance-automated-backups`, `RestoreWindow`).
+  `replication_time_control`), the backups' from RDS
+  (`describe-db-instance-automated-backups`, `RestoreWindow`), and the read
+  replica's from CloudWatch (`ReplicaLag`) when the tier is on.
 - **A drill every quarter** (below), timed against the RTO.
+
+## The regional recovery tier
+
+How much data losing the region loses depends on the database's copy there
+([ADR 0368](adr/0368-aws-can-keep-a-read-replica-in-its-other-region.md)):
+
+| Tier                   | The database's copy in the DR region                              | Data lost (RPO)    | Serving again (RTO) | What it adds                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------- | ------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Standard (the default) | Replicated automated backups, 7 to 21 minutes behind when drilled | At most 30 minutes | Within 4 hours      | Nothing beyond the backups' copies                                                                               |
+| Regional recovery tier | A read replica, seconds behind, and the replicated backups        | About 5 minutes    | Within 4 hours      | A second database instance of the database's class in the DR region, its storage, and cross-Region data transfer |
+
+Both tiers restore within the region to within 5 minutes. With the tier on, a
+recovery from losing the region falls back to the replicated backups when the
+replica can't be promoted, losing up to 30 minutes.
+
+The AWS live test checks both tier states in one deployment, turning the tier on
+as below. Promoting the replica and recovering from it, with the fallback to the
+replicated backups, is still to be proven by a live outage drill
+([ADR 0368](adr/0368-aws-can-keep-a-read-replica-in-its-other-region.md)): until
+then, rehearse it in your own drill before relying on it.
+
+To turn it on, add to `terraform.tfvars` and apply, as for any change:
+
+```hcl
+database_replica = {
+  zones = ["eu-central-1a", "eu-central-1b"]   # two or more zones in the DR region
+  # instance_class = "db.r7g.large"            # the database's by default
+  # multi_az       = true                      # one zone by default
+  # cidr           = "10.41.0.0/16"            # the replica's own network; nothing is routed to it
+}
+```
+
+It makes `<name>-dr` in the DR region: encrypted with the DR region's database
+key, with the database's parameters, deletion protected, in a network of its own
+that nothing reaches. The first copy takes as long as a snapshot of the database
+and its transfer. Upgrade the chart with the new `helm_values`, so Backup Health
+measures the replica against 5 minutes and the replicated backups against 30.
+
+To turn it off, apply once with `deletion_protection = false` in
+`database_replica`, which leaves the database's own protection on, then remove
+`database_replica` and apply again. The saved-plan check allows deleting the
+replica while it is still one, never once it's been promoted.
 
 ## Fence the deployment
 
@@ -203,6 +247,50 @@ Keep the old deployment fenced after a regional cutover.
 
 For a planned move to another database endpoint, follow the [verified database cutover](database-cutover.md) runbook.
 
+## Check environment volumes
+
+Environments' volumes (reference databases that setup builds fill) are derived data
+([ADR 0373](adr/0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)). Each
+version records what it held when it was built. The restore check above confirms that
+every ready version has that record. Before people launch runs, read each version back
+and compare. Its Job needs the provisioner's Kubernetes identity, so it runs from the
+`iki-provisioner` Deployment's template, with only the volume check. The files check
+stays with the web identity, which reads the files bucket.
+
+```console
+set -euo pipefail
+kubectl -n iki get deploy iki-provisioner -o json |
+  jq '{
+    apiVersion: "batch/v1", kind: "Job", metadata: {name: "iki-check-volumes"},
+    spec: {backoffLimit: 0, template: (.spec.template
+      | .spec.restartPolicy = "Never"
+      | del(.spec.initContainers)
+      | .spec.containers = [.spec.containers[] | select(.name == "provisioner")
+          | del(.startupProbe, .livenessProbe, .readinessProbe, .lifecycle)
+          | .args = ["check_restore", "--volumes", "--only", "volumes"]])}
+  }' |
+  kubectl -n iki create -f -
+until kubectl -n iki get job iki-check-volumes -o jsonpath='{.status.conditions[*].type}' |
+  grep -qE 'Complete|Failed'; do sleep 15; done
+kubectl -n iki logs job/iki-check-volumes
+kubectl -n iki get job iki-check-volumes -o jsonpath='{.status.succeeded}' | grep -qx 1
+kubectl -n iki delete job iki-check-volumes
+```
+
+A Job in each run namespace mounts each version read-only, as runs' pods do, and
+`iki-worker manifest` reads it. Reading takes as long as reading the bytes: give large
+volumes `--volume-timeout` in seconds (an hour by default). A version that holds other
+contents than recorded fails the check by name. Retire it under **Compute → Volumes**
+and build the environment again. VM-tier versions can't be read by this check yet, and
+fail it, saying so.
+
+After losing the account that held the snapshots, every version is lost. Under
+**Compute → Volumes**, build each environment again, with the same plugin version, then
+run the check again. A lost version passes only if the new build recorded exactly the same
+contents. If the check says the rebuild's contents differ, the upstream release has
+changed, or the setup isn't deterministic: decide with the data's owner whether runs
+may use the new version, and record that decision with the build's reason.
+
 ## Prepare a recovery point for an upgrade
 
 Before scheduling an upgrade, [preflight the exact hop](upgrade-preflight.md) and
@@ -280,15 +368,67 @@ them to that build or record an explicit adoption override.
 
 ### Roll back to the recorded point
 
-Find the attempted deploy in the `iki.audit` stream or export the
-organization audit log as an auditor. For `deployment.migration_started`,
-use the recorded `recovery.backup` and `recovery.restorable_at` to restore
-a new database. Fence the failed deployment, restore the source image by
-digest and its recorded plugin lockfile and secret versions, and verify
-the archived manifest SHA-256. Use the manifest's object versions to
-recover files, and run `check_restore --external --hashes` before resuming
-writes. Archived evidence and the audit stream must be accessible even
-if the primary database is lost.
+When a check after an upgrade finds a problem, roll the deployment back to the
+point its deploy record names. Archived evidence and the `iki.audit` stream
+must be readable even if the primary database is lost. Each command below runs
+in an operator Job of the **source** image, the one the upgrade replaced,
+with the source configuration and key versions.
+
+1. Find the point to recover. From the archived audit stream, as JSON lines,
+   or, if the primary database can still be read, from it:
+
+   ```console
+   iki-server rollback_point --audit-stream audit-stream.jsonl --output rollback-point.json
+   ```
+
+   It prints the attempt, the backup and `restorable_at`, the source image
+   digest, plugin lockfile and key versions, and the candidate. It takes the
+   newest deploy attempt; name another with `--attempt`. An emergency override
+   recorded no point, and has none to roll back to.
+
+2. Fence the failed deployment as described above. Keep its database: it holds
+   the failed upgrade's work, and the auditors' copy of what happened.
+3. Restore `recovery.backup` at `recovery.restorable_at` into a new database
+   instance, as when the point was verified.
+4. Against the new database, make the manifest's file versions current. Use
+   the manifest archived with the point: the command refuses any other.
+
+   ```console
+   iki-server restore_file_versions --rollback-point rollback-point.json \
+     --manifest versions.jsonl --operator "$OPERATOR" --reason "$INCIDENT" --dry-run
+   ```
+
+   Run it again without `--dry-run`. A pinned version is only checked. An
+   unpinned object written over after the point has its manifest version made
+   current again. A version that is gone is named; recover it as in
+   [Recover earlier file versions](#recover-earlier-file-versions).
+
+5. Check the restore with the source image, then as any restore:
+
+   ```console
+   iki-server verify_rollback --rollback-point rollback-point.json \
+     --manifest versions.jsonl --image "$SOURCE_IMAGE" --operator "$OPERATOR"
+   iki-server check_restore --external --hashes --restored-at "$RESTORE_TIME" \
+     --operator "$OPERATOR"
+   ```
+
+   `verify_rollback` fails unless the evidence's signature verifies, the
+   database is the point's and not one the upgrade touched, and the image,
+   plugin lockfile, key versions and files are the source's. Run
+   `check_restore --volumes` too, as in
+   [Check environment volumes](#check-environment-volumes).
+
+6. Point the deployment at the new database, and deploy the source image by
+   digest with its recorded plugin lockfile and secret versions, with
+   `recoveryMode=true`. Reconcile outside effects as in
+   [Verify before resuming writes](#verify-before-resuming-writes), then
+   resume writes.
+
+Work done after the point under the failed version is not in the restored
+database. The archived stream and the failed deployment's database still hold
+it, for whoever re-enters what's needed. The dev cluster's release exercise
+(`make dev-release-exercise`) runs these steps on every nightly
+([ADR 0344](adr/0344-deployment-migrations-start-from-a-verified-recovery-point.md)).
 
 ## Backup health
 
@@ -297,13 +437,14 @@ Org Admins see **Admin → Backup health** in the web app
 It lists each check with what was measured, its target and its state: good,
 warning, failing or can't be read. The checks are:
 
-| Check                             | Measured                                                             | Default target                       |
-| --------------------------------- | -------------------------------------------------------------------- | ------------------------------------ |
-| Database recovery point           | How old the latest restorable database time is                       | 5 minutes                            |
-| Database copy in the other region | How far the cross-region copy is behind                              | 30 minutes on AWS, 5 on Google Cloud |
-| Failed backups                    | Failures the provider reported in the last 24 hours                  | None                                 |
-| File replication lag              | The files bucket's replication lag                                   | 15 minutes                           |
-| Last verified restore drill       | How long ago the last drill was recorded with `record_restore_drill` | 90 days                              |
+| Check                                | Measured                                                             | Default target                                                  |
+| ------------------------------------ | -------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Database recovery point              | How old the latest restorable database time is                       | 5 minutes                                                       |
+| Database copy in the other region    | How far the cross-region copy is behind                              | 30 minutes on AWS, 5 on Google Cloud or with AWS's read replica |
+| Database backups in the other region | With AWS's read replica: how far the replicated backups are behind   | 30 minutes                                                      |
+| Failed backups                       | Failures the provider reported in the last 24 hours                  | None                                                            |
+| File replication lag                 | The files bucket's replication lag                                   | 15 minutes                                                      |
+| Last verified restore drill          | How long ago the last drill was recorded with `record_restore_drill` | 90 days                                                         |
 
 With [recovery copies](adr/0349-recovery-copies-have-independent-administrators.md),
 it also checks the locked recovery window, the newest locked database copy and
@@ -313,15 +454,19 @@ and admin scopes and access to all projects. A reported database recovery window
 alone does not qualify as evidence for an upgrade.
 
 Set other targets with `backupHealth.targets` (`databaseMinutes`,
-`replicaMinutes`, `fileReplicationMinutes`, `restoreDrillDays`). Left unset,
-`replicaMinutes` is the provider's: AWS's copy is replicated automated backups,
-and Google Cloud's is a replica. The page shows each reading beside the target
+`replicaMinutes`, `backupCopyMinutes`, `fileReplicationMinutes`,
+`restoreDrillDays`). Left unset, `replicaMinutes` is the copy's: 30 for AWS's
+replicated automated backups, 5 for a replica, Google Cloud's or AWS's with the
+[regional recovery tier](#the-regional-recovery-tier). With AWS's replica, the
+replicated backups are a second check against `backupCopyMinutes`, which warns
+rather than fails: the replica still holds the recovery point. A replica that is
+gone, has been promoted, or that RDS reports as not replicating fails. The page shows each reading beside the target
 it's measured against, so a missed target shows.
 
 Production OpenTofu configures a dedicated collector identity and network
 route. It reads the provider every two minutes. On AWS it reads RDS, the
-automated backups replicated to the DR region, and CloudWatch's replication
-metrics in the replica region. On Google Cloud it reads Cloud SQL, the replica's
+automated backups replicated to the DR region, the read replica if there is one,
+and CloudWatch's replication metrics in the replica region. On Google Cloud it reads Cloud SQL, the replica's
 lag and Cloud Monitoring. The reference GCP deployment enables Turbo Replication
 to report file lag. Turbo Replication adds a per-GB charge. Setting
 `turbo_replication=false` on GCP leaves numeric lag unavailable. Readings
@@ -347,9 +492,10 @@ told like any other condition until a later test passes. See
 
 Iki tells Org Admins, in Iki and by email unless they turn it off, when a
 condition lasts. That is five minutes for a critical one: no PITR, an
-unreadable or late database point, a missing or late cross-region copy, or a
-locked copy that fails. It is ten minutes for a warning: failed backups,
-unreadable backup history or replica, file replication lag over its target or
+unreadable or late database point, a missing, broken or late cross-region copy,
+or a locked copy that fails. It is ten minutes for a warning: failed backups,
+unreadable backup history or replica, replicated backups missing, late or
+unreadable beside AWS's read replica, file replication lag over its target or
 unavailable, or a restore drill missing or overdue. Iki tells them again when
 those conditions end. Each notice is audited as `backup_health.alerted` or
 `backup_health.cleared`, and organization webhooks receive both, to forward to
@@ -387,8 +533,9 @@ bulk change or a bad migration:
    ```
 
 4. Hand the restored instance to OpenTofu, which puts back what a restore
-   doesn't carry over (monitoring, logs' export, the master password in
-   Secrets Manager):
+   doesn't carry over (monitoring, logs' export). Its master user comes with
+   it, still a member of `rds_iam`, so it signs in with IAM tokens as before
+   ([ADR 0371](adr/0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md)):
 
    ```console
    tofu state rm module.database.aws_db_instance.this
@@ -405,9 +552,12 @@ bulk change or a bad migration:
 
 The deployment is stood up again in the DR region from the same code, with
 another name, `iki-production-r1` in the examples. Bucket and IAM role
-names are global, and the lost deployment's still exist. Its database is
+names are global, and the lost deployment's still exist. With the
+[regional recovery tier](#the-regional-recovery-tier), its database is restored
+from the lost deployment's read replica, once promoted: about 5 minutes before
+the region was lost. Otherwise, or when the replica can't be promoted, it's
 restored from the replicated backups, to the latest time they reach: up to 30
-minutes before the region was lost. Its secrets are copied from their
+minutes before. Its secrets are copied from their
 replicas, so the same keys decrypt the same values. Its files bucket is
 the lost deployment's replica. Check which files made it there at the
 database's recovery point. The records still name the lost bucket, so the chart is told
@@ -435,7 +585,33 @@ tofu apply -var region=$AWS_REGION -var name=iki-production-r1
 tofu output -raw backend_hcl > ../production/backend-r1.hcl
 ```
 
-### 3. The infrastructure
+### 3. The database's copy
+
+With the regional recovery tier, promote the lost deployment's read replica.
+Fence first (step 1): promotion is irreversible, and a promoted replica takes no
+more of the lost database's changes. Note the time you promote it.
+
+```console
+aws rds describe-db-instances --region "$DR_REGION" --db-instance-identifier iki-production-dr \
+  --query 'DBInstances[0].[DBInstanceStatus,StatusInfos,KmsKeyId]'
+aws rds promote-read-replica --region "$DR_REGION" --db-instance-identifier iki-production-dr \
+  --backup-retention-period 35
+aws rds wait db-instance-available --region "$DR_REGION" --db-instance-identifier iki-production-dr
+aws rds describe-db-instances --region "$DR_REGION" --db-instance-identifier iki-production-dr \
+  --query 'DBInstances[0].[ReadReplicaSourceDBInstanceIdentifier,LatestRestorableTime,KmsKeyId]'
+```
+
+RDS refuses to promote a replica while it's taking a backup: wait and try
+again. Go on when it names no source and its latest restorable time is after
+you promoted it, which takes up to about 5 minutes more. Note its `KmsKeyId`
+for step 4. Record how far behind Backup Health last measured it before the
+region was lost: that is the data the recovery loses.
+
+If the replica is gone, isn't `available`, or can't be promoted within your
+RTO, use the replicated backups instead and record why. They lose up to 30
+minutes.
+
+### 4. The infrastructure
 
 Use the recovery Region and credentials that work there. Identify the
 replicated database backups by the saved RDS resource ID and select the
@@ -453,6 +629,11 @@ aws s3api head-object --region "$DR_REGION" --bucket "$REPLICA_BUCKET" \
   --key "$OBJECT_KEY" --version-id "$OBJECT_VERSION" --query '[VersionId,SSEKMSKeyId]'
 ```
 
+From the promoted replica, `promoted_replica = true` takes the place of
+`database_backups_arn`, and `database_key_arn` is the replica's `KmsKeyId`.
+The restore is a point-in-time restore of the promoted replica, into this
+deployment's own network, to its latest restorable time unless told a moment.
+
 Copy `terraform.tfvars` to `recovery.tfvars` and change the name and
 Regions. Recheck each supplied role ARN. Use the selected backup and
 bucket keys under `recovery`. Any other active role in the recovery
@@ -468,6 +649,7 @@ certificate_arn = "arn:aws:acm:eu-central-1:…"
 recovery = {
   name                 = "iki-production"
   database_backups_arn = "arn:aws:rds:eu-central-1:…:auto-backup:ab-…"
+  # promoted_replica   = true  # instead of database_backups_arn: restore from iki-production-dr
   database_key_arn     = "arn:aws:kms:eu-central-1:…:key/…"
   files_key_arn        = "arn:aws:kms:eu-central-1:…:key/…"
   # restore_time = "2026-11-16T09:41:00Z"  # omit to restore to the last available time
@@ -496,25 +678,32 @@ tofu apply recovery.tfplan
 unlink recovery.tfplan
 ```
 
+From a promoted replica, the check also refuses to go on while `<name>-dr` is
+still a replica, if its key isn't `database_key_arn`, or if it has no
+restorable time yet.
+
 Repeat `--file-version` with exact version IDs to verify access to the
 selected object and receipt versions and their original keys. Use the
 later recovery verification to check all bytes against the restored
 database. Keep `recovery` set while this deployment runs so subsequent
 plans retain the restored database and adopted bucket.
 
-### 4. Secrets and the database's roles
+### 5. Secrets and the database's roles
 
 ```console
 deploy/aws/scripts/recover-secrets.sh iki-production iki-production-r1 "$(out database_address)"
-deploy/aws/scripts/create-database-roles.sh iki-production-r1 "$(out database_master_secret_arn)"
+deploy/aws/scripts/create-database-roles.sh iki-production-r1
 out external_secrets | kubectl apply -f -
 ```
 
 The first copies each secret from its replica into the new deployment's,
-pointing the database's at the new host. The second finds the roles
-already there, with their passwords, and stores this region's RDS CA.
+pointing the database's at the new host. The second signs in as the master
+with an IAM token, since the restored database kept the master's `rds_iam`
+grant. It finds the roles already there, with their passwords, and stores
+this region's RDS CA. Your identity needs `rds-db:connect` on the new
+deployment's `database_master_user_arn` output.
 
-### 5. The cluster's controllers and Iki
+### 6. The cluster's controllers and Iki
 
 Install the controllers and Iki as in steps 3 and 5 of the
 [production runbook](../deploy/aws/production/README.md), adding
@@ -522,26 +711,90 @@ Install the controllers and Iki as in steps 3 and 5 of the
 that need running web pods. `helm_values` names the replica as the files
 bucket, with the lost bucket aliased to it. Keep DNS on its existing target.
 
-### 6. Check it
+### 7. Check it
 
 [Recover earlier file versions](#recover-earlier-file-versions) where needed,
 then [verify the restore before resuming writes](#verify-before-resuming-writes).
 Record "Data until" and the time the region was lost to measure the data lost.
 
-### 7. Switch over
+### 8. Switch over
 
 Check the bucket's CORS and lifecycle rules as in the production runbook,
 then point Iki's host name at the new ALB (`kubectl -n iki get ingress iki-web`).
 People sign in as before. Self-hosted workers and those on the VM tier
 reconnect by the host name. Tell people what time their work was kept to.
 
+### The promoted replica
+
+Once the recovered deployment is verified and serving, the promoted replica
+has done its job. Keep it until your recovery record is closed, then delete it
+with a final snapshot:
+
+```console
+aws rds modify-db-instance --region "$DR_REGION" --db-instance-identifier iki-production-dr \
+  --no-deletion-protection --apply-immediately
+aws rds delete-db-instance --region "$DR_REGION" --db-instance-identifier iki-production-dr \
+  --final-db-snapshot-identifier iki-production-dr-final
+```
+
+Its network, keys and log groups are the lost deployment's, and go when you
+tear the lost deployment down. To keep the tier in the recovered deployment,
+set `database_replica` in `recovery.tfvars`: it makes a replica of the new
+database in the new DR region.
+
 ### Failing back
 
 The recovered deployment is production now, with its own copies in its own
 DR region. To return to the original region, recover again in the other
-direction, in a planned window, with step 1 fencing the current one. The
+direction, in a planned window, with step 1 fencing the current one, and step 3 promoting its replica if it
+has one. The
 lost region's old resources stay until you delete them; they're protected
 from deletion until you lift that.
+
+## Signing in as the database's master user
+
+RDS's master user signs in with IAM tokens alone
+([ADR 0371](adr/0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md)).
+No password of it is kept anywhere: not in Secrets Manager, OpenTofu's state
+or a vault. A stored master password is a standing credential to protect,
+rotate and audit, and RDS refuses to make a read replica of a database whose
+master password it manages itself. Iki uses the master only to create its
+two roles.
+
+To sign in as the master, allow your IAM identity `rds-db:connect` on the
+`database_master_user_arn` output, then connect from inside the cluster,
+which is the only place the database admits connections from, with a token
+as the password:
+
+```console
+aws rds generate-db-auth-token --hostname "$(out database_address)" \
+  --port 5432 --username iki_admin
+```
+
+A token lasts 15 minutes, and CloudTrail records the IAM policy change that
+allowed it. Signing in with it isn't recorded there; the database's own
+connection log records it.
+
+If the master can no longer sign in with a token, for example because
+someone revoked its `rds_iam` membership, an operator with AWS rights takes
+it back by setting a new master password. RDS also restores the master's
+privileges when its password is set
+([Master user account privileges](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.MasterAccounts.html)).
+CloudTrail records the change as `ModifyDBInstance` (without the password),
+and the database's events record the reset:
+
+1. Run `deploy/aws/scripts/create-database-roles.sh <deployment>`. If the
+   master no longer has `rds_iam`, it sets a one-time password held only in
+   its memory, grants `rds_iam` again, and shows the password no longer
+   signs in. It then checks the roles.
+2. If you need a session as the master yourself while it lacks `rds_iam`,
+   set a password with `aws rds modify-db-instance --apply-immediately`.
+   Pass it with `--cli-input-json file://…`, from a file only you can read,
+   so it never appears on a command line. Sign in, then run step 1 so the
+   master signs in with tokens alone again. Treat the password as spent:
+   step 1 makes it useless.
+
+Record who did it, when and why. The CloudTrail event is the evidence.
 
 ## Drills
 
@@ -555,7 +808,9 @@ proven by drills:
   point a staging install of Iki at it, run `check_restore`, and time it.
 - **Yearly**: recover into the DR region as above, in a separate account
   or with another name, short of switching DNS, and time it against the
-  RTO.
+  RTO. With the regional recovery tier, recover from the promoted replica,
+  and from the replicated backups as well, since either may be the one you
+  use.
 
 Record each drill's date, timings, `check_restore`'s report and what you
 changed after it, for your validation file.
@@ -579,6 +834,7 @@ depends on it.
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | AWS everyday recovery                                                 | Native RDS PITR                                                                  | Five minutes. Check the latest restorable time in Backup Health.                                                                                                                                                                             |
 | AWS regional recovery                                                 | Replicated RDS PITR in the DR region                                             | Thirty minutes. Check how far the copy in the other region is behind in Backup Health.                                                                                                                                                       |
+| AWS regional recovery with the regional recovery tier                 | The read replica in the DR region, promoted                                      | About five minutes. Check how far the copy in the other region is behind in Backup Health; the replicated backups are the fallback, at thirty.                                                                                               |
 | AWS source credentials lost                                           | Completed snapshot in the independent AWS Backup vault                           | One hour. The hourly schedule has a start window, and completion, copy delays or maintenance can extend actual data loss. Backup Health alerts when the source snapshot is older than one hour.                                              |
 | Google Cloud everyday and project-loss recovery with enhanced backups | Cloud SQL PITR through the independently administered plan and vault data source | Five minutes for PITR. A six-hour snapshot cadence supplies anchors. Backup Health also reports snapshot age and alerts at six hours. If transaction logs are unavailable, recover the selected retained snapshot and report its actual age. |
 

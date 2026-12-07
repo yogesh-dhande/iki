@@ -311,7 +311,7 @@ spec:
         - { protocol: TCP, port: {{ $.Values.egressProxy.port }} }
     {{- end }}
     {{- with $egress.workers }}
-    {{- toYaml . | nindent 4 }}
+    {{- include "iki.egressRules" (dict "ctx" $ "rules" . "path" "networkPolicy.egress.workers") | nindent 4 }}
     {{- end }}
 {{- end }}
 {{- end }}
@@ -331,7 +331,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml .Values.networkPolicy.egress.kubernetesApi.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" .Values.networkPolicy.egress.kubernetesApi.to "path" "networkPolicy.egress.kubernetesApi.to") | nindent 8 }}
       ports:
         {{- range .Values.networkPolicy.egress.kubernetesApi.ports }}
         - { protocol: TCP, port: {{ . }} }
@@ -354,7 +354,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml .Values.networkPolicy.egress.cloudApi.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" .Values.networkPolicy.egress.cloudApi.to "path" "networkPolicy.egress.cloudApi.to") | nindent 8 }}
       ports:
         {{- range .Values.networkPolicy.egress.cloudApi.ports }}
         - { protocol: TCP, port: {{ . }} }

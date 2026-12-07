@@ -527,6 +527,18 @@ def copy(source: str, target: str) -> None:
 
 
 @_backend
+def restore_version(bucket_name: str, key: str, version: str) -> str:
+    """Makes an earlier version of the object its current one again, by copying it over the
+    key: the version it replaces stays, as an earlier one (ADR 0344). Returns the new current
+    version."""
+    client_for(bucket_name).copy(
+        {"Bucket": bucket_name, "Key": key, "VersionId": version}, bucket_name, key
+    )
+    found = head(bucket_name, key)
+    return found["version"] if found else ""
+
+
+@_backend
 def download_file(key: str, path: Any) -> None:  # noqa: ANN401 - a Path
     """Copies a stored object to a local file, in parts if it's large."""
     client().download_file(bucket(), key, str(path))

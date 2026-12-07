@@ -16,7 +16,10 @@ from iki_server.core import recovery_mode, restore
 
 
 class Command(BaseCommand):
-    help = "Check a restored deployment: its schema, encrypted values and stored files."
+    help = (
+        "Check a restored deployment: its schema, encrypted values, stored files and "
+        "versions of environments' volumes."
+    )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument(
@@ -34,6 +37,26 @@ class Command(BaseCommand):
             "--external",
             action="store_true",
             help="Also check files registered from other buckets.",
+        )
+        parser.add_argument(
+            "--volumes",
+            action="store_true",
+            help="Read each ready version of an environment's volume back and compare it with "
+            "what its build recorded. Run with the provisioner's identity.",
+        )
+        parser.add_argument(
+            "--volume-timeout",
+            type=float,
+            metavar="SECONDS",
+            help="How long reading the volumes may take (default: an hour).",
+        )
+        parser.add_argument(
+            "--only",
+            action="append",
+            choices=restore.CHECKS,
+            default=[],
+            help="Run only this check (repeatable): with the provisioner's identity, which "
+            "can't read the files bucket, --only volumes.",
         )
         parser.add_argument(
             "--json", action="store_true", help="Print the report as JSON, on one line."
@@ -59,11 +82,17 @@ class Command(BaseCommand):
                 )
             except ValueError as error:
                 raise CommandError(str(error)) from None
+        timeout = options["volume_timeout"]
+        if timeout is not None and timeout <= 0:
+            raise CommandError("--volume-timeout takes a number of seconds, more than 0.")
         report = restore.check(
             sample=sample,
             hashes=options["hashes"],
             external=options["external"],
             restored_at=options["restored_at"],
+            read_volumes=options["volumes"],
+            volume_timeout=timeout,
+            only=options["only"],
         )
         if options["json"]:
             # One line: logs go to stdout too, and a script picks this out by its keys.
@@ -74,20 +103,5 @@ class Command(BaseCommand):
             raise CommandError("The restore isn't whole: see above.")
 
     def _say(self, report: restore.Report) -> None:
-        until = report.data_until.isoformat() if report.data_until else "-"
-        self.stdout.write(f"Data until {until} ({restore.behind(report.data_until)}).")
-        self.stdout.write(
-            "Holds "
-            + ", ".join(f"{n} {name.replace('_', ' ')}" for name, n in report.counts.items())
-            + "."
-        )
-        for check in report.checks:
-            mark = "ok" if check.ok else "FAILED"
-            self.stdout.write(f"{mark:>6}  {check.name}: {check.checked} checked")
-            for problem in check.problems:
-                self.stdout.write(f"        - {problem}")
-            if check.problem_count > len(check.problems):
-                more = check.problem_count - len(check.problems)
-                self.stdout.write(f"        and {more} more")
-            if check.note:
-                self.stdout.write(f"        {check.note}")
+        for line in restore.describe(report):
+            self.stdout.write(line)

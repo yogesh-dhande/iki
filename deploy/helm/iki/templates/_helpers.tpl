@@ -133,7 +133,7 @@ schema, and knows the app's role so it can grant it privileges.
 - name: IKI_RECOVERY_WINDOW_DAYS
   value: {{ $ctx.Values.backupHealth.recoveryWindowDays | quote }}
 - name: IKI_BACKUP_HEALTH
-  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" "replica" "targets" "recoveryWindowDays" "recoveryCopy" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
+  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" "replica" "replicaInstance" "targets" "recoveryWindowDays" "recoveryCopy" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
 - name: IKI_PUBLIC_URL
   value: {{ $ctx.Values.publicUrl | quote }}
 - name: IKI_ALLOW_LOCAL_PLUGINS
@@ -498,6 +498,51 @@ networkPolicy.ingressFrom (an ingress controller in the cluster), then
 networkPolicy.egress.server.to. ingressFrom's address blocks aren't added: they're
 where traffic to web pods comes from, not where workers connect. As JSON.
 */}}
+{{/*
+.peers as YAML, with only the address blocks in the cluster's IP families
+(networkPolicy.ipFamilies); other peers as given. On an IPv4-only cluster AWS's
+network policy agent writes an IPv6 block's exceptions into its IPv4 map; the write
+fails, and no new pod the policy selects gets a network (ADR 0372). Fails rather than
+leave a rule whose peers were all taken out: a rule with none allows everywhere.
+*/}}
+{{- define "iki.peers" -}}
+{{- $families := .ctx.Values.networkPolicy.ipFamilies | default (list "IPv4" "IPv6") -}}
+{{- range $families -}}
+{{- if not (has . (list "IPv4" "IPv6")) -}}
+{{- fail (printf "networkPolicy.ipFamilies: %v isn't IPv4 or IPv6" .) -}}
+{{- end -}}
+{{- end -}}
+{{- $out := list -}}
+{{- range .peers -}}
+{{- if and (kindIs "map" .) (hasKey . "ipBlock") -}}
+{{- if has (ternary "IPv6" "IPv4" (contains ":" (toString .ipBlock.cidr))) $families -}}
+{{- $out = append $out . -}}
+{{- end -}}
+{{- else -}}
+{{- $out = append $out . -}}
+{{- end -}}
+{{- end -}}
+{{- if and .peers (not $out) -}}
+{{- fail (printf "%s: none of its address blocks is in networkPolicy.ipFamilies (%s), and a rule with no peers would allow everywhere" .path (join ", " $families)) -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+
+{{/*
+.rules (NetworkPolicy egress rules) as YAML, each one's peers through iki.peers.
+*/}}
+{{- define "iki.egressRules" -}}
+{{- $out := list -}}
+{{- range $i, $rule := .rules -}}
+{{- $r := deepCopy $rule -}}
+{{- if hasKey $rule "to" -}}
+{{- $_ := set $r "to" (include "iki.peers" (dict "ctx" $.ctx "peers" $rule.to "path" (printf "%s[%d].to" $.path $i)) | fromYamlArray) -}}
+{{- end -}}
+{{- $out = append $out $r -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+
 {{- define "iki.serverPeers" -}}
 {{- $out := list -}}
 {{- range .Values.networkPolicy.ingressFrom | default list -}}

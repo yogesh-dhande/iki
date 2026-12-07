@@ -83,9 +83,13 @@ check-infra: ## OpenTofu: fmt, validate and tests (mocked providers) for the AWS
 	@# Secrets' values never enter OpenTofu's state: no module writes one (ADR 0097, 0107).
 	@# On Google Cloud, an HMAC key's or service account key's secret, or a database user's
 	@# password, would be in the state too.
-	@! grep -rnE 'resource "(aws_secretsmanager_secret_version|google_secret_manager_secret_version|google_storage_hmac_key|google_service_account_key)"|resource "random_(password|bytes|string)"|^\s*(root_)?password(_wo)?\s*=' \
+	@! grep -rnE 'resource "(aws_secretsmanager_secret_version|google_secret_manager_secret_version|google_storage_hmac_key|google_service_account_key)"|resource "random_(password|bytes|string)"|^\s*(root_)?password\s*=' \
 	  --include='*.tf' $(INFRA_CLOUDS) \
 	  || (echo "A module writes a secret's value, which would put it in OpenTofu's state." && false)
+	@# A write-only password is never stored, but only an ephemeral value keeps it out of
+	@# state everywhere else: anything else written to one is refused too (ADR 0371).
+	@! grep -rnE '^\s*(root_)?password_wo\s*=' --include='*.tf' $(INFRA_CLOUDS) | grep -v '= *[^#]*ephemeral\.' \
+	  || (echo "A write-only password must come from an ephemeral value, never one kept in state." && false)
 	@set -e; for module in $(INFRA_MODULES); do \
 	  echo "== $$module"; \
 	  tofu -chdir=$$module init -input=false -backend=false -lockfile=readonly -no-color >/dev/null; \
@@ -281,6 +285,20 @@ dev-ci dev-product-ci:
 	  deploy/dev/restore-test.sh && \
 	  { test "$${IKI_DEV_ACTIVATION:-0}" != 1 || uv run -m deploy.dev.activation; } || { rc=$$?; \
 	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
+
+#: The release exercise (roadmap row 62ah, ADR 0344) takes about five minutes, more than the three
+#: dev-ci can spare, so the nightly runs it on a cluster of its own, and it runs before merging
+#: changes to recovery (deploy/dev/README.md).
+.PHONY: dev-recovery-ci dev-release-exercise
+dev-recovery-ci: override IKI_DEV_FIXTURES := 1
+dev-recovery-ci: export IKI_DEV_SLURM := 0
+dev-recovery-ci: ## Bring up dev-ci's cluster, run its end-to-end checks, then the release exercise
+	deploy/dev/up.sh && tilt ci --timeout $(DEV_CI_TIMEOUT) && deploy/dev/e2e.sh && \
+	  deploy/dev/release-exercise.sh || { rc=$$?; \
+	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
+
+dev-release-exercise: ## Upgrade a fixture plugin on a running dev-ci cluster, find its defect and roll back
+	deploy/dev/release-exercise.sh
 
 .PHONY: dev-nightly
 dev-nightly: export IKI_DEV_SLURM := 0

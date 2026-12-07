@@ -20,6 +20,7 @@
   "destination": "iki-test-files-dr-123456789012"
   "replicaRegion": "eu-central-1"
   "replica": "eu-central-1"
+  "replicaInstance": ""
 "bundles":
   "signingKey":
     "existingSecret": "iki-bundle-signing-key"
@@ -79,8 +80,8 @@
       "to":
         - "ipBlock":
             "cidr": "169.254.170.23/32"
-        - "ipBlock":
-            "cidr": "fd00:ec2::23/128"
+  "ipFamilies":
+    - "IPv4"
   "ingressFrom":
     - "ipBlock":
         "cidr": "10.40.192.0/22"

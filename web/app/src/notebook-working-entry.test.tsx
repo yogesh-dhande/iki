@@ -270,7 +270,10 @@ describe("a working table", () => {
     await user.click(cell(table, 3, "Amount"));
     await user.keyboard("1,234");
     await user.click(cell(table, 1, "Item"));
-    expect(cell(table, 3, "Amount")).toHaveTextContent("1,234");
+    // Leaving the cell commits it; under load the held text renders a tick later.
+    await waitFor(() => {
+      expect(cell(table, 3, "Amount")).toHaveTextContent("1,234");
+    });
     expect(cell(table, 3, "Amount")).toHaveAccessibleDescription(
       "“1,234” reads as 1234 or 1.234: type it without the comma, or with a decimal point.",
     );
