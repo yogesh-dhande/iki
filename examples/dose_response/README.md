@@ -63,7 +63,7 @@ reviews, signatures, and inventory movements.
    rows D–F contain daidzein. Column 12 carries the active and inactive controls.
 3. Run **Fit a dose-response curve** for each compound on that read. Select **IC50** and use
    all 33 wells per compound. The pooled fits are approximately **10.21 µM** for apigenin and
-   **20.45 µM** for daidzein. [Reader CSV](data/aid-1224835-activity.csv) · [Layout and deposited potency values](data/aid-1224835.json)
+   **20.45 µM** for daidzein. [Reader CSV](../../server/src/iki_server/samples/data/aid-1224835-activity.csv) · [Layout and deposited potency values](../../server/src/iki_server/samples/data/aid-1224835.json)
 4. The reviewer signs off a Research result. For Regulated QC the analyst submits, the
    independent reviewer reviews, then QA releases. Each person signs in to sign their own
    revision. The deployment's electronic-signature certification must be in place.

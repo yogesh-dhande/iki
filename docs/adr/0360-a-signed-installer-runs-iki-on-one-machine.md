@@ -146,8 +146,9 @@ See [Upgrade preflight](../upgrade-preflight.md),
 ### Personal access and moving work
 
 Give a personal installation one owner through the existing passkey
-bootstrap. Issue the invitation through a private file and use a stable
-browser origin. On a laptop, bind the application and file gateway to
+bootstrap. Issue the invitation as a one-time link, printed only to the
+operator's terminal or written to a private file, and use a stable browser
+origin. On a laptop, bind the application and file gateway to
 loopback. The managed guest has its own disk and explicit loopback
 forwarding, with automatic forwarding and shared home mounts disabled.
 Qualify that another machine cannot connect and that the same passkey
@@ -446,3 +447,80 @@ owner's record. The drill then upgrades successfully. It checks the new
 image, `deployment.upgraded`, the record, the point's snapshots in restic and
 the timers' installer copy. It also checks that a rerun changes nothing and
 that the earlier release's installer is refused.
+
+## Implementation of personal installations
+
+`--access personal --loopback` installs Iki for one person on this machine
+alone. It needs no hostname, address or certificate. The origin is
+`http://localhost:8460`, and bundled files are at the next port. `--port`
+chooses another pair. Browsers treat `localhost` as a secure context, so
+passkeys work there. The passkey's relying party is `localhost`, and Iki
+still checks the exact origin. Nothing crosses a network, so the chart runs
+with `https: false`. `ALLOWED_HOSTS` holds only `localhost`, which stops
+DNS rebinding. Django's CSRF checks still apply.
+
+Nothing in the cluster binds a host port. k3s runs without its service load
+balancer. Traefik is a ClusterIP Service at a fixed address, with one
+entrypoint for Iki and one for its files. Two systemd socket units listen
+on `127.0.0.1` and, where the machine has IPv6, `[::1]`. Each starts a
+sandboxed `systemd-socket-proxyd` (dynamic user, no capabilities) that
+forwards to Traefik. Iki's pods reach SeaweedFS by its in-cluster Service.
+The browser reaches it at the files port. SeaweedFS verifies each signature
+against the request's own Host, so both paths verify. The firewall also drops
+packets that other machines route to the cluster's pod and service ranges
+through this one, before Kubernetes' NAT would deliver them. A server
+install gets the same rule.
+
+The installer gets the owner's code from `operator_bootstrap`, or for a
+reset from `owner_link`, through a private file in the pod. It builds the
+link `<origin>/accounts/passkey/setup/#code=<code>`. Browsers never send the
+fragment, and the page removes it from the address bar and history before
+use. The installer prints the link only to a terminal. With
+`--invitation-out`, it writes the link to a new 0600 file in a root-only
+directory instead. The installer's record and receipt keep the expiry and
+the file's path, never the code. A server install with personal access uses
+the same link at its HTTPS origin.
+
+`install.py owner-reset` is ADR 0358's recovery for a lost passkey. It needs
+root on the machine and the installer's lock. Before setup, it replaces the
+unused invitation. After setup, it issues a single-use, 30-minute invitation
+to replace the owner's passkey. Enrolling the new passkey removes the old
+one and ends the owner's sessions. Iki audits the invitation and the
+replacement. The installer's record notes who asked for it.
+
+`install.py switch-to-sso` stages ADR 0358's switch to organization sign-in
+on a personal installation with its own hostname. On `localhost` it refuses,
+because nobody else could sign in there. That owner installs Iki for the lab
+and moves the work, which is slice 6. The installer records the access mode
+and the listen mode. `install.py status` shows both, with the SSH tunnel
+command for a loopback install. Admin → Sign-in and provisioning shows the
+mode to the owner.
+
+Sample data is off unless the operator asks for it. `--samples` loads it;
+at a terminal, without `--samples` or `--no-samples`, the installer asks and
+defaults to no. `iki-server load_samples` loads it, and the dev cluster's
+seed runs the same command, so one copy of the data ships in the server
+image. Every installation's Iki has only core types, so the sample uses only
+core types: the public Tox21 luciferase screen (PubChem AID 1224835, U.S.
+government data in the public domain). A service account writes it into a
+project and registry named for the sample. The registry is offered to no
+team. A service account can't choose how records are reviewed (ADR 0370), so
+the notebook entries wait for a person. When the owner first enrolls, Iki
+makes them the project's Admin, chooses author-signed review in their name
+and writes the entries. The owner archives the project like any other.
+Richer samples, such as a plate assay with its fitted curves, come with
+plugin support in the installer.
+`install.py samples load` runs the same load later. Running it again changes
+nothing, and an archived sample stays archived.
+
+The fresh-guest drill boots a second guest for personal access. A network
+namespace stands in for another machine on the same network. It scans every
+TCP port before and after the install, and Iki opens none of them. It
+routes to Traefik's service and pod addresses through the guest and gets no
+answer. Chromium, with a virtual WebAuthn authenticator, opens the
+installer's link. The drill checks that the code leaves the address bar,
+creates the passkey and signs in. It also checks that the link is refused a
+second time. The drill finds the sample project and checks that its
+registry is offered to no team. It archives the project, loads the samples
+again without change, and follows an owner-reset link that replaces the
+passkey and ends the earlier session.

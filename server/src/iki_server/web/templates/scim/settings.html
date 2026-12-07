@@ -2,9 +2,35 @@
 {% block title %}Sign-in and provisioning{% endblock %}
 {% block content %}
 
+{% if personal_mode %}
+<section class="card" aria-labelledby="sign-in-mode">
+  <h2 class="section-title" id="sign-in-mode">How people sign in</h2>
+  <p><strong>Personal mode.</strong> One owner signs in with a passkey. There are no passwords, and nobody else can sign in.</p>
+  <dl class="summary">
+    <dt>Owner</dt><dd>{% if personal_mode.owner %}{{ personal_mode.owner.name }} ({{ personal_mode.owner.email }}){% else %}Not set up yet{% endif %}</dd>
+    <dt>Address</dt><dd><code>{{ personal_mode.origin }}</code></dd>
+    <dt>Reached from</dt><dd>{% if personal_mode.loopback %}This computer only. From another computer, connect to it through an SSH tunnel.{% else %}Any computer that can reach the address, over HTTPS.{% endif %}</dd>
+    {% if personal_mode.set_up_at %}
+    <dt>Set up</dt><dd><time datetime="{{ personal_mode.set_up_at|date:'c' }}">{{ personal_mode.set_up_at|date:"j M Y, H:i" }}</time> · <a href="{% url 'audit:audit_log' %}?action=setup.completed">See it in the audit log</a></dd>
+    {% endif %}
+  </dl>
+  {% if personal_mode.switch %}
+  <div class="alert alert-warning" role="note"><p>Switching to sign-in through {{ personal_mode.switch.provider.display_name }}. Iki is waiting for the administrator you named to sign in there before <time datetime="{{ personal_mode.switch.expires_at|date:'c' }}">{{ personal_mode.switch.expires_at|date:"j M Y, H:i" }}</time>. Until then, the owner keeps signing in with their passkey.</p></div>
+  {% endif %}
+  <h3 class="section-title">If the owner loses their passkey</h3>
+  <p class="muted">On the machine running Iki, run <code>sudo python3 -IB install.py owner-reset</code>. It prints a link that works once, for 30 minutes, to create a new passkey. The passkey used before stops working. The audit log records both.</p>
+  <h3 class="section-title">Switch to lab sign-in</h3>
+  {% if personal_mode.loopback %}
+  <p class="muted">Lab sign-in through your organization’s identity provider (SSO) needs Iki at an address your colleagues can reach, such as your lab’s server. This installation stays personal.</p>
+  {% else %}
+  <p class="muted">When your lab adopts this Iki, people sign in through your organization’s identity provider (SSO) instead. On the machine, run <code>sudo python3 -IB install.py switch-to-sso --bootstrap-config FILE</code>, as the installer guide describes. The owner keeps their records, roles and signatures. Provisioning and groups come with SSO.</p>
+  {% endif %}
+</section>
+{% else %}
 <section class="card">
   <h2 class="section-title">Identity provider</h2>
   {% if provider %}
+  <p>Lab mode: people sign in through {{ provider.display_name }}.</p>
   <dl class="summary">
     <dt>Provider</dt><dd>{{ provider.display_name }} ({{ provider.get_protocol_display }})</dd>
     <dt>{% if provider.is_saml %}Entity ID{% else %}Issuer{% endif %}</dt><dd><code>{{ provider.issuer }}</code></dd>
@@ -115,4 +141,5 @@
     {% endfor %}
   </ul>
 </section>
+{% endif %}
 {% endblock %}

@@ -22,6 +22,8 @@ from iki_server.org.permissions import Action
 from iki_server.org.views import _user, page, refusals
 from iki_server.scim import services, tokens
 from iki_server.scim.models import ScimGroup
+from iki_server.setup import personal
+from iki_server.setup.models import BootstrapInvitation, Installation, PersonalPasskey
 
 #: Warn this long before the SAML signing certificate expires.
 CERTIFICATE_WARNING = timedelta(days=30)
@@ -41,6 +43,11 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "create_token":
+            if Installation.get().is_personal:
+                raise org_services.Refused(
+                    "Provisioning comes with sign-in through your organization’s identity "
+                    "provider. Switch to SSO first."
+                )
             # Shown on this response only; never stored or redirected with.
             try:
                 hours = int(request.POST.get("overlap_hours", tokens.DEFAULT_OVERLAP_HOURS))
@@ -99,12 +106,29 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
             )
             return redirect(request.path)
     expires = provider.saml_certificate_expires_at if provider else None
+    installation = Installation.get()
+    personal_mode = None
+    if installation.is_personal:
+        passkey = PersonalPasskey.objects.select_related("owner").first()
+        switch = (
+            BootstrapInvitation.objects.select_related("provider")
+            .filter(converts_personal=True, expires_at__gt=timezone.now())
+            .first()
+        )
+        personal_mode = {
+            "owner": passkey.owner if passkey else None,
+            "origin": installation.passkey_origin,
+            "loopback": personal.is_loopback(installation.passkey_origin),
+            "set_up_at": installation.setup_completed_at,
+            "switch": switch,
+        }
     groups = ScimGroup.objects.select_related("team").annotate(size=Count("memberships"))
     live = list(tokens.live().select_related("created_by").order_by("-created_at", "-pk"))
     return render(
         request,
         "scim/settings.html",
         {
+            "personal_mode": personal_mode,
             "provider": provider,
             "signing_form": signing_form,
             "certificate_expiring": expires is not None

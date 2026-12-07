@@ -10,8 +10,9 @@ import re
 import shutil
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import pytest
 import yaml
@@ -107,14 +108,21 @@ def test_install_options_are_explicit(
     assert message in capsys.readouterr().err
 
 
-def test_personal_access_needs_a_private_invitation_file(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("ubuntu")
+def test_the_enrolment_link_is_printed_only_to_a_terminal(tmp_path: Path) -> None:
     options = arguments(tmp_path)
     cut = options.index("--invitation-out")
-    with pytest.raises(SystemExit):
-        install.parse_args(options[:cut] + options[cut + 2 :])
-    assert "needs --invitation-out" in capsys.readouterr().err
+    (tmp_path / "root" / "var/lib/iki").mkdir(parents=True, exist_ok=True)
+    piped = install.Installer(
+        install.parse_args(options[:cut] + options[cut + 2 :]),
+        package=package(tmp_path),
+        paths=install.Paths(tmp_path / "root"),
+        runner=lambda *a, **k: pytest.fail(f"unexpected command {a}"),
+        out=io.StringIO(),
+    )
+    with pytest.raises(install.InstallError, match="printed only to a terminal"):
+        piped.install()
+    assert install.State.load(piped.paths.state) is None
 
 
 def test_external_services_need_their_connections_and_networks(
@@ -272,6 +280,9 @@ def test_k3s_runs_from_the_data_directory_with_encrypted_secrets_and_a_firewall(
     # The API server, kubelet, VXLAN and NodePorts stay off the network; 80 and 443 don't.
     assert "tcp dport { 6443, 10250, 10256, 30000-32767 } drop" in install.FIREWALL
     assert "udp dport { 8472, 30000-32767 } drop" in install.FIREWALL
+    # Pod and service addresses aren't reachable by routing through this machine either.
+    assert "ip daddr { 10.42.0.0/16, 10.43.0.0/16 } drop" in install.FIREWALL
+    assert install.TRAEFIK_CLUSTER_IP.startswith("10.43.")
     assert not re.search(r"\b(80|443)\b", install.FIREWALL)
 
 
@@ -316,8 +327,8 @@ def test_bundled_data_lives_on_retained_local_volumes(tmp_path: Path) -> None:
     assert rule.startswith("rewrite name exact files.lab.example.org traefik.kube-system.svc")
 
 
-def test_traefik_keeps_access_logs_off_and_waits_for_large_parts() -> None:
-    values = json.loads(install.traefik_config()["spec"]["valuesContent"])
+def test_traefik_keeps_access_logs_off_and_waits_for_large_parts(tmp_path: Path) -> None:
+    values = json.loads(install.traefik_config(settings(tmp_path))["spec"]["valuesContent"])
     assert values["logs"]["access"]["enabled"] is False
     assert values["ports"]["websecure"]["transport"]["respondingTimeouts"]["readTimeout"] == "900s"
 
@@ -594,3 +605,339 @@ def test_the_chart_gets_key_fingerprints_for_recovery_points(tmp_path: Path) -> 
         e["name"]: e.get("value") for e in web["spec"]["template"]["spec"]["containers"][0]["env"]
     }
     assert json.loads(env["IKI_RECOVERY_KEY_VERSIONS"]) == versions
+
+
+# --- Personal access on this machine only ------------------------------------------------------
+
+
+def loopback_arguments(tmp_path: Path, *extra: str) -> list[str]:
+    config = {
+        "profile": "personal",
+        "organization_name": "Kinase screening notebook",
+        "admin_name": "Priya Raman",
+        "admin_email": "priya.raman@example.org",
+    }
+    bootstrap = private(tmp_path / "bootstrap.json", json.dumps(config))
+    return [
+        "install", "--loopback", "--data-dir", "/var/lib/iki", "--access", "personal",
+        "--database", "bundled", "--object-store", "bundled",
+        "--bootstrap-config", str(bootstrap),
+        "--invitation-out", str(tmp_path / "invite" / "link"), *extra,
+    ]  # fmt: skip
+
+
+def loopback(tmp_path: Path, *extra: str) -> install.Settings:
+    return install.Settings.from_args(install.parse_args(loopback_arguments(tmp_path, *extra)))
+
+
+def loopback_installer(
+    tmp_path: Path, *extra: str, runner: Any = None, out: IO[str] | None = None
+) -> install.Installer:
+    (tmp_path / "root" / "var/lib/iki").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "invite").mkdir(exist_ok=True, mode=0o700)
+    return install.Installer(
+        install.parse_args(loopback_arguments(tmp_path, *extra)),
+        package=package(tmp_path),
+        paths=install.Paths(tmp_path / "root"),
+        runner=runner or (lambda *a, **k: pytest.fail(f"unexpected command {a}")),
+        out=out or io.StringIO(),
+    )
+
+
+def test_loopback_settings_name_localhost_and_read_back(tmp_path: Path) -> None:
+    chosen = loopback(tmp_path, "--port", "8600")
+    assert chosen.loopback and chosen.loopback_port == 8600 and chosen.files_port == 8601
+    assert chosen.origin == "http://localhost:8600"
+    assert chosen.object_endpoint == "http://localhost:8601"
+    assert (chosen.hostname, chosen.tls, chosen.object_hostname) == ("localhost", "none", None)
+    assert chosen.addresses == ()
+    # The record reads back to the same options, as upgrades and owner-reset rebuild them.
+    assert install.Settings.from_args(chosen.arguments()) == chosen
+    assert chosen.tunnel("lab-server.example.org", "priya") == (
+        "ssh -N -L 8600:localhost:8600 -L 8601:localhost:8601 priya@lab-server.example.org"
+    )
+    # A network installation's record, written before loopback existed, still loads.
+    network = settings(tmp_path)
+    record = network.record()
+    assert "loopback_port" not in record and chosen.record()["loopback_port"] == 8600
+    assert install.Settings(**record) == network and not network.loopback
+
+
+def test_loopback_values_keep_iki_and_its_files_on_this_machine(tmp_path: Path) -> None:
+    chosen = loopback(tmp_path)
+    values = install.iki_values(chosen, RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=False)
+    assert values["publicUrl"] == "http://localhost:8460"
+    assert values["allowedHosts"] == ["localhost"]
+    assert values["https"] is False
+    assert values["files"]["publicEndpoint"] == "http://localhost:8461"
+    assert values["files"]["endpoint"] == "http://iki-objects.iki.svc:8333"
+    docs = helm_template(values, tmp_path)
+    web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
+    env = {
+        e["name"]: e.get("value") for e in web["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert env["IKI_PUBLIC_URL"] == "http://localhost:8460"
+    assert env["IKI_FILES_PUBLIC_ENDPOINT_URL"] == "http://localhost:8461"
+    ingress = next(d for d in docs if d["kind"] == "Ingress")
+    assert "tls" not in ingress["spec"]
+    assert ingress["spec"]["rules"][0]["host"] == "localhost"
+    assert ingress["metadata"]["annotations"] == {
+        "traefik.ingress.kubernetes.io/router.entrypoints": "web"
+    }
+    policies = {d["metadata"]["name"]: d for d in docs if d["kind"] == "NetworkPolicy"}
+    storage = [p for name, p in policies.items() if "object" in name or "storage" in name]
+    assert storage and all(
+        rule["ports"] == [{"protocol": "TCP", "port": 8333}]
+        and rule["to"]
+        == [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": "iki-objects"}}}]
+        for policy in storage
+        for rule in policy["spec"]["egress"]
+    )
+
+
+def test_loopback_cluster_has_no_host_ports(tmp_path: Path) -> None:
+    chosen = loopback(tmp_path)
+    assert install.k3s_config(chosen)["disable"] == ["local-storage", "servicelb"]
+    assert install.k3s_config(settings(tmp_path))["disable"] == ["local-storage"]
+    values = json.loads(install.traefik_config(chosen)["spec"]["valuesContent"])
+    assert values["service"] == {
+        "type": "ClusterIP",
+        "spec": {"clusterIP": install.TRAEFIK_CLUSTER_IP},
+    }
+    assert values["ports"]["files"]["port"] == install.TRAEFIK_FILES
+    assert values["ports"]["files"]["transport"]["respondingTimeouts"]["readTimeout"] == "900s"
+    assert "service" not in json.loads(
+        install.traefik_config(settings(tmp_path))["spec"]["valuesContent"]
+    )
+    objects = install.objects_manifests(chosen, "seaweedfs@" + DIGEST, "100Gi", None)
+    by_kind = {d["kind"]: d for d in objects}
+    ingress = by_kind["Ingress"]
+    assert "tls" not in ingress["spec"] and ingress["spec"]["rules"][0]["host"] == "localhost"
+    assert ingress["metadata"]["annotations"] == {
+        "traefik.ingress.kubernetes.io/router.entrypoints": "files"
+    }
+    clients = by_kind["NetworkPolicy"]["spec"]["ingress"]
+    assert clients == [
+        {"from": [install.TRAEFIK], "ports": [{"port": 8333}]},
+        {"from": [{"podSelector": install.IKI_PODS}], "ports": [{"port": 8333}]},
+    ]
+
+
+@pytest.mark.parametrize("ipv6", [True, False])
+def test_loopback_sockets_bind_only_the_loopback_addresses(tmp_path: Path, ipv6: bool) -> None:
+    units = install.loopback_units(loopback(tmp_path), ipv6=ipv6)
+    assert sorted(units) == [
+        "iki-loopback-files.service", "iki-loopback-files.socket",
+        "iki-loopback-web.service", "iki-loopback-web.socket",
+    ]  # fmt: skip
+    listens = {
+        name: [line for line in text.splitlines() if line.startswith("Listen")]
+        for name, text in units.items()
+        if name.endswith(".socket")
+    }
+    expected = {"iki-loopback-web.socket": 8460, "iki-loopback-files.socket": 8461}
+    for name, port in expected.items():
+        want = [f"ListenStream=127.0.0.1:{port}"] + ([f"ListenStream=[::1]:{port}"] if ipv6 else [])
+        assert listens[name] == want
+    web = units["iki-loopback-web.service"]
+    assert f"--connections-max=512 {install.TRAEFIK_CLUSTER_IP}:80\n" in web
+    files = units["iki-loopback-files.service"]
+    assert f"{install.TRAEFIK_CLUSTER_IP}:{install.TRAEFIK_FILES}\n" in files
+    for sandbox in ("DynamicUser=yes", "CapabilityBoundingSet=\n", "NoNewPrivileges=yes"):
+        assert sandbox in web and sandbox in files
+
+
+@pytest.mark.usefixtures("ubuntu")
+def test_loopback_steps_listen_locally_and_load_samples_when_asked(tmp_path: Path) -> None:
+    keys = [step.key for step in loopback_installer(tmp_path, "--samples").steps()]
+    assert keys[:4] == ["machine", "firewall", "k3s", "loopback"]
+    assert "tls" not in keys and "certificates" not in keys
+    assert keys[-2:] == ["bootstrap", "samples"]
+    assert "samples" not in [step.key for step in loopback_installer(tmp_path).steps()]
+    with pytest.raises(SystemExit):
+        install.parse_args([*arguments(tmp_path, access="organization"), "--samples"])
+
+
+class Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def fake_cluster(code: str, calls: list[tuple[str, ...]]) -> Any:
+    def runner(*command: str, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        calls.append(command)
+        stdout, stderr = b"", b""
+        if "jsonpath={.items[0].metadata.name}" in command:
+            stdout = b"iki-tasks-0"
+        elif "sh" in command:
+            stdout = code.encode() + b"\n"
+            stderr = b"Owner invited to replace their passkey until 2026-12-06T16:30:00+00:00.\n"
+        elif "load_samples" in command:
+            stdout = json.dumps(
+                {
+                    "sample": "tox21-luciferase",
+                    "project_id": "p1",
+                    "project": "Tox21 luciferase inhibition (sample)",
+                    "registry_id": "r1",
+                    "registry": "Tox21 luciferase inhibition (sample)",
+                    "created": True,
+                    "archived": False,
+                    "complete": False,
+                }
+            ).encode()
+        return subprocess.CompletedProcess(command, 0, stdout, stderr)
+
+    return runner
+
+
+CODE = "Zk3mQ9vT2rX8pL5nB7wC4yH6jD1sF0gA_eU-iO3kM2q"
+
+
+def test_the_owner_gets_a_link_whose_code_never_reaches_a_server_or_the_record(
+    tmp_path: Path,
+) -> None:
+    calls: list[tuple[str, ...]] = []
+    subject = loopback_installer(tmp_path, runner=fake_cluster(CODE, calls))
+    subject._state = install.State("id", "now", "f", {}, {})
+    code, _ = subject.invitation("owner_link")
+    detail = subject.hand_over(code, subject.args.invitation_out)
+    target = tmp_path / "invite" / "link"
+    assert target.read_text() == f"http://localhost:8460/accounts/passkey/setup/#code={CODE}\n"
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert detail["invitation_file"] == str(target) and detail["listen"] == "loopback"
+    assert CODE not in json.dumps(detail)
+    # The code travels from the pod in a file there, never in a command line.
+    assert not any(CODE in " ".join(command) for command in calls)
+
+
+def test_a_printed_link_comes_with_the_ssh_tunnel(tmp_path: Path) -> None:
+    out = Terminal()
+    options = loopback_arguments(tmp_path)
+    cut = options.index("--invitation-out")
+    (tmp_path / "root" / "var/lib/iki").mkdir(parents=True, exist_ok=True)
+    subject = install.Installer(
+        install.parse_args(options[:cut] + options[cut + 2 :]),
+        package=package(tmp_path),
+        paths=install.Paths(tmp_path / "root"),
+        runner=fake_cluster(CODE, []),
+        out=out,
+    )
+    subject._state = install.State("id", "now", "f", {}, {})
+    subject.state.steps["bootstrap"] = {"completed_at": "now", **subject.hand_over(CODE, None)}
+    steps = subject.next_steps()
+    assert f"http://localhost:8460/accounts/passkey/setup/#code={CODE}" in steps
+    assert "ssh -N -L 8460:localhost:8460 -L 8461:localhost:8461" in steps
+    assert "It works once" in steps
+
+
+def test_requests_go_only_to_iki_and_its_files_on_this_machine(tmp_path: Path) -> None:
+    subject = loopback_installer(tmp_path)
+    for url in ("http://localhost:22/", "http://example.org:8460/", "https://localhost:8460/"):
+        with pytest.raises(install.InstallError, match="unexpected URL"):
+            subject.request(url)
+
+
+def completed(tmp_path: Path, *extra: str) -> install.Installer:
+    subject = loopback_installer(tmp_path, *extra)
+    state = install.State(
+        "installation-1", "now", "f", asdict(subject.settings), subject.plan, completed_at="now"
+    )
+    state.save(subject.paths.state)
+    return subject
+
+
+def test_owner_reset_issues_a_new_link_and_records_it_without_the_code(tmp_path: Path) -> None:
+    subject = completed(tmp_path)
+    calls: list[tuple[str, ...]] = []
+    out = io.StringIO()
+    personal = install.Personal(subject.paths, subject.package, fake_cluster(CODE, calls), out)
+    target = tmp_path / "invite" / "reset-link"
+    args = install.parse_args(["owner-reset", "--invitation-out", str(target)])
+    assert personal.run(args) == 0
+    assert CODE in target.read_text()
+    assert "replace their passkey" in out.getvalue()
+    assert CODE not in out.getvalue()
+    assert any("owner_link --invitation-out" in " ".join(command) for command in calls)
+    state = install.State.load(subject.paths.state)
+    assert state is not None
+    assert state.events[-1]["event"] == "owner_link_issued"
+    assert CODE not in subject.paths.state.read_text()
+    # Without a file, the link is printed only to a terminal.
+    with pytest.raises(install.InstallError, match="printed only to a terminal"):
+        personal.run(install.parse_args(["owner-reset"]))
+
+
+def test_owner_reset_and_samples_need_a_completed_personal_installation(tmp_path: Path) -> None:
+    subject = loopback_installer(tmp_path)
+    personal = install.Personal(subject.paths, subject.package, fake_cluster(CODE, []), Terminal())
+    with pytest.raises(install.InstallError, match="no completed Iki installation"):
+        personal.run(install.parse_args(["samples", "load"]))
+    organization = installer(tmp_path)
+    organization_state = install.State(
+        "i", "now", "f", asdict(install.Settings.from_args(parse(tmp_path, access="organization"))),
+        organization.plan, completed_at="now",
+    )  # fmt: skip
+    organization_state.save(organization.paths.state)
+    with pytest.raises(install.InstallError, match="no owner passkey"):
+        personal.run(install.parse_args(["owner-reset"]))
+
+
+def test_samples_load_reports_the_project_and_records_it(tmp_path: Path) -> None:
+    subject = completed(tmp_path)
+    out = io.StringIO()
+    calls: list[tuple[str, ...]] = []
+    personal = install.Personal(subject.paths, subject.package, fake_cluster(CODE, calls), out)
+    assert personal.run(install.parse_args(["samples", "load"])) == 0
+    assert "Loaded the sample data into the project Tox21 luciferase" in out.getvalue()
+    assert "when the owner first signs in" in out.getvalue()
+    state = install.State.load(subject.paths.state)
+    assert state is not None and state.events[-1]["event"] == "samples_loaded"
+    assert state.events[-1]["project_id"] == "p1" and state.events[-1]["created"] is True
+    assert any("load_samples" in command for command in calls)
+
+
+def test_a_loopback_installation_cannot_switch_to_sso_in_place(tmp_path: Path) -> None:
+    subject = completed(tmp_path)
+    config = private(tmp_path / "sso.json", json.dumps({"protocol": "oidc"}))
+    personal = install.Personal(subject.paths, subject.package, fake_cluster(CODE, []), Terminal())
+    args = install.parse_args(["switch-to-sso", "--bootstrap-config", str(config)])
+    with pytest.raises(install.InstallError, match="listens only on this machine"):
+        personal.run(args)
+
+
+def test_a_network_personal_installation_switches_to_sso(tmp_path: Path) -> None:
+    subject = installer(tmp_path)
+    install.State("i", "now", "f", asdict(subject.settings), subject.plan, completed_at="now").save(
+        subject.paths.state
+    )
+    config = private(
+        tmp_path / "sso.json",
+        json.dumps({"protocol": "oidc", "organization_name": "Lab", "admin_subject": "00u1"}),
+    )
+    calls: list[tuple[str, ...]] = []
+    out = io.StringIO()
+    personal = install.Personal(subject.paths, subject.package, fake_cluster(CODE, calls), out)
+    assert (
+        personal.run(install.parse_args(["switch-to-sso", "--bootstrap-config", str(config)])) == 0
+    )
+    [ran] = [c for c in calls if "operator_bootstrap" in c]
+    assert "--convert-to-sso" in ran
+    assert "within 30 minutes" in out.getvalue()
+    state = install.State.load(subject.paths.state)
+    assert state is not None and state.events[-1]["event"] == "sso_switch_invited"
+
+
+def test_status_shows_the_access_and_how_to_reach_a_loopback_iki(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subject = completed(tmp_path)
+    monkeypatch.setattr(install.socket, "getfqdn", lambda: "lab-workstation.example.org")
+    monkeypatch.setenv("SUDO_USER", "priya")
+    out = io.StringIO()
+    assert install.status(subject.paths, as_json=False, out=out) == 0
+    shown = out.getvalue()
+    assert "Access: One owner with a passkey" in shown
+    assert (
+        "ssh -N -L 8460:localhost:8460 -L 8461:localhost:8461 priya@lab-workstation.example.org"
+        in shown
+    )

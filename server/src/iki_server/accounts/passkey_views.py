@@ -8,7 +8,7 @@ from django.db import transaction
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from iki_server.accounts import passkeys
 from iki_server.setup.models import Installation
@@ -29,12 +29,13 @@ def page(
     *,
     next_url: str = "/",
     signing_id: str = "",
+    replacing: bool = False,
 ) -> HttpResponse:
     from iki_server.setup import bootstrap
 
     if not installation.is_personal or not passkeys.at_origin(request, installation):
         raise Http404
-    enrolling = not installation.is_set_up
+    enrolling = replacing or not installation.is_set_up
     invitation = bootstrap.pending(request) if not enrolling and not signing_id else None
     if invitation:
         request.iki_form_action_extra = [invitation.provider.authorization_origin]  # type: ignore[attr-defined]
@@ -43,6 +44,7 @@ def page(
         "accounts/passkey.html",
         {
             "enrolling": enrolling,
+            "replacing": replacing,
             "signing_id": signing_id,
             "next": next_url,
             "conversion_provider": invitation.provider if invitation else None,
@@ -52,6 +54,16 @@ def page(
         "publickey-credentials-get=()", "publickey-credentials-get=(self)"
     ).replace("publickey-credentials-create=()", "publickey-credentials-create=(self)")
     return response
+
+
+@never_cache
+@require_GET
+def setup(request: HttpRequest) -> HttpResponse:
+    """Where the owner's invitation link leads (``iki-server owner_link``): its code is in
+    the link's fragment, which browsers never send, so it reaches no server or log. Before
+    setup, the first owner creates their passkey here; after, the owner replaces theirs."""
+    installation = Installation.get()
+    return page(request, installation, replacing=installation.is_set_up)
 
 
 def data(request: HttpRequest) -> dict[str, Any]:
@@ -91,7 +103,8 @@ def ceremony(request: HttpRequest, step: Step) -> JsonResponse:
 
     if not limiter.allow(client_key(request)):
         return JsonResponse({"error": "Too many attempts. Try again in a minute."}, status=429)
-    if request.user.is_authenticated:
+    # Replacing a passkey needs only the invitation, whoever is signed in this browser.
+    if request.user.is_authenticated and step in ("login", "authenticate"):
         return JsonResponse({"error": "You’re already signed in."}, status=403)
     with transaction.atomic():
         installation = Installation.locked()

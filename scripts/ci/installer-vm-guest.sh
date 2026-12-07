@@ -136,7 +136,7 @@ install_command=(python3 -IB install.py install --hostname iki.example.org --add
   --data-dir /var/lib/iki-drill/iki --access personal --database bundled --object-store bundled
   --object-hostname files.example.org --tls provided --certificate /root/drill/tls.crt
   --private-key /root/drill/tls.key --ca-file /root/drill/ca.crt
-  --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/invitation.code
+  --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link
   --registry-mirror "ghcr.io=https://10.0.2.2:$mirror_port" --registry-ca ../mirror-ca.crt)
 kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
 
@@ -189,7 +189,7 @@ assert data["steps"]["bootstrap"]["access"] == "personal"
 assert "secret" not in json.dumps(data["settings"]).lower()
 print("Install receipt", receipt, "records", ", ".join(data["steps"]))
 PY
-test "$(stat -c '%a %U' /root/drill/invitation.code)" = "600 root"
+test "$(stat -c '%a %U' /root/drill/enrolment.link)" = "600 root"
 nft list table inet iki_installer | grep -F 'tcp dport { 6443, 10250, 10256, 30000-32767 } drop'
 test "$(stat -c '%a %U' /var/lib/iki-drill/iki)" = "700 root"
 kubectl -n iki get networkpolicy iki-default-deny iki-objects iki-db-clients >/dev/null
@@ -198,7 +198,7 @@ step "Sign in as the owner and write a record"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 apt-get -qq update
 apt-get -qq install -y --no-install-recommends python3-fido2 >/dev/null
-timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/invitation.code ../session.json
+timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/enrolment.link ../session.json
 
 step "Run the install again: nothing changes"
 "${install_command[@]}" 2>&1 | tee ../install-3.log

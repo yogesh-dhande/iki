@@ -23,7 +23,7 @@ from fido2.webauthn import (
     UserVerificationRequirement,
 )
 
-from iki_server.accounts.models import User
+from iki_server.accounts.models import User, UserSession
 from iki_server.audit import log as audit
 from iki_server.org import services
 from iki_server.org.models import OrgRole
@@ -153,7 +153,9 @@ def _take(request: HttpRequest, key: str, purpose: Purpose) -> PasskeyChallenge:
 
 
 def _invitation(installation: Installation, invitation_id: UUID | None = None) -> PasskeyInvitation:
-    if not installation.is_personal or installation.is_set_up:
+    """The live owner invitation: the first owner's before setup, or after it, the
+    owner's to replace their passkey (``iki-server owner_link``)."""
+    if not installation.is_personal:
         raise PasskeyError
     invitations = PasskeyInvitation.objects.filter(
         installation=installation, expires_at__gt=timezone.now()
@@ -164,16 +166,37 @@ def _invitation(installation: Installation, invitation_id: UUID | None = None) -
     return grant
 
 
+def _current(installation: Installation) -> PersonalPasskey:
+    """The owner's passkey that an invitation after setup replaces."""
+    passkey = (
+        PersonalPasskey.objects.select_related("owner")
+        .select_for_update()
+        .filter(installation=installation)
+        .first()
+    )
+    if passkey is None or not passkey.owner.is_active:
+        raise PasskeyError
+    return passkey
+
+
 def registration_options(
     request: HttpRequest, installation: Installation, token: str
 ) -> dict[str, Any]:
     grant = _invitation(installation)
     if not compare_digest(personal.digest(token), grant.token_digest):
         raise PasskeyError
-    options, state = _server(installation).register_begin(
-        PublicKeyCredentialUserEntity(
+    if installation.is_set_up:
+        # The replacement carries the owner's own user handle, which sign-in checks.
+        owner = _current(installation).owner
+        user = PublicKeyCredentialUserEntity(
+            id=owner.pk.bytes, name=owner.email, display_name=owner.name
+        )
+    else:
+        user = PublicKeyCredentialUserEntity(
             id=grant.pk.bytes, name=grant.admin_email, display_name=grant.admin_name
-        ),
+        )
+    options, state = _server(installation).register_begin(
+        user,
         resident_key_requirement=ResidentKeyRequirement.REQUIRED,
         user_verification=UV,
     )
@@ -265,13 +288,22 @@ def enroll(
 ) -> User:
     challenge = _take(request, key, "enroll")
     grant = _invitation(installation, challenge.related_id)
-    if challenge.credential is None or User.objects.exists():
+    if challenge.credential is None:
         raise PasskeyError
     credential = VerifiedCredential(
         AttestedCredentialData(bytes(challenge.credential)),
         challenge.counter,
         challenge.backup_eligible,
     )
+    if installation.is_set_up:
+        owner = _replace(installation, challenge, credential, grant, response)
+        # Every session of the owner's ended, this browser's too if it was signed in: it
+        # signs in again under a new session key (Django's login keeps the key when the
+        # same user is already signed in, and that row is gone).
+        request.session.cycle_key()
+        return owner
+    if User.objects.exists():
+        raise PasskeyError
     counter = _assertion(installation, challenge, credential, grant.pk, response)
     user = User.objects.create_user(grant.admin_email, name=grant.admin_name, id=grant.pk)
     PersonalPasskey.objects.create(
@@ -293,7 +325,44 @@ def enroll(
     )
     grant.delete()
     PasskeyChallenge.objects.filter(purpose__in=("register", "enroll")).delete()
+    # Sample data loaded before the owner enrolled is theirs to open (iki-server load_samples).
+    from iki_server import samples
+
+    samples.add_owner(user)
     return user
+
+
+def _replace(
+    installation: Installation,
+    challenge: PasskeyChallenge,
+    credential: VerifiedCredential,
+    grant: PasskeyInvitation,
+    response: dict[str, Any],
+) -> User:
+    """The owner's new passkey, proven by its own assertion, replaces the old one. Every
+    session the owner had ends: a lost passkey may have opened them."""
+    passkey = _current(installation)
+    owner = passkey.owner
+    counter = _assertion(installation, challenge, credential, owner.pk, response)
+    passkey.credential = bytes(credential.data)
+    passkey.counter = counter
+    passkey.backup_eligible = credential.backup_eligible
+    passkey.save(update_fields=["credential", "counter", "backup_eligible"])
+    invitation_id = str(grant.pk)
+    grant.delete()
+    PasskeyChallenge.objects.filter(purpose__in=("register", "enroll", "login", "sign")).delete()
+    ended, _ = UserSession.objects.filter(user=owner).delete()
+    audit.record(
+        "setup.owner_passkey_replaced",
+        actor=owner,
+        target=owner,
+        data={
+            "invitation_id": invitation_id,
+            "backup_eligible": credential.backup_eligible,
+            "sessions_ended": ended,
+        },
+    )
+    return owner
 
 
 def authenticate(

@@ -403,4 +403,27 @@ for v in s3.list_object_versions(Bucket='lab-data', Prefix='$lab_key').get('Vers
     s3.delete_object(Bucket='lab-data', Key='$lab_key', VersionId=v['VersionId'])" >/dev/null
 pass "a registered object's version is pinned: a later write doesn't change what downloads"
 
+# --- Sample data -------------------------------------------------------------------
+# The installer's seed (iki-server load_samples): a project of its own, in a registry no team
+# is offered for new projects, loaded once however often it runs.
+before=$(kc exec "pod/$ops" -c web -- iki-server shell -c "
+from iki_server.audit.models import AuditEvent
+print(AuditEvent.objects.filter(action='samples.started').count())" | tail -1)
+first=$(kc exec "pod/$ops" -c web -- iki-server load_samples --json | tail -1)
+second=$(kc exec "pod/$ops" -c web -- iki-server load_samples --json | tail -1)
+project=$(jq -r .project_id <<<"$first")
+[ -n "$project" ] && [ "$project" = "$(jq -r .project_id <<<"$second")" ] ||
+  fail "two loads of the sample named different projects: $first, then $second"
+if [ "$before" = 0 ]; then
+  [ "$(jq -r .created <<<"$first")" = true ] || fail "the first load of the sample made nothing: $first"
+fi
+[ "$(jq -r .created <<<"$second")" = false ] || fail "loading the sample again made it again: $second"
+offered=$(kc exec "pod/$ops" -c web -- iki-server shell -c "
+from iki_server.org.models import Registry, Team
+from iki_server.org.registries import for_team
+chosen = Registry.objects.get(pk='$(jq -r .registry_id <<<"$first")')
+print(sum(for_team(team).filter(pk=chosen.pk).exists() for team in Team.objects.all()))" | tail -1)
+[ "$offered" = 0 ] || fail "the sample's registry is offered to $offered team(s) for new projects"
+pass "the sample loads into project $(jq -r .project <<<"$first") once, in a registry no team is offered"
+
 echo "All end-to-end checks passed."
