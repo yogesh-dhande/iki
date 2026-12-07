@@ -44,17 +44,17 @@ for (const artifact of artifacts) {
     .map((f) => f.name)
     .sort();
   const texts = files.map((name) => name + "\n\n" + readFileSync(join(dir, name), "utf8"));
-  if (!texts.length && label === "cel@0.16.0") {
+  if (!texts.length && label === "cel@0.16.1") {
     // This registry archive omits its workspace license. Its .cargo_vcs_info.json
     // identifies the exact upstream revision containing the retained notice.
     const { git, path_in_vcs } = JSON.parse(
       readFileSync(join(dir, ".cargo_vcs_info.json"), "utf8"),
     );
-    const revision = "92af54eb79f3b6cc64791fa5c3806562b904ce67";
+    const revision = "0a64e8e33005a12674039a154d73db1a005f7eab";
     if (git.sha1 !== revision || path_in_vcs !== "cel")
       throw new Error("Unexpected CEL source revision");
     const license = readFileSync(
-      new URL("web/packages/science/tools/notices/cel-0.16.0.txt", root),
+      new URL("web/packages/science/tools/notices/cel-0.16.1.txt", root),
     );
     if (
       createHash("sha256").update(license).digest("hex") !==
