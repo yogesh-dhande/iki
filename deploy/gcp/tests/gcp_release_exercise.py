@@ -211,7 +211,8 @@ def newest_enabled(versions: Sequence[Mapping[str, Any]] | None) -> str:
     enabled = [v for v in versions or [] if v.get("state") == "ENABLED"]
     if not enabled:
         return ""
-    return str(max(enabled, key=lambda v: str(v.get("createTime", "")))["name"])
+    # By the version's number, which only grows: createTime's fractional digits vary.
+    return str(max(enabled, key=lambda v: int(str(v["name"]).rsplit("/", 1)[-1]))["name"])
 
 
 def key_versions(names: Mapping[str, str]) -> dict[str, str]:
@@ -393,16 +394,38 @@ def point_after(marker_output: str, now: datetime.datetime) -> tuple[str, str]:
 # --- The exercise ---------------------------------------------------------------------------
 
 
+#: The CronJobs a fence suspends, whose Jobs it deletes.
+FENCED_CRONJOBS = ("iki-maintenance", "iki-backup-health")
+
+
+def cronjob_jobs(jobs: Mapping[str, Any]) -> list[str]:
+    """The Jobs, in `kubectl get jobs -o json`, that the fenced CronJobs made."""
+    return [
+        str(job["metadata"]["name"])
+        for job in jobs.get("items") or []
+        if any(
+            o.get("kind") == "CronJob" and o.get("name") in FENCED_CRONJOBS
+            for o in job["metadata"].get("ownerReferences") or []
+        )
+    ]
+
+
 def fence_deployment(gcp: live.Gcp) -> None:
-    """The runbook's fence: maintenance suspended, the Deployments at zero and their
-    pods gone, the migration Job and any maintenance Jobs deleted, runs' Jobs too."""
+    """The runbook's fence: maintenance suspended and its Jobs deleted, the Deployments at
+    zero and their pods gone, the migration Job deleted, runs' Jobs too.
+
+    The CronJobs' Jobs go before the wait: a finished Job keeps its pod (backup health runs
+    every two minutes and keeps its last), and that pod, with the release's instance label,
+    would hold the wait for pods to be deleted until it timed out."""
 
     def k(*args: str, **kwargs: Any) -> str:
         return gcp.kubectl("-n", NAMESPACE, *args, **kwargs)
 
-    for cronjob in ("iki-maintenance", "iki-backup-health"):
+    for cronjob in FENCED_CRONJOBS:
         if gcp.exists("-n", NAMESPACE, "cronjob", cronjob):
             k("patch", "cronjob", cronjob, "--type=merge", "-p", '{"spec":{"suspend":true}}')
+    for job in cronjob_jobs(json.loads(k("get", "jobs", "-o", "json"))):
+        k("delete", "job", job, "--ignore-not-found", "--cascade=foreground")
     k("scale", "deploy", "--all", "--replicas=0")
     k(
         "wait",
@@ -414,20 +437,6 @@ def fence_deployment(gcp: live.Gcp) -> None:
         timeout=660,
     )
     k("delete", "job", "iki-migrate", "--ignore-not-found", "--cascade=foreground")
-    jobs = json.loads(k("get", "jobs", "-o", "json"))
-    for job in jobs["items"]:
-        owners = job["metadata"].get("ownerReferences") or []
-        if any(
-            o.get("kind") == "CronJob" and o.get("name") in ("iki-maintenance", "iki-backup-health")
-            for o in owners
-        ):
-            k(
-                "delete",
-                "job",
-                job["metadata"]["name"],
-                "--ignore-not-found",
-                "--cascade=foreground",
-            )
     gcp.run(
         "kubectl",
         "-n",

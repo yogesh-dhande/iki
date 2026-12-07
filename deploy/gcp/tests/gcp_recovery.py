@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -521,6 +522,15 @@ def lab_files() -> dict[str, bytes]:
         "gel.tif": gel.getvalue(),
         "run.fastq.gz": gzip.compress(reads, mtime=0),
     }
+
+
+_AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY"
+
+
+def marker_peptide() -> str:
+    """A 40-residue peptide, as from a synthetic library: new each time, since a protein is
+    its sequence and the same one again is the record the project has of it already."""
+    return "M" + "".join(secrets.choice(_AMINO_ACIDS) for _ in range(39))
 
 
 def duration_seconds(text: str) -> int:

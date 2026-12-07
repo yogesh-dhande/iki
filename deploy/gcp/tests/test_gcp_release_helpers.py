@@ -6,7 +6,7 @@ import datetime
 import json
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import gcp_release_exercise as release
 import pytest
@@ -311,6 +311,74 @@ def test_what_is_outside_the_state_is_listed_until_adopted(tmp_path: Path) -> No
     assert json.loads(path.read_text()) == {"sql instances": ["iki-point", "iki", "iki-dr"]}
 
 
+class FenceCluster:
+    """Stands in for the cluster the fence runs against: records each kubectl call and
+    answers `get jobs` with what a GCP deployment holds mid-run (the chart's backup-health
+    CronJob runs every two minutes and keeps its last finished Job, and that Job's pod)."""
+
+    JOBS: ClassVar[dict[str, Any]] = {
+        "items": [
+            {
+                "metadata": {
+                    "name": "iki-backup-health-29943774",
+                    "ownerReferences": [{"kind": "CronJob", "name": "iki-backup-health"}],
+                }
+            },
+            {
+                "metadata": {
+                    "name": "iki-maintenance-29943760",
+                    "ownerReferences": [{"kind": "CronJob", "name": "iki-maintenance"}],
+                }
+            },
+            {"metadata": {"name": "iki-migrate"}},
+            {
+                "metadata": {
+                    "name": "other-29943774",
+                    "ownerReferences": [{"kind": "CronJob", "name": "someone-elses"}],
+                }
+            },
+        ]
+    }
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, ...]] = []
+
+    def exists(self, *args: str) -> bool:
+        return True
+
+    def kubectl(self, *args: str, **kwargs: Any) -> str:
+        self.calls.append(args)
+        return json.dumps(self.JOBS) if args[-3:] == ("jobs", "-o", "json") else ""
+
+    def run(self, *args: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        self.calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+
+def test_the_fence_deletes_the_cronjobs_finished_jobs_before_waiting_for_pods_to_go() -> None:
+    """A finished Job keeps its pod, which carries the release's instance label: left until
+    after the wait for the release's pods to be deleted, it holds that wait until it times
+    out."""
+    cluster = FenceCluster()
+    release.fence_deployment(cluster)  # type: ignore[arg-type]
+    calls = [" ".join(c) for c in cluster.calls]
+
+    def at(prefix: str) -> int:
+        (index,) = [i for i, c in enumerate(calls) if c.startswith(prefix)]
+        return index
+
+    suspended = max(at(f"-n iki patch cronjob {c} ") for c in release.FENCED_CRONJOBS)
+    deleted = [
+        at("-n iki delete job iki-backup-health-29943774 "),
+        at("-n iki delete job iki-maintenance-29943760 "),
+    ]
+    waited = at("-n iki wait --for=delete pod ")
+    assert suspended < min(deleted) and max(deleted) < at("-n iki scale deploy --all") < waited
+    assert at("-n iki delete job iki-migrate ") > waited
+    assert not [c for c in calls if "other-29943774" in c]
+    assert release.cronjob_jobs({"items": []}) == []
+
+
 def test_a_secrets_newest_enabled_version_is_named_in_full() -> None:
     """gcloud's value(name) gives a version's number alone ("1"): live run ikic-12070343
     recorded that, and the release exercise stopped there."""
@@ -323,3 +391,9 @@ def test_a_secrets_newest_enabled_version_is_named_in_full() -> None:
     assert release.newest_enabled(versions) == f"{base}/2"
     assert release.newest_enabled([versions[2]]) == ""
     assert release.newest_enabled(None) == ""
+    # Made in the same second, the later one's time can sort first as text.
+    same_second = [
+        {"name": f"{base}/10", "state": "ENABLED", "createTime": "2026-12-07T04:10:00.5Z"},
+        {"name": f"{base}/9", "state": "ENABLED", "createTime": "2026-12-07T04:10:00.123456Z"},
+    ]
+    assert release.newest_enabled(same_second) == f"{base}/10"

@@ -1052,3 +1052,19 @@ def test_a_duration_reads_the_same_from_the_api_and_from_gcloud(text: str, secon
 def test_what_is_not_a_duration_is_refused(text: str) -> None:
     with pytest.raises(AssertionError, match="not a duration"):
         gcp_recovery.duration_seconds(text)
+
+
+def test_each_marker_is_a_protein_of_its_own() -> None:
+    """A protein's identity is its sequence (plugins/protein): the same one again would be
+    the project's existing record, so the markers would all be the first one."""
+    import re as regex
+
+    import yaml
+
+    protein = yaml.safe_load(
+        (Path(__file__).parents[3] / "plugins/protein/types/protein.yaml").read_text()
+    )
+    assert protein["identity"] == ["sequence"]
+    made = [gcp_recovery.marker_peptide() for _ in range(200)]
+    assert len(set(made)) == len(made)
+    assert all(regex.fullmatch(r"M[ACDEFGHIKLMNPQRSTVWY]{39}", m) for m in made)

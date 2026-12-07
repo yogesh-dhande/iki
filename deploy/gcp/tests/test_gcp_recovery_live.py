@@ -127,7 +127,7 @@ class Both:
 
 @dataclass
 class Markers:
-    """The lab's markers until the incident: a protein every MARKER_RECORD seconds and a
+    """The lab's markers until the incident: a new protein every MARKER_RECORD seconds and a
     small file every MARKER_FILE, each as the API returned it (IDs, names), written from a
     thread of their own. A write that fails is kept as an error: the run fails on it."""
 
@@ -150,17 +150,21 @@ class Markers:
         tick = 0
         while not self.stop.is_set():
             try:
+                # A protein is its sequence: the same one again is the project's record
+                # of it already (200, reused), so each marker is a peptide of its own.
                 made = self.admin.api(
                     "POST",
                     "/entities",
                     {
                         "type": "iki/protein.Protein",
                         "project": self.project["id"],
-                        "values": {"sequence": iki_live.HBB},
+                        "values": {"sequence": gcp_recovery.marker_peptide()},
                     },
                 )
-                assert made.status_code in (200, 201), made.text[:300]
-                self.records.append(made.json()["id"])
+                assert made.status_code == 201, made.text[:300]
+                record = made.json()
+                assert not record.get("reused") and record["id"] not in self.records, record
+                self.records.append(record["id"])
                 if tick % (self.FILE // self.RECORD) == 0:
                     body = f"marker {len(self.files)} at {time.time()}\n".encode()
                     self.files.append(upload(self.admin, self.project, f"marker-{tick}.txt", body))

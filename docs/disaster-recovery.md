@@ -105,10 +105,11 @@ the old deployment at the cloud level if its Kubernetes API is unreachable.
 Keep it isolated on return until the workloads below are stopped.
 
 Suspend the maintenance CronJob before stopping any running maintenance
-Jobs. Skip the patch only if the release has maintenance disabled. Scale
-the Deployments down and wait for their pods to exit, including the
-provisioner, before deleting run Jobs. Run these commands in Bash from
-the affected context.
+Jobs. Skip the patch only if the release has maintenance disabled. Then
+delete the CronJobs' Jobs: their finished pods stay until their Jobs go,
+and the wait below would time out on them. Scale the Deployments down and
+wait for their pods to exit, including the provisioner, before deleting
+run Jobs. Run these commands in Bash from the affected context.
 
 ```console
 set -euo pipefail
@@ -116,16 +117,16 @@ kubectl -n iki patch cronjob iki-maintenance --type=merge -p '{"spec":{"suspend"
 if kubectl -n iki get cronjob iki-backup-health -o name --ignore-not-found | grep -q .; then
   kubectl -n iki patch cronjob iki-backup-health --type=merge -p '{"spec":{"suspend":true}}'
 fi
-kubectl -n iki scale deploy --all --replicas=0
-kubectl -n iki wait --for=delete pod \
-  -l 'app.kubernetes.io/instance=iki,app.kubernetes.io/component notin (maintenance,migrate)' \
-  --timeout=10m
-kubectl -n iki delete job iki-migrate --ignore-not-found --cascade=foreground
 kubectl -n iki get jobs -o json |
   jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "CronJob" and (.name == "iki-maintenance" or .name == "iki-backup-health"))) | .metadata.name' |
   while IFS= read -r job; do
     kubectl -n iki delete job "$job" --ignore-not-found --cascade=foreground
   done
+kubectl -n iki scale deploy --all --replicas=0
+kubectl -n iki wait --for=delete pod \
+  -l 'app.kubernetes.io/instance=iki,app.kubernetes.io/component notin (maintenance,migrate)' \
+  --timeout=10m
+kubectl -n iki delete job iki-migrate --ignore-not-found --cascade=foreground
 ```
 
 For each run namespace configured by `containerTier.namespace` and
