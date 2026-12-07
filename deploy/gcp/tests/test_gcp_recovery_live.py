@@ -430,8 +430,7 @@ def granted(token: str, url: str, permissions: list[str]) -> set[str]:
         )
     else:
         answer = requests.post(url, headers=headers, json={"permissions": permissions}, timeout=60)
-    if answer.status_code == 403:
-        return set()
+    # Asking needs no permission: a refusal to answer proves nothing, so it fails the check.
     assert answer.status_code == 200, f"{url}: HTTP {answer.status_code} {answer.text[:300]}"
     return set(answer.json().get("permissions", []))
 
@@ -490,7 +489,11 @@ def test_the_recovery_identity_cannot_use_the_sources_keys(deployment: RecoveryD
     rings = d.gcp.gcloud_json("kms", "keyrings", "list", "--location", s.region)
     rings += d.gcp.gcloud_json("kms", "keyrings", "list", "--location", s.dr_region)
     rings += d.gcp.gcloud_json("kms", "keyrings", "list", "--location", s.multi_region)
-    ours = [r["name"] for r in rings if r["name"].rsplit("/", 1)[-1].startswith(f"{s.name}-")]
+    ours = [
+        r["name"]
+        for r in rings
+        if (short := r["name"].rsplit("/", 1)[-1]) == s.name or short.startswith(f"{s.name}-")
+    ]
     assert ours, "the source has no key rings of its own"
     keys = [
         k["name"]
@@ -584,11 +587,21 @@ def test_the_recovery_administrators_keep_the_released_images_add_only(
     assert tagged.returncode == 0, f"tagging once is allowed: {tagged.stderr[-500:]}"
     moved = crane_as(d, d.gcp, tool, "tag", other, "released", check=False)
     assert moved.returncode != 0, "the source's identity moved a tag in the recovery registry"
+    assert refused(moved.stderr), f"moving the tag failed, but not as refused: {moved.stderr}"
     deleted = crane_as(d, d.gcp, tool, "delete", server, check=False)
     assert deleted.returncode != 0, (
         "the source's identity deleted an image in the recovery registry"
     )
+    assert refused(deleted.stderr), f"deleting failed, but not as refused: {deleted.stderr}"
+    d.facts["registry_refusals"] = {"retag": moved.stderr[-500:], "delete": deleted.stderr[-500:]}
     assert crane_as(d, d.gcp, tool, "digest", server).stdout.strip() == server.split("@")[1]
+
+
+def refused(stderr: str) -> bool:
+    """Whether a registry's error is a refusal (no permission, or an immutable tag), not a
+    failure of some other kind that would prove nothing."""
+    text = stderr.lower()
+    return any(word in text for word in ("403", "denied", "forbidden", "immutable"))
 
 
 def push_images(d: RecoveryDeployment, url: str) -> dict[str, str]:
@@ -683,7 +696,7 @@ def test_the_backup_plan_protects_the_instance_the_source_serves_from(
     vault = copies_output(d, "source_configuration")["vault"]
     backup = until(
         "a backup in the vault",
-        lambda: gcp_recovery.succeeded_backup(vault_backups(d, vault)),
+        lambda: gcp_recovery.succeeded_backup(vault_backups(d, vault, instance)),
         3600,
         every=60,
     )
@@ -691,14 +704,16 @@ def test_the_backup_plan_protects_the_instance_the_source_serves_from(
     iki_live.check_recovery_copies(d.gcp, "gcp", d.rs.window_days)
 
 
-def vault_backups(d: RecoveryDeployment, vault: str) -> list[dict[str, Any]]:
+def vault_backups(d: RecoveryDeployment, vault: str, instance: str) -> list[dict[str, Any]]:
+    """The vault's backups of the instance: its data source's, once the vault has one."""
+    where = (f"--backup-vault={vault.rsplit('/', 1)[-1]}", f"--location={d.settings.region}")
+    sources = d.side.gcloud_json("backup-dr", "data-sources", "list", *where) or []
+    held = [str(s.get("dataSourceGcpResource", {}).get("gcpResourcename", "")) for s in sources]
+    if not any(name.endswith(f"/instances/{instance}") for name in held):
+        return []
+    source = gcp_recovery.data_source_for(sources, instance).rsplit("/", 1)[-1]
     found: list[dict[str, Any]] = d.side.gcloud_json(
-        "backup-dr",
-        "backups",
-        "list",
-        f"--backup-vault={vault.rsplit('/', 1)[-1]}",
-        "--data-source=-",
-        f"--location={d.settings.region}",
+        "backup-dr", "backups", "list", *where, f"--data-source={source}"
     )
     return found or []
 
@@ -761,7 +776,9 @@ def test_a_lab_works_until_the_incident(
     # The recovery marker verify_recovery_point finds in the restored database.
     image = f"{d.images['server']}/iki-server@{d.digests['server']}"
     out = d.gcp.server("prepare_recovery_point", "--image", image, "--operator", OPERATOR)
-    d.facts["marker"] = out.strip().splitlines()[-1].split()[0]
+    d.facts["marker"], _ = gcp_release_exercise.point_after(
+        out, datetime.datetime.now(datetime.UTC)
+    )
     d.markers = Markers(admin, project)
     d.markers.start()
     time.sleep(MARKER_MINUTES * 60)
@@ -968,7 +985,7 @@ def restore_deployment(d: RecoveryDeployment) -> None:
         "20m",
     )
     evidence = verify_point(d, data_source)
-    reconciled = json.loads(
+    reconciled = gcp_release_exercise.json_report(
         side.server(
             "recovery_mode",
             "reconcile",
@@ -977,16 +994,13 @@ def restore_deployment(d: RecoveryDeployment) -> None:
             "--reason",
             "Compare outside receipts after restoring from the recovery copies",
             "--json",
-        )
-        .strip()
-        .splitlines()[-1]
+        ),
+        "active",
     )
     accept = [
-        arg
-        for item in reconciled.get("items", [])
-        if item.get("outcome") == "unresolved"
-        for arg in ("--accept", item["id"])
+        arg for item in gcp_release_exercise.unresolved(reconciled) for arg in ("--accept", item)
     ]
+    d.facts["reconciled"] = reconciled
     side.server(
         "recovery_mode",
         "disable",
@@ -1111,6 +1125,7 @@ def install_restored(d: RecoveryDeployment, registry: str, ca: Path) -> tuple[st
         str(values / "values-gcp.yaml"),
         "-f",
         str(values / "values-live.yaml"),
+        *release_values(d, values),
     )
     side.helm(
         *chart,
@@ -1118,11 +1133,26 @@ def install_restored(d: RecoveryDeployment, registry: str, ca: Path) -> tuple[st
         "recoveryMode=true",
         "--set",
         "recoveryVerificationOnly=true",
+        "--set-string",
+        f"recoveryOperator={OPERATOR}",
+        "--set-string",
+        "recoveryReason=Live recovery test: restored from the recovery copies",
         "--wait",
         "--timeout",
         "20m",
     )
     return chart
+
+
+def release_values(d: RecoveryDeployment, values: Path) -> tuple[str, ...]:
+    """The source's release values (its secrets' key versions, which a recovery point
+    names): the restored deployment's secrets are the escrowed copies of those versions."""
+    source = d.settings.workdir / "deploy/gcp/production/values-release.yaml"
+    if not source.exists():
+        return ()
+    copy = values / "values-release.yaml"
+    shutil.copyfile(source, copy)
+    return ("-f", str(copy))
 
 
 def restore_job(
@@ -1169,31 +1199,49 @@ def wait_job(side: live.Gcp, name: str, seconds: float) -> str:
 
 def verify_point(d: RecoveryDeployment, data_source: str) -> dict[str, Any]:
     """The evidence a drill records: verify_recovery_point on the restored database, for
-    the marker the source prepared before the incident."""
+    the marker the source prepared before the incident, with the source's build and key
+    versions; its manifest and evidence read back from the same pod."""
     side = d.side
-    image = f"{d.images['server']}/iki-server@{d.digests['server']}"
-    side.server(
+    pod = side.kubectl(
+        "-n",
+        "iki",
+        "get",
+        "pods",
+        "-l",
+        "app.kubernetes.io/component=web",
+        "--field-selector=status.phase=Running",
+        "-o",
+        "jsonpath={.items[0].metadata.name}",
+    ).strip()
+    assert pod, "no web pod runs in the restored deployment"
+
+    def in_pod(*args: str) -> str:
+        return side.kubectl("-n", "iki", "exec", f"pod/{pod}", "-c", "web", "--", *args)
+
+    manifest = d.workdir / "drill-versions.jsonl"
+    in_pod(
+        "iki-server",
         "verify_recovery_point",
         "--marker",
         d.facts["marker"],
         "--image",
-        image,
+        f"{d.images['server']}/iki-server@{d.digests['server']}",
         "--restorable-at",
         d.facts["incident_at"],
         "--backup",
         f"{data_source}@{d.facts['incident_at']}",
         "--manifest",
-        f"{d.workdir.name}/versions.jsonl",
+        manifest.as_uri(),
         "--manifest-output",
         f"{POD_TMP}/versions.jsonl",
         "--evidence-output",
         f"{POD_TMP}/evidence.json",
     )
-    evidence = side.kubectl(
-        "-n", "iki", "exec", "deploy/iki-web", "-c", "web", "--", "cat", f"{POD_TMP}/evidence.json"
-    )
+    manifest.write_text(in_pod("cat", f"{POD_TMP}/versions.jsonl"))
+    evidence = in_pod("cat", f"{POD_TMP}/evidence.json")
     (d.workdir / "drill-evidence.json").write_text(evidence)
     found: dict[str, Any] = json.loads(evidence)
+    assert found["files_checked"] > 0, "the restored point pinned no files"
     return found
 
 
