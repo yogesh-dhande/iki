@@ -152,7 +152,23 @@ keep_key_rings() { # <root> <address pattern>
 }
 
 state=$(tofu -chdir="$root" state list 2>/dev/null || true)
+restored=""
 if [[ -n $state ]]; then
+  # A database restored for this deployment to adopt (restored_database, ADR 0375) is outside
+  # the state until an apply adopts it. If none did, it goes here, before the destroy: that
+  # takes Cloud SQL's grant on the database key, and an instance that loses it is suspended
+  # and can't be deleted until the grant is back (live run ikic-12072111).
+  log "A restored database no apply adopted"
+  restored=$(tofu -chdir="$root" console <<<'var.restored_database == null ? "" : var.restored_database.instance' 2>/dev/null |
+    tr -d '"' || true)
+  adopted=$(tofu -chdir="$root" state show -no-color module.database.google_sql_database_instance.this 2>/dev/null |
+    sed -nE 's/^ +name += "(.*)"$/\1/p' | head -1 || true)
+  if [[ -n $restored && $restored != "$adopted" ]] &&
+    gcloud sql instances describe "$restored" --project "$project" --format='value(name)' >/dev/null 2>&1; then
+    gcloud sql instances patch "$restored" --project "$project" --no-deletion-protection --quiet
+    gcloud sql instances delete "$restored" --project "$project" --quiet
+  fi
+
   log "Deletion protection off: the cluster, the database and the secrets"
   # Only those that exist: targeting one a failed apply never made would make it now.
   targets=()
@@ -206,7 +222,7 @@ fi
 # A deleted Cloud SQL instance keeps its backups (retain_backups_on_delete), and its final
 # one, which are billed until they expire.
 log "The database's retained backups"
-for instance in "$deployment" "$deployment-dr"; do
+for instance in "$deployment" "$deployment-dr" ${restored:+"$restored"}; do
   gcloud sql backups list --project "$project" --filter="instance=$instance" --format='value(name)' 2>/dev/null |
     while read -r backup; do
       gcloud sql backups delete "$backup" --project "$project" --quiet

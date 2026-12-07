@@ -18,8 +18,10 @@
 # OpenTofu's provider can't restore from a vault into another project's network or under
 # another key, so the restore is made here and adopted by the next apply. It waits until the
 # instance is ready, and says so. If the instance is already there, it checks it's ready and
-# leaves it. Needs gcloud, signed in as whoever may restore (the recovery administrators for
-# a vault: Cloud SQL Admin here, Backup and DR Restore User on the vault's project).
+# keeps it. Either way its certificate comes from Certificate Authority Service, as the
+# database module's does. Needs gcloud and jq, signed in as whoever may restore (the
+# recovery administrators for a vault: Cloud SQL Admin here, Backup and DR Restore User on
+# the vault's project).
 set -euo pipefail
 
 usage() {
@@ -35,10 +37,29 @@ esac
 [[ $point =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$ ]] ||
   { echo "Give the point in time in RFC 3339, in UTC: $point" >&2; exit 2; }
 
+# Its certificate from Certificate Authority Service, as the database module makes it: only
+# then does Cloud SQL give it a name of its own under Private Services Access, which the
+# certificate names and the deployment's private zone resolves. A restore from a vault
+# doesn't carry the source's CA mode, and the apply that adopts the instance needs the
+# name before it can change anything (live run ikic-12072111).
+own_ca() {
+  local mode
+  mode=$(gcloud sql instances describe "$instance" --project "$project" \
+    --format='value(settings.ipConfiguration.serverCaMode)')
+  if [[ $mode != GOOGLE_MANAGED_CAS_CA ]]; then
+    echo "$instance: its certificate from Certificate Authority Service, as the deployment's database has."
+    gcloud sql instances patch "$instance" --project "$project" --server-ca-mode GOOGLE_MANAGED_CAS_CA --quiet
+  fi
+  gcloud sql instances describe "$instance" --project "$project" --format=json |
+    jq -e '[.dnsNames[]? | select(.connectionType == "PRIVATE_SERVICES_ACCESS" and .dnsScope == "INSTANCE")] | length == 1' >/dev/null ||
+    { echo "$instance has no name of its own under Private Services Access." >&2; exit 1; }
+}
+
 state=$(gcloud sql instances describe "$instance" --project "$project" --format='value(state)' 2>/dev/null || true)
 if [[ -n $state ]]; then
   [[ $state == RUNNABLE ]] || { echo "$instance is there, but $state: wait for it, or delete it and run this again." >&2; exit 1; }
-  echo "$instance is already there and ready: left as it is."
+  own_ca
+  echo "$instance is already there and ready: kept."
   exit 0
 fi
 
@@ -65,4 +86,5 @@ fi
 
 state=$(gcloud sql instances describe "$instance" --project "$project" --format='value(state)')
 [[ $state == RUNNABLE ]] || { echo "$instance was made, but is $state." >&2; exit 1; }
+own_ca
 echo "$instance: restored to $point from $from. Next: tofu apply, which adopts it."

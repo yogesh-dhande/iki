@@ -969,6 +969,114 @@ def test_teardown_of_an_initialized_production_reads_no_bucket(tmp_path: Path) -
     assert result.stdout.endswith("Nothing deleted.\n"), result.stderr
 
 
+#: The tools as a torn-down deployment's state answers, each call logged: tofu's state
+#: lists STATE's addresses, names ADOPTED as the database instance and RESTORED as
+#: restored_database's; gcloud finds the Cloud SQL instances in INSTANCES and nothing else.
+FAKE_TOOLS = {
+    "tofu": r"""#!/usr/bin/env bash
+echo "tofu $*" >>"$CALLS"
+case "$2 $3" in
+  "output -json") echo '{}' ;;
+  "state list") printf '%s\n' $STATE ;;
+  "state show")
+    [[ $5 == module.database.google_sql_database_instance.this && -n $ADOPTED ]] &&
+      echo "    name = \"$ADOPTED\"" ;;
+  console*) echo "\"$RESTORED\"" ;;
+esac
+exit 0
+""",
+    "gcloud": r"""#!/usr/bin/env bash
+echo "gcloud $*" >>"$CALLS"
+if [[ "$1 $2 $3" == "sql instances describe" ]]; then [[ " $INSTANCES " == *" $4 "* ]]; exit; fi
+exit 0
+""",
+    "kubectl": "#!/usr/bin/env bash\nexit 0\n",
+    "helm": "#!/usr/bin/env bash\nexit 0\n",
+}
+
+
+def teardown_calls(tmp_path: Path, **env: str) -> list[str]:
+    """teardown.sh of an initialized production root, answered yes, with FAKE_TOOLS: what it
+    ran, in order."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, script in FAKE_TOOLS.items():
+        (tools / name).write_text(script)
+        (tools / name).chmod(0o755)
+    (tmp_path / "deploy" / "gcp" / "production" / ".terraform").mkdir(parents=True)
+    calls = tmp_path / "calls"
+    calls.touch()
+    result = subprocess.run(  # noqa: S603 - the script under test
+        [str(TEARDOWN), "shared-lab", "iki-test-x"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tools}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "IKI_TEARDOWN_YES": "1",
+            "CALLS": str(calls),
+            **env,
+        },
+    )
+    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
+    return calls.read_text().splitlines()
+
+
+def test_teardown_deletes_a_restored_database_no_apply_adopted_before_the_destroy(
+    tmp_path: Path,
+) -> None:
+    """A database restore_database made, whose adopting apply failed, is outside the state.
+    Live run ikic-12072111 left one: the destroy took Cloud SQL's grant on its key, and the
+    instance, suspended, couldn't be deleted. It goes first, its backups after."""
+    calls = teardown_calls(
+        tmp_path,
+        STATE="module.network.google_compute_network.this",
+        ADOPTED="",
+        RESTORED="iki-test-x-r",
+        INSTANCES="iki-test-x-r",
+    )
+    patch = calls.index(
+        "gcloud sql instances patch iki-test-x-r --project shared-lab"
+        " --no-deletion-protection --quiet"
+    )
+    delete = calls.index("gcloud sql instances delete iki-test-x-r --project shared-lab --quiet")
+    destroy = next(
+        i for i, c in enumerate(calls) if c.startswith("tofu -chdir=deploy/gcp/production destroy")
+    )
+    backups = calls.index(
+        "gcloud sql backups list --project shared-lab --filter=instance=iki-test-x-r"
+        " --format=value(name)"
+    )
+    assert patch < delete < destroy < backups
+
+
+@pytest.mark.parametrize(
+    ("adopted", "restored", "instances"),
+    [
+        ("iki-test-x", "iki-test-x", "iki-test-x"),  # adopted: the destroy deletes it
+        ("iki-test-x", "", "iki-test-x"),  # nothing restored
+        ("iki-test-x", "iki-test-x-rb", ""),  # named, but never made
+    ],
+)
+def test_teardown_leaves_an_adopted_or_absent_restored_database_to_the_destroy(
+    tmp_path: Path, adopted: str, restored: str, instances: str
+) -> None:
+    calls = teardown_calls(
+        tmp_path,
+        STATE="module.database.google_sql_database_instance.this",
+        ADOPTED=adopted,
+        RESTORED=restored,
+        INSTANCES=instances,
+    )
+    assert not [
+        c
+        for c in calls
+        if c.startswith(("gcloud sql instances patch", "gcloud sql instances delete"))
+    ]
+
+
 def test_the_server_image_carries_the_commit_it_was_built_from() -> None:
     """An upgrade's deployment preflight names the serving build by its revision, a
     40-character commit: live run ikic-12071550's images had none, and its request failed."""

@@ -1191,3 +1191,106 @@ def test_a_backup_already_running_is_waited_out_and_anything_else_fails() -> Non
     assert gcp_recovery.backup_busy(busy)
     assert not gcp_recovery.backup_busy("ResponseError: code=403, message=permission denied")
     assert not gcp_recovery.backup_busy("ResponseError: code=409, message=already exists")
+
+
+# --- restore-database.sh ----------------------------------------------------------------------
+
+RESTORE = Path(__file__).resolve().parents[1] / "scripts" / "restore-database.sh"
+
+#: gcloud as Cloud SQL answers a restore: the instance is missing until the restore makes it
+#: (or THERE says it's there), its CA mode is CA until a patch changes it, and it has a name of
+#: its own under Private Services Access only with Certificate Authority Service's CA.
+FAKE_SQL = r"""#!/usr/bin/env bash
+echo "gcloud $*" >>"$CALLS"
+ca=$(cat "$CA_FILE")
+case "$1 $2 $3" in
+  "sql instances describe")
+    [[ -f $MADE ]] || exit 1
+    case "$*" in
+      *"value(state)"*) echo RUNNABLE ;;
+      *serverCaMode*) echo "$ca" ;;
+      *json*)
+        scope=CLUSTER
+        [[ $ca == GOOGLE_MANAGED_CAS_CA && -z ${NO_NAME:-} ]] && scope=INSTANCE
+        printf '{"dnsNames": [{"connectionType": "PRIVATE_SERVICES_ACCESS", '
+        printf '"dnsScope": "%s"}]}' "$scope" ;;
+    esac ;;
+  "sql instances point-in-time-restore" | "sql instances clone") touch "$MADE" ;;
+  "sql instances patch") echo GOOGLE_MANAGED_CAS_CA >"$CA_FILE" ;;
+esac
+"""
+
+
+def restore_database(
+    tmp_path: Path, kind: str, ca: str, *, there: bool = False, **env: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "gcloud").write_text(FAKE_SQL)
+    (tools / "gcloud").chmod(0o755)
+    (tmp_path / "ca").write_text(ca + "\n")
+    made = tmp_path / "made"
+    if there:
+        made.touch()
+    calls = tmp_path / "calls"
+    calls.touch()
+    result = subprocess.run(  # noqa: S603 - the script under test
+        [
+            str(RESTORE),
+            *("lab-recovery", "iki-lab-r", "us-central1", "net", "range", "key"),
+            *("ENTERPRISE_PLUS", "db-perf-optimized-N-2", "2026-12-07T21:56:16.609Z"),
+            *(kind, "source"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": f"{tools}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "CALLS": str(calls),
+            "CA_FILE": str(tmp_path / "ca"),
+            "MADE": str(made),
+            **env,
+        },
+    )
+    return result, calls.read_text().splitlines()
+
+
+PATCH_CA = (
+    "gcloud sql instances patch iki-lab-r --project lab-recovery"
+    " --server-ca-mode GOOGLE_MANAGED_CAS_CA --quiet"
+)
+
+
+@pytest.mark.parametrize("there", [False, True])
+def test_a_database_restored_from_the_vault_gets_its_certificate_from_cas(
+    tmp_path: Path, there: bool
+) -> None:
+    """A vault's point-in-time restore made the instance with Cloud SQL's internal CA, so it
+    had no name of its own under Private Services Access, and the apply that would adopt it
+    stopped on the private zone's precondition (live run ikic-12072111). Patched to
+    Certificate Authority Service's CA, it got one (checked on that run's instance)."""
+    result, calls = restore_database(
+        tmp_path, "--data-source", "GOOGLE_MANAGED_INTERNAL_CA", there=there
+    )
+    assert result.returncode == 0, result.stderr
+    assert calls.count(PATCH_CA) == 1
+    restores = [i for i, c in enumerate(calls) if "point-in-time-restore" in c]
+    if there:
+        assert not restores
+    else:
+        assert len(restores) == 1 and restores[0] < calls.index(PATCH_CA)
+
+
+def test_a_clone_that_kept_its_sources_certificate_is_not_patched(tmp_path: Path) -> None:
+    result, calls = restore_database(tmp_path, "--source-instance", "GOOGLE_MANAGED_CAS_CA")
+    assert result.returncode == 0, result.stderr
+    assert not [c for c in calls if " patch " in c]
+
+
+def test_a_restored_database_with_no_name_of_its_own_stops_the_restore(tmp_path: Path) -> None:
+    result, _ = restore_database(
+        tmp_path, "--data-source", "GOOGLE_MANAGED_INTERNAL_CA", NO_NAME="1"
+    )
+    assert result.returncode == 1
+    assert "no name of its own under Private Services Access" in result.stderr

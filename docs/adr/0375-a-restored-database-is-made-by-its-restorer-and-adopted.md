@@ -46,6 +46,11 @@ writes, and adopted by the next apply.**
   run the command, then apply. An import block adopts the instance, as it adopts a lost
   region's promoted replica, and the apply puts back what a restore doesn't carry
   (flags, maintenance, backups, deletion protection).
+- The command gives the instance its certificate from Certificate Authority Service if
+  the restore didn't. A restore from the vault doesn't carry the source's CA mode, and
+  only with that CA does Cloud SQL give the instance a name of its own under Private
+  Services Access. The adopting apply needs that name for the private zone before it can
+  change anything (live run ikic-12072111).
 - A rollback serves from the clone. The failed instance and its replica are taken out of
   the state and kept, as ADR 0344 asks. The clone's replica is named for the clone,
   since Cloud SQL holds a deleted instance's name for a week.
