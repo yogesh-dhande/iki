@@ -18,6 +18,7 @@ from iki_server.setup.models import (
     Installation,
     PasskeyChallenge,
     PasskeyInvitation,
+    PersonalPasskey,
     SetupProfile,
     SetupToken,
 )
@@ -95,8 +96,88 @@ def stage(organization: str, name: str, email: str) -> tuple[PasskeyInvitation, 
             "setup.bootstrap_invited",
             data={
                 "method": "passkey",
+                "profile": SetupProfile.PERSONAL.value,
+                "origin": expected_origin,
                 "invitation_id": str(invitation.pk),
                 "expires_at": invitation.expires_at.isoformat(),
             },
         )
         return invitation, token
+
+
+def is_loopback(origin_url: str) -> bool:
+    """Whether the origin is reached only on the machine itself (``http://localhost``)."""
+    host = urlsplit(origin_url).hostname or ""
+    return host == "localhost" or host.endswith(".localhost")
+
+
+def owner_link() -> tuple[PasskeyInvitation, str, bool]:
+    """A new owner invitation, replacing any unused one, for the operator to hand over as a
+    link (ADR 0358's amendment). Before setup completes, it reissues the first owner's
+    invitation. After, it lets the owner replace a lost passkey: the new passkey replaces
+    the old one and ends the owner's sessions. Returns it, its token and whether it
+    replaces a passkey. Running the command needs the machine's root: the same authority
+    that could already read the deployment's database."""
+    expected_origin = origin()
+    with transaction.atomic():
+        installation = Installation.locked()
+        if not installation.is_personal:
+            raise BootstrapRefusedError(
+                "Only a personal installation has an owner who signs in with a passkey."
+            )
+        if installation.passkey_origin != expected_origin:
+            raise BootstrapRefusedError(
+                "IKI_PUBLIC_URL changed since personal setup. Restore it before inviting the owner."
+            )
+        token = secrets.token_urlsafe(32)
+        expires = timezone.now() + INVITATION_LIFETIME
+        if not installation.is_set_up:
+            earlier = PasskeyInvitation.objects.filter(installation=installation).first()
+            if earlier is None:
+                raise BootstrapRefusedError(
+                    "Personal setup was never staged. Run the installer's install again."
+                )
+            earlier.token_digest = digest(token)
+            earlier.expires_at = expires
+            earlier.save(update_fields=["token_digest", "expires_at"])
+            PasskeyChallenge.objects.filter(purpose__in=("register", "enroll")).delete()
+            audit.record(
+                "setup.bootstrap_invited",
+                data={
+                    "method": "passkey",
+                    "profile": SetupProfile.PERSONAL.value,
+                    "origin": expected_origin,
+                    "invitation_id": str(earlier.pk),
+                    "expires_at": expires.isoformat(),
+                    "reissued": True,
+                },
+            )
+            return earlier, token, False
+        passkey = (
+            PersonalPasskey.objects.select_related("owner")
+            .filter(installation=installation)
+            .first()
+        )
+        if passkey is None or not passkey.owner.is_active:
+            raise BootstrapRefusedError("This installation has no active owner to invite.")
+        owner = passkey.owner
+        PasskeyInvitation.objects.filter(installation=installation).delete()
+        PasskeyChallenge.objects.filter(purpose__in=("register", "enroll")).delete()
+        invitation = PasskeyInvitation.objects.create(
+            installation=installation,
+            admin_name=owner.name,
+            admin_email=owner.email,
+            token_digest=digest(token),
+            expires_at=expires,
+        )
+        audit.record(
+            "setup.owner_reset_invited",
+            target=owner,
+            data={
+                "invitation_id": str(invitation.pk),
+                "expires_at": expires.isoformat(),
+                "owner": str(owner.pk),
+                "origin": expected_origin,
+            },
+        )
+        return invitation, token, True

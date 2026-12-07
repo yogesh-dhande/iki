@@ -45,7 +45,8 @@ publicUrl: ""
 
 # Clients reach Iki over HTTPS (TLS terminated by your ingress or load
 # balancer). Turns on HTTPS redirects, secure cookies and HSTS. Only local
-# development sets this to false.
+# development, and a personal installation that browsers reach at
+# http://localhost on the same machine (install.py --loopback), set this to false.
 https: true
 
 # Proxies whose X-Forwarded-For/-Proto headers are trusted. "*" is safe only

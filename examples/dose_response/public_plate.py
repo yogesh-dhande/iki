@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-DATA = Path(__file__).with_name("data")
+# One copy of the deposit, which the server ships for its sample data (iki_server.samples).
+DATA = Path(__file__).resolve().parents[2] / "server/src/iki_server/samples/data"
 READER_FILE = DATA / "aid-1224835-activity.csv"
 ASSAY = "PubChem AID 1224835"
 PLATE_NAME = "Tox21 firefly luciferase inhibition"

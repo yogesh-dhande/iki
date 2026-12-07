@@ -87,6 +87,8 @@ INSTALLED_APPS = [
     "iki_server.bundles",
     "iki_server.signatures",
     "iki_server.reviews",
+    # Sample data to try Iki with (iki-server load_samples); no models of its own.
+    "iki_server.samples",
     # The core plugin's types (iki/core.Collection), which every deployment has
     # (ADR 0038). Its app is generated like any plugin's: `make core`.
     "iki_plugin_iki__core.apps.PluginConfig",
@@ -453,7 +455,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # --- HTTP security ----------------------------------------------------------
 # IKI_HTTPS=true (the default) means clients reach Iki over HTTPS, usually
-# through a TLS-terminating load balancer. Only local development turns it off.
+# through a TLS-terminating load balancer. Only local development turns it off,
+# and a personal installation that browsers reach at http://localhost on the same
+# machine, where nothing crosses a network (ADR 0360; install.py --loopback).
 
 #: Refuse to turn ready when connected as a role that can change the schema
 #: or the audit log (ADR 0025). Only the test suite, which owns its throwaway

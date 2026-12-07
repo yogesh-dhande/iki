@@ -25,6 +25,10 @@ MIN_MEMORY_GIB = 8
 MIN_DISK_GIB = 40
 TCP_PORTS = (80, 443, 6443, 10250)
 UDP_PORTS = (8472,)
+#: Personal access on this machine only (``--loopback``): Iki at http://localhost:PORT and
+#: its file store at the next port, both bound to the loopback addresses alone.
+LOOPBACK_PORT = 8460
+CLUSTER_TCP_PORTS = (6443, 10250)
 ARCHITECTURES = {"x86_64": "amd64", "aarch64": "arm64"}
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -192,20 +196,38 @@ def inspect_backup_target(target: BackupTarget, data_dir: Path) -> list[Check]:
 
 
 class PreflightParser(argparse.ArgumentParser):
+    #: Set while preflight checks the combination of options: its messages name options
+    #: only. argparse's own messages can quote a mistakenly pasted credential.
+    validating = False
+
     def error(self, message: str) -> Never:
-        # argparse error text can include mistakenly pasted credentials.
+        if self.validating:
+            self.exit(2, f"{self.prog}: {message}\n")
         super().error("Invalid preflight options. See --help for the accepted inputs.")
 
 
 def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     """The explicit choices that preflight checks and install applies."""
-    parser.add_argument("--hostname", required=True, help="Iki's HTTPS DNS name")
+    parser.add_argument("--hostname", help="Iki's HTTPS DNS name")
     parser.add_argument(
         "--address",
         action="append",
         type=ipaddress.ip_address,
-        required=True,
+        default=[],
         help="expected DNS address, repeat for each address",
+    )
+    parser.add_argument(
+        "--loopback",
+        action="store_true",
+        help="with personal access: Iki only on this machine, at http://localhost:PORT, "
+        "reached from another computer through an SSH tunnel; no hostname, address or TLS",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=LOOPBACK_PORT,
+        help=f"with --loopback: Iki's port on this machine; its files use the next one "
+        f"(default {LOOPBACK_PORT})",
     )
     parser.add_argument("--data-dir", required=True, type=Path, help="absolute path for Iki data")
     parser.add_argument(
@@ -217,7 +239,7 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--database", required=True, choices=["bundled", "external"])
     parser.add_argument("--object-store", required=True, choices=["bundled", "external"])
     parser.add_argument("--object-hostname", help="HTTPS DNS name for bundled S3 storage")
-    parser.add_argument("--tls", required=True, choices=["acme", "provided"])
+    parser.add_argument("--tls", choices=["acme", "provided"], help="not with --loopback")
     parser.add_argument("--certificate", type=Path, help="PEM leaf certificate and intermediates")
     parser.add_argument("--private-key", type=Path, help="path to the unencrypted PEM private key")
     parser.add_argument("--ca-file", type=Path, help="trusted institutional CA bundle")
@@ -230,6 +252,50 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def validate_plan(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if not args.data_dir.is_absolute() or ".." in args.data_dir.parts or args.data_dir == Path("/"):
+        parser.error("Provide an absolute data directory.")
+    if args.loopback:
+        validate_loopback(parser, args)
+    else:
+        validate_network(parser, args)
+    if args.backup_target is not None:
+        try:
+            parse_backup_target(args.backup_target)
+        except ValueError as error:
+            parser.error(str(error))
+
+
+def validate_loopback(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.access != "personal":
+        parser.error("--loopback is for personal access: a lab's Iki needs its own hostname.")
+    given = [
+        option
+        for option, value in (
+            ("--hostname", args.hostname),
+            ("--address", args.address),
+            ("--object-hostname", args.object_hostname),
+            ("--tls", args.tls),
+            ("--certificate", args.certificate),
+            ("--private-key", args.private_key),
+            ("--ca-file", args.ca_file),
+        )
+        if value
+    ]
+    if given:
+        parser.error(f"With --loopback, leave out {', '.join(given)}: Iki stays on this machine.")
+    if args.object_store != "bundled":
+        parser.error(
+            "With --loopback, Iki keeps its files on this machine: --object-store bundled."
+        )
+    if not 1024 <= args.port <= 65534:
+        parser.error("Choose a --port from 1024 to 65534: its files use the next one.")
+
+
+def validate_network(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.port != LOOPBACK_PORT:
+        parser.error("Use --port only with --loopback.")
+    if not args.hostname or not args.address or not args.tls:
+        parser.error("Set --hostname, --address and --tls, or --loopback for this machine only.")
     names = [args.hostname]
     if args.object_store == "bundled":
         if not args.object_hostname or args.object_hostname.lower() == args.hostname.lower():
@@ -249,17 +315,10 @@ def validate_plan(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             )
         ):
             parser.error("Provide DNS names.")
-    if not args.data_dir.is_absolute() or ".." in args.data_dir.parts or args.data_dir == Path("/"):
-        parser.error("Provide an absolute data directory.")
     if args.tls == "provided" and not (args.certificate and args.private_key):
         parser.error("A provided certificate needs a certificate and private key.")
     if args.tls == "acme" and (args.certificate or args.private_key or args.ca_file):
         parser.error("Certificate files are for provided TLS.")
-    if args.backup_target is not None:
-        try:
-            parse_backup_target(args.backup_target)
-        except ValueError as error:
-            parser.error(str(error))
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -267,6 +326,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("command", choices=["preflight"])
     add_plan_arguments(parser)
     args = parser.parse_args(argv)
+    parser.validating = True
     validate_plan(parser, args)
     return args
 
@@ -301,9 +361,17 @@ def run_readonly(*command: str) -> bytes:
     ).stdout
 
 
-def conflicting_ports() -> list[str]:
+def tcp_ports(args: argparse.Namespace) -> tuple[int, ...]:
+    """The TCP ports the installation listens on: Iki's and its files' on loopback, or
+    HTTP and HTTPS on the network; and the cluster's own, which the firewall keeps local."""
+    if args.loopback:
+        return (args.port, args.port + 1, *CLUSTER_TCP_PORTS)
+    return TCP_PORTS
+
+
+def conflicting_ports(tcp: tuple[int, ...] = TCP_PORTS) -> list[str]:
     conflicts = []
-    for flag, protocol, ports in (("-lt", "TCP", TCP_PORTS), ("-lu", "UDP", UDP_PORTS)):
+    for flag, protocol, ports in (("-lt", "TCP", tcp), ("-lu", "UDP", UDP_PORTS)):
         for row in run_readonly("ss", "-H", "-n", flag).decode().splitlines():
             local = row.split()[3]
             port = int(local.rsplit(":", 1)[1])
@@ -411,7 +479,7 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
             Check("disk", False, "Could not check data space. Use an accessible data directory.")
         )
     try:
-        ports = conflicting_ports()
+        ports = conflicting_ports(tcp_ports(args))
         detail = (
             f"Free these ports: {', '.join(ports)}." if ports else "The required ports are free."
         )
@@ -419,6 +487,12 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
     except (OSError, subprocess.SubprocessError, IndexError, ValueError):
         checks.append(Check("ports", False, "Could not inspect listeners. Check that ss can run."))
 
+    if args.loopback:
+        # No name to resolve and no certificate: browsers trust http://localhost, and nothing
+        # outside this machine reaches it.
+        if args.backup_target:
+            checks += inspect_backup_target(parse_backup_target(args.backup_target), args.data_dir)
+        return checks
     names = [args.hostname, args.object_hostname] if args.object_hostname else [args.hostname]
     expected = set(args.address)
     for name in names:
@@ -459,6 +533,23 @@ ACCESS = {
 }
 
 
+TLS_PLAN = {
+    "acme": "Traefik with cert-manager and Let's Encrypt",
+    "provided": "Traefik with an institution-supplied certificate",
+    "none": "None: browsers reach http://localhost on this machine only",
+}
+
+
+def origin(args: argparse.Namespace) -> str:
+    return f"http://localhost:{args.port}" if args.loopback else f"https://{args.hostname}"
+
+
+def object_origin(args: argparse.Namespace) -> str | None:
+    if args.loopback:
+        return f"http://localhost:{args.port + 1}"
+    return f"https://{args.object_hostname}" if args.object_hostname else None
+
+
 def read_package(package: Path) -> tuple[Release, dict[str, Any]]:
     release = cast("Release", json.loads((package / "release.json").read_text()))
     dependencies = json.loads((package / "dependencies.json").read_text())
@@ -496,13 +587,12 @@ def build_plan(
         "object_store": "SeaweedFS S3 gateway"
         if args.object_store == "bundled"
         else "External S3 bucket",
-        "origin": f"https://{args.hostname}",
-        "object_origin": f"https://{args.object_hostname}" if args.object_hostname else None,
-        "tls": "Traefik with cert-manager and Let's Encrypt"
-        if args.tls == "acme"
-        else ("Traefik with an institution-supplied certificate"),
+        "origin": origin(args),
+        "object_origin": object_origin(args),
+        "listen": "This machine only (loopback)" if args.loopback else "The network",
+        "tls": TLS_PLAN[args.tls or "none"],
         "data_directory": str(args.data_dir),
-        "ports": {"tcp": TCP_PORTS, "udp": UDP_PORTS},
+        "ports": {"tcp": tcp_ports(args), "udp": UDP_PORTS},
         "backups": BACKUPS[parse_backup_target(args.backup_target).kind]
         if args.backup_target
         else None,
@@ -521,12 +611,14 @@ def print_plan(plan: dict[str, Any], title: str) -> None:
     print(f"  Access: {plan['access']}")
     print(f"  Database: {plan['database']}")
     print(f"  Object storage: {plan['object_store']}")
+    print(f"  Listens on: {plan['listen']}")
     print(f"  TLS: {plan['tls']}")
     print(f"  Origin: {plan['origin']}")
     if plan["object_origin"]:
         print(f"  S3 origin: {plan['object_origin']}")
     print(f"  Data directory: {plan['data_directory']}")
-    print(f"  Ports: TCP {', '.join(map(str, TCP_PORTS))}; UDP {', '.join(map(str, UDP_PORTS))}")
+    tcp, udp = plan["ports"]["tcp"], plan["ports"]["udp"]
+    print(f"  Ports: TCP {', '.join(map(str, tcp))}; UDP {', '.join(map(str, udp))}")
     backups = plan.get("backups") or "Not configured: configure them before relying on Iki"
     print(f"  Backups: {backups}")
 

@@ -67,6 +67,15 @@ POSTGRES_UID = 26
 SEAWEEDFS_UID = 1000
 #: Traefik's in-cluster HTTPS port: the ports the cluster's network policies see.
 TRAEFIK_WEBSECURE = 8443
+#: Personal access on this machine only (``--loopback``): Traefik has no host ports. Its
+#: Service keeps this fixed cluster address, which systemd's socket proxies on the loopback
+#: addresses forward to: Iki on Traefik's web entry point, its files on this one.
+TRAEFIK_CLUSTER_IP = "10.43.0.80"
+TRAEFIK_FILES = 8002
+SOCKET_PROXY = "/usr/lib/systemd/systemd-socket-proxyd"
+#: Where the owner's enrolment link opens; the invitation code rides in its fragment,
+#: which browsers never send to a server.
+ENROLMENT_PATH = "/accounts/passkey/setup/"
 SECRET_FILE_LIMIT = 256 * 1024
 INSTALLATION_LABEL = "installer.ikisci.org/installation"
 #: A login role that can read every table and write none: the upgrade's preflight checks
@@ -83,12 +92,15 @@ IKI_PODS = {"matchLabels": {"app.kubernetes.io/name": "iki"}}
 FIREWALL = """#!/usr/sbin/nft -f
 # Written by the Iki installer. Only the application's HTTP and HTTPS ports and the
 # machine's existing administration access are reachable from other machines.
+# Nor can a neighbour route to the cluster's pod and service addresses through this
+# machine: the packet is dropped before Kubernetes' NAT would deliver it.
 table inet iki_installer
 delete table inet iki_installer
 table inet iki_installer {
   chain prerouting {
     type filter hook prerouting priority -150; policy accept;
     iifname { "lo", "cni0", "flannel.1", "flannel-v6.1" } accept
+    ip daddr { 10.42.0.0/16, 10.43.0.0/16 } drop
     fib daddr type != local accept
     tcp dport { 6443, 10250, 10256, 30000-32767 } drop
     udp dport { 8472, 30000-32767 } drop
@@ -213,7 +225,15 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     install.add_argument(
         "--invitation-out",
         type=Path,
-        help="with personal access: a new private file for the owner's invitation code",
+        help="with personal access: a new private file for the owner's enrolment link, "
+        "instead of printing it",
+    )
+    install.add_argument(
+        "--samples",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="with personal access: load sample data into a project of its own (asked at a "
+        "terminal; off otherwise)",
     )
     database = install.add_argument_group("external PostgreSQL")
     database.add_argument("--database-app-uri-file", type=Path, help="the app role's URI")
@@ -275,6 +295,32 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "restore-test",
         help="restore the latest recovery point into an isolated copy and verify it",
     )
+    reset = commands.add_parser(
+        "owner-reset",
+        help="personal access: a new one-time link for the owner to set up or replace their "
+        "passkey",
+    )
+    reset.add_argument(
+        "--invitation-out",
+        type=Path,
+        help="a new private file for the link, instead of printing it",
+    )
+    samples = commands.add_parser("samples", help="sample data")
+    samples_commands = samples.add_subparsers(dest="samples_command", required=True)
+    samples_commands.add_parser(
+        "load", help="load the sample data into a project of its own; again changes nothing"
+    )
+    switch = commands.add_parser(
+        "switch-to-sso",
+        help="personal access: move sign-in to your organization's identity provider",
+    )
+    switch.add_argument(
+        "--bootstrap-config",
+        type=Path,
+        required=True,
+        help="private JSON naming the provider and the owner's subject there "
+        "(docs/operator-bootstrap.md)",
+    )
     upgrade = commands.add_parser(
         "upgrade",
         help="move this installation to this package's release, from a verified recovery "
@@ -291,6 +337,10 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         preflight.validate_plan(install, args)
         validate_install(install, args)
         backups.validate_options(install, args)
+    elif args.command == "owner-reset" and args.invitation_out:
+        reset.validating = True
+        if not args.invitation_out.is_absolute():
+            reset.error("Provide an absolute path for the owner's enrolment link.")
     elif args.command == "backup" and args.backup_command == "configure":
         configure.validating = True
         backups.validate_options(configure, args)
@@ -342,12 +392,14 @@ def upgrade_module() -> Any:  # noqa: ANN401 - the sibling module, loaded as the
 
 
 def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    if args.access == "personal" and not args.invitation_out:
-        parser.error("Personal access needs --invitation-out for the owner's invitation code.")
     if args.access == "organization" and args.invitation_out:
         parser.error("Use --invitation-out only with personal access.")
+    if args.access == "organization" and args.samples:
+        parser.error(
+            "Sample data comes with personal access. Load it later with install.py samples load."
+        )
     if args.invitation_out and not args.invitation_out.is_absolute():
-        parser.error("Provide an absolute path for the invitation code.")
+        parser.error("Provide an absolute path for the owner's enrolment link.")
     external_db = (
         args.database_app_uri_file,
         args.database_migrator_uri_file,
@@ -376,7 +428,7 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
             parser.error("Provide an object store region.")
     elif any(external_objects) or args.object_ca_file or args.object_network:
         parser.error("Set object store options only with --object-store external.")
-    if args.tls == "provided" and (args.acme_email or args.acme_server != LETS_ENCRYPT):
+    if args.tls != "acme" and (args.acme_email or args.acme_server != LETS_ENCRYPT):
         parser.error("Use the ACME options only with --tls acme.")
     if not re.fullmatch(r"https://[^\s?#@]+", args.acme_server):
         parser.error("Provide the ACME directory as an https:// URL.")
@@ -413,43 +465,54 @@ class Settings:
     acme_server: str | None
     acme_email: str | None
     registry_mirrors: tuple[tuple[str, str], ...]
+    #: Personal access on this machine only: Iki's port on the loopback addresses, and its
+    #: files' the next one. None: Iki is on the network at its hostname.
+    loopback_port: int | None = None
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> Settings:
         bundled = args.object_store == "bundled"
+        port = args.port if getattr(args, "loopback", False) else None
+        if port is not None:
+            object_endpoint = f"http://localhost:{port + 1}"
+        elif bundled:
+            object_endpoint = f"https://{args.object_hostname.lower()}"
+        else:
+            object_endpoint = args.object_endpoint.rstrip("/")
         return cls(
-            hostname=args.hostname.lower(),
+            hostname="localhost" if port is not None else args.hostname.lower(),
             addresses=tuple(sorted(str(a) for a in args.address)),
             data_dir=str(args.data_dir),
             access=args.access,
             database=args.database,
             object_store=args.object_store,
-            object_hostname=args.object_hostname.lower() if bundled else None,
-            tls=args.tls,
+            object_hostname=args.object_hostname.lower() if bundled and port is None else None,
+            tls="none" if port is not None else args.tls,
             bucket=BUCKET if bundled else args.bucket,
-            object_endpoint=f"https://{args.object_hostname.lower()}"
-            if bundled
-            else args.object_endpoint.rstrip("/"),
+            object_endpoint=object_endpoint,
             object_region="us-east-1" if bundled else args.object_region,
             database_networks=tuple(args.database_network),
             object_networks=tuple(args.object_network),
             acme_server=args.acme_server if args.tls == "acme" else None,
             acme_email=args.acme_email if args.tls == "acme" else None,
             registry_mirrors=tuple(sorted(args.registry_mirror)),
+            loopback_port=port,
         )
 
     def arguments(self, **files: Path | None) -> argparse.Namespace:
         """The install options these settings came from, with the private input files left
         out: an upgrade uses the installer's steps on the installation as it is."""
         found = argparse.Namespace(
-            hostname=self.hostname,
+            hostname=None if self.loopback else self.hostname,
             address=[ipaddress.ip_address(a) for a in self.addresses],
+            loopback=self.loopback,
+            port=self.loopback_port or preflight.LOOPBACK_PORT,
             data_dir=Path(self.data_dir),
             access=self.access,
             database=self.database,
             object_store=self.object_store,
             object_hostname=self.object_hostname,
-            tls=self.tls,
+            tls=None if self.loopback else self.tls,
             certificate=None,
             private_key=None,
             ca_file=None,
@@ -466,6 +529,8 @@ class Settings:
             registry_ca=None,
             backup_target=None,
             json=False,
+            invitation_out=None,
+            samples=False,
         )
         for name, path in files.items():
             setattr(found, name, path)
@@ -478,12 +543,38 @@ class Settings:
         return Path(self.data_dir)
 
     @property
+    def loopback(self) -> bool:
+        return self.loopback_port is not None
+
+    @property
+    def files_port(self) -> int:
+        if self.loopback_port is None:
+            raise InstallError("Only an installation on this machine alone has a files port.")
+        return self.loopback_port + 1
+
+    @property
     def origin(self) -> str:
+        if self.loopback:
+            return f"http://localhost:{self.loopback_port}"
         return f"https://{self.hostname}"
 
     @property
     def environment(self) -> str:
-        return self.hostname.split(".", 1)[0]
+        return "personal" if self.loopback else self.hostname.split(".", 1)[0]
+
+    def record(self) -> dict[str, Any]:
+        """The settings as the installation record keeps them: a network installation's
+        record reads as it did before loopback existed, so its fingerprint still matches."""
+        record = asdict(self)
+        if self.loopback_port is None:
+            del record["loopback_port"]
+        return record
+
+    def tunnel(self, host: str, user: str) -> str:
+        """The SSH command that brings this machine's Iki to another computer's localhost,
+        at the same origin, so the owner's passkey works through it."""
+        web, files = self.loopback_port, self.files_port
+        return f"ssh -N -L {web}:localhost:{web} -L {files}:localhost:{files} {user}@{host}"
 
 
 # --- Host side effects --------------------------------------------------------------------------
@@ -549,6 +640,10 @@ class Paths:
     @property
     def firewall_unit(self) -> Path:
         return self.at("/etc/systemd/system/iki-firewall.service")
+
+    @property
+    def units(self) -> Path:
+        return self.at("/etc/systemd/system")
 
     def data(self, settings: Settings) -> Path:
         return self.at(settings.data_dir)
@@ -795,8 +890,9 @@ def k3s_config(settings: Settings) -> dict[str, Any]:
         "write-kubeconfig-mode": "0600",
         # Encrypts Kubernetes Secrets, such as the generated keys, at rest.
         "secrets-encryption": True,
-        # Iki's volumes are installer-made local volumes; nothing provisions others.
-        "disable": ["local-storage"],
+        # Iki's volumes are installer-made local volumes; nothing provisions others. On this
+        # machine alone, nothing gets a host port either: no service load balancer.
+        "disable": ["local-storage", "servicelb"] if settings.loopback else ["local-storage"],
         "default-local-storage-path": str(data / "volumes"),
     }
 
@@ -811,17 +907,26 @@ def registries(settings: Settings, ca: Path | None) -> dict[str, Any]:
     return {"mirrors": mirrors, "configs": configs}
 
 
-def traefik_config() -> dict[str, Any]:
+def traefik_config(settings: Settings) -> dict[str, Any]:
     # Traefik's entry points read a request within 60 seconds by default, too short
     # for a large part of a browser's upload on a slow link. Access logs stay off, so
     # signed object URLs never reach a log.
-    values = {
-        "ports": {
-            "websecure": {"transport": {"respondingTimeouts": {"readTimeout": "900s"}}},
-            "web": {"transport": {"respondingTimeouts": {"readTimeout": "900s"}}},
-        },
+    slow = {"transport": {"respondingTimeouts": {"readTimeout": "900s"}}}
+    values: dict[str, Any] = {
+        "ports": {"websecure": dict(slow), "web": dict(slow)},
         "logs": {"access": {"enabled": False}},
     }
+    if settings.loopback:
+        # No load balancer: a fixed cluster address, which only this machine reaches, and an
+        # entry point of its own for the file store's port.
+        values["service"] = {"type": "ClusterIP", "spec": {"clusterIP": TRAEFIK_CLUSTER_IP}}
+        values["ports"]["files"] = {
+            "port": TRAEFIK_FILES,
+            "exposedPort": TRAEFIK_FILES,
+            "expose": {"default": True},
+            "protocol": "TCP",
+            **slow,
+        }
     return {
         "apiVersion": "helm.cattle.io/v1",
         "kind": "HelmChartConfig",
@@ -841,6 +946,70 @@ def coredns_override(settings: Settings) -> dict[str, Any]:
         "metadata": {"name": "coredns-custom", "namespace": "kube-system"},
         "data": {"iki-objects.override": rule},
     }
+
+
+LOOPBACK_WEB = "iki-loopback-web"
+LOOPBACK_FILES = "iki-loopback-files"
+LOOPBACK_SOCKET = """[Unit]
+Description=Iki {what} on this machine only (http://localhost:{port})
+Documentation=https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md
+
+[Socket]
+{listen}
+BindIPv6Only=ipv6-only
+NoDelay=yes
+
+[Install]
+WantedBy=sockets.target
+"""
+LOOPBACK_SERVICE = """[Unit]
+Description=Iki {what} on this machine only: localhost:{port} to the cluster's ingress
+Documentation=https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md
+Requires={name}.socket
+After={name}.socket k3s.service
+
+[Service]
+ExecStart={proxy} --connections-max=512 {target}
+DynamicUser=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+"""
+
+
+def loopback_units(settings: Settings, *, ipv6: bool) -> dict[str, str]:
+    """systemd sockets on the loopback addresses alone, each handing its connections to a
+    sandboxed proxy into Traefik: Iki's port to its web entry point, the next to its files'."""
+    units = {}
+    for name, what, port, target in (
+        (LOOPBACK_WEB, "web", settings.loopback_port, f"{TRAEFIK_CLUSTER_IP}:80"),
+        (LOOPBACK_FILES, "files", settings.files_port, f"{TRAEFIK_CLUSTER_IP}:{TRAEFIK_FILES}"),
+    ):
+        listen = [f"ListenStream=127.0.0.1:{port}"]
+        if ipv6:
+            listen.append(f"ListenStream=[::1]:{port}")
+        units[f"{name}.socket"] = LOOPBACK_SOCKET.format(
+            what=what, port=port, listen="\n".join(listen)
+        )
+        units[f"{name}.service"] = LOOPBACK_SERVICE.format(
+            what=what, port=port, name=name, proxy=SOCKET_PROXY, target=target
+        )
+    return units
 
 
 def namespace(installation: str) -> dict[str, Any]:
@@ -1006,6 +1175,16 @@ def objects_manifests(
     }
     if issuer:
         annotations["cert-manager.io/cluster-issuer"] = issuer
+    host = settings.object_hostname
+    tls: list[dict[str, Any]] = [{"hosts": [host], "secretName": tls_secret}]
+    # Only Traefik reaches the gateway, at the public name, over TLS.
+    clients: list[dict[str, Any]] = [{"from": [TRAEFIK], "ports": [{"port": 8333}]}]
+    if settings.loopback:
+        # Browsers reach it at http://localhost:<files port>, through Traefik's own entry
+        # point; Iki's pods reach it inside the cluster.
+        annotations = {"traefik.ingress.kubernetes.io/router.entrypoints": "files"}
+        host, tls = "localhost", []
+        clients.append({"from": [{"podSelector": IKI_PODS}], "ports": [{"port": 8333}]})
     return [
         {
             "apiVersion": "v1",
@@ -1107,8 +1286,7 @@ def objects_manifests(
             "spec": {
                 "podSelector": {"matchLabels": {"app.kubernetes.io/name": OBJECTS}},
                 "policyTypes": ["Ingress", "Egress"],
-                # Only Traefik reaches the gateway, at the public name, over TLS.
-                "ingress": [{"from": [TRAEFIK], "ports": [{"port": 8333}]}],
+                "ingress": clients,
                 "egress": [],
             },
         },
@@ -1123,10 +1301,10 @@ def objects_manifests(
             },
             "spec": {
                 "ingressClassName": "traefik",
-                "tls": [{"hosts": [settings.object_hostname], "secretName": tls_secret}],
+                **({"tls": tls} if tls else {}),
                 "rules": [
                     {
-                        "host": settings.object_hostname,
+                        "host": host,
                         "http": {
                             "paths": [
                                 {
@@ -1243,6 +1421,17 @@ def iki_values(
     ingress: dict[str, Any] = {"enabled": True, "className": "traefik", "tlsSecret": TLS_SECRET}
     if settings.tls == "acme":
         ingress["annotations"] = {"cert-manager.io/cluster-issuer": ISSUER}
+    if settings.loopback:
+        # Browsers sign uploads for http://localhost:<files port>; Iki's pods reach the
+        # store inside the cluster, where that name would be the pod itself.
+        files["endpoint"] = f"http://{OBJECTS}.{NAMESPACE}.svc:8333"
+        ingress = {
+            "enabled": True,
+            "className": "traefik",
+            # An Ingress host has no port; Traefik matches the Host header without one.
+            "host": "localhost",
+            "annotations": {"traefik.ingress.kubernetes.io/router.entrypoints": "web"},
+        }
     if bundled_db:
         database_to: list[dict[str, Any]] = [
             {"podSelector": {"matchLabels": {"cnpg.io/cluster": DATABASE_CLUSTER}}}
@@ -1250,7 +1439,12 @@ def iki_values(
     else:
         database_to = [{"ipBlock": {"cidr": cidr}} for cidr in settings.database_networks]
     egress: dict[str, Any] = {"database": {"to": database_to}}
-    if bundled_objects:
+    if bundled_objects and settings.loopback:
+        egress["objectStorage"] = {
+            "ports": [8333],
+            "to": [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": OBJECTS}}}],
+        }
+    elif bundled_objects:
         egress["objectStorage"] = {"ports": [TRAEFIK_WEBSECURE], "to": [TRAEFIK]}
     elif settings.object_networks:
         egress["objectStorage"] = {
@@ -1262,7 +1456,9 @@ def iki_values(
         "environment": settings.environment,
         "publicUrl": settings.origin,
         "allowedHosts": [settings.hostname],
-        "https": True,
+        # On this machine alone, browsers reach Iki at http://localhost, which they treat as
+        # a secure context; nothing travels over a network.
+        "https": not settings.loopback,
         "plugins": {"stockLockConfigMap": stock_lock},
         "secretKey": {"existingSecret": "iki-secret-key"},
         "encryptionKeys": {"existingSecret": "iki-encryption-keys"},
@@ -1420,6 +1616,7 @@ class Installer(ClusterTools):
         self.arch = preflight.ARCHITECTURES.get(platform.machine())
         self.plan = preflight.build_plan(args, self.release, self.dependencies, self.arch)
         self._state: State | None = None
+        self._link: str | None = None
 
     @property
     def architecture(self) -> str:
@@ -1470,12 +1667,17 @@ class Installer(ClusterTools):
             Step("machine", "Reserve the machine and data directory", self.reserve),
             Step("firewall", "Keep the cluster's internal ports off the network", self.firewall),
             Step("k3s", f"Install k3s {self.dependencies['k3s']['version']}", self.install_k3s),
+        ]
+        if self.settings.loopback:
+            steps.append(Step("loopback", "Listen on this machine only", self.listen_locally))
+        steps += [
             Step("helm", f"Install Helm {self.dependencies['helm']['version']}", self.install_helm),
             Step("namespace", "Prepare Iki's namespace and keys", self.prepare_namespace),
         ]
         if self.settings.tls == "acme":
             steps.append(Step("certificates", "Install cert-manager", self.install_cert_manager))
-        steps.append(Step("tls", "Install the TLS configuration", self.install_tls))
+        if not self.settings.loopback:
+            steps.append(Step("tls", "Install the TLS configuration", self.install_tls))
         if self.settings.database == "bundled":
             steps.append(Step("database", "Start PostgreSQL", self.install_database))
         else:
@@ -1490,6 +1692,8 @@ class Installer(ClusterTools):
             Step("readiness", "Check that Iki is ready", self.check_readiness),
             Step("bootstrap", "Stage the first administrator", self.bootstrap),
         ]
+        if getattr(self.args, "samples", False):
+            steps.append(Step("samples", "Load the sample data", self.load_samples))
         if self.args.backup_target:
             steps.append(
                 Step("backups", "Back up Iki and run the restore test", self.configure_backups)
@@ -1503,7 +1707,7 @@ class Installer(ClusterTools):
             return self._install()
 
     def _install(self) -> int:
-        settings = asdict(self.settings)
+        settings = self.settings.record()
         fingerprint = sha256_bytes(canonical({"settings": settings, "release": self.release}))
         state = State.load(self.paths.state)
         if state is not None and state.fingerprint != fingerprint:
@@ -1571,14 +1775,18 @@ class Installer(ClusterTools):
         if self.settings.access == "personal":
             if config.get("profile") != "personal":
                 raise InstallError('Personal access needs a bootstrap config with "profile".')
-            target = self.args.invitation_out
-            parent = target.parent
-            if not parent.is_dir() or (parent.stat().st_uid != 0 and self.paths.root == Path("/")):
-                raise InstallError("Put the invitation file in an existing root-owned directory.")
-            if parent.stat().st_mode & 0o022:
-                raise InstallError("Put the invitation file in a directory others cannot write.")
-            if target.exists() and "bootstrap" not in (self._state.steps if self._state else {}):
-                raise InstallError("Choose a new path for the invitation file.")
+            staged = "bootstrap" in (self._state.steps if self._state else {})
+            if self.args.invitation_out:
+                check_link_file(self.args.invitation_out, self.paths, staged=staged)
+            elif not staged and not self.out.isatty():
+                raise InstallError(
+                    "The owner's enrolment link is printed only to a terminal. When the output "
+                    "goes elsewhere, name a new private file for it with --invitation-out."
+                )
+            if self.args.samples is None:
+                self.args.samples = "samples" not in (
+                    self._state.steps if self._state else {}
+                ) and ask_samples(self.out)
         elif config.get("protocol") not in {"oidc", "saml"}:
             raise InstallError('Organization access needs "protocol": "oidc" or "saml".')
         if self.settings.tls == "provided":
@@ -1599,6 +1807,32 @@ class Installer(ClusterTools):
                 read_public_file(self.args.object_ca_file, "object store CA")
         if self.args.registry_ca:
             read_public_file(self.args.registry_ca, "registry CA")
+
+    def load_samples(self) -> dict[str, Any]:
+        """The sample data, in a project and registry of its own (``iki-server load_samples``,
+        which the dev cluster runs too). Loading it again changes nothing."""
+        lines = self.exec_web("load_samples", "--json", timeout=1800).decode().strip()
+        try:
+            loaded = json.loads(lines.splitlines()[-1])
+        except (ValueError, IndexError):
+            raise InstallError("Iki did not report the sample data it loaded.") from None
+        project = loaded.get("project", "")
+        if loaded.get("archived"):
+            self.say(f"  The sample data is already loaded, in {project}, which is archived.")
+        elif loaded.get("created"):
+            self.say(
+                f"  Loaded the sample data into the project {project}, in the registry "
+                f"{loaded.get('registry', project)}."
+            )
+        else:
+            self.say(f"  The sample data is already loaded, in the project {project}.")
+        if not loaded.get("complete", True) and not loaded.get("archived"):
+            self.say("  Its notebook entries are added when the owner first signs in.")
+        return {
+            key: loaded[key]
+            for key in ("sample", "project_id", "registry_id", "created", "archived", "complete")
+            if key in loaded
+        }
 
     def bootstrap_config(self) -> dict[str, Any]:
         payload = read_secret_file(self.args.bootstrap_config, "bootstrap configuration")
@@ -1698,8 +1932,9 @@ class Installer(ClusterTools):
             (images_dir / f".{name}.tmp").replace(images_dir / name)
         manifests = self.data / "k3s" / "server" / "manifests"
         manifests.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.owned_file(manifests / "iki-traefik.yaml", json.dumps(traefik_config()).encode())
-        if self.settings.object_store == "bundled":
+        traefik = json.dumps(traefik_config(self.settings)).encode()
+        self.owned_file(manifests / "iki-traefik.yaml", traefik)
+        if self.settings.object_store == "bundled" and not self.settings.loopback:
             override = json.dumps(coredns_override(self.settings)).encode()
             self.owned_file(manifests / "iki-coredns.yaml", override)
         config = k3s_config(self.settings)
@@ -1750,6 +1985,21 @@ class Installer(ClusterTools):
             "binary_sha256": binary["sha256"],
             "images_sha256": images["sha256"],
             "unit_sha256": sha256_bytes(K3S_UNIT.encode()),
+        }
+
+    def listen_locally(self) -> dict[str, Any]:
+        """Iki's port and its files' on the loopback addresses alone: other machines have
+        nothing to connect to. From another computer, the owner uses an SSH tunnel."""
+        units = loopback_units(self.settings, ipv6=Path("/proc/net/if_inet6").exists())
+        for name, text in units.items():
+            self.owned_file(self.paths.units / name, text.encode())
+        self.run("systemctl", "daemon-reload")
+        sockets = [name for name in units if name.endswith(".socket")]
+        self.run("systemctl", "enable", "--now", *sockets)
+        return {
+            "origin": self.settings.origin,
+            "files": f"http://localhost:{self.settings.files_port}",
+            "units": {name: sha256_bytes(text.encode()) for name, text in sorted(units.items())},
         }
 
     def install_helm(self) -> dict[str, Any]:
@@ -2213,6 +2463,8 @@ class Installer(ClusterTools):
     def request(
         self, url: str, method: str = "GET", body: bytes | None = None
     ) -> tuple[int, dict[str, str], bytes]:
+        if self.settings.loopback:
+            return self.local_request(url, method, body)
         match = re.fullmatch(r"https://([^/:]+)(?::(\d+))?(/.*)?", url)
         if match is None:
             raise InstallError("Iki signed an unexpected URL.")
@@ -2229,6 +2481,29 @@ class Installer(ClusterTools):
         finally:
             connection.close()
 
+    def local_request(
+        self, url: str, method: str, body: bytes | None
+    ) -> tuple[int, dict[str, str], bytes]:
+        """HTTP to this machine's loopback ports, as a browser on it sends: Iki's and its
+        files' ports only, with the Host header the URL names."""
+        settings = self.settings
+        match = re.fullmatch(r"http://localhost:(\d+)(/.*)?", url)
+        if match is None or int(match.group(1)) not in {
+            settings.loopback_port,
+            settings.files_port,
+        }:
+            raise InstallError("Iki signed an unexpected URL.")
+        port, target = int(match.group(1)), match.group(2) or "/"
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+        try:
+            connection.request(method, target, body=body, headers={"Host": f"localhost:{port}"})
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        except (OSError, http.client.HTTPException) as error:
+            raise InstallError(f"Could not reach localhost:{port}: {error}") from None
+        finally:
+            connection.close()
+
     def check_readiness(self) -> dict[str, Any]:
         self.kubectl(
             "-n", NAMESPACE, "wait", "--for=condition=Available", "deployment", "--all",
@@ -2240,12 +2515,14 @@ class Installer(ClusterTools):
             return status == 200
 
         # Certificate issuance and the first requests through Traefik can take minutes.
-        self.wait_until(f"{self.settings.origin} to answer over HTTPS", ready, timeout=1200)
+        self.wait_until(f"{self.settings.origin} to answer", ready, timeout=1200)
         self.exec_web("check", "--deploy", "--database", "default", "--fail-level", "ERROR")
         files = self.check_file_path()
         return {
             "origin": self.settings.origin,
-            "certificate": "chain and hostname verified",
+            "certificate": "none: this machine only"
+            if self.settings.loopback
+            else "chain and hostname verified",
             "file_path": files,
         }
 
@@ -2294,32 +2571,55 @@ class Installer(ClusterTools):
         if self.settings.access == "organization":
             self.exec_web("operator_bootstrap", "--config", "-", stdin=json.dumps(config).encode())
             return {"access": "organization", "protocol": config["protocol"]}
-        target = self.args.invitation_out
+        code, _ = self.invitation(
+            "operator_bootstrap --config -", stdin=json.dumps(config).encode()
+        )
+        return self.hand_over(code, self.args.invitation_out)
+
+    def invitation(self, command: str, stdin: bytes = b"") -> tuple[str, str]:
+        """An owner's invitation code from ``iki-server`` in the tasks pod, written to a
+        private file there and read once: never in a command line, a log or the record.
+        Also the command's own message."""
         script = (
             "d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; "
-            'iki-server operator_bootstrap --config - --invitation-out "$d/code" >&2; '
+            f'iki-server {command} --invitation-out "$d/code" >&2; '
             'cat "$d/code"'
         )
         pod = self.kubectl(
             "-n", NAMESPACE, "get", "pods", "-l", "app.kubernetes.io/component=tasks",
             "-o", "jsonpath={.items[0].metadata.name}",
         ).stdout.decode()  # fmt: skip
-        code = self.kubectl(
+        ran = self.kubectl(
             "exec", "-i", "-n", NAMESPACE, pod, "-c", "tasks", "--", "sh", "-eu", "-c", script,
-            stdin=json.dumps(config).encode(), timeout=300,
-        ).stdout.strip()  # fmt: skip
-        if not re.fullmatch(rb"[A-Za-z0-9_-]{20,}", code):
+            stdin=stdin, timeout=300,
+        )  # fmt: skip
+        code = ran.stdout.decode(errors="replace").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,}", code):
             raise InstallError("Iki did not return an invitation code.")
-        target.unlink(missing_ok=True)
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(code + b"\n")
+        lines = ran.stderr.decode(errors="replace").strip().splitlines()
+        return code, lines[-1] if lines else ""
+
+    def hand_over(self, code: str, target: Path | None) -> dict[str, Any]:
+        """The owner's one-time enrolment link: into a new private file, or kept to print to
+        the terminal at the end. Its code is in the link's fragment, which a browser never
+        sends to a server, and the page takes it off the address bar at once."""
+        link = f"{self.settings.origin}{ENROLMENT_PATH}#code={code}"
         expires = now() + timedelta(minutes=30)
-        return {
+        detail: dict[str, Any] = {
             "access": "personal",
-            "invitation_file": str(self.args.invitation_out),
+            "origin": self.settings.origin,
+            "listen": "loopback" if self.settings.loopback else "network",
             "invitation_expires_at": stamp(expires),
         }
+        if target is not None:
+            target.unlink(missing_ok=True)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w") as stream:
+                stream.write(link + "\n")
+            detail["invitation_file"] = str(target)
+        else:
+            self._link = link
+        return detail
 
     def configure_backups(self) -> dict[str, Any]:
         backups = backup_module().Backups(
@@ -2372,14 +2672,32 @@ class Installer(ClusterTools):
         self.save()
         return self.state.receipt
 
+    def enrolment_steps(self, detail: dict[str, Any]) -> str:
+        expires = detail["invitation_expires_at"]
+        if detail.get("invitation_file"):
+            how = (
+                f"The owner's one-time enrolment link is in {detail['invitation_file']}. Give it "
+                f"to the owner privately, then delete the file. It works once, until {expires}."
+            )
+        elif self._link:
+            how = (
+                "Open this one-time link to create your passkey. It works once, on this "
+                f"Iki only, until {expires}. Don't share it:\n\n    {self._link}\n"
+            )
+        else:
+            how = "For a new enrolment link, run: sudo python3 -IB install.py owner-reset"
+        if not self.settings.loopback:
+            return how
+        return (
+            f"{how}\nIki listens only on this machine, at {self.settings.origin}. From another "
+            "computer, open an SSH tunnel first, then open the link there:\n\n    "
+            f"{self.settings.tunnel(socket.getfqdn(), operator())}\n"
+        )
+
     def next_steps(self) -> str:
         detail = self.state.steps.get("bootstrap", {})
         if detail.get("access") == "personal":
-            first = (
-                f"Give the invitation code in {detail['invitation_file']} to the owner privately, "
-                f"then delete the file. It expires at {detail['invitation_expires_at']}. The owner "
-                f"opens {self.settings.origin}, enters the code and creates a passkey."
-            )
+            first = self.enrolment_steps(detail)
         elif detail.get("access") == "organization":
             first = (
                 f"The designated administrator signs in at {self.settings.origin} through the "
@@ -2397,6 +2715,34 @@ class Installer(ClusterTools):
             f"{first}\nIki isn't backed up yet: configure backups with "
             "install.py backup configure before relying on it (docs/installer.md)."
         )
+
+
+def check_link_file(target: Path, paths: Paths, *, staged: bool = False) -> None:
+    """A new private file for the owner's enrolment link, in a root-owned directory only
+    root can write to."""
+    parent = target.parent
+    if not parent.is_dir() or (parent.stat().st_uid != 0 and paths.root == Path("/")):
+        raise InstallError("Put the enrolment link's file in an existing root-owned directory.")
+    if parent.stat().st_mode & 0o022:
+        raise InstallError("Put the enrolment link's file in a directory others cannot write.")
+    if target.exists() and not staged:
+        raise InstallError("Choose a new path for the enrolment link's file.")
+
+
+SAMPLES_QUESTION = (
+    "Load sample data? A published public experiment goes into a project of its own, which "
+    "you can archive when you're done. You can also load it later with "
+    "install.py samples load. [y/N] "
+)
+
+
+def ask_samples(out: IO[str]) -> bool:
+    """Sample data is off unless the person says yes: asked only at a terminal."""
+    if not (out.isatty() and sys.stdin.isatty()):
+        return False
+    print(SAMPLES_QUESTION, end="", file=out, flush=True)
+    answer = sys.stdin.readline().strip().lower()
+    return answer in {"y", "yes"}
 
 
 class LoopbackHTTPS(http.client.HTTPSConnection):
@@ -2420,6 +2766,109 @@ def token(size: int) -> bytes:
 
 def operator() -> str:
     return os.environ.get("SUDO_USER") or os.environ.get("USER") or "root"
+
+
+class Personal:
+    """The installed Iki's owner and sample data: ``owner-reset``, ``samples load`` and
+    ``switch-to-sso``. Each runs as root, holds the installer's lock and is recorded."""
+
+    def __init__(
+        self,
+        paths: Paths,
+        package: Path,
+        runner: Runner = run_command,
+        out: IO[str] = sys.stdout,
+    ) -> None:
+        self.paths, self.package, self.runner, self.out = paths, package, runner, out
+
+    def installer(self, state: State) -> Installer:
+        settings = Settings(**state.settings)
+        installer = Installer(
+            settings.arguments(), package=self.package, paths=self.paths, runner=self.runner,
+            out=self.out,
+        )  # fmt: skip
+        installer._state = state
+        return installer
+
+    def run(self, args: argparse.Namespace) -> int:
+        if os.geteuid() != 0 and self.paths.root == Path("/"):
+            raise InstallError("Run it as root, for example with sudo.")
+        with exclusive(self.paths.lock, out=self.out):
+            state = State.load(self.paths.state)
+            if state is None or not state.completed_at:
+                raise InstallError("This machine has no completed Iki installation.")
+            installer = self.installer(state)
+            if args.command == "samples":
+                detail = installer.load_samples()
+                state.event("samples_loaded", operator=operator(), **detail)
+            elif args.command == "owner-reset":
+                self.owner_reset(installer, args.invitation_out)
+            else:
+                self.switch_to_sso(installer, args.bootstrap_config)
+            installer.save()
+        return 0
+
+    def owner_reset(self, installer: Installer, target: Path | None) -> None:
+        """A new one-time link for the owner: before they've enrolled, it replaces the
+        earlier one; after, it lets them replace their passkey (ADR 0358). Only root on this
+        machine can ask for one, and Iki's audit log records it."""
+        if installer.settings.access != "personal":
+            raise InstallError(
+                "This Iki's people sign in through your identity provider: it has no owner "
+                "passkey to reset."
+            )
+        if target is not None:
+            check_link_file(target, self.paths)
+        elif not self.out.isatty():
+            raise InstallError(
+                "The enrolment link is printed only to a terminal. When the output goes "
+                "elsewhere, name a new private file for it with --invitation-out."
+            )
+        code, message = installer.invitation("owner_link")
+        detail = installer.hand_over(code, target)
+        installer.state.event(
+            "owner_link_issued",
+            operator=operator(),
+            expires_at=detail["invitation_expires_at"],
+            **({"invitation_file": detail["invitation_file"]} if target else {}),
+        )
+        if message:
+            print(message, file=self.out)
+        print(installer.enrolment_steps(detail), file=self.out)
+
+    def switch_to_sso(self, installer: Installer, config_file: Path) -> None:
+        """Personal sign-in moves to the organization's identity provider: the owner keeps
+        their passkey until they first sign in there, which links that identity to their
+        account, records and signatures (ADR 0358)."""
+        settings = installer.settings
+        if settings.access != "personal":
+            raise InstallError("This Iki already signs people in through an identity provider.")
+        if settings.loopback:
+            raise InstallError(
+                "This Iki listens only on this machine, so nobody else could sign in to it. "
+                "Install Iki for your lab on a server with its own hostname, and move your "
+                "work there (docs/installer.md)."
+            )
+        installer.args.bootstrap_config = config_file
+        config = installer.bootstrap_config()
+        if config.get("profile", "organization") != "organization" or config.get(
+            "protocol"
+        ) not in {"oidc", "saml"}:
+            raise InstallError('Name your provider with "protocol": "oidc" or "saml".')
+        ran = installer.exec_web(
+            "operator_bootstrap", "--convert-to-sso", "--config", "-",
+            stdin=json.dumps(config).encode(),
+        )  # fmt: skip
+        installer.state.event(
+            "sso_switch_invited", operator=operator(), protocol=config["protocol"]
+        )
+        lines = ran.decode(errors="replace").strip().splitlines()
+        print(lines[-1] if lines else "The owner is invited to switch to SSO.", file=self.out)
+        print(
+            f"The owner signs in at {settings.origin} through the identity provider within 30 "
+            "minutes. Until then, their passkey still works. Delete the bootstrap file.",
+            file=self.out,
+        )
 
 
 class Restart(ClusterTools):
@@ -2469,6 +2918,14 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
     print(f"Iki installation {state.installation_id}", file=out)
     print(f"  Started {state.created_at}", file=out)
     print(f"  Origin {state.plan['origin']}", file=out)
+    settings = Settings(**state.settings)
+    print(f"  Access: {preflight.ACCESS[settings.access]}", file=out)
+    if settings.loopback:
+        print(
+            "  Listens on this machine only. From another computer: "
+            + settings.tunnel(socket.getfqdn(), operator()),
+            file=out,
+        )
     for key, detail in state.steps.items():
         print(f"  {key}: done at {detail['completed_at']}", file=out)
     if state.completed_at:
@@ -2505,6 +2962,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "restore-test": "Restore test",
         "restart": "Restart",
         "upgrade": "Upgrade",
+        "owner-reset": "Owner reset",
+        "samples": "Loading the sample data",
+        "switch-to-sso": "Switching to SSO",
     }.get(args.command, "Install")
     try:
         if args.command == "status":
@@ -2515,6 +2975,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return int(backup_module().main(args, package))
         if args.command == "upgrade":
             return int(upgrade_module().main(args, package))
+        if args.command in {"owner-reset", "samples", "switch-to-sso"}:
+            return Personal(Paths(), package).run(args)
         installer = Installer(args, package=package)
         return installer.install()
     except InstallError as error:

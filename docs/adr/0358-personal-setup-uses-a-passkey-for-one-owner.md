@@ -73,3 +73,23 @@ server verification with software responses injected at the credentials API.
 Those runs cover keyboard access, accessible names, screen reader status
 messages, and cancellation. Native Firefox and Safari authenticator
 prompts and platform credential storage are outside that automated coverage.
+
+## Amendment: the owner's reset on the machine (2026-12-06)
+
+An owner who loses their only passkey can also recover through the
+installation itself. `iki-server owner_link` issues a single-use invitation.
+It uses the same keyed digest, origin binding and 30-minute expiry as the
+initial one, and it is written to a new private file. Before setup, it
+replaces the unused initial invitation. After setup, it invites the existing
+owner to replace their passkey. The owner enrolls a new discoverable,
+user-verified passkey and proves it with an assertion. In the same
+transaction, Iki removes the old passkey, ends the owner's other sessions,
+consumes the invitation and records `setup.owner_passkey_replaced`. Issuing
+the invitation is recorded as `setup.owner_reset_invited`.
+
+The one-machine installer runs this command as `install.py owner-reset`. That
+needs root on the machine, so the right to recover access stays with whoever
+administers the machine, as with the initial invitation. Invitations reach
+the owner as a link whose code is in the URL fragment
+([ADR 0360](0360-a-signed-installer-runs-iki-on-one-machine.md)). Browsers
+don't send the fragment, so the code stays out of request URLs and logs.
