@@ -1,6 +1,6 @@
 # 0366. Backup health is shown and told against targets
 
-- Status: Accepted (amended 2026-12-05: the copy's default target is its provider's, 30 minutes on AWS)
+- Status: Accepted (amended 2026-12-05: the copy's default target is its provider's, 30 minutes on AWS; refined by [0368](0368-aws-can-keep-a-read-replica-in-its-other-region.md): AWS's read replica)
 - Date: 2026-12-05
 - Refines: [0099](0099-restores-are-checked-and-tested-automatically.md) and [0349](0349-recovery-copies-have-independent-administrators.md); builds on [0097](0097-reference-aws-infrastructure-in-opentofu.md), [0107](0107-reference-gcp-infrastructure-in-opentofu.md) and [0360](0360-a-signed-installer-runs-iki-on-one-machine.md)
 
@@ -80,6 +80,13 @@ the reference OpenTofu gets the same one. The chart doesn't set it, and a
 deployment can still set its own. The database recovery point, files and drill
 defaults are unchanged. A copy 13 minutes behind, as the drill measured, is now
 good on AWS. One over 30 minutes behind fails and is told.
+
+With AWS's read replica on
+([ADR 0368](0368-aws-can-keep-a-read-replica-in-its-other-region.md)), the copy is
+the replica: its `ReplicaLag`, against 5 minutes unless `replicaMinutes` is set. A
+replica that is no longer replicating this database fails as broken. The
+replicated backups become a check of their own, "Database backups in the other
+region", against `backupCopyMinutes` (30), which warns rather than fails.
 
 ## Consequences
 

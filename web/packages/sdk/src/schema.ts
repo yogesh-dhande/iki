@@ -9466,7 +9466,7 @@ export interface components {
             at: string | null;
             /**
              * Key
-             * @description database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
+             * @description database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
              */
             key: string;
             /** Label */
@@ -9508,11 +9508,21 @@ export interface components {
              */
             checks: components["schemas"]["BackupCheckOut"][];
             /**
-             * Database Replica
-             * @description The database's copy in its other region: unavailable when none is set up to be read.
+             * Database Backup Copy
+             * @description On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.
              * @enum {string}
              */
-            database_replica: "measured" | "missing" | "unavailable" | "unknown";
+            database_backup_copy: "measured" | "missing" | "broken" | "unavailable" | "unknown";
+            /** Database Backup Copy Lag Seconds */
+            database_backup_copy_lag_seconds: number | null;
+            /** Database Backup Copy Restorable At */
+            database_backup_copy_restorable_at: string | null;
+            /**
+             * Database Replica
+             * @description The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.
+             * @enum {string}
+             */
+            database_replica: "measured" | "missing" | "broken" | "unavailable" | "unknown";
             /** Database Replica Lag Seconds */
             database_replica_lag_seconds: number | null;
             /** Database Replica Restorable At */
@@ -27848,7 +27858,7 @@ export interface components {
              * Kind
              * @description Only this kind, with more of it.
              */
-            kind?: ("entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
+            kind?: ("actions" | "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
             /**
              * Per Kind
              * @description Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list.
@@ -27872,7 +27882,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people";
+            kind: "actions" | "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people";
             /** Label */
             label: string;
             /**
@@ -27951,12 +27961,12 @@ export interface components {
             comment?: components["schemas"]["CommentMatchOut"] | null;
             /**
              * Detail
-             * @description What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
+             * @description What it is: an action's plugin, a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
              */
             detail: string;
             /**
              * Href
-             * @description Where the result opens without a section match.
+             * @description Where the result opens without a section match. An action's is its run form when one project would do; with several it's empty, and the project is chosen first: each one's run form is `/projects/<slug>/runs/new/?action=<name>`.
              */
             href: string;
             /**
@@ -27966,14 +27976,14 @@ export interface components {
             hrid: string | null;
             /**
              * Id
-             * Format: uuid
+             * @description Its ID. An action's is its qualified name, such as `acme/protein.align_pair`.
              */
             id: string;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "entity" | "request" | "run" | "file" | "comment" | "project" | "saved_view" | "person";
+            kind: "action" | "entity" | "request" | "run" | "file" | "comment" | "project" | "saved_view" | "person";
             /**
              * Notebook Matches
              * @description Matching blocks in the readable numbered document.
@@ -27981,7 +27991,7 @@ export interface components {
             notebook_matches?: components["schemas"]["NotebookSearchMatchOut"][];
             /**
              * Projects
-             * @description The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them.
+             * @description The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them. An action's are every project you may run it in, by name.
              */
             projects: components["schemas"]["ProjectRef"][];
             /**
@@ -64254,7 +64264,7 @@ export interface operations {
                 /** @description What to look for. */
                 q?: string;
                 /** @description Only this kind, with more of it. */
-                kind?: ("entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
+                kind?: ("actions" | "entities" | "requests" | "runs" | "files" | "comments" | "projects" | "saved_views" | "people") | null;
                 /** @description Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list. */
                 per_kind?: number | null;
             };

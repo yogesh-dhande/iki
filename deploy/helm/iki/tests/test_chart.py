@@ -343,6 +343,71 @@ def test_web_ingress_is_closed_unless_sources_are_listed() -> None:
     assert ingress["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8000}]
 
 
+def address_blocks(docs: list[Manifest]) -> list[str]:
+    """Every address block the network policies name, and every exception in one."""
+    found = []
+    for policy in by_kind(docs, "NetworkPolicy"):
+        for rule in [*policy["spec"].get("egress", []), *policy["spec"].get("ingress", [])]:
+            for peer in [*rule.get("to", []), *rule.get("from", [])]:
+                if "ipBlock" in peer:
+                    found += [peer["ipBlock"]["cidr"], *peer["ipBlock"].get("except", [])]
+    return found
+
+
+def public_rules(**network_policy: Any) -> dict[str, Any]:
+    """The rules whose defaults reach public addresses in both families (the identity
+    provider's, email's, webhooks', the egress proxy's), and a workers' rule naming one
+    address of each family."""
+    return {
+        **WORKERS,
+        "email": {"existingSecret": "iki-email", "from": "Iki <iki@example.org>"},
+        "egressProxy": {"enabled": True},
+        "networkPolicy": {
+            **network_policy,
+            "egress": {
+                **WORKERS["networkPolicy"]["egress"],
+                "workers": [
+                    {
+                        "to": [
+                            {"ipBlock": {"cidr": "10.1.2.3/32"}},
+                            {"ipBlock": {"cidr": "2001:db8::1/128"}},
+                        ],
+                        "ports": [{"protocol": "TCP", "port": 1055}],
+                    }
+                ],
+            },
+        },
+    }
+
+
+def test_an_ipv4_cluster_is_given_no_ipv6_address_blocks() -> None:
+    """AWS's network policy agent, on an IPv4 cluster, writes an IPv6 block's exceptions
+    into its IPv4 map; the write fails, and a new pod a policy selects gets no network
+    (ADR 0372). Both families by default; with ipFamilies [IPv4], no IPv6 block anywhere,
+    and the IPv4 ones all still there."""
+    both = address_blocks(manifests(public_rules()))
+    assert {"::/0", "::1/128", "2001:db8::1/128"} <= set(both)
+    ipv4 = address_blocks(manifests(public_rules(ipFamilies=["IPv4"])))
+    assert ipv4 == [block for block in both if ":" not in block]
+    assert {"0.0.0.0/0", "10.1.2.3/32"} <= set(ipv4)
+
+
+def test_a_rule_left_without_peers_by_ip_families_fails_to_render() -> None:
+    """A rule with no peers allows every destination, so one whose blocks are all of the
+    other family fails, rather than opening up."""
+    error = render(
+        {
+            "networkPolicy": {
+                "ipFamilies": ["IPv4"],
+                "egress": {"database": {"to": [{"ipBlock": {"cidr": "fd00::/64"}}]}},
+            }
+        },
+        ok=False,
+    )
+    assert "networkPolicy.egress.database.to: none of its address blocks" in error
+    assert "isn't IPv4 or IPv6" in render({"networkPolicy": {"ipFamilies": ["IPv5"]}}, ok=False)
+
+
 def test_autoscaling_replaces_fixed_replicas() -> None:
     docs = manifests({"web": {"autoscaling": {"enabled": True}}})
     deploy = named(docs, "Deployment", "iki-web")
@@ -1987,6 +2052,8 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
     # they're what it writes), with values-production.yaml, as the runbook installs them.
     values = _merged(AWS / "values-production.yaml", AWS / "tests" / "helm-values.yaml")
     docs = manifests(values)
+    # EKS clusters here are IPv4, and AWS's network policy agent fails on IPv6 blocks.
+    assert [block for block in address_blocks(docs) if ":" in block] == []
 
     ingress = named(docs, "Ingress", "iki-web")
     assert ingress["spec"]["ingressClassName"] == "alb"
@@ -2013,10 +2080,7 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
         if e["key"] == "app.kubernetes.io/component"
     ]
     assert components == ["web", "tasks", "maintenance", "backup-health"]
-    assert [p["ipBlock"]["cidr"] for p in identity["egress"][0]["to"]] == [
-        "169.254.170.23/32",
-        "fd00:ec2::23/128",
-    ]
+    assert [p["ipBlock"]["cidr"] for p in identity["egress"][0]["to"]] == ["169.254.170.23/32"]
     assert identity["egress"][0]["ports"] == [{"protocol": "TCP", "port": 80}]
 
     # Every Secret a pod reads is one External Secrets makes, or the database's CA.
@@ -2848,6 +2912,51 @@ def test_the_replica_target_is_left_to_the_provider_unless_a_deployment_sets_one
     }
     chosen = told({"backupHealth": {**aws, "targets": {"replicaMinutes": 20}}})
     assert chosen["replicaMinutes"] == 20 and chosen["databaseMinutes"] == 5
+
+
+def test_an_aws_read_replica_is_named_to_the_collector_with_its_region() -> None:
+    """With the reference OpenTofu's database_replica, the collector reads the replica's lag
+    in the region its backups are copied to (ADR 0368); the replica needs that region."""
+    aws = {
+        "provider": "aws",
+        "database": "iki-production",
+        "region": "eu-west-1",
+        "replicaInstance": "iki-production-dr",
+    }
+    assert "needs backupHealth.replica" in render({"backupHealth": aws}, ok=False)
+    job = named(
+        manifests({"backupHealth": {**aws, "replica": "eu-central-1"}}),
+        "CronJob",
+        "iki-backup-health",
+    )
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
+    told = json.loads(env["IKI_BACKUP_HEALTH"])
+    assert (told["replica"], told["replicaInstance"]) == ("eu-central-1", "iki-production-dr")
+    assert "replicaMinutes" not in told["targets"]
+    # A target of its own for the replicated backups beside the replica, a whole number.
+    targets = {"databaseMinutes": 5, "backupCopyMinutes": 45}
+    job = named(
+        manifests({"backupHealth": {**aws, "replica": "eu-central-1", "targets": targets}}),
+        "CronJob",
+        "iki-backup-health",
+    )
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
+    assert json.loads(env["IKI_BACKUP_HEALTH"])["targets"]["backupCopyMinutes"] == 45
+    assert "backupCopyMinutes" in render(
+        {"backupHealth": {**aws, "replica": "eu-central-1", "targets": {"backupCopyMinutes": 0}}},
+        ok=False,
+    )
+    # Not an RDS identifier: the schema refuses it.
+    assert "replicaInstance" in render(
+        {"backupHealth": {**aws, "replica": "eu-central-1", "replicaInstance": "Iki_DR"}},
+        ok=False,
+    )
+    google = {"provider": "gcp", "database": "iki-production", "project": "lab-project"}
+    assert "replicaInstance is AWS's" in render(
+        {"backupHealth": {**google, "replicaInstance": "iki-production-dr"}}, ok=False
+    )
 
 
 def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() -> None:

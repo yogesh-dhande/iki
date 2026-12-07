@@ -568,8 +568,13 @@ resource "aws_s3_bucket_replication_configuration" "files" {
         for_each = var.replication_time_control || var.replication_metrics ? [1] : []
         content {
           status = "Enabled"
-          event_threshold {
-            minutes = 15
+          # S3 refuses an event threshold without Replication Time Control: it's RTC's
+          # 15-minute promise that the threshold measures against.
+          dynamic "event_threshold" {
+            for_each = var.replication_time_control ? [1] : []
+            content {
+              minutes = 15
+            }
           }
         }
       }

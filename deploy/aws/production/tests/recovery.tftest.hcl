@@ -114,6 +114,41 @@ override_resource {
   values = { id = "iki-test-files-123456789012", arn = "arn:aws:s3:::iki-test-files-123456789012" }
 }
 
+run "recovering_from_the_lost_deployments_promoted_read_replica" {
+  # Planned before the next run applies a restore from backups: runs in a file share state.
+  command = plan
+  variables {
+    recovery = {
+      name             = "iki-lost"
+      promoted_replica = true
+    }
+  }
+  assert {
+    condition     = module.database.restored_from == "iki-lost-dr"
+    error_message = "The database should be restored from the lost deployment's read replica, <name>-dr, promoted."
+  }
+}
+
+run "refuses_two_sources_for_the_database" {
+  command = plan
+  variables {
+    recovery = {
+      name                 = "iki-lost"
+      promoted_replica     = true
+      database_backups_arn = "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop"
+    }
+  }
+  expect_failures = [var.recovery]
+}
+
+run "refuses_no_source_for_the_database" {
+  command = plan
+  variables {
+    recovery = { name = "iki-lost" }
+  }
+  expect_failures = [var.recovery]
+}
+
 run "recovering_it_restores_the_database_and_reads_the_lost_bucket_from_its_copy" {
   variables {
     recovery = {

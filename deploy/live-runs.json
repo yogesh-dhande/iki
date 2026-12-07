@@ -99,5 +99,34 @@
       "test_the_setup_link_opens_the_wizard",
       "test_web_pods_are_ready_with_their_database"
     ]
+  },
+  {
+    "cloud": "aws",
+    "commit": "f6525ee200cabe011b8f93c537062a4b3c23bfd2",
+    "started": "2026-12-06T21:45:43Z",
+    "duration_seconds": 6686,
+    "cost_usd": 1.09,
+    "suite_version": "7",
+    "checks": [
+      "test_a_backend_worker_computes_a_proteins_properties",
+      "test_a_file_goes_up_and_comes_down_through_urls_signed_with_short_lived_credentials",
+      "test_an_org_admin_creates_a_project_and_an_entity",
+      "test_network_policies_hold_for_a_web_pod_made_after_stand_up",
+      "test_recovery_pauses_and_resumes_the_real_task_queue",
+      "test_setup_storage_finds_the_bucket_as_iki_needs_it",
+      "test_tearing_down_leaves_only_what_aws_keeps",
+      "test_the_alb_is_internal_and_named_only_inside_the_vpc",
+      "test_the_app_role_cannot_delete_durable_file_versions",
+      "test_the_collectors_file_replication_lag_is_measured",
+      "test_the_database_is_reached_privately_and_over_verified_tls",
+      "test_the_dr_backup_covers_the_database_recovery_window",
+      "test_the_master_signs_in_with_an_iam_token_alone",
+      "test_the_read_replica_is_there_only_when_asked_and_encrypted_in_the_dr_region",
+      "test_the_regional_recovery_tier_turns_on_in_the_running_deployment",
+      "test_the_setup_link_opens_the_wizard",
+      "test_unfenced_database_cannot_be_offered_for_cutover",
+      "test_web_pods_are_ready_with_their_database"
+    ],
+    "variant": "database_replica=then-on"
   }
 ]

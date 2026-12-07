@@ -277,6 +277,51 @@ run "only_the_backup_collector_reads_backup_telemetry" {
   }
 }
 
+run "with_a_read_replica_the_collector_describes_it_alone" {
+  variables {
+    backup_health = {
+      database_arn         = "arn:aws:rds:eu-west-1:123456789012:db:iki-test"
+      replica_region       = "eu-central-1"
+      replica_instance_arn = "arn:aws:rds:eu-central-1:123456789012:db:iki-test-dr"
+    }
+  }
+
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.backup_health[0].statement : s.resources if s.sid == "ReadItsReadReplica"]) == toset([var.backup_health.replica_instance_arn])
+    error_message = "Only the deployment's read replica should be describable in the replica region."
+  }
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.backup_health[0].statement : s.actions if s.sid == "ReadItsReadReplica"]) == toset(["rds:DescribeDBInstances"])
+    error_message = "The replica should only be described: its lag is CloudWatch's, which the role already reads there."
+  }
+  assert {
+    condition     = toset(flatten([for s in data.aws_iam_policy_document.backup_health[0].statement : tolist(s.actions)])) == toset(["rds:DescribeDBInstances", "rds:DescribeEvents", "cloudwatch:GetMetricStatistics", "rds:DescribeDBInstanceAutomatedBackups"])
+    error_message = "The replica should add no operation the role didn't already have."
+  }
+}
+
+run "without_a_read_replica_nothing_more" {
+  variables {
+    backup_health = { database_arn = "arn:aws:rds:eu-west-1:123456789012:db:iki-test", replica_region = "eu-central-1" }
+  }
+  assert {
+    condition     = length([for s in data.aws_iam_policy_document.backup_health[0].statement : s if s.sid == "ReadItsReadReplica"]) == 0
+    error_message = "With no read replica, there's none to describe."
+  }
+}
+
+run "refuses_a_read_replica_outside_the_replica_region" {
+  command = plan
+  variables {
+    backup_health = {
+      database_arn         = "arn:aws:rds:eu-west-1:123456789012:db:iki-test"
+      replica_region       = "eu-central-1"
+      replica_instance_arn = "arn:aws:rds:eu-west-1:123456789012:db:iki-test-dr"
+    }
+  }
+  expect_failures = [var.backup_health]
+}
+
 run "historical_keys_allow_decryption_only_in_the_files_bucket" {
   variables {
     files = {

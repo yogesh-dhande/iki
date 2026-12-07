@@ -1,6 +1,7 @@
 """The live tests' shared harness, checked offline: the token, run names, inventories, the
 skip rules and the shape of a run's life. No cloud, no credentials."""
 
+import ast
 import datetime
 import json
 import os
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -29,6 +31,132 @@ def test_the_live_aws_check_rejects_a_short_dr_window() -> None:
     iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 35})
     with pytest.raises(AssertionError):
         iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 34})
+
+
+#: A read replica in us-west-2 as RDS describes it, of a database in us-east-1.
+SOURCE_ARN = "arn:aws:rds:us-east-1:123456789012:db:iki-test"
+DR_KEY = "arn:aws:kms:us-west-2:123456789012:key/dr"
+REPLICA = {
+    "DBInstanceArn": "arn:aws:rds:us-west-2:123456789012:db:iki-test-dr",
+    "ReadReplicaSourceDBInstanceIdentifier": SOURCE_ARN,
+    "StorageEncrypted": True,
+    "KmsKeyId": DR_KEY,
+    "PubliclyAccessible": False,
+    "DeletionProtection": True,
+    "DBInstanceClass": "db.t4g.small",
+    "EngineVersion": "18.1",
+    "StatusInfos": [{"StatusType": "read replication", "Normal": True, "Status": "replicating"}],
+    "PerformanceInsightsEnabled": True,
+    "PerformanceInsightsKMSKeyId": DR_KEY,
+    "MonitoringInterval": 30,
+    "EnabledCloudwatchLogsExports": ["postgresql", "upgrade"],
+    "IAMDatabaseAuthenticationEnabled": True,
+    "MasterUsername": "iki_admin",
+}
+SOURCE = {
+    "DBInstanceArn": SOURCE_ARN,
+    "DBInstanceClass": "db.t4g.small",
+    "EngineVersion": "18.1",
+    "MasterUsername": "iki_admin",
+}
+BACKUPS = {"KmsKeyId": DR_KEY, "Status": "replicating"}
+
+
+def test_the_live_aws_check_accepts_a_read_replica_as_adr_0368_promises() -> None:
+    iki_live.check_aws_read_replica(REPLICA, SOURCE, BACKUPS, lambda: 4.0)
+
+
+@pytest.mark.parametrize(
+    ("replica", "backups"),
+    [
+        ({**REPLICA, "ReadReplicaSourceDBInstanceIdentifier": None}, BACKUPS),
+        ({**REPLICA, "StorageEncrypted": False}, BACKUPS),
+        ({**REPLICA, "KmsKeyId": "arn:aws:kms:us-west-2:123456789012:key/other"}, BACKUPS),
+        ({**REPLICA, "PubliclyAccessible": True}, BACKUPS),
+        ({**REPLICA, "DeletionProtection": False}, BACKUPS),
+        ({**REPLICA, "DBInstanceClass": "db.t4g.micro"}, BACKUPS),
+        # Not monitored or logged as the database is.
+        ({**REPLICA, "PerformanceInsightsEnabled": False}, BACKUPS),
+        (
+            {**REPLICA, "PerformanceInsightsKMSKeyId": "arn:aws:kms:us-west-2:123456789012:key/pi"},
+            BACKUPS,
+        ),
+        ({**REPLICA, "MonitoringInterval": 0}, BACKUPS),
+        ({**REPLICA, "EnabledCloudwatchLogsExports": ["postgresql"]}, BACKUPS),
+        # Its master, once promoted, couldn't sign in with an IAM token (ADR 0371).
+        ({**REPLICA, "IAMDatabaseAuthenticationEnabled": False}, BACKUPS),
+        ({**REPLICA, "MasterUsername": "postgres"}, BACKUPS),
+        (
+            {
+                **REPLICA,
+                "StatusInfos": [
+                    {"StatusType": "read replication", "Normal": False, "Status": "error"}
+                ],
+            },
+            BACKUPS,
+        ),
+        # The replicated backups gone: nothing to fall back to.
+        (REPLICA, {**BACKUPS, "Status": "retained"}),
+    ],
+)
+def test_the_live_aws_check_rejects_a_read_replica_short_of_it(
+    replica: dict[str, Any], backups: dict[str, Any]
+) -> None:
+    with pytest.raises(AssertionError):
+        iki_live.check_aws_read_replica(replica, SOURCE, backups, lambda: 4.0)
+
+
+@pytest.mark.parametrize("lag", [None, 301.0])
+def test_the_live_aws_check_waits_for_a_read_replica_within_five_minutes(
+    monkeypatch: pytest.MonkeyPatch, lag: float | None
+) -> None:
+    monkeypatch.setattr(iki_live, "READ_REPLICA_WAIT_SECONDS", 0)
+    with pytest.raises(AssertionError, match="within 300 seconds"):
+        iki_live.check_aws_read_replica(REPLICA, SOURCE, BACKUPS, lambda: lag)
+
+
+class Collected:
+    """A deployment's shell, answering check_replica_target's question with a line."""
+
+    def __init__(self, line: str) -> None:
+        self.line = line
+
+    def shell(self, code: str) -> str:
+        return f"chatter\n{self.line}\n"
+
+
+@pytest.mark.parametrize(
+    ("provider", "read_replica", "line"),
+    [
+        ("aws", False, "1800 good 780 None None"),
+        ("aws", True, "300 good 45 1800 good"),
+        # The replicated backups only warn: the replica still holds the recovery point.
+        ("aws", True, "300 good 45 1800 warning"),
+        ("gcp", False, "300 good 12 None None"),
+    ],
+)
+def test_the_live_check_reads_each_tiers_target(
+    provider: str, read_replica: bool, line: str
+) -> None:
+    iki_live.check_replica_target(Collected(line), provider, read_replica=read_replica)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("read_replica", "line"),
+    [
+        # The tier on, but the deployment measures against the backups' 30 minutes.
+        (True, "1800 good 780 None None"),
+        # The tier off, but the deployment thinks it has a read replica.
+        (False, "300 good 45 1800 good"),
+        (True, "300 failing 400 1800 good"),
+        # The fallback unreadable, or gone.
+        (True, "300 good 45 1800 unknown"),
+        (True, "300 good 45 None None"),
+    ],
+)
+def test_the_live_check_rejects_a_tier_measured_wrong(read_replica: bool, line: str) -> None:
+    with pytest.raises(AssertionError):
+        iki_live.check_replica_target(Collected(line), "aws", read_replica=read_replica)  # type: ignore[arg-type]
 
 
 def test_the_live_check_uses_the_keys_reported_by_aws() -> None:
@@ -280,6 +408,188 @@ def test_standing_up_fails_then_it_diagnoses_and_still_tears_down(tmp_path: Path
     assert not d.tools.token.dir.exists()
 
 
+FAKE_KUBECTL = """#!/usr/bin/env python3
+import json, sys
+args = sys.argv[1:]
+def condition(ready):
+    return {"type": "Ready", "status": "True" if ready else "False",
+            "reason": "" if ready else "ContainersNotReady",
+            "message": "" if ready else "containers with unready status: [web]"}
+if args[-3:] == ["pods", "-o", "json"]:
+    pods = [
+        {"metadata": {"name": "iki-web-old"}, "spec": {"nodeName": "a"},
+         "status": {"phase": "Running", "conditions": [condition(True)]}},
+        {"metadata": {"name": "iki-web-new"}, "spec": {"nodeName": "b"},
+         "status": {"phase": "Running", "conditions": [condition(False)],
+                    "containerStatuses": [{"name": "web", "restartCount": 0,
+                                           "state": {"running": {}}}]}},
+        {"metadata": {"name": "iki-migrate-x"}, "spec": {},
+         "status": {"phase": "Succeeded", "conditions": [condition(False)]}},
+    ]
+    print(json.dumps({"items": pods}))
+elif "logs" in args:
+    print("readiness check failed check=database_role problems=['owns tables']")
+elif args[-2:] == ["events", "--sort-by=.lastTimestamp"]:
+    print("Warning Unhealthy pod/iki-web-new Readiness probe failed: HTTP 503")
+else:
+    print("kubectl", *args)
+"""
+
+
+@pytest.fixture
+def failing_helm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[iki_live.Tools]:
+    """Tools whose helm fails and whose kubectl says one web pod never turned ready."""
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    (bin / "kubectl").write_text(FAKE_KUBECTL.replace("python3", sys.executable, 1))
+    (bin / "helm").write_text(
+        "#!/bin/sh\necho 'Error: UPGRADE FAILED: Progress deadline'\nexit 1\n"
+    )
+    for tool in ("kubectl", "helm"):
+        (bin / tool).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin}:{os.environ['PATH']}")
+    tools = fake_tools(tmp_path)
+    tools.mint()
+    yield tools
+    tools.stop()
+
+
+def test_a_failed_rollout_says_which_pods_never_turned_ready_and_why(
+    tmp_path: Path, failing_helm: iki_live.Tools
+) -> None:
+    tools = failing_helm
+    with pytest.raises(AssertionError) as failed:
+        tools.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    said = str(failed.value)
+    assert "UPGRADE FAILED" in said
+    assert "Not ready in iki: 1 of 3 pods" in said
+    assert "Pod iki-web-new (Running, node b):" in said
+    assert "Ready=False ContainersNotReady containers with unready status: [web]" in said
+    assert "| readiness check failed check=database_role" in said
+    assert "Readiness probe failed: HTTP 503" in said
+    assert "iki-web-old" not in said and "iki-migrate-x" not in said
+    kept = (tmp_path / "logs" / "rollout.log").read_text()
+    assert "kubectl describe nodes" in kept
+    assert "kubectl -n iki describe pod iki-web-new" in kept
+    assert "describe pod iki-web-old" not in kept
+
+
+FAKE_NETPROBE_KUBECTL = """#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+mode = open(os.environ["NETPROBE_CALLS"] + ".mode").read()
+with open(os.environ["NETPROBE_CALLS"], "a") as calls:
+    calls.write(" ".join(a.splitlines()[0] if a else a for a in args) + "\\n")
+if "jsonpath={.spec.template.spec.containers[0].image}" in args:
+    print("registry.example/iki-server@sha256:" + "a" * 64)
+elif args[-4:] == ["-l", "app.kubernetes.io/component=web", "-o", "json"]:
+    def pod(name, made, phase):
+        made = {"name": name, "creationTimestamp": made}
+        return {"metadata": made, "status": {"phase": phase}}
+    print(json.dumps({"items": [
+        pod("iki-web-a", "2026-12-06T10:00:00Z", "Running"),
+        pod("iki-web-b", "2026-12-06T11:00:00Z", "Running"),
+        pod("iki-web-c", "2026-12-06T12:00:00Z", "Pending"),
+    ]}))
+elif "jsonpath={.status.podIP}" in args:
+    print("10.0.9.9")
+elif "exec" in args:
+    code = args[args.index("-c", args.index("--")) + 1]
+    if "getaddrinfo" in code:
+        print("RESOLVED")
+    elif "iki-netprobe" in args:
+        print("CONNECTED")
+    else:
+        print("CONNECTED" if mode == "open" else "BLOCKED TimeoutError")
+elif args[:3] == ["get", "events", "-A"]:
+    items = []
+    if mode == "sandbox":
+        items.append({
+            "reason": "FailedCreatePodSandBox",
+            "involvedObject": {"namespace": "iki", "name": "iki-web-x"},
+            "message": "plugin type=aws-cni failed (add): add cmd: failed to setup network policy",
+        })
+    items.append({
+        "reason": "FailedCreatePodSandBox",
+        "involvedObject": {"namespace": "iki", "name": "iki-web-y"},
+        "message": "failed to pull the pause image",
+    })
+    print(json.dumps({"items": items}))
+"""
+
+
+@pytest.fixture
+def netprobe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[iki_live.Tools]:
+    """Tools whose kubectl plays a cluster with two running web pods and a third starting;
+    the mode it's set to says whether the policies hold (enforced), don't (open), or a pod
+    was refused a network over them (sandbox)."""
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    (bin / "kubectl").write_text(FAKE_NETPROBE_KUBECTL.replace("python3", sys.executable, 1))
+    (bin / "kubectl").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin}:{os.environ['PATH']}")
+    monkeypatch.setenv("NETPROBE_CALLS", str(tmp_path / "calls"))
+    tools = fake_tools(tmp_path)
+    tools.mint()
+    yield tools
+    tools.stop()
+
+
+def calls(tmp_path: Path) -> list[str]:
+    return (tmp_path / "calls").read_text().splitlines()
+
+
+def test_network_policies_hold_when_a_fresh_web_pod_reaches_dns_and_not_the_listener(
+    tmp_path: Path, netprobe: iki_live.Tools
+) -> None:
+    (tmp_path / "calls.mode").write_text("enforced")
+    iki_live.check_network_policies_hold(netprobe)
+    made = calls(tmp_path)
+    assert made[:2] == [
+        "-n iki rollout restart deploy/iki-web",
+        "-n iki rollout status deploy/iki-web --timeout=10m",
+    ]
+    # The newest running web pod is the one probed, three times, after its DNS answered.
+    tried = [c for c in made if c.startswith("-n iki exec")]
+    assert tried and all(c.startswith("-n iki exec iki-web-b -c web") for c in tried)
+    assert [c for c in tried if c.endswith("10.0.9.9 8080")] == tried[1:] and len(tried) == 4
+    # The listener answered a pod no policy selects; the probe's namespace is gone after.
+    assert any(c.startswith("-n iki-netprobe exec client") for c in made)
+    assert made[-2].startswith("delete namespace iki-netprobe")
+    assert made[-1] == "get events -A -o json"
+
+
+def test_a_web_pod_that_reaches_a_port_no_policy_allows_fails_the_run(
+    tmp_path: Path, netprobe: iki_live.Tools
+) -> None:
+    (tmp_path / "calls.mode").write_text("open")
+    with pytest.raises(AssertionError, match="the policies aren't enforced"):
+        iki_live.check_network_policies_hold(netprobe)
+    assert any(c.startswith("delete namespace iki-netprobe") for c in calls(tmp_path))
+
+
+def test_a_pod_refused_a_network_over_its_policies_fails_the_run(
+    tmp_path: Path, netprobe: iki_live.Tools
+) -> None:
+    """Other sandbox failures (a pause image's pull) aren't this one."""
+    (tmp_path / "calls.mode").write_text("sandbox")
+    with pytest.raises(AssertionError) as failed:
+        iki_live.check_network_policies_hold(netprobe)
+    assert "iki/iki-web-x: plugin type=aws-cni failed (add)" in str(failed.value)
+    assert "iki-web-y" not in str(failed.value)
+
+
+def test_a_helm_command_that_doesnt_wait_fails_with_helms_words_alone(
+    tmp_path: Path, failing_helm: iki_live.Tools
+) -> None:
+    """check_upgrade_recovery_gate expects the hook to refuse: nothing rolled out to explain."""
+    tools = failing_helm
+    with pytest.raises(AssertionError) as failed:
+        tools.helm("upgrade", "iki", "--namespace", "iki")
+    assert "Not ready" not in str(failed.value)
+    assert not (tmp_path / "logs" / "rollout.log").exists()
+
+
 def test_a_teardown_step_that_fails_doesnt_stop_the_rest(tmp_path: Path) -> None:
     d = Fake(tmp_path, fake_tools(tmp_path), fail="teardown")
     life = iki_live.lifecycle(d, Request)  # type: ignore[arg-type]
@@ -400,6 +710,58 @@ def test_os_environment_is_untouched_by_the_tools(tmp_path: Path) -> None:
     tools = fake_tools(tmp_path)
     tools.token.stop()
     assert dict(os.environ) == before
+
+
+LIVE_SUITES = ["deploy/aws/tests/test_aws_live.py", "deploy/gcp/tests/test_gcp_live.py"]
+
+
+def test_a_run_is_recorded_only_when_every_check_passed_or_an_opt_in_one_skipped() -> None:
+    defined = {"test_a", "test_b", "test_keys"}
+    opt_in = frozenset({"test_keys"})
+    passing = {"test_a": "passed", "test_b": "passed"}
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "skipped"}, opt_in) == []
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "passed"}, opt_in) == []
+    # An opt-in check that ran and failed, or never ran, still keeps the run out.
+    assert iki_live.unrecorded(defined, {**passing, "test_keys": "failed"}, opt_in) == ["test_keys"]
+    assert iki_live.unrecorded(defined, passing, opt_in) == ["test_keys"]
+    # Only the checks a module names opt in: another skipped one keeps the run out.
+    skipped = {"test_a": "skipped", "test_b": "passed", "test_keys": "skipped"}
+    assert iki_live.unrecorded(defined, skipped, opt_in) == ["test_a"]
+    assert iki_live.unrecorded(defined, skipped, frozenset()) == ["test_a", "test_keys"]
+
+
+def top_level_tests(path: str) -> list[str]:
+    tree = ast.parse((iki_live.REPO / path).read_text())
+    return [
+        n.name for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")
+    ]
+
+
+@pytest.mark.parametrize("path", LIVE_SUITES)
+def test_tearing_down_is_each_live_suites_last_check(path: str) -> None:
+    """pytest runs a module's tests in the order they're defined: a check after the one that
+    tears down would find nothing to check."""
+    tests = top_level_tests(path)
+    assert tests[-1].startswith("test_tearing_down"), tests[-1]
+    assert sum(t.startswith("test_tearing_down") for t in tests) == 1
+
+
+@pytest.mark.parametrize("path", LIVE_SUITES)
+def test_a_suites_opt_in_checks_are_its_own(path: str) -> None:
+    tree = ast.parse((iki_live.REPO / path).read_text())
+    opt_in: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "OPT_IN_CHECKS" for t in node.targets
+        ):
+            opt_in = {
+                c.value
+                for c in ast.walk(node.value)
+                if isinstance(c, ast.Constant) and isinstance(c.value, str)
+            }
+    tests = top_level_tests(path)
+    assert opt_in <= set(tests), opt_in - set(tests)
+    assert not any(t.startswith("test_tearing_down") for t in opt_in)
 
 
 EVIDENCE = (

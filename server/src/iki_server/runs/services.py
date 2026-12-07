@@ -62,6 +62,7 @@ from iki_server.runs.models import (
     FINISHED,
     HRID_PREFIX,
     HRID_SEQUENCE,
+    SERVER_TIER,
     ActionRun,
     ApiConsent,
     Job,
@@ -86,6 +87,7 @@ __all__ = [
     "check_params",
     "launch",
     "launch_each",
+    "launchable_projects",
     "link_into_project",
     "may_launch",
     "outside_project",
@@ -457,6 +459,25 @@ def may_launch(user: User, action: Action, project: Project) -> None:
     available = catalog.availability(action)
     if not available.available:
         raise Refused(available.reason or "This action can't run on this deployment.")
+
+
+def launchable_projects(user: User) -> dict[str, list[Project]]:
+    """The projects `user` may launch each tier's actions in, by name, as :func:`may_launch`
+    decides it for the tier: active projects where :func:`permissions.can` allows the tier's
+    permission (ADR 0374). A tier they may launch nowhere has an empty list.
+
+    Running needs a role in the project, so only the projects the request can read are
+    asked about: an Org Admin who isn't a member doesn't read every project to find none.
+    It reads the projects and their roles in three queries, however many there are."""
+    projects = list(
+        access.readable_projects(user).filter(archived_at__isnull=True).order_by("name", "pk")
+    )
+    permissions.remember_roles(user, projects)
+    return {
+        tier: [p for p in projects if permissions.can(user, needs, p)]
+        for tier, needs in TIER_PERMISSIONS.items()
+        if tier != SERVER_TIER
+    }
 
 
 def launch_labels(action: Action, given: Sequence[str]) -> list[str]:

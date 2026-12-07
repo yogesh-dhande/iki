@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from iki_spec import wasm
+from iki_spec import builtin, wasm
 from iki_spec.model import plugin_from_dict, plugin_to_dict
 from iki_spec.validate import Result, load_plugin
 
@@ -366,6 +366,9 @@ def test_a_hold_names_lab_roles(tmp_path: Path) -> None:
 def test_without_iki_wasm_rules_cant_be_checked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Iki's own core plugin is checked with iki-wasm, as it ships; only the plugin under test
+    # goes without. Loaded here, not left to whichever test ran first in this process.
+    builtin.shipped_core()
     monkeypatch.setattr(wasm, "WASM", tmp_path / "missing.wasm")
     monkeypatch.setattr(wasm, "_compiled", None)
     monkeypatch.setattr(wasm, "_local", threading.local())

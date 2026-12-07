@@ -24,9 +24,10 @@ class BackupAlertOut(Schema):
 
 class BackupCheckOut(Schema):
     key: str = Field(
-        description="database, database_replica, failed_backups, file_replication, "
-        "restore_drill, recovery_window, locked_backup or locked_files; with the "
-        "single-machine installer's backups, backup_files, backup_keys and backup_copy too."
+        description="database, database_replica, database_backup_copy, failed_backups, "
+        "file_replication, restore_drill, recovery_window, locked_backup or locked_files; "
+        "with the single-machine installer's backups, backup_files, backup_keys and "
+        "backup_copy too."
     )
     label: str
     state: backup_health.State = Field(description="unknown: it can't be read.")
@@ -116,10 +117,16 @@ class BackupHealthOut(Schema):
     file_replication_lag_seconds: int | None
     database_replica: backup_health.Replica = Field(
         description="The database's copy in its other region: unavailable when none is set "
-        "up to be read."
+        "up to be read, broken when it's a replica no longer replicating."
     )
     database_replica_restorable_at: datetime | None
     database_replica_lag_seconds: int | None
+    database_backup_copy: backup_health.Replica = Field(
+        description="On AWS with a read replica as the copy, the automated backups also "
+        "replicated to the other region, which recovery falls back to: unavailable otherwise."
+    )
+    database_backup_copy_restorable_at: datetime | None
+    database_backup_copy_lag_seconds: int | None
     last_restore_drill_at: datetime | None
     restore_drill_age_seconds: int | None
     recovery_window_days: int | None = Field(

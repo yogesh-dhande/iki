@@ -52,8 +52,9 @@ role the `access` module gives it. The production runbook runs all three.
 - NetworkPolicies are enforced (the VPC CNI's network policy agent).
 - The database reaches back 35 days to any minute, and its backups are
   copied to the DR region, so losing the region loses at most 30 minutes of
-  data. Its master password lives in Secrets Manager, never in OpenTofu's
-  state.
+  data; with a read replica there (`database_replica`, ADR 0368), about 5. No
+  password of its master user is kept anywhere: it signs in with IAM tokens
+  alone (ADR 0371).
 - Every version of every file is replicated to the DR region.
 - Each pod that calls AWS has its own role: web, task runners and the
   maintenance job reach only the files bucket under Iki's prefix (and read

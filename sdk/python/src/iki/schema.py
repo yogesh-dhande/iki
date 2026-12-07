@@ -569,7 +569,7 @@ class BackupCheckOut(TypedDict):
     alert: str | None
     #: The time the reading is of.
     at: str | None
-    #: database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
+    #: database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
     key: str
     label: str
     #: The reading, in unit: an age, a lag or a count.
@@ -587,8 +587,12 @@ class BackupHealthOut(TypedDict):
     alerts: list[BackupAlertOut]
     #: What Admin → Backup health shows, in its order, against the targets.
     checks: list[BackupCheckOut]
-    #: The database's copy in its other region: unavailable when none is set up to be read.
-    database_replica: Literal['measured', 'missing', 'unavailable', 'unknown']
+    #: On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.
+    database_backup_copy: Literal['measured', 'missing', 'broken', 'unavailable', 'unknown']
+    database_backup_copy_lag_seconds: int | None
+    database_backup_copy_restorable_at: str | None
+    #: The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.
+    database_replica: Literal['measured', 'missing', 'broken', 'unavailable', 'unknown']
     database_replica_lag_seconds: int | None
     database_replica_restorable_at: str | None
     expected_recovery_window_days: int | None
@@ -9576,7 +9580,7 @@ class SearchEverythingOut(TypedDict):
 
 class SearchEverythingParams(TypedDict):
     #: Only this kind, with more of it.
-    kind: NotRequired[Literal['entities', 'requests', 'runs', 'files', 'comments', 'projects', 'saved_views', 'people'] | None]
+    kind: NotRequired[Literal['actions', 'entities', 'requests', 'runs', 'files', 'comments', 'projects', 'saved_views', 'people'] | None]
     #: Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list.
     per_kind: NotRequired[int | None]
     #: What to look for.
@@ -9586,7 +9590,7 @@ class SearchEverythingParams(TypedDict):
 class SearchGroupOut(TypedDict):
     #: Their full list, when there is one.
     href: str | None
-    kind: Literal['entities', 'requests', 'runs', 'files', 'comments', 'projects', 'saved_views', 'people']
+    kind: Literal['actions', 'entities', 'requests', 'runs', 'files', 'comments', 'projects', 'saved_views', 'people']
     label: str
     #: There are more than `total`.
     more_than_total: bool
@@ -9623,17 +9627,18 @@ class SearchIn(TypedDict):
 class SearchResultOut(TypedDict):
     #: For a comment: the message found. The rest names its record.
     comment: NotRequired[CommentMatchOut | None]
-    #: What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
+    #: What it is: an action's plugin, a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
     detail: str
-    #: Where the result opens without a section match.
+    #: Where the result opens without a section match. An action's is its run form when one project would do; with several it's empty, and the project is chosen first: each one's run form is `/projects/<slug>/runs/new/?action=<name>`.
     href: str
     #: Its HRID, for records, requests and runs.
     hrid: str | None
+    #: Its ID. An action's is its qualified name, such as `acme/protein.align_pair`.
     id: str
-    kind: Literal['entity', 'request', 'run', 'file', 'comment', 'project', 'saved_view', 'person']
+    kind: Literal['action', 'entity', 'request', 'run', 'file', 'comment', 'project', 'saved_view', 'person']
     #: Matching blocks in the readable numbered document.
     notebook_matches: NotRequired[list[NotebookSearchMatchOut]]
-    #: The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them.
+    #: The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them. An action's are every project you may run it in, by name.
     projects: list[ProjectRef]
     #: A saved view's search, as `POST /entities/search` takes it.
     query: dict[str, Any] | None

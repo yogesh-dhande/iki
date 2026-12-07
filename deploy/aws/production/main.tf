@@ -74,13 +74,43 @@ module "database" {
   kms_key_arns = {
     storage              = try(local.supplied_keys.database, null)
     performance_insights = var.deployment_key_arns.database_performance_insights
-    master_secret        = var.deployment_key_arns.database_master_secret
     logs                 = var.deployment_key_arns.database_logs
     backup_replica       = var.deployment_key_arns.database_backup_replica
   }
+  # Recovering: from the lost deployment's read replica here, promoted, or else from its
+  # automated backups copied here. The replica sits on a network of its own, and an RDS
+  # instance can't move between VPCs, so the database is restored from it (ADR 0368).
   restore_from = var.recovery == null ? null : {
-    automated_backups_arn = var.recovery.database_backups_arn
+    automated_backups_arn = var.recovery.promoted_replica ? null : var.recovery.database_backups_arn
+    source_db_instance    = var.recovery.promoted_replica ? "${var.recovery.name}-dr" : null
     restore_time          = var.recovery.restore_time
+  }
+  tags = var.tags
+}
+
+# A read replica of the database in the DR region, seconds behind it (ADR 0368).
+module "database_replica" {
+  source                    = "../modules/database-replica"
+  count                     = var.database_replica == null ? 0 : 1
+  providers                 = { aws = aws.dr }
+  name                      = var.name
+  source_arn                = module.database.arn
+  parameters                = module.database.parameters
+  parameter_family          = module.database.parameter_family
+  kms_key_arn               = module.database.backup_key_arn
+  instance_class            = coalesce(var.database_replica.instance_class, module.database.instance_class)
+  max_allocated_storage_gib = module.database.max_allocated_storage_gib
+  multi_az                  = var.database_replica.multi_az
+  zones                     = var.database_replica.zones
+  cidr                      = var.database_replica.cidr
+  monitoring_role_arn       = module.database.monitoring_role_arn
+  backup_window             = module.database.backup_window
+  maintenance_window        = module.database.maintenance_window
+  # Off with the deployment's (teardown.sh), or on its own to turn the tier off.
+  deletion_protection = var.deletion_protection && var.database_replica.deletion_protection
+  kms_key_arns = {
+    logs      = var.deployment_key_arns.database_replica_logs
+    flow_logs = var.deployment_key_arns.database_replica_flow_logs
   }
   tags = var.tags
 }
@@ -149,6 +179,7 @@ module "access" {
   backup_health = {
     database_arn          = module.database.arn
     replica_region        = module.storage.dr_region
+    replica_instance_arn  = one(module.database_replica[*].arn)
     recovery_observer_arn = try(var.recovery_copies.observer_arn, null)
   }
   files = {

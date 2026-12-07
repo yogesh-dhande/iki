@@ -35,13 +35,15 @@ output "helm_values" {
       bucketAliases = local.lost == null ? {} : { (local.lost.files) = module.storage.bucket }
     }
     backupHealth = {
-      provider           = "aws"
-      database           = var.name
-      region             = var.region
-      destination        = module.storage.dr_bucket
-      replicaRegion      = module.storage.dr_region
-      rule               = "everything-to-${module.storage.dr_region}"
-      replica            = module.storage.dr_region
+      provider      = "aws"
+      database      = var.name
+      region        = var.region
+      destination   = module.storage.dr_bucket
+      replicaRegion = module.storage.dr_region
+      rule          = "everything-to-${module.storage.dr_region}"
+      replica       = module.storage.dr_region
+      # With a read replica (database_replica), its lag is the copy's: 5 minutes by default.
+      replicaInstance    = try(module.database_replica[0].identifier, "")
       recoveryWindowDays = try(var.recovery_copies.window_days, 0)
       recoveryCopy = var.recovery_copies == null ? null : {
         bucket          = split(":::", var.recovery_copies.bucket_arn)[1]
@@ -81,12 +83,15 @@ output "helm_values" {
     # merge, not a conditional: a conditional would make enabled the string "false".
     vmTier = merge({ enabled = local.vm_tier }, local.vm_tier ? { owner = var.name, region = var.region } : {})
     networkPolicy = {
+      # EKS clusters here are IPv4: AWS's network policy agent refuses the chart's IPv6
+      # blocks and then gives no new pod a network (ADR 0372).
+      ipFamilies = ["IPv4"]
       # The ALB sends to web pods' addresses from its own, in its subnets.
       ingressFrom = [for c in(var.internal ? module.network.private_subnet_cidrs : module.network.public_subnet_cidrs) : { ipBlock = { cidr = c } }]
       egress = merge({
         database = { to = [for c in module.network.database_subnet_cidrs : { ipBlock = { cidr = c } }] }
         # Pods with an AWS role reach the node's Pod Identity agent for its credentials.
-        podIdentity = { to = [{ ipBlock = { cidr = "169.254.170.23/32" } }, { ipBlock = { cidr = "fd00:ec2::23/128" } }] }
+        podIdentity = { to = [{ ipBlock = { cidr = "169.254.170.23/32" } }] }
         # S3 at its gateway endpoint's ranges alone. Backend workers and run pods reach
         # it too, and may reach no wider block (ADR 0155).
         # Local RDS PrivateLink and the replica region's CloudWatch public API.
@@ -153,9 +158,9 @@ output "database_security_group_id" {
   value       = module.database.security_group_id
 }
 
-output "database_master_secret_arn" {
-  description = "RDS's master user's password, for creating Iki's two roles once (the runbook)."
-  value       = module.database.master_secret_arn
+output "database_master_user_arn" {
+  description = "What an operator's IAM identity is allowed rds-db:connect on to sign in as RDS's master user with a token (ADR 0371), as create-database-roles.sh does."
+  value       = module.database.master_user_arn
 }
 
 output "cluster_name" {
@@ -226,6 +231,15 @@ output "external_deployment_keys" {
     local.supplied_keys,
     { for arn in try(var.recovery.historical_file_key_arns, []) : "file_history:${arn}" => arn },
   )
+}
+
+output "database_replica" {
+  description = "The database's read replica in the DR region, which recovery promotes (docs/disaster-recovery.md), or null."
+  value = var.database_replica == null ? null : {
+    identifier = module.database_replica[0].identifier
+    arn        = module.database_replica[0].arn
+    region     = module.database_replica[0].region
+  }
 }
 
 output "regional_recovery_keys" {

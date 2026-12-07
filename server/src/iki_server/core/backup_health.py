@@ -40,18 +40,37 @@ STALE_AFTER = timedelta(minutes=10)
 METRIC_WINDOW = timedelta(minutes=15)
 #: The targets a deployment's ``backupHealth.targets`` leaves as they are: the documented
 #: recovery points for the database and its copy in the other region, the files'
-#: replication and a quarterly restore drill.
+#: replication and a quarterly restore drill. ``backupCopyMinutes`` is for AWS's replicated
+#: automated backups when a read replica is the copy (ADR 0368): what recovery falls back to.
 DEFAULT_TARGETS = {
     "databaseMinutes": 5,
     "replicaMinutes": 5,
+    "backupCopyMinutes": 30,
     "fileReplicationMinutes": 15,
     "restoreDrillDays": 90,
 }
 #: Where a provider's documented target differs. AWS copies the database to its other Region
 #: as replicated automated backups, whose restorable time advances every 6 to 12 minutes, so
 #: losing a Region loses up to 30 minutes (ADR 0097). Google Cloud's copy is a replica,
-#: seconds behind, so it keeps 5 (ADR 0107).
+#: seconds behind, so it keeps 5 (ADR 0107), as AWS does with a read replica
+#: (``backupHealth.replicaInstance``, ADR 0368).
 PROVIDER_TARGETS: dict[str, dict[str, int]] = {"aws": {"replicaMinutes": 30}}
+#: AWS's read replica in the other Region: RDS's states in which it isn't replicating.
+REPLICA_BROKEN = frozenset(
+    {
+        "deleting",
+        "failed",
+        "inaccessible-encryption-credentials",
+        "inaccessible-encryption-credentials-recoverable",
+        "incompatible-network",
+        "incompatible-option-group",
+        "incompatible-parameters",
+        "incompatible-restore",
+        "restore-error",
+        "storage-full",
+        "stopped",
+    }
+)
 #: How long a condition lasts before Org Admins are told of it, as Prometheus waits.
 TELL_AFTER = {"critical": timedelta(minutes=5), "warning": timedelta(minutes=10)}
 
@@ -63,9 +82,10 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
     "pitr_disabled": ("critical", "Point-in-time recovery is disabled."),
     "pitr_unknown": ("critical", "The database recovery window is unreadable."),
     "database_lag": ("critical", "The latest database recovery point is over {database} old."),
-    "database_replica_missing": (
+    "database_replica_missing": ("critical", "The database has no copy in its other region."),
+    "database_replica_broken": (
         "critical",
-        "The database's backups aren't copied to its other region.",
+        "The database's replica in its other region has stopped replicating.",
     ),
     "database_replica_unknown": (
         "warning",
@@ -74,6 +94,18 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
     "database_replica_lag": (
         "critical",
         "The database's copy in its other region is over {replica} behind.",
+    ),
+    "database_backup_copy_missing": (
+        "warning",
+        "The database's backups aren't copied to its other region.",
+    ),
+    "database_backup_copy_unknown": (
+        "warning",
+        "The database's backups in its other region could not be read.",
+    ),
+    "database_backup_copy_lag": (
+        "warning",
+        "The database's backups in its other region are over {backup_copy} behind.",
     ),
     "backups_unknown": ("warning", "Backup failures could not be read."),
     "backup_failed": ("warning", "A database backup failed in the last 24 hours."),
@@ -104,8 +136,9 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
 
 Pitr = Literal["enabled", "disabled", "unknown"]
 Replication = Literal["measured", "unavailable", "unknown"]
-#: The database's copy in its other region: read, absent, not configured, or unreadable.
-Replica = Literal["measured", "missing", "unavailable", "unknown"]
+#: The database's copy in its other region: read, absent, a replica no longer replicating,
+#: not configured, or unreadable.
+Replica = Literal["measured", "missing", "broken", "unavailable", "unknown"]
 Severity = Literal["warning", "critical"]
 #: A check's state: "unknown" is one that can't be read.
 State = Literal["good", "warning", "failing", "unknown"]
@@ -114,11 +147,13 @@ Unit = Literal["seconds", "days", "count"]
 #: provider isn't read (unknown, disabled or the single-machine installer).
 Freshness = Literal["current", "stale", "never", "not_collected"]
 type Window = tuple[Pitr, datetime | None]
-type ReplicaReading = tuple[Literal["measured", "missing", "unknown"], datetime | None]
-type Reading = tuple[Window, int | None, int | None, ReplicaReading]
+type ReplicaReading = tuple[Literal["measured", "missing", "broken", "unknown"], datetime | None]
+#: The database's window, failed backups, file replication lag, its copy in the other region,
+#: and its backups there when a read replica is that copy (AWS, ADR 0368).
+type Reading = tuple[Window, int | None, int | None, ReplicaReading, ReplicaReading]
 UNKNOWN_WINDOW: Window = ("unknown", None)
 UNKNOWN_REPLICA: ReplicaReading = ("unknown", None)
-UNKNOWN: Reading = (UNKNOWN_WINDOW, None, None, UNKNOWN_REPLICA)
+UNKNOWN: Reading = (UNKNOWN_WINDOW, None, None, UNKNOWN_REPLICA, UNKNOWN_REPLICA)
 #: Providers Iki reads, by the collector CronJob.
 READ = ("aws", "gcp")
 
@@ -154,6 +189,7 @@ class Check:
 class Targets:
     database: timedelta
     replica: timedelta
+    backup_copy: timedelta
     files: timedelta
     drill: timedelta
 
@@ -234,6 +270,11 @@ class Health:
     database_replica: Replica
     database_replica_restorable_at: datetime | None
     database_replica_lag_seconds: int | None
+    #: AWS's replicated automated backups, read beside a read replica (ADR 0368):
+    #: "unavailable" when the copy is the backups themselves, or there's none.
+    database_backup_copy: Replica
+    database_backup_copy_restorable_at: datetime | None
+    database_backup_copy_lag_seconds: int | None
     last_restore_drill_at: datetime | None
     restore_drill_age_seconds: int | None
     recovery_window_days: int | None
@@ -272,12 +313,20 @@ def _aware(value: str | datetime) -> datetime:
     return value
 
 
+def read_replica(config: dict[str, Any]) -> bool:
+    """Whether the database's copy in its other region is an AWS read replica, rather than
+    the automated backups replicated there (``backupHealth.replicaInstance``, ADR 0368)."""
+    return config.get("provider") == "aws" and bool(config.get("replicaInstance"))
+
+
 def targets(config: dict[str, Any] | None = None) -> Targets:
     """The deployment's targets: ``backupHealth.targets``, each positive whole number of its
     unit, or its provider's default. One that isn't is logged and left at its default."""
     config = settings.IKI_BACKUP_HEALTH if config is None else config
     given = config.get("targets") or {}
     defaults = DEFAULT_TARGETS | PROVIDER_TARGETS.get(config.get("provider", "unknown"), {})
+    if read_replica(config):
+        defaults["replicaMinutes"] = DEFAULT_TARGETS["replicaMinutes"]
 
     def read(key: str) -> int:
         value = given.get(key)
@@ -291,6 +340,7 @@ def targets(config: dict[str, Any] | None = None) -> Targets:
     return Targets(
         database=timedelta(minutes=read("databaseMinutes")),
         replica=timedelta(minutes=read("replicaMinutes")),
+        backup_copy=timedelta(minutes=read("backupCopyMinutes")),
         files=timedelta(minutes=read("fileReplicationMinutes")),
         drill=timedelta(days=read("restoreDrillDays")),
     )
@@ -348,7 +398,7 @@ def _aws(config: dict[str, Any], now: datetime) -> Reading:
         latest = instance.get("LatestRestorableTime")
         return "enabled", _aware(latest) if latest else None
 
-    def replica() -> ReplicaReading:
+    def backups() -> ReplicaReading:
         # RDS copies the automated backups and transaction logs to the other region as
         # they're made; their restore window there ends at the copy's latest point.
         region = config["replica"]
@@ -367,6 +417,52 @@ def _aws(config: dict[str, Any], now: datetime) -> Reading:
         )["DBInstanceAutomatedBackups"]
         latest = backup.get("RestoreWindow", {}).get("LatestTime")
         return ("measured", _aware(latest)) if latest else UNKNOWN_REPLICA
+
+    def replica() -> ReplicaReading:
+        # The read replica in the other region (ADR 0368): there, still this database's
+        # replica and replicating, and how far behind CloudWatch last measured it.
+        region, name = config["replica"], config["replicaInstance"]
+        there = boto3.client("rds", region_name=region, config=client_config)
+        try:
+            [found] = there.describe_db_instances(DBInstanceIdentifier=name)["DBInstances"]
+        except there.exceptions.DBInstanceNotFoundFault:
+            return "missing", None
+        source = found.get("ReadReplicaSourceDBInstanceIdentifier")
+        if instance is None:
+            return UNKNOWN_REPLICA
+        replicating = [
+            info
+            for info in found.get("StatusInfos", [])
+            if info.get("StatusType") == "read replication"
+        ]
+        if (
+            source != instance["DBInstanceArn"]
+            or found.get("DBInstanceStatus") in REPLICA_BROKEN
+            or any(
+                not info.get("Normal", True)
+                or info.get("Status") in ("error", "stopped", "terminated")
+                for info in replicating
+            )
+        ):
+            return "broken", None
+        cw = boto3.client("cloudwatch", region_name=region, config=client_config)
+        points = cw.get_metric_statistics(
+            Namespace="AWS/RDS",
+            MetricName="ReplicaLag",
+            Dimensions=[{"Name": "DBInstanceIdentifier", "Value": name}],
+            StartTime=now - METRIC_WINDOW,
+            EndTime=now,
+            Period=60,
+            Statistics=["Maximum"],
+        )["Datapoints"]
+        if not points:
+            return UNKNOWN_REPLICA
+        newest = max(points, key=lambda point: point["Timestamp"])
+        # -1: RDS couldn't tell. A point covers the minute from its timestamp, so the copy
+        # held at least what was written a lag before the minute began.
+        if newest["Maximum"] < 0:
+            return UNKNOWN_REPLICA
+        return "measured", _aware(newest["Timestamp"]) - timedelta(seconds=newest["Maximum"])
 
     def failures() -> int:
         events = rds.get_paginator("describe_events").paginate(
@@ -389,13 +485,19 @@ def _aws(config: dict[str, Any], now: datetime) -> Reading:
         cw = boto3.client("cloudwatch", region_name=config["replicaRegion"], config=client_config)
         return _replica_lag(cw, config["bucket"], config["destination"], config["rule"], now)
 
+    copy, copied_backups = UNKNOWN_REPLICA, UNKNOWN_REPLICA
+    if config.get("replica"):
+        if read_replica(config):
+            copy = _read("database_replica", replica, UNKNOWN_REPLICA)
+            copied_backups = _read("database_backup_copy", backups, UNKNOWN_REPLICA)
+        else:
+            copy = _read("database_replica", backups, UNKNOWN_REPLICA)
     return (
         _read("database", window, UNKNOWN_WINDOW),
         _read("failed_backups", failures, None),
         _read("file_replication", lag, None) if config.get("rule") else None,
-        _read("database_replica", replica, UNKNOWN_REPLICA)
-        if config.get("replica")
-        else UNKNOWN_REPLICA,
+        copy,
+        copied_backups,
     )
 
 
@@ -505,6 +607,7 @@ def _google(config: dict[str, Any], now: datetime) -> Reading:
             _read("database_replica", replica, UNKNOWN_REPLICA)
             if config.get("replica")
             else UNKNOWN_REPLICA,
+            UNKNOWN_REPLICA,
         )
 
 
@@ -680,8 +783,8 @@ def collect() -> BackupHealth:
     if reader is not None:
         reading = _read("provider", lambda: reader(config, now), UNKNOWN)
     elif provider in ("disabled", "installer"):
-        reading = (("disabled", None), None, None, UNKNOWN_REPLICA)
-    (pitr, latest), failed, lag, (replica, replica_at) = reading
+        reading = (("disabled", None), None, None, UNKNOWN_REPLICA, UNKNOWN_REPLICA)
+    (pitr, latest), failed, lag, (replica, replica_at), (copied, copied_at) = reading
     locked = LockedReading()
     if config.get("recoveryCopy"):
         locked_reader = {"aws": _aws_locked, "gcp": _google_locked}.get(provider)
@@ -699,6 +802,8 @@ def collect() -> BackupHealth:
             "file_replication_lag_seconds": lag,
             "replica": replica,
             "replica_restorable_at": replica_at,
+            "backup_copy": copied,
+            "backup_copy_restorable_at": copied_at,
             "recovery_window_days": locked.days,
             "locked_backup_at": locked.point,
             "locked_files_lag_seconds": locked.file_lag,
@@ -714,7 +819,10 @@ def _age(now: datetime, when: datetime | None) -> int | None:
 def _message(code: str, goals: Targets) -> str:
     _, text = ALERTS[code]
     return text.format(
-        database=spoken(goals.database), replica=spoken(goals.replica), files=spoken(goals.files)
+        database=spoken(goals.database),
+        replica=spoken(goals.replica),
+        backup_copy=spoken(goals.backup_copy),
+        files=spoken(goals.files),
     )
 
 
@@ -729,6 +837,9 @@ class _Readings:
     replica: Replica
     replica_at: datetime | None
     replica_age: int | None
+    backup_copy: Replica
+    backup_copy_at: datetime | None
+    backup_copy_age: int | None
     failed: int | None
     replication: Replication
     lag: int | None
@@ -771,8 +882,8 @@ def _database(provider: str, r: _Readings) -> Check:
 def _replica(r: _Readings) -> Check:
     label = "Database copy in the other region"
     target = int(r.goals.replica.total_seconds())
-    if r.replica == "missing":
-        code = "database_replica_missing"
+    if r.replica in ("missing", "broken"):
+        code = f"database_replica_{r.replica}"
         return _check(
             "database_replica", label, "failing", _message(code, r.goals), code, target=target
         )
@@ -793,6 +904,36 @@ def _replica(r: _Readings) -> Check:
         )
     note = f"Within its target of {spoken(r.goals.replica)}."
     return _check("database_replica", label, "good", note, **reading)
+
+
+def _backup_copy(r: _Readings) -> Check:
+    """AWS's replicated automated backups, beside a read replica (ADR 0368): what recovery
+    restores from when the replica can't be used. A warning, since the replica still holds
+    the recovery point."""
+    label = "Database backups in the other region"
+    target = int(r.goals.backup_copy.total_seconds())
+    if r.backup_copy == "missing":
+        code = "database_backup_copy_missing"
+        return _check(
+            "database_backup_copy", label, "warning", _message(code, r.goals), code, target=target
+        )
+    if r.backup_copy_age is None:
+        code = "database_backup_copy_unknown"
+        return _check(
+            "database_backup_copy", label, "unknown", _message(code, r.goals), code, target=target
+        )
+    reading: dict[str, Any] = {
+        "at": r.backup_copy_at,
+        "measured": r.backup_copy_age,
+        "target": target,
+    }
+    if r.backup_copy_age > target:
+        code = "database_backup_copy_lag"
+        return _check(
+            "database_backup_copy", label, "warning", _message(code, r.goals), code, **reading
+        )
+    note = f"Within its target of {spoken(r.goals.backup_copy)}."
+    return _check("database_backup_copy", label, "good", note, **reading)
 
 
 def _failures(r: _Readings) -> Check:
@@ -1154,7 +1295,9 @@ def status() -> Health:
     pitr: Pitr = "disabled" if provider in ("disabled", "installer") else "unknown"
     replication: Replication = "unknown" if config.get("rule") else "unavailable"
     replica: Replica = "unknown" if config.get("replica") else "unavailable"
-    latest, failed, lag, replica_at = None, None, None, None
+    copies_backups = read_replica(config) and bool(config.get("replica"))
+    copied: Replica = "unknown" if copies_backups else "unavailable"
+    latest, failed, lag, replica_at, copied_at = None, None, None, None, None
     locked_at, locked_file_lag, effective_window = None, None, None
     if fresh and row:
         if row.pitr in ("enabled", "disabled"):
@@ -1166,9 +1309,12 @@ def status() -> Health:
         )
         if lag is not None:
             replication = "measured"
-        if config.get("replica") and row.replica in ("measured", "missing"):
+        if config.get("replica") and row.replica in ("measured", "missing", "broken"):
             replica = cast("Replica", row.replica)
             replica_at = row.replica_restorable_at
+        if copies_backups and row.backup_copy in ("measured", "missing"):
+            copied = cast("Replica", row.backup_copy)
+            copied_at = row.backup_copy_restorable_at
         locked_at = row.locked_backup_at
         locked_file_lag = row.locked_files_lag_seconds
         effective_window = row.recovery_window_days
@@ -1184,6 +1330,9 @@ def status() -> Health:
         replica,
         replica_at,
         _age(now, replica_at),
+        copied,
+        copied_at,
+        _age(now, copied_at),
         failed,
         replication,
         lag,
@@ -1197,7 +1346,10 @@ def status() -> Health:
         # A deployment whose provider isn't read has only what can be said without one.
         checks = [_database(provider, readings)]
         if provider in (*READ, "unknown"):
-            checks += [_replica(readings), _failures(readings)]
+            checks.append(_replica(readings))
+            if copies_backups:
+                checks.append(_backup_copy(readings))
+            checks.append(_failures(readings))
         if provider != "installer":
             checks.append(_files(readings))
         checks.append(_drill(goals, drill_at, drill_age))
@@ -1232,6 +1384,9 @@ def status() -> Health:
         database_replica=replica,
         database_replica_restorable_at=replica_at,
         database_replica_lag_seconds=readings.replica_age,
+        database_backup_copy=copied,
+        database_backup_copy_restorable_at=copied_at,
+        database_backup_copy_lag_seconds=readings.backup_copy_age,
         last_restore_drill_at=drill_at,
         restore_drill_age_seconds=drill_age,
         recovery_window_days=effective_window,
