@@ -14,11 +14,15 @@ secret() { kc get secret "$1" -o "jsonpath={.data.$2}" | base64 -d; }
 PIDS=()
 # Management commands run here, not beside the web server (deploy/dev/ops-pod.sh).
 ops="iki-e2e-ops-$(openssl rand -hex 4)"
+loader=""
 cleanup() {
   if (( ${#PIDS[@]} )); then
     for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
   fi
   kc delete pod "$ops" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  if [[ -n "$loader" ]]; then
+    kc delete pod "$loader" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 
@@ -409,10 +413,13 @@ pass "a registered object's version is pinned: a later write doesn't change what
 before=$(kc exec "pod/$ops" -c web -- iki-server shell -c "
 from iki_server.audit.models import AuditEvent
 print(AuditEvent.objects.filter(action='samples.started').count())" | tail -1)
-# In the tasks pod, which may reach the file scanner as Iki's own pods do; the ops pod has
-# none of their labels, so the network policies keep it from clamd.
-first=$(kc exec deploy/iki-tasks -c tasks -- iki-server load_samples --json | tail -1)
-second=$(kc exec deploy/iki-tasks -c tasks -- iki-server load_samples --json | tail -1)
+# From a pod labelled as a task runner's: a load scans its files, and the file scanner admits
+# only Iki's web and task pods. Not in the task runner itself, whose memory it would share.
+loader="iki-e2e-samples-$(openssl rand -hex 4)"
+IKI_OPS_POD_AS=tasks "$here/ops-pod.sh" "$loader"
+first=$(kc exec "pod/$loader" -c web -- iki-server load_samples --json | tail -1)
+second=$(kc exec "pod/$loader" -c web -- iki-server load_samples --json | tail -1)
+kc delete pod "$loader" --wait=false >/dev/null
 project=$(jq -r .project_id <<<"$first")
 [ -n "$project" ] && [ "$project" = "$(jq -r .project_id <<<"$second")" ] ||
   fail "two loads of the sample named different projects: $first, then $second"
