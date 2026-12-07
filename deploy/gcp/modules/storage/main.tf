@@ -8,6 +8,11 @@ locals {
   labels  = merge(var.labels, { iki-deployment = var.name })
   adopted = var.adopt != null
   bucket  = local.adopted ? var.adopt.bucket : "${var.name}-files-${var.project_id}"
+  # A custom dual-region (data_locations), or a predefined one (NAM4, EUR4, ASIA1): not a
+  # region (us-central1) nor a multi-region (US, EU, ASIA).
+  dual_region = length(var.data_locations) > 0 || (
+    !strcontains(var.location, "-") && !contains(["US", "EU", "ASIA"], upper(var.location))
+  )
   # Abandoned uploads and staging objects older than two days go.
   staging = "${join("/", compact([trim(var.prefix, "/"), "uploads"]))}/"
 }
@@ -24,8 +29,10 @@ resource "google_storage_bucket" "files" {
       data_locations = [for l in var.data_locations : upper(l)]
     }
   }
-  # Turbo replication copies every object to the other region within 15 minutes.
-  rpo           = length(var.data_locations) == 0 ? null : (var.turbo_replication ? "ASYNC_TURBO" : "DEFAULT")
+  # Turbo replication copies every object to the other region within 15 minutes: on a
+  # predefined dual-region (no data_locations) as on a custom one. A region or a
+  # multi-region has no RPO to set.
+  rpo           = local.dual_region ? (var.turbo_replication ? "ASYNC_TURBO" : "DEFAULT") : null
   storage_class = "STANDARD"
 
   uniform_bucket_level_access = true
