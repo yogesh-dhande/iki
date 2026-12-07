@@ -47,6 +47,12 @@ def attach_role(rs: RecoverySettings) -> str:
     return f"{rs.source.name.replace('-', '_')}_recovery_attach"
 
 
+def recovery_roles(rs: RecoverySettings) -> tuple[str, str]:
+    """The production root's roles for the recovery administrators in the source project:
+    attaching the plan, and cloning the serving instance for a point-in-time restore."""
+    return attach_role(rs), f"{rs.source.name.replace('-', '_')}_recovery_clone"
+
+
 def association(rs: RecoverySettings) -> str:
     """The plan association's full name: it lives in the source project."""
     return (
@@ -178,25 +184,25 @@ def source_grants_left(
     before: set[tuple[str, str]] | None = None,
 ) -> list[str]:
     """What the source project still holds of the recovery administrators' access after
-    tearing down: the attach role (only deleted, waiting out IAM's 7 days, may remain), a
-    binding to it, a Cloud SQL operator binding for a Backup and DR agent that wasn't there
-    before (the vault's service account), and the plan association. before is the source
-    project's bindings at the start; without it, the vault's service account is taken from
-    the source configuration the copies' teardown kept."""
+    tearing down: the attach and clone roles (only deleted, waiting out IAM's 7 days, may
+    remain), a binding to either, a Cloud SQL operator binding for a Backup and DR agent
+    that wasn't there before (the vault's service account), and the plan association.
+    before is the source project's bindings at the start; without it, the vault's service
+    account is taken from the source configuration the copies' teardown kept."""
     assert gcp_source.settings.project == rs.source.project, "the source project, as its identity"
     s = gcp_source.settings
     problems = []
     roles = live.listed(gcp_source, "custom roles", live.LISTINGS["custom roles"], None)
-    role = attach_role(rs)
+    ours = tuple(f"/roles/{role}" for role in recovery_roles(rs))
     for line in roles:
         name, state = live._name_and_state(line)
-        if name.endswith(f"/roles/{role}") and state != "True":
+        if name.endswith(ours) and state != "True":
             problems.append(f"custom roles: {name} isn't deleted")
     policy = gcp_source.gcloud_json("projects", "get-iam-policy", s.project)
     bindings = {(b["role"], m) for b in policy.get("bindings", []) for m in b["members"]}
     vault = vault_service_account(rs)
     for granted, member in sorted(bindings):
-        if granted.endswith(f"/roles/{role}"):
+        if granted.endswith(ours):
             problems.append(f"IAM: {member} still has {granted}")
         elif granted == "roles/backupdr.cloudSqlOperator":
             new = before is not None and (granted, member) not in before

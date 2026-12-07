@@ -85,6 +85,33 @@ root used to grant this itself, which its administrators can't do in the source 
 Its `source_configuration` output now carries the vault's service account and the
 administrators for the source root to grant.
 
+**They may also clone the instance the source serves from, and no other.** A
+point-in-time restore from the vault into another project is authorized as a clone of
+the source instance, in the source project. Live run ikic-12071144's restore, by
+recovery administrators who own the target project, was refused
+`cloudsql.instances.clone` on the source instance, while the target side was allowed.
+Google's documentation for vaulted PITR lists permissions only on the vault's project
+and the target project, so this is known from the audit log alone. The root makes a
+second custom role, `<name>_recovery_clone`, holding only `cloudsql.instances.clone`,
+and binds it to the same members under an IAM condition naming the serving instance
+(`resource.name == "projects/<source-project>/instances/<instance>"`). It's a role of
+its own because the attach role's permissions name associations and data sources, not
+the instance, so a condition on the instance's name would break attaching. After a
+rollback the condition follows the clone with the next apply, as the plan's `instance`
+does. Cloning makes a new instance and can't change the source, its data or its key.
+The plan tests check the role holds only `clone`, only the administrators hold it, and
+the condition names only the serving instance.
+
+**What that means for the recovery point.** Everyday recovery, and losing the source
+project's resources while its IAM still stands, keep five minutes: Cloud SQL PITR
+through the vault's data source. If the source's IAM is lost or tampered with, the
+recovery administrators can't make that clone, and the recovery point is the newest
+retained backup in the vault: data lost is up to the backup rule's interval. Backup
+and DR allows Cloud SQL an hourly frequency of 6 to 23 hours, so the plan's rule runs
+every six hours, the shortest it can, and Backup Health alerts when the newest locked
+backup is older than that. AWS's credentials-lost promise is one hour; Google Cloud's
+is six until Backup and DR allows Cloud SQL a shorter rule.
+
 **In production**, a customer's source administrators grant this by applying the
 production root with the recovery-copies root's `source_configuration` as
 `recovery_copies`. A deployment managed some other way grants the same:
@@ -94,6 +121,11 @@ gcloud iam roles create <name>_recovery_attach --project <source-project> \
   --title "Attach <name>'s recovery copies" --permissions <the permissions above, comma-separated>
 gcloud projects add-iam-policy-binding <source-project> \
   --member <each recovery administrator> --role projects/<source-project>/roles/<name>_recovery_attach
+gcloud iam roles create <name>_recovery_clone --project <source-project> \
+  --title "Restore <name>'s database from its recovery copies" --permissions cloudsql.instances.clone
+gcloud projects add-iam-policy-binding <source-project> \
+  --member <each recovery administrator> --role projects/<source-project>/roles/<name>_recovery_clone \
+  --condition 'title=Only <instance>,expression=resource.name == "projects/<source-project>/instances/<instance>"'
 gcloud projects add-iam-policy-binding <source-project> \
   --member serviceAccount:<the vault's service account> --role roles/backupdr.cloudSqlOperator
 ```
@@ -148,8 +180,11 @@ instance.
   checked by the plan tests against a mocked provider. No step is a hand-written
   `gcloud` command with network and key paths copied from elsewhere.
 - The restore needs `gcloud` and the restorer's own permission to restore: Cloud SQL
-  Admin in the target project, and Backup and DR Restore User on the vault's project.
-  OpenTofu never holds the right to restore from the vault.
+  Admin in the target project, Backup and DR Restore User on the vault's project, and,
+  for a point in time, the conditioned clone role in the source project. OpenTofu never
+  holds the right to restore from the vault.
+- With the source's IAM lost or tampered with, Google Cloud's recovery point is the
+  newest locked backup, up to six hours old, not five minutes.
 - A rollback leaves the failed instance and its replica running, outside OpenTofu, until
   someone lifts their deletion protection and deletes them. They hold the failed
   upgrade's work.

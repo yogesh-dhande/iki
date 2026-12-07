@@ -826,6 +826,61 @@ def test_the_evidence_secret_is_immutable_and_holds_the_verified_evidence() -> N
         iki_live.evidence_secret("iki-recovery-point-1", "not evidence")
 
 
+APPROVED = json.dumps({"verdict": "approved", "approval": "a" * 64})
+
+
+def test_the_preflight_secret_holds_only_an_approved_report_immutably() -> None:
+    secret = iki_live.preflight_secret("iki-preflight-1", APPROVED)
+    assert secret["immutable"] is True
+    assert secret["stringData"] == {"report.json": APPROVED}
+    for refused in ({"verdict": "refused", "approval": None}, {"verdict": "approved"}):
+        with pytest.raises(AssertionError):
+            iki_live.preflight_secret("iki-preflight-1", json.dumps(refused))
+
+
+class Recorded:
+    """Stands in for the tools: records kubectl and helm calls; the migrate log names the
+    attempt and rollback_point prints the verified point."""
+
+    def __init__(self) -> None:
+        self.kubectl_calls: list[tuple[tuple[str, ...], str | None]] = []
+        self.helm_calls: list[tuple[str, ...]] = []
+
+    def kubectl(self, *argv: str, input: str | None = None, check: bool = True) -> str:
+        self.kubectl_calls.append((argv, input))
+        return f"Deployment audit record {ATTEMPT}.\n" if "logs" in argv else ""
+
+    def helm(self, *argv: str) -> None:
+        self.helm_calls.append(argv)
+
+    def server(self, *_: str) -> str:
+        return point()
+
+
+def test_a_production_upgrade_carries_its_preflight_report_and_both_secrets_go_after() -> None:
+    tools = Recorded()
+    found = iki_live.upgrade_from_verified_point(tools, ("upgrade", "iki"), EVIDENCE, APPROVED)  # type: ignore[arg-type]
+    assert found == ATTEMPT
+    made = [json.loads(body or "") for argv, body in tools.kubectl_calls if argv[:1] == ("create",)]
+    assert [m["stringData"] for m in made] == [
+        {"evidence.json": EVIDENCE},
+        {"report.json": APPROVED},
+    ]
+    names = [m["metadata"]["name"] for m in made]
+    (helm,) = tools.helm_calls
+    assert f"migrate.recovery.evidenceSecret={names[0]}" in helm
+    assert f"migrate.preflightSecret={names[1]}" in helm
+    deleted = [argv[4] for argv, _ in tools.kubectl_calls if "delete" in argv]
+    assert deleted == names
+
+
+def test_an_upgrade_without_a_preflight_report_sets_no_preflight_secret() -> None:
+    tools = Recorded()
+    iki_live.upgrade_from_verified_point(tools, ("upgrade", "iki"), EVIDENCE)  # type: ignore[arg-type]
+    (helm,) = tools.helm_calls
+    assert not any("preflightSecret" in arg for arg in helm)
+
+
 def test_an_upgrade_counts_only_when_its_record_names_the_verified_point() -> None:
     log = f"Migrating...\nDeployment audit record {ATTEMPT}.\n"
     assert iki_live.recorded_upgrade(EVIDENCE, log, point()) == ATTEMPT

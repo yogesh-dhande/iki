@@ -468,6 +468,21 @@ run "the_recovery_administrators_may_attach_and_back_up_and_nothing_more" {
     error_message = "Only the recovery administrators get the attach role."
   }
   assert {
+    condition     = google_project_iam_custom_role.recovery_clone[0].permissions == toset(["cloudsql.instances.clone"])
+    error_message = "A point-in-time restore from the vault is checked as a clone of the serving instance, so the recovery administrators may clone it, and nothing more."
+  }
+  assert {
+    condition     = keys(google_project_iam_member.recovery_clone) == ["serviceAccount:recovery-admin@iki-recovery-test.iam.gserviceaccount.com"] && google_project_iam_member.recovery_clone["serviceAccount:recovery-admin@iki-recovery-test.iam.gserviceaccount.com"].role == google_project_iam_custom_role.recovery_clone[0].id
+    error_message = "Only the recovery administrators get the clone role."
+  }
+  assert {
+    condition = alltrue([
+      for m in google_project_iam_member.recovery_clone :
+      m.condition[0].expression == "resource.name == \"projects/${var.project_id}/instances/${module.database.instance}\""
+    ])
+    error_message = "The recovery administrators may clone only the instance this deployment serves from."
+  }
+  assert {
     condition     = local.database_key == "projects/iki-recovery-test/locations/europe-west1/keyRings/iki-test-recovery/cryptoKeys/database"
     error_message = "The instance is encrypted with the recovery project's key, so its vaulted backups are."
   }
@@ -476,7 +491,7 @@ run "the_recovery_administrators_may_attach_and_back_up_and_nothing_more" {
 run "no_recovery_grants_without_recovery_copies" {
   command = plan
   assert {
-    condition     = length(google_project_iam_custom_role.recovery_attach) == 0 && length(google_project_iam_member.recovery_vault) == 0 && length(google_project_iam_member.recovery_attach) == 0
+    condition     = length(google_project_iam_custom_role.recovery_attach) == 0 && length(google_project_iam_member.recovery_vault) == 0 && length(google_project_iam_member.recovery_attach) == 0 && length(google_project_iam_custom_role.recovery_clone) == 0 && length(google_project_iam_member.recovery_clone) == 0
     error_message = "Without recovery copies, nobody outside this project gets anything in it."
   }
   assert {

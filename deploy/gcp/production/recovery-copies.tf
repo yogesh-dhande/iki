@@ -105,3 +105,30 @@ resource "google_project_iam_member" "recovery_attach" {
   role     = google_project_iam_custom_role.recovery_attach[0].id
   member   = each.value
 }
+
+# A point-in-time restore from the vault into the recovery project is checked as a clone of
+# this deployment's instance, here: live run ikic-12071144's restore was refused
+# cloudsql.instances.clone on the source instance, which Google's documentation doesn't
+# say (ADR 0375). Its own role, granted only on the instance that serves, so the recovery
+# administrators can clone nothing else here; the attach role stays unconditional because
+# its permissions name associations and data sources, not the instance.
+resource "google_project_iam_custom_role" "recovery_clone" {
+  count       = var.recovery_copies == null ? 0 : 1
+  project     = var.project_id
+  role_id     = "${replace(var.name, "-", "_")}_recovery_clone"
+  title       = "Restore ${var.name}'s database from its recovery copies"
+  description = "Lets the recovery project's administrators restore ${var.name}'s serving database to a point in time from their vault."
+  permissions = ["cloudsql.instances.clone"]
+}
+
+resource "google_project_iam_member" "recovery_clone" {
+  for_each = toset(var.recovery_copies == null ? [] : var.recovery_copies.administrators)
+  project  = var.project_id
+  role     = google_project_iam_custom_role.recovery_clone[0].id
+  member   = each.value
+  condition {
+    title       = "Only ${module.database.instance}"
+    description = "The instance this deployment serves from, and no other."
+    expression  = "resource.name == \"projects/${var.project_id}/instances/${module.database.instance}\""
+  }
+}

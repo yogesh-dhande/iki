@@ -242,9 +242,11 @@ Do the cutover with deletion protection in place and verify the restored data
 before changing traffic. When the instance and reader IAM are ready, have the
 recovery administrator attach the backup plan and start the copy job using the
 root's `association_enabled` setting. Set `vaulted_backups = true` in
-production so the Backup and DR plan controls log retention and Backup Health
-reads the independent copy. Verify the configured file prefix and the first
-locked copy before qualifying the deployment.
+production so the Backup and DR plan controls log retention, apply, then
+upgrade the Helm release with the new `helm_values` output: Backup Health reads
+the independent copy only from the chart's `backupHealth.recoveryCopy`. Verify
+the configured file prefix and the first locked copy before qualifying the
+deployment.
 
 Use [the account-loss runbook](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials)
 to recover from the vault and materialize the corresponding object versions.

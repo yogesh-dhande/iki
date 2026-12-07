@@ -1742,18 +1742,41 @@ def recorded_upgrade(evidence: str, migrate_log: str, point: str) -> str:
     return str(attempts[0])
 
 
-def upgrade_from_verified_point(tools: Tools, chart: tuple[str, ...], evidence: str) -> str:
+def preflight_secret(name: str, report: str) -> dict[str, Any]:
+    """The one-use Secret for an approved deployment preflight report
+    (docs/upgrade-preflight.md), immutable like the evidence's: its report.json."""
+    found = json.loads(report)
+    assert found.get("verdict") == "approved" and found.get("approval"), found
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "type": "Opaque",
+        "immutable": True,
+        "metadata": {"name": name, "namespace": "iki"},
+        "stringData": {"report.json": report},
+    }
+
+
+def upgrade_from_verified_point(
+    tools: Tools, chart: tuple[str, ...], evidence: str, preflight: str | None = None
+) -> str:
     """Run a Helm upgrade as the runbook does: with a verified recovery point's evidence in a
-    one-use immutable Secret, and no override. Returns the deploy record's audit ID, which a
-    rollback starts from. The evidence comes from verify_recovery_point on an isolated
-    restore made from the provider's backup within the last 24 hours."""
-    name = f"iki-recovery-point-{secrets.token_hex(4)}"
-    tools.kubectl("create", "-f", "-", input=json.dumps(evidence_secret(name, evidence)))
+    one-use immutable Secret, and no override; and, for a production deployment, the hop's
+    approved deployment preflight report in another. Returns the deploy record's audit ID,
+    which a rollback starts from. The evidence comes from verify_recovery_point on an
+    isolated restore made from the provider's backup within the last 24 hours."""
+    token = secrets.token_hex(4)
+    made = {f"iki-recovery-point-{token}": evidence_secret(f"iki-recovery-point-{token}", evidence)}
+    values = ["--set-string", f"migrate.recovery.evidenceSecret=iki-recovery-point-{token}"]
+    if preflight is not None:
+        made[f"iki-preflight-{token}"] = preflight_secret(f"iki-preflight-{token}", preflight)
+        values += ["--set-string", f"migrate.preflightSecret=iki-preflight-{token}"]
     try:
+        for secret in made.values():
+            tools.kubectl("create", "-f", "-", input=json.dumps(secret))
         tools.helm(
             *chart,
-            "--set-string",
-            f"migrate.recovery.evidenceSecret={name}",
+            *values,
             "--set-string",
             "migrate.recovery.overrideOperator=",
             "--set-string",
@@ -1763,7 +1786,8 @@ def upgrade_from_verified_point(tools: Tools, chart: tuple[str, ...], evidence: 
         )
     finally:
         # One use: the record keeps what it was.
-        tools.kubectl("-n", "iki", "delete", "secret", name, "--ignore-not-found", check=False)
+        for name in made:
+            tools.kubectl("-n", "iki", "delete", "secret", name, "--ignore-not-found", check=False)
     log = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
     return recorded_upgrade(evidence, log, tools.server("rollback_point", "--output", "-"))
 

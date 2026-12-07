@@ -445,3 +445,39 @@ def test_an_instance_is_deleted_once_it_runs_no_operation(
     assert exercise.gcp.listed >= 3  # type: ignore[attr-defined]
     assert release.busy(BusyInstance.MESSAGE)
     assert not release.busy("ERROR: (gcloud.sql.instances.patch) HTTPError 403: Forbidden")
+
+
+SOURCE = {"version": "1.0.0", "build_revision": "b" * 40, "plugin_lockfile_sha256": "c" * 64}
+
+
+def test_the_disk_free_is_cloud_sqls_size_less_what_monitoring_measured_in_use() -> None:
+    described = {"settings": {"dataDiskSizeGb": "10"}}
+    assert release.disk_available(described, 3 * 1024**3) == 7 * 1024**3
+    with pytest.raises(AssertionError):
+        release.disk_available(described, 11 * 1024**3)
+
+
+def test_the_preflight_request_names_both_builds_and_allows_the_migration_its_growth() -> None:
+    request = release.preflight_request(
+        SOURCE, "sha256:" + "a" * 64, "e" * 64, "sha256:" + "d" * 64, 7, 3, "measured then"
+    )
+    assert request == {
+        "source": {**SOURCE, "image_digest": "sha256:" + "a" * 64},
+        "candidate_image_digest": "sha256:" + "d" * 64,
+        "candidate_plugin_lockfile_sha256": "e" * 64,
+        "capacity": {"available_bytes": 7, "extra_required_bytes": 3, "evidence": "measured then"},
+    }
+
+
+def test_the_build_identity_is_the_one_line_the_dev_drill_reads() -> None:
+    for name in ("IKI_VERSION", "IKI_BUILD_REVISION", "lockfile_sha256"):
+        assert name in release.BUILD_IDENTITY
+
+
+def test_only_an_approved_preflight_goes_on_to_the_upgrade() -> None:
+    approved = {"verdict": "approved", "approval": "f" * 64, "reasons": []}
+    found = release.approved_report("Loading plugins...\n" + json.dumps(approved) + "\n")
+    assert json.loads(found) == approved
+    refused = {"verdict": "refused", "approval": None, "reasons": [{"code": "source_mismatch"}]}
+    with pytest.raises(AssertionError, match="source_mismatch"):
+        release.approved_report(json.dumps(refused))

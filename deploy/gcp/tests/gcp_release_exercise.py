@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 import iki_live
+import requests
 import test_gcp_live as live
 import yaml
 from iki_live import REPO, until
@@ -395,6 +396,62 @@ def point_after(marker_output: str, now: datetime.datetime) -> tuple[str, str]:
 # --- The exercise ---------------------------------------------------------------------------
 
 
+#: Python for iki-server shell: the running build's identity, as a preflight request names
+#: a build (docs/upgrade-preflight.md).
+BUILD_IDENTITY = (
+    "import json; from django.conf import settings; from iki_server.entities import registry; "
+    "print(json.dumps({'version': settings.IKI_VERSION, "
+    "'build_revision': settings.IKI_BUILD_REVISION, "
+    "'plugin_lockfile_sha256': registry.installed()['lockfile_sha256']}))"
+)
+
+
+def disk_available(described: Mapping[str, Any], used_bytes: int) -> int:
+    """What the instance's disk has free: its size, as Cloud SQL gives it in GB (GiB), less
+    what Cloud Monitoring last measured in use."""
+    size = int(described["settings"]["dataDiskSizeGb"]) * 1024**3
+    assert 0 <= used_bytes <= size, f"{used_bytes} bytes used of {size}"
+    return size - used_bytes
+
+
+def preflight_request(
+    source: Mapping[str, str],
+    source_digest: str,
+    candidate_lock: str,
+    candidate_digest: str,
+    available: int,
+    used: int,
+    evidence: str,
+) -> dict[str, Any]:
+    """deployment_preflight's request for the hop from the serving build to the candidate.
+    With no rehearsal on production-scale data, the migration's own growth is allowed what
+    the disk holds now, as the installer allows one database's worth."""
+    return {
+        "source": {
+            "version": source["version"],
+            "image_digest": source_digest,
+            "build_revision": source["build_revision"],
+            "plugin_lockfile_sha256": source["plugin_lockfile_sha256"],
+        },
+        "candidate_image_digest": candidate_digest,
+        "candidate_plugin_lockfile_sha256": candidate_lock,
+        "capacity": {
+            "available_bytes": available,
+            "extra_required_bytes": used,
+            "evidence": evidence,
+        },
+    }
+
+
+def approved_report(output: str) -> str:
+    """deployment_preflight's report, as the one line it prints, once it approves the hop."""
+    report = json_report(output, "verdict")
+    assert report["verdict"] == "approved" and report.get("approval"), (
+        f"deployment preflight didn't approve the hop: {json.dumps(report)[:3000]}"
+    )
+    return json.dumps(report)
+
+
 def busy(stderr: str) -> bool:
     """Whether Cloud SQL refused a change because another operation is running (409)."""
     return "HTTPError 409" in stderr and "another operation" in stderr.lower()
@@ -661,6 +718,81 @@ class _Exercise:
         assert v2.startswith("sha256:") and v2 != self.v1_digest, f"1.1.0's image is {v2}"
         return v2
 
+    def preflight(self, v2_digest: str) -> str:
+        """The hop's deployment preflight (docs/upgrade-preflight.md), as production needs
+        for an upgrade: 1.1.0's image in a pod of its own, from the web Deployment's template,
+        checking the serving database in read-only sessions, with the serving build's
+        identity and the disk's free space as Cloud SQL and Cloud Monitoring measure it."""
+        source = json_report(self.ops_run("iki-server", "shell", "-c", BUILD_IDENTITY), "version")
+        described = self.describe(self.instance)
+        used, at = self.disk_used(self.instance)
+        available = disk_available(described, used)
+        candidate = f"iki-release-preflight-{self.s.name[-8:]}"
+        image = f"{self.repository}@{v2_digest}"
+        web = json.loads(self.k("get", "deployment", "iki-web", "-o", "json"))
+        self.k("delete", "pod", candidate, "--ignore-not-found", "--wait=true")
+        self.k("create", "-f", "-", input=json.dumps(ops_pod(web, candidate, image, hours=1)))
+        try:
+            self.k(
+                "wait", "--for=condition=Ready", f"pod/{candidate}", "--timeout=300s", timeout=330
+            )
+            lock = json_report(
+                self.k("exec", f"pod/{candidate}", "-c", "web", "--", "iki-server", "shell", "-c",
+                       BUILD_IDENTITY),
+                "version",
+            )["plugin_lockfile_sha256"]  # fmt: skip
+            request = preflight_request(
+                source,
+                self.v1_digest,
+                lock,
+                v2_digest,
+                available,
+                used,
+                f"{self.instance}: Cloud SQL's disk size less Cloud Monitoring's disk/bytes_used "
+                f"at {at}; the bytes in use allowed again for the migration, without a rehearsal",
+            )
+            (self.work / "preflight-request.json").write_text(json.dumps(request, indent=1))
+            done = self.gcp.run(
+                "kubectl", "-n", NAMESPACE, "exec", "-i", f"pod/{candidate}", "-c", "web", "--",
+                "sh", "-c",
+                'export IKI_DEPLOYMENT_IMAGE="$1" IKI_DB_POOL=false '
+                'PGOPTIONS="-c default_transaction_read_only=on"; '
+                "exec iki-server deployment_preflight --request /dev/stdin",
+                "sh", image,
+                input=json.dumps(request), timeout=900, check=False,
+            )  # fmt: skip
+        finally:
+            self.k("delete", "pod", candidate, "--ignore-not-found", "--wait=false")
+        report = approved_report(done.stdout + "\n" + done.stderr)
+        (self.work / "preflight-report.json").write_text(report)
+        return report
+
+    def disk_used(self, instance: str) -> tuple[int, str]:
+        """Cloud Monitoring's newest reading of the instance's disk in use, and its time."""
+        end = datetime.datetime.now(datetime.UTC)
+        answer = requests.get(
+            f"https://monitoring.googleapis.com/v3/projects/{self.s.project}/timeSeries",
+            headers={"Authorization": f"Bearer {self.gcp.access_token()}"},
+            params={
+                "filter": 'metric.type = "cloudsql.googleapis.com/database/disk/bytes_used" '
+                f'AND resource.labels.database_id = "{self.s.project}:{instance}"',
+                "interval.startTime": (end - datetime.timedelta(minutes=30))
+                .isoformat()
+                .replace("+00:00", "Z"),
+                "interval.endTime": end.isoformat().replace("+00:00", "Z"),
+            },
+            timeout=60,
+        )
+        assert answer.status_code == 200, f"disk use: HTTP {answer.status_code} {answer.text[:300]}"
+        points = [
+            (p["interval"]["endTime"], int(p["value"]["int64Value"]))
+            for series in answer.json().get("timeSeries", [])
+            for p in series.get("points", [])
+        ]
+        assert points, f"Cloud Monitoring has no disk use for {instance} in the last 30 minutes"
+        at, used = max(points)
+        return used, at
+
     def start_ops_pod(self) -> None:
         web = json.loads(self.k("get", "deployment", "iki-web", "-o", "json"))
         pod = ops_pod(web, self.ops, self.v1, hours=5)
@@ -896,7 +1028,8 @@ class _Exercise:
         v2_digest = self.v2_built(build, tag)
         upgrade_at = datetime.datetime.now(datetime.UTC).isoformat()
         v2_chart = (*self.chart, "--set-string", f"image.digest={v2_digest}")
-        attempt = iki_live.upgrade_from_verified_point(self.gcp, v2_chart, evidence)
+        report = self.preflight(v2_digest)
+        attempt = iki_live.upgrade_from_verified_point(self.gcp, v2_chart, evidence, report)
         self.k("rollout", "status", "deploy/iki-web", "--timeout=600s", timeout=660)
         recorded = json_report(self.gcp.server("rollback_point", "--output", "-"), "schema_version")
         assert recorded["source"]["image_digest"] == self.v1_digest, recorded

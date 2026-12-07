@@ -17,6 +17,7 @@ from typing import Any
 import gcp_recovery
 import gcp_recovery_inventory as rec
 import gcp_recovery_locks as locks
+import gcp_recovery_probe as probe
 import pytest
 import test_gcp_live as live
 from gcp_recovery import RecoverySettings
@@ -283,6 +284,14 @@ def test_a_binding_left_to_the_attach_role_or_for_the_vault_agent_is_reported(
         f"IAM: {ADMIN} still has {ROLE}",
         f"IAM: {AGENT} still has roles/backupdr.cloudSqlOperator",
     ]
+
+
+def test_a_clone_role_left_undeleted_or_still_granted_is_reported(tmp_path: Path) -> None:
+    clone = ROLE.replace("_recovery_attach", "_recovery_clone")
+    bindings = [{"role": clone, "members": [ADMIN]}]
+    gcp = source(tmp_path, f"{ROLE}\tTrue\n{clone}\t\n", bindings)
+    problems = rec.source_grants_left(gcp, settings(tmp_path), before=set())  # type: ignore[arg-type]
+    assert problems == [f"custom roles: {clone} isn't deleted", f"IAM: {ADMIN} still has {clone}"]
 
 
 def test_without_before_the_vault_agent_comes_from_the_kept_configuration(tmp_path: Path) -> None:
@@ -1099,3 +1108,76 @@ def test_each_marker_is_a_protein_of_its_own() -> None:
     made = [gcp_recovery.marker_peptide() for _ in range(200)]
     assert len(set(made)) == len(made)
     assert all(regex.fullmatch(r"M[ACDEFGHIKLMNPQRSTVWY]{39}", m) for m in made)
+
+
+# --- The deleted-source probe -----------------------------------------------------------------
+
+
+def test_the_probe_restores_from_the_data_source_with_the_newest_active_backup() -> None:
+    failed = {"name": "ds/failed"}
+    clone = {"name": "ds/clone"}
+    sources = [
+        (failed, [{"state": "ACTIVE", "consistencyTime": "2026-12-07T12:00:00Z"}]),
+        (
+            clone,
+            [
+                {"state": "ACTIVE", "consistencyTime": "2026-12-07T13:00:00.5Z"},
+                {"state": "CREATING", "consistencyTime": "2026-12-07T14:00:00Z"},
+                {"state": "ACTIVE"},
+            ],
+        ),
+    ]
+    name, at = probe.newest_backup(sources)
+    assert name == "ds/clone"
+    assert probe.point(at) == "2026-12-07T13:01:00Z"
+    with pytest.raises(AssertionError, match="no active backup"):
+        probe.newest_backup([(failed, [{"state": "DELETING"}])])
+
+
+def test_the_probes_restore_is_the_sources_machine_unreachable_and_deletable() -> None:
+    args = probe.restore_args("ds/clone", "ikic-12071144-p", "2026-12-07T13:01:00Z", "r1")
+    assert args[:6] == [
+        "sql", "instances", "point-in-time-restore", "ds/clone", "ikic-12071144-p",
+        "2026-12-07T13:01:00Z",
+    ]  # fmt: skip
+    joined = " ".join(args)
+    assert "--edition ENTERPRISE_PLUS --tier db-perf-optimized-N-2" in joined
+    assert "--no-deletion-protection" in args and "--ssl-mode ENCRYPTED_ONLY" in joined
+    assert "authorized-networks" not in joined
+
+
+def test_each_permission_an_audit_entry_checked_is_one_finding() -> None:
+    entries = [
+        {
+            "timestamp": "2026-12-07T13:23:35Z",
+            "protoPayload": {
+                "methodName": "cloudsql.instances.clone",
+                "authenticationInfo": {"principalEmail": "admin@recovery"},
+                "status": {"code": 7},
+                "authorizationInfo": [
+                    {
+                        "permission": "cloudsql.instances.clone",
+                        "resource": "i/src",
+                        "granted": False,
+                    }
+                ],
+            },
+        },
+        {"timestamp": "2026-12-07T13:24:00Z", "protoPayload": {"methodName": "x"}},
+    ]
+    assert probe.checks(entries) == [
+        {
+            "at": "2026-12-07T13:23:35Z",
+            "method": "cloudsql.instances.clone",
+            "principal": "admin@recovery",
+            "permission": "cloudsql.instances.clone",
+            "resource": "i/src",
+            "granted": False,
+            "status": 7,
+        }
+    ]
+    since = datetime.datetime(2026, 12, 7, 13, 20, tzinfo=datetime.UTC)
+    assert probe.audit_filter(since, "ikic-12071144") == (
+        'timestamp >= "2026-12-07T13:20:00Z" AND protoPayload.serviceName = '
+        '"cloudsql.googleapis.com" AND protoPayload.resourceName : "/instances/ikic-12071144"'
+    )

@@ -739,6 +739,11 @@ def test_the_backup_plan_protects_the_instance_the_source_serves_from(
     variables["vaulted_backups"] = True
     tfvars.write_text(json.dumps(variables, indent=1))
     d.gcp.tofu("production", "apply", "-input=false", "-auto-approve")
+    # Backup Health reads the copies once the chart has the root's new values (its
+    # backupHealth.recoveryCopy), as the production README has an operator do.
+    (s.workdir / "deploy/gcp/production/values-gcp.yaml").write_text(d.gcp.output("helm_values"))
+    chart = d.release.chart if d.release is not None else d.chart
+    d.gcp.helm(*chart, "--wait", "--timeout", "20m")
     association = rinv.association(d.rs)
     d.side.gcloud(
         "backup-dr",

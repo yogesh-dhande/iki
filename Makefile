@@ -235,6 +235,11 @@ check-gcp-recovery-locks: ## A day after check-gcp-recovery-live: run IKI_GCP_NA
 	@test -n "$(IKI_GCP_NAME)" -a -n "$(IKI_GCP_PROJECT)" -a -n "$(IKI_GCP_RECOVERY_PROJECT)" || (echo "Set IKI_GCP_NAME (the run), IKI_GCP_PROJECT and IKI_GCP_RECOVERY_PROJECT, and both token commands." && false)
 	uv run pytest deploy/gcp/tests/test_gcp_recovery_locks_live.py --gcp-live -p no:xdist -v -s
 
+.PHONY: check-gcp-recovery-probe
+check-gcp-recovery-probe: ## After check-gcp-recovery-live has torn run IKI_GCP_NAME down: as the recovery administrators only, a point-in-time restore of the deleted source from the vault, the permissions Cloud SQL checked read from both audit logs, then deleted. Bills the probe's instance while it lasts. Never on CI.
+	@test -n "$(IKI_GCP_NAME)" -a -n "$(IKI_GCP_PROJECT)" -a -n "$(IKI_GCP_RECOVERY_PROJECT)" || (echo "Set IKI_GCP_NAME (the run), IKI_GCP_PROJECT and IKI_GCP_RECOVERY_PROJECT, and both token commands." && false)
+	uv run pytest deploy/gcp/tests/test_gcp_recovery_probe_live.py --gcp-live -p no:xdist -v -s
+
 .PHONY: gcp-live-cost
 gcp-live-cost: ## What the last check-gcp-live run cost: lifetimes from the audit logs, list prices from the Billing Catalog (ESTIMATE=1: before a run; RECOVERY=1: the recovery run)
 	@test -n "$(ESTIMATE)" || test -n "$(IKI_GCP_PROJECT)" || (echo "Set IKI_GCP_PROJECT: the project the run deployed in." && false)
