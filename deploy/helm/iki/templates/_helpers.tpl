@@ -367,10 +367,13 @@ cluster's (ADR 0133), with no admission controller in front of its nodes. */}}
 - name: IKI_DB_SSLROOTCERT
   value: /etc/iki/db-ca/{{ $ctx.Values.database.caSecret.key }}
 {{- end }}
+{{- /* A container given a smaller pool keeps its minimum within it: psycopg_pool refuses
+       a minimum above the maximum. */}}
+{{- $poolMax := .poolMaxSize | default $ctx.Values.database.pool.maxSize | int }}
 - name: IKI_DB_POOL_MIN_SIZE
-  value: {{ $ctx.Values.database.pool.minSize | quote }}
+  value: {{ min ($ctx.Values.database.pool.minSize | int) $poolMax | quote }}
 - name: IKI_DB_POOL_MAX_SIZE
-  value: {{ .poolMaxSize | default $ctx.Values.database.pool.maxSize | quote }}
+  value: {{ $poolMax | quote }}
 - name: OTEL_SERVICE_NAME
   value: {{ .service | default "iki-server" }}
 - name: K8S_POD_NAME

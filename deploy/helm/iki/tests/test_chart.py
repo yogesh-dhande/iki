@@ -3189,3 +3189,27 @@ def test_cutover_approval_cannot_mount_while_writers_are_enabled() -> None:
     assert "databaseCutover.reportSecret requires" in render(
         {"databaseCutover": {"reportSecret": "cutover-approved"}}, ok=False
     )
+
+
+def test_every_iki_container_keeps_its_pool_minimum_within_its_maximum() -> None:
+    """psycopg_pool refuses a pool whose minimum is above its maximum, so a container given
+    a small pool, as recovery mode's one-connection enter-recovery is, must get a minimum to
+    match: live run ikic-12071819's rollback left every web and tasks pod crash-looping on
+    "max_size must be greater or equal than min_size"."""
+    values = merged(CONTAINERS, WORKERS)
+    for docs in (manifests(values), manifests({**values, "recoveryMode": True})):
+        checked = 0
+        for name, spec in pod_specs(docs):
+            for container in [*spec.get("initContainers", []), *spec["containers"]]:
+                env = {e["name"]: e.get("value") for e in container.get("env", [])}
+                if "IKI_DB_POOL_MAX_SIZE" not in env:
+                    continue
+                checked += 1
+                low, high = int(env["IKI_DB_POOL_MIN_SIZE"]), int(env["IKI_DB_POOL_MAX_SIZE"])
+                assert 0 <= low <= high, f"{name}/{container['name']}: pool {low}..{high}"
+        assert checked
+    recovering = manifests({**values, "recoveryMode": True})
+    web = named(recovering, "Deployment", "iki-web")["spec"]["template"]["spec"]
+    (enter,) = [c for c in web["initContainers"] if c["name"] == "enter-recovery"]
+    env = {e["name"]: e.get("value") for e in enter["env"]}
+    assert (env["IKI_DB_POOL_MIN_SIZE"], env["IKI_DB_POOL_MAX_SIZE"]) == ("1", "1")
