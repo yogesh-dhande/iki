@@ -772,6 +772,35 @@ Replication before claiming coverage.
    mismatched object as a failed recovery point. Finish receipt reconciliation
    and resolve uncertain effects before resuming scheduling and delivery.
 
+### Runs' images after losing the source
+
+Plugins pin each environment's image by its digest, in the registry the source
+deployment's build pushed it to, which goes with the source. Keep each released
+image in the recovery project's `<deployment>-recovery-images` registry as it's
+released, copied with its digest kept:
+
+```console
+crane copy "$SOURCE_REGISTRY/live_check-machine@sha256:…" "$RECOVERY_REGISTRY/live_check-machine:v1.4"
+```
+
+Then set the restored deployment's `images.registryAliases`, one entry per source
+repository, each a whole repository URL:
+
+```yaml
+images:
+  registryAliases:
+    us-central1-docker.pkg.dev/lost-project/iki-production-plugins: us-central1-docker.pkg.dev/recovery-project/iki-production-recovery-images
+```
+
+Run pods, VM-tier machines, setup builds and warm workers then pull each image
+pinned in a source repository from the mirror, by the same digest
+([ADR 0375](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)).
+Only references pinned by a digest are moved. Runs and launches keep the
+plugin's reference; each launch's `worker.launched` audit event names the
+reference pulled. Signatures are checked against the digest, so the approvals
+the source's build made still apply: keep the approvals repository readable,
+or copy it too.
+
 For new instrument registrations, set `files.registrationPolicy` to `warn`,
 `refuse`, or `copy`. With `warn` and a configured window, a pinned version
 without enough confirmed retention is flagged on the registration and file.

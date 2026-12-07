@@ -15,6 +15,18 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
+images:
+  # After a restore from the recovery copies (ADR 0375): where the images runs
+  # use are now, as source repository prefix: mirror prefix. Plugins pin each
+  # environment's image by its digest in the registry the source deployment's
+  # build pushed it to; mirror them into this deployment's registry with their
+  # digests kept (gcrane cp, crane copy), and runs' machines, setup builds and
+  # warm workers pull them from the mirror by the same digest. Records keep the
+  # plugin's reference; a launch's audit event names the one pulled. Only
+  # references pinned by a digest are moved. For example:
+  #   us-central1-docker.pkg.dev/lost-project/iki-production-plugins: us-central1-docker.pkg.dev/new-project/iki-production-plugins
+  registryAliases: {}
+
 # required: name of this deployment, e.g. "prod". Attached to logs and traces.
 environment: ""
 

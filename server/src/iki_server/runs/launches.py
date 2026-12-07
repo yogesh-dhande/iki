@@ -21,7 +21,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.runs import worker_auth
+from iki_server.runs import images, worker_auth
 from iki_server.runs.models import Job, Launch, LaunchState, SetupBuild, Worker, WorkerAdmission
 from iki_spec.compute import TIER, Template
 
@@ -101,6 +101,8 @@ def create(
                 "environment": environment,
                 "plugin_sha": plugin_sha,
                 "image": image,
+                # The reference its machine pulls, when that's a mirror's (ADR 0375).
+                **({"pulled": pulled} if (pulled := images.pulled(image)) != image else {}),
                 "namespace": namespace,
                 "name": launch.name,
                 "lifecycle": "ephemeral" if once else "persistent",

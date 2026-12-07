@@ -353,6 +353,14 @@ cluster's (ADR 0133), with no admission controller in front of its nodes. */}}
   value: {{ dict "iki" $iki "approvals" $approvals | toJson | quote }}
 {{- end }}
 {{- end }}
+{{- $imageAliases := list }}
+{{- range $old, $new := ($ctx.Values.images.registryAliases | default dict) }}
+{{- $imageAliases = append $imageAliases (printf "%s=%s" $old $new) }}
+{{- end }}
+{{- if $imageAliases }}
+- name: IKI_IMAGE_REGISTRY_ALIASES
+  value: {{ join "," $imageAliases | quote }}
+{{- end }}
 - name: IKI_DB_SSLMODE
   value: {{ $ctx.Values.database.sslmode | quote }}
 {{- if $ctx.Values.database.caSecret.name }}

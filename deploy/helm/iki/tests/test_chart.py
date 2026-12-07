@@ -2368,6 +2368,38 @@ def test_bucket_aliases_reach_the_pods_as_old_equals_new() -> None:
     assert "invalid propertyName 'S3://old'" in str(message)
 
 
+def test_image_registry_aliases_reach_every_server_pod_as_old_equals_new() -> None:
+    source = "us-central1-docker.pkg.dev/lost-project/iki-prod-plugins"
+    mirror = "us-central1-docker.pkg.dev/recovery-project/iki-prod-recovery-images"
+    docs = manifests({**CONTAINERS, "images": {"registryAliases": {source: mirror}}})
+    for name in ("iki-web", "iki-tasks", "iki-provisioner"):
+        (server,) = [
+            c
+            for c in named(docs, "Deployment", name)["spec"]["template"]["spec"]["containers"]
+            if any(e["name"] == "IKI_DATABASE_URL" for e in c.get("env", []))
+        ]
+        env = {e["name"]: e.get("value") for e in server["env"]}
+        assert env["IKI_IMAGE_REGISTRY_ALIASES"] == f"{source}={mirror}", name
+    # None by default.
+    default = named(manifests(), "Deployment", "iki-web")["spec"]["template"]["spec"]
+    assert all(e["name"] != "IKI_IMAGE_REGISTRY_ALIASES" for e in default["containers"][0]["env"])
+
+
+@pytest.mark.parametrize(
+    ("aliases", "invalid"),
+    [
+        ({"ghcr.io/acme/tools:1.0": "mirror.example/acme"}, "invalid propertyName"),
+        ({"acme/tools": "mirror.example/acme"}, "invalid propertyName"),
+        ({"ghcr.io/acme": "https://mirror.example/acme"}, "does not match pattern"),
+    ],
+)
+def test_image_registry_aliases_are_repository_prefixes(
+    aliases: dict[str, str], invalid: str
+) -> None:
+    message = render({"images": {"registryAliases": aliases}}, ok=False)
+    assert invalid in str(message)
+
+
 # --- The export sandbox (ADR 0230) ---------------------------------------------------------
 
 SANDBOX: dict[str, Any] = {"sandbox": {"enabled": True}}
