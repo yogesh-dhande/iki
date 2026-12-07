@@ -104,19 +104,33 @@ place until the restore passes verification. In a regional outage, isolate
 the old deployment at the cloud level if its Kubernetes API is unreachable.
 Keep it isolated on return until the workloads below are stopped.
 
-Suspend the maintenance CronJob before stopping any running maintenance
-Jobs. Skip the patch only if the release has maintenance disabled. Then
-delete the CronJobs' Jobs: their finished pods stay until their Jobs go,
-and the wait below would time out on them. Scale the Deployments down and
-wait for their pods to exit, including the provisioner, before deleting
-run Jobs. Run these commands in Bash from the affected context.
+Hold the maintenance and backup-health CronJobs suspended before
+stopping any running maintenance Jobs. The commands skip a CronJob the
+release doesn't have. The fence holds each one under a field manager of
+its own, `iki-fence`, and takes the field from whoever set it before, so
+the hold always lands. A Helm upgrade neither conflicts with the hold nor
+lifts it. A CronJob runs again only once neither the fence nor
+recovery mode holds it: [lift the fence](#lift-the-fence) when the
+recovery or upgrade is done. Run these commands in Bash from the
+affected context.
 
 ```console
 set -euo pipefail
-kubectl -n iki patch cronjob iki-maintenance --type=merge -p '{"spec":{"suspend":true}}'
-if kubectl -n iki get cronjob iki-backup-health -o name --ignore-not-found | grep -q .; then
-  kubectl -n iki patch cronjob iki-backup-health --type=merge -p '{"spec":{"suspend":true}}'
-fi
+for cronjob in iki-maintenance iki-backup-health; do
+  if kubectl -n iki get cronjob "$cronjob" -o name --ignore-not-found | grep -q .; then
+    printf '{"apiVersion":"batch/v1","kind":"CronJob","metadata":{"name":"%s"},"spec":{"suspend":true}}' "$cronjob" |
+      kubectl -n iki apply --server-side --field-manager=iki-fence --force-conflicts -f -
+  fi
+done
+```
+
+Then delete the CronJobs' Jobs: their finished pods stay until their Jobs
+go, and the wait below would time out on them. Scale the Deployments down
+and wait for their pods to exit, including the provisioner, before
+deleting run Jobs.
+
+```console
+set -euo pipefail
 kubectl -n iki get jobs -o json |
   jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "CronJob" and (.name == "iki-maintenance" or .name == "iki-backup-health"))) | .metadata.name' |
   while IFS= read -r job; do
@@ -138,8 +152,25 @@ configuration.
 kubectl -n iki-runs delete jobs -l app.kubernetes.io/managed-by=iki-provisioner --cascade=foreground
 ```
 
-Confirm the CronJob is suspended and no writer pods or run Jobs remain before
+Confirm the CronJobs are suspended and no writer pods or run Jobs remain before
 restoring. Keep reconciliation paused during the checks.
+
+### Lift the fence
+
+Lift the hold once the deployment serves again and nothing the fence
+protects remains at risk: after leaving recovery mode, or once an
+upgrade's rollback retention arrangements are in place. While recovery
+mode is on, the CronJobs stay suspended until it ends.
+
+```console
+set -euo pipefail
+for cronjob in iki-maintenance iki-backup-health; do
+  if kubectl -n iki get cronjob "$cronjob" -o name --ignore-not-found | grep -q .; then
+    printf '{"apiVersion":"batch/v1","kind":"CronJob","metadata":{"name":"%s"},"spec":{}}' "$cronjob" |
+      kubectl -n iki apply --server-side --field-manager=iki-fence -f -
+  fi
+done
+```
 
 ## Recover earlier file versions
 
@@ -249,8 +280,8 @@ records `deployment.unchanged` instead
 ([ADR 0344](adr/0344-deployment-migrations-start-from-a-verified-recovery-point.md#amendment-of-2026-12-07--a-migration-run-that-changes-nothing-needs-no-recovery-point)).
 If the Job asks for evidence, the image, plugin lockfile or migrations
 differ from what the database records: find out why before going on.
-Confirm the expected replicas, maintenance schedule and traffic before
-resuming external writers. Keep the old deployment fenced after a
+Confirm the expected replicas and traffic, then [lift the fence](#lift-the-fence)
+so maintenance runs on its schedule, before resuming external writers. Keep the old deployment fenced after a
 regional cutover.
 
 For a planned move to another database endpoint, follow the [verified database cutover](database-cutover.md) runbook.
@@ -374,7 +405,8 @@ Nothing can declare a run unchanged.
    Evidence expires 24 hours after the restore point. Keep the audit ID
    printed by the migrate Job with the archived manifest and deploy
    record. Remove the temporary Secret and its reference after the Job
-   finishes. Resume the suspended jobs when the release and its rollback
+   finishes. The upgrade leaves the fence's hold on the CronJobs:
+   [lift the fence](#lift-the-fence) when the release and its rollback
    retention arrangements are in place.
 
 If the upgrade cannot proceed and an emergency warrants it, supply a
@@ -467,7 +499,8 @@ with the source configuration and key versions.
    [Verify before resuming writes](#verify-before-resuming-writes), then
    leave recovery mode with the normal Helm upgrade of the source image.
    The restored database last finished deploying that build, so the
-   upgrade needs no evidence or override. Then resume writes.
+   upgrade needs no evidence or override. Then [lift the fence](#lift-the-fence)
+   and resume writes.
 
 Work done after the point under the failed version is not in the restored
 database. The archived stream and the failed deployment's database still hold

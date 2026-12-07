@@ -2809,7 +2809,10 @@ def test_recovery_mode_keeps_writers_stopped_until_the_operator_resumes() -> Non
     expected_writers = {"iki-web", "iki-tasks", "iki-worker", "iki-provisioner"}
     running = manifests(values)
     assert by_kind(running, "HorizontalPodAutoscaler")
-    assert named(running, "CronJob", "iki-maintenance")["spec"]["suspend"] is False
+    # Outside recovery mode the chart leaves suspend unset, so the field isn't Helm's and the
+    # runbook's fence can hold it with no upgrade conflicting or lifting it
+    # (deploy/dev/fence-upgrade-test.sh).
+    assert "suspend" not in named(running, "CronJob", "iki-maintenance")["spec"]
     assert named(running, "Job", "iki-migrate")
 
     recovering = manifests({**values, "recoveryMode": True})
@@ -3034,7 +3037,7 @@ def test_external_http_activation_owns_web_replicas_and_routing() -> None:
     stable = named(manifests(), "Deployment", "iki-web")["spec"]["template"]["spec"]
     assert web_pod == stable
     assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
-    assert named(docs, "CronJob", "iki-maintenance")["spec"]["suspend"] is False
+    assert "suspend" not in named(docs, "CronJob", "iki-maintenance")["spec"]
 
 
 @pytest.mark.parametrize(
@@ -3129,7 +3132,7 @@ def test_idle_activation_keeps_backup_observation_and_alerts_running() -> None:
     assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
     assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
     health = named(docs, "CronJob", "iki-backup-health")
-    assert health["spec"]["suspend"] is False
+    assert "suspend" not in health["spec"]
     pod = health["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     assert pod["serviceAccountName"] == "iki-backup-health"
     assert named(docs, "PrometheusRule", "iki-alerts")["spec"]["groups"]

@@ -459,6 +459,41 @@ def busy(stderr: str) -> bool:
 
 #: The CronJobs a fence suspends, whose Jobs it deletes.
 FENCED_CRONJOBS = ("iki-maintenance", "iki-backup-health")
+#: The field manager the fence holds them suspended under: Helm upgrades neither conflict with
+#: its hold nor lift it (docs/disaster-recovery.md#lift-the-fence).
+FENCE_MANAGER = "iki-fence"
+
+
+def fence_hold(cronjob: str, *, held: bool) -> str:
+    """What the fence applies to a CronJob: suspend held, or the hold released."""
+    return json.dumps(
+        {
+            "apiVersion": "batch/v1",
+            "kind": "CronJob",
+            "metadata": {"name": cronjob},
+            "spec": {"suspend": True} if held else {},
+        }
+    )
+
+
+def hold_cronjobs(gcp: live.Gcp, *, held: bool) -> None:
+    """The runbook's hold on the CronJobs, or its lift: a server-side apply under the fence's
+    own field manager, of each CronJob the release has. The hold takes the field from whoever
+    set it before, so it always lands; the lift only lets go of it."""
+    force = ["--force-conflicts"] if held else []
+    for cronjob in FENCED_CRONJOBS:
+        if gcp.exists("-n", NAMESPACE, "cronjob", cronjob):
+            gcp.kubectl(
+                "-n",
+                NAMESPACE,
+                "apply",
+                "--server-side",
+                f"--field-manager={FENCE_MANAGER}",
+                *force,
+                "-f",
+                "-",
+                input=fence_hold(cronjob, held=held),
+            )
 
 
 def cronjob_jobs(jobs: Mapping[str, Any]) -> list[str]:
@@ -484,9 +519,7 @@ def fence_deployment(gcp: live.Gcp) -> None:
     def k(*args: str, **kwargs: Any) -> str:
         return gcp.kubectl("-n", NAMESPACE, *args, **kwargs)
 
-    for cronjob in FENCED_CRONJOBS:
-        if gcp.exists("-n", NAMESPACE, "cronjob", cronjob):
-            k("patch", "cronjob", cronjob, "--type=merge", "-p", '{"spec":{"suspend":true}}')
+    hold_cronjobs(gcp, held=True)
     for job in cronjob_jobs(json.loads(k("get", "jobs", "-o", "json"))):
         k("delete", "job", job, "--ignore-not-found", "--cascade=foreground")
     k("scale", "deploy", "--all", "--replicas=0")
@@ -930,6 +963,16 @@ class _Exercise:
     def fence(self) -> None:
         fence_deployment(self.gcp)
 
+    def suspended(self) -> dict[str, bool]:
+        """Whether each fenced CronJob the release has is suspended."""
+        return {
+            cronjob: bool(
+                json.loads(self.k("get", "cronjob", cronjob, "-o", "json"))["spec"].get("suspend")
+            )
+            for cronjob in FENCED_CRONJOBS
+            if self.gcp.exists("-n", NAMESPACE, "cronjob", cronjob)
+        }
+
     def web_images(self) -> set[str]:
         pods = json.loads(
             self.k(
@@ -1163,6 +1206,12 @@ class _Exercise:
         # finished deploying 1.0.0 and nothing migrates, so it needs no point or override.
         self.helm("--set-string", f"image.digest={self.v1_digest}")
         self.unchanged()
+        # Leaving recovery mode kept the fence's hold; lifting it runs maintenance again.
+        fenced = self.suspended()
+        assert fenced and all(fenced.values()), f"leaving recovery mode lifted the fence: {fenced}"
+        hold_cronjobs(self.gcp, held=False)
+        fenced = self.suspended()
+        assert not any(fenced.values()), f"the lifted fence still holds: {fenced}"
         self.phase("serving the clone", started)
 
         # 8. What was recovered.

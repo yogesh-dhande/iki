@@ -349,7 +349,7 @@ class FenceCluster:
         return True
 
     def kubectl(self, *args: str, **kwargs: Any) -> str:
-        self.calls.append(args)
+        self.calls.append((*args, kwargs.get("input", "")))
         return json.dumps(self.JOBS) if args[-3:] == ("jobs", "-o", "json") else ""
 
     def run(self, *args: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -369,7 +369,17 @@ def test_the_fence_deletes_the_cronjobs_finished_jobs_before_waiting_for_pods_to
         (index,) = [i for i, c in enumerate(calls) if c.startswith(prefix)]
         return index
 
-    suspended = max(at(f"-n iki patch cronjob {c} ") for c in release.FENCED_CRONJOBS)
+    held = [
+        i
+        for i, c in enumerate(calls)
+        if c.startswith(
+            "-n iki apply --server-side --field-manager=iki-fence --force-conflicts -f - "
+        )
+    ]
+    assert [json.loads(calls[i].split(" -f - ", 1)[1]) for i in held] == [
+        json.loads(release.fence_hold(c, held=True)) for c in release.FENCED_CRONJOBS
+    ]
+    suspended = max(held)
     deleted = [
         at("-n iki delete job iki-backup-health-29943774 "),
         at("-n iki delete job iki-maintenance-29943760 "),
@@ -379,6 +389,25 @@ def test_the_fence_deletes_the_cronjobs_finished_jobs_before_waiting_for_pods_to
     assert at("-n iki delete job iki-migrate ") > waited
     assert not [c for c in calls if "other-29943774" in c]
     assert release.cronjob_jobs({"items": []}) == []
+
+
+def test_the_fence_holds_the_cronjobs_suspended_and_its_lift_lets_them_go() -> None:
+    """The runbook's hold, under the fence's own field manager, and its lift: the same apply
+    without suspend, which releases the field rather than claiming it false (a claim Helm
+    would conflict with when recovery mode next suspends it)."""
+    assert json.loads(release.fence_hold("iki-maintenance", held=True)) == {
+        "apiVersion": "batch/v1",
+        "kind": "CronJob",
+        "metadata": {"name": "iki-maintenance"},
+        "spec": {"suspend": True},
+    }
+    assert json.loads(release.fence_hold("iki-maintenance", held=False))["spec"] == {}
+    cluster = FenceCluster()
+    release.hold_cronjobs(cluster, held=False)  # type: ignore[arg-type]
+    assert [json.loads(c[-1])["spec"] for c in cluster.calls] == [{}, {}]
+    assert {c[:-1] for c in cluster.calls} == {
+        ("-n", "iki", "apply", "--server-side", "--field-manager=iki-fence", "-f", "-")
+    }
 
 
 def test_a_secrets_newest_enabled_version_is_named_in_full() -> None:

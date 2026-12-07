@@ -297,7 +297,7 @@ DEV_CI_LOGS ?=
 dev-ci dev-product-ci: export IKI_DEV_SLURM := 0
 dev-ci dev-product-ci:
 	deploy/dev/up.sh && tilt ci --timeout $(DEV_CI_TIMEOUT) && deploy/dev/e2e.sh && \
-	  deploy/dev/restore-test.sh && \
+	  deploy/dev/restore-test.sh && deploy/dev/fence-upgrade-test.sh && \
 	  { test "$${IKI_DEV_ACTIVATION:-0}" != 1 || uv run -m deploy.dev.activation; } || { rc=$$?; \
 	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
 
