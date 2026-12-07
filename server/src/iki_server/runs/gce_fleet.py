@@ -41,7 +41,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.runs import catalog, gce_volumes, launches, setups
+from iki_server.runs import catalog, gce_volumes, images, launches, setups
 from iki_server.runs.ec2 import Disk, Shared, VmMachines, disks, host_trouble
 from iki_server.runs.ec2_fleet import vm_machines
 from iki_server.runs.gce import (
@@ -539,9 +539,9 @@ class GceFleet(Fleet):
                 "image has Docker"
             )
         return (
-            f"that `{launch.image}` and Iki's worker image exist, and that the template's "
-            "machines may pull them (from Artifact Registry, their service account needs to "
-            "read them)"
+            f"that {images.named(launch.image)} and Iki's worker image exist, and that the "
+            "template's machines may pull them (from Artifact Registry, their service account "
+            "needs to read them)"
         )
 
 

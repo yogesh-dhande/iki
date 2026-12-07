@@ -25,6 +25,7 @@ from typing import Any, Protocol
 import requests
 
 from iki_server.http import same_origin_redirects
+from iki_server.runs import images
 from iki_server.runs.machines import BIN, RUN_LABELS, SCRATCH, UID, worker_settings
 from iki_spec.compute import Template
 
@@ -200,6 +201,8 @@ def job_manifest(
     labels = {**pods.labels, **MANAGED, LABEL: launch_id}
     secret = name
     kube = template.kubernetes
+    # From its mirror after a restore, by the same digest (ADR 0375).
+    image = images.pulled(image)
     have = template.capacity
     scratch: dict[str, Any] = {}
     if have.scratch_disk:

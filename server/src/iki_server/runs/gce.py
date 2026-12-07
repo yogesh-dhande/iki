@@ -48,6 +48,7 @@ import shlex
 import uuid
 from typing import Any, Protocol
 
+from iki_server.runs import images
 from iki_server.runs.ec2 import (
     Disk,
     Host,
@@ -355,6 +356,9 @@ def instance_request(
     starts from, `boot_image` the image its disk is made from, and `data` the disks for its
     environment's volumes; `setup`, the setup build it's for, whose ID they carry."""
     gcp = template.gcp
+    # From its mirror after a restore, by the same digest (ADR 0375): its host is the one
+    # Docker signs in to.
+    image = images.pulled(image)
     attached = [each for each in data or [] if isinstance(each, Disk)]
     if len(attached) > len(DEVICES):
         raise ValueError(f"A machine can have at most {len(DEVICES)} disks for volumes.")

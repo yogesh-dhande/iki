@@ -157,3 +157,20 @@ instance.
 - The recovery project's leftovers after a test are what the copies' retention locks:
   the bucket's objects, the vault's backups and the keys. A follow-up after the window
   removes the rest.
+
+## Amendment: how runs pull from the recovery images (2026-12-07)
+
+`images.registryAliases` maps each source repository, a whole repository URL, to the
+`<deployment>-recovery-images` registry (`IKI_IMAGE_REGISTRY_ALIASES`). Where a run's,
+a setup build's or a warm worker's environment image becomes what a machine is given
+(a run pod's container, a VM's host configuration and the registry Docker signs in to,
+a Slurm job's payload), a reference pinned by its digest in an aliased repository, or
+in a repository under it, is given in the mirror, with the same digest. The longest
+alias wins. A reference without a digest is never moved: a tag in a mirror is whatever
+was last pushed there, and Iki's worker refuses one anyway. Nothing else changes: the run, its
+launch and which runs a worker may lease keep the plugin's reference, so the restored
+database's records and grouping stay as they were. The launch's `worker.launched`
+audit event adds `pulled`, the reference the machine was given, and what an
+administrator is told to check names both. The runtime refuses any other bytes under
+the digest, and signatures are checked by digest, so an aliased pull runs exactly what
+the build approved.

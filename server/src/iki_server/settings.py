@@ -243,6 +243,41 @@ def _image_policy(raw: str) -> dict[str, Any] | None:
 
 
 IKI_IMAGE_POLICY: dict[str, Any] | None = _image_policy(env.str("IKI_IMAGE_POLICY", default=""))
+
+#: A repository prefix: a registry's host (with a dot, or localhost), its port, and path
+#: components as Docker names them.
+_IMAGE_PREFIX = (
+    r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+|localhost)"
+    r"(?::[0-9]{1,5})?(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*"
+)
+
+
+def _image_registry_aliases(entries: list[str]) -> dict[str, str]:
+    """Where the images runs pin by digest are now, as ``source=mirror`` repository
+    prefixes (ADR 0375): after a restore, a machine pulls them from the mirror, by the same
+    digest (runs/images.py). The chart writes it from ``images.registryAliases``."""
+    import re as _re
+
+    found: dict[str, str] = {}
+    for entry in entries:
+        pair = _re.fullmatch(rf"({_IMAGE_PREFIX})=({_IMAGE_PREFIX})", entry.strip())
+        if pair is None or pair.group(1) == pair.group(2):
+            raise environ.ImproperlyConfigured(
+                f"IKI_IMAGE_REGISTRY_ALIASES: {entry!r} isn't two repository prefixes, such as "
+                "us-central1-docker.pkg.dev/lost-project/iki-plugins="
+                "us-central1-docker.pkg.dev/new-project/iki-plugins"
+            )
+        if pair.group(1) in found:
+            raise environ.ImproperlyConfigured(
+                f"IKI_IMAGE_REGISTRY_ALIASES names {pair.group(1)} twice."
+            )
+        found[pair.group(1)] = pair.group(2)
+    return found
+
+
+IKI_IMAGE_REGISTRY_ALIASES: dict[str, str] = _image_registry_aliases(
+    env.list("IKI_IMAGE_REGISTRY_ALIASES", default=[])
+)
 # The vm tier (ADR 0074): `iki-server provision` starts cloud machines for runs, tagged
 # with IKI_RUNS_VM_OWNER (this deployment's name, which its IAM policy can require), that
 # reach the server at IKI_RUNS_VM_SERVER_URL: an address in their VPC, not the cluster's.
