@@ -62,6 +62,16 @@ struct Lock {
     laptops: Laptops,
 }
 
+/// The laptop pins of the release this iki-personal was built with: enough for the
+/// preflight, which downloads nothing. Installing uses the verified archive's own.
+pub fn embedded() -> Result<Laptops, String> {
+    let lock: Lock = serde_json::from_str(include_str!(
+        "../../../../deploy/installer/dependencies.json"
+    ))
+    .map_err(|e| format!("this build's dependency lock doesn't read: {e}"))?;
+    Ok(lock.laptops)
+}
+
 /// What a verified installer archive says about itself.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct ReleaseInfo {
@@ -77,9 +87,6 @@ pub struct Package {
     pub version: String,
     pub release: ReleaseInfo,
     pub laptops: Laptops,
-    /// Whether its signature was checked: false only for a build from source given an
-    /// archive the person built themselves.
-    pub signed: bool,
 }
 
 impl Package {
@@ -247,7 +254,7 @@ fn member(archive: &Path, folder: &str, name: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Reads a verified archive's release and laptop pins.
-fn open(archive: &Path, version: &str, signed: bool) -> Result<Package, String> {
+fn open(archive: &Path, version: &str) -> Result<Package, String> {
     let folder = format!("iki-installer-{version}");
     let release: ReleaseInfo = serde_json::from_slice(&member(archive, &folder, "release.json")?)
         .map_err(|e| format!("its release.json doesn't read: {e}"))?;
@@ -262,7 +269,6 @@ fn open(archive: &Path, version: &str, signed: bool) -> Result<Package, String> 
         version: version.to_owned(),
         release,
         laptops: lock.laptops,
-        signed,
     })
 }
 
@@ -296,7 +302,7 @@ pub fn local(archive: &Path, say: &mut dyn Write) -> Result<Package, String> {
         })?;
         verify(archive, &bundle, &identity(repository, &version))
             .map_err(|e| format!("{} is refused: {e}", archive.display()))?;
-        return open(archive, &version, true);
+        return open(archive, &version);
     }
     let mut sums = archive.as_os_str().to_owned();
     sums.push(".sha256");
@@ -314,7 +320,7 @@ pub fn local(archive: &Path, say: &mut dyn Write) -> Result<Package, String> {
          It installs {} only because its checksum matches: use only an archive you built.",
         archive.display()
     );
-    open(archive, &version, false)
+    open(archive, &version)
 }
 
 /// This iki-personal's own release, downloaded from the repository that signed it and
@@ -347,7 +353,7 @@ pub fn download_release(
         say,
         "Its signature checks out: Iki's release workflow built v{version}."
     );
-    open(&archive, version, true)
+    open(&archive, version)
 }
 
 fn read_limited(path: &Path, limit: u64) -> Result<String, String> {
@@ -448,7 +454,6 @@ pub mod tests {
             local(&path, &mut said).expect("a build from source takes a matching archive");
         assert_eq!(package.release.tag, "v0.4.0");
         assert_eq!(package.folder(), "iki-installer-0.4.0");
-        assert!(!package.signed);
         assert!(String::from_utf8_lossy(&said).contains("can't check a release's signature"));
         let lima = &package.laptops.lima.archives["arm64"];
         assert!(
@@ -474,11 +479,7 @@ pub mod tests {
         let path = archive(&dir, "0.4.0");
         let renamed = dir.join("iki-installer-0.5.0.tar.gz");
         std::fs::rename(&path, &renamed).expect("rename");
-        assert!(
-            open(&renamed, "0.5.0", false)
-                .unwrap_err()
-                .contains("it has no")
-        );
+        assert!(open(&renamed, "0.5.0").unwrap_err().contains("it has no"));
         assert!(version_of(Path::new("installer.tar.gz")).is_err());
     }
 

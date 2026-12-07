@@ -93,9 +93,25 @@ fn wslconfig() -> Option<String> {
 }
 
 pub fn facts(runner: &dyn Runner, home: &Path) -> Facts {
-    match kind() {
-        Kind::Lima => facts::mac(runner, home),
-        Kind::Wsl => facts::windows(runner, home, wslconfig().as_deref()),
+    if cfg!(windows) {
+        facts::windows(runner, home, wslconfig().as_deref())
+    } else if cfg!(target_os = "macos") {
+        facts::mac(runner, home)
+    } else {
+        // Built for Linux only to test it: the preflight says to use the installer there.
+        Facts {
+            os: facts::Os::Other {
+                name: std::env::consts::OS.to_owned(),
+            },
+            arch: std::env::consts::ARCH.to_owned(),
+            translated: false,
+            cpus: 0,
+            memory: 0,
+            virtualization: false,
+            free_disk: 0,
+            listeners: Vec::new(),
+            wsl: None,
+        }
     }
 }
 
@@ -182,7 +198,7 @@ impl Laptop<'_> {
     fn checks(
         &self,
         args: &Args,
-        package: &Package,
+        laptops: &crate::release::Laptops,
         guest_exists: bool,
     ) -> Result<Vec<plan::Check>, String> {
         let installed = self.state()?.is_some();
@@ -191,7 +207,7 @@ impl Laptop<'_> {
             &Asked {
                 kind: kind(),
                 resources: args.resources,
-                laptops: &package.laptops,
+                laptops,
                 installed,
                 guest_exists,
             },
@@ -228,10 +244,18 @@ fn guest_exists(home: &Path, facts: &Facts) -> bool {
 }
 
 fn preflight(args: &Args, laptop: &Laptop<'_>, out: &mut dyn Write) -> Result<i32, String> {
-    let package = package(args, &laptop.home, out)?;
+    // The preflight downloads nothing: it checks against this build's own pins, or the
+    // archive's when one is named.
+    let (laptops, tag) = match &args.archive {
+        Some(archive) => {
+            let package = release::local(archive, out)?;
+            (package.laptops, package.release.tag)
+        }
+        None => (release::embedded()?, format!("v{}", release::VERSION)),
+    };
     let exists = guest_exists(&laptop.home, &laptop.facts);
-    let checks = laptop.checks(args, &package, exists)?;
-    let plan = plan::plan(kind(), args.resources, &package, None);
+    let checks = laptop.checks(args, &laptops, exists)?;
+    let plan = plan::plan(kind(), args.resources, &laptops, &tag, None);
     if args.json {
         let report = serde_json::json!({
             "schema_version": 1,
@@ -247,11 +271,7 @@ fn preflight(args: &Args, laptop: &Laptop<'_>, out: &mut dyn Write) -> Result<i3
         );
         return Ok(i32::from(!checks.iter().all(|c| c.passed)));
     }
-    let _ = writeln!(
-        out,
-        "Checking this computer for Iki {}:",
-        package.release.tag
-    );
+    let _ = writeln!(out, "Checking this computer for Iki {tag}:");
     let ready = report(&checks, out);
     let _ = writeln!(
         out,
@@ -277,7 +297,7 @@ fn install(
 ) -> Result<i32, String> {
     let package = package(args, &laptop.home, out)?;
     let exists = guest_exists(&laptop.home, &laptop.facts);
-    let checks = laptop.checks(args, &package, exists)?;
+    let checks = laptop.checks(args, &package.laptops, exists)?;
     if !checks.iter().all(|c| c.passed) {
         let _ = writeln!(out, "This computer isn't ready for Iki:");
         report(&checks, out);

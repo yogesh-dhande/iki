@@ -99,13 +99,18 @@ pub fn checks(facts: &Facts, asked: &Asked<'_>) -> Vec<Check> {
             "os",
             false,
             format!(
-                "iki-personal runs Iki's {} guest only on {}; this is {os:?}. On Linux, use the \
+                "iki-personal runs Iki's {} guest only on {}; this is {}. On Linux, use the \
                  installer directly (docs/installer.md).",
                 kind.name(),
                 if kind == Kind::Lima {
                     "macOS"
                 } else {
                     "Windows"
+                },
+                match os {
+                    Os::Mac { .. } => "macOS".to_owned(),
+                    Os::Windows { caption, .. } => caption.clone(),
+                    Os::Other { name } => name.clone(),
                 }
             ),
         )),
@@ -328,7 +333,6 @@ fn windows_wsl(facts: &Facts, asked: &Asked<'_>, found: &mut Vec<Check>) {
 pub struct Plan {
     pub guest: Kind,
     pub release: String,
-    pub signed: bool,
     pub origin: String,
     pub files_origin: String,
     pub listeners: Vec<String>,
@@ -340,10 +344,10 @@ pub struct Plan {
 pub fn plan(
     kind: Kind,
     resources: Resources,
-    package: &crate::release::Package,
+    laptops: &Laptops,
+    release: &str,
     backup_folder: Option<&str>,
 ) -> Plan {
-    let laptops = &package.laptops;
     let mut components = vec![format!(
         "Ubuntu 24.04 {}",
         if kind == Kind::Lima {
@@ -361,16 +365,18 @@ pub fn plan(
     });
     Plan {
         guest: kind,
-        release: package.release.tag.clone(),
-        signed: package.signed,
+        release: release.to_owned(),
         origin: format!("http://localhost:{PORT}"),
         files_origin: format!("http://localhost:{}", PORT + 1),
-        listeners: vec![
-            format!("127.0.0.1:{PORT}"),
-            format!("[::1]:{PORT}"),
-            format!("127.0.0.1:{}", PORT + 1),
-            format!("[::1]:{}", PORT + 1),
-        ],
+        // Lima forwards to the Mac's 127.0.0.1; WSL's localhost forwarding listens on
+        // Windows' 127.0.0.1 and ::1.
+        listeners: [PORT, PORT + 1]
+            .iter()
+            .flat_map(|port| match kind {
+                Kind::Lima => vec![format!("127.0.0.1:{port}")],
+                Kind::Wsl => vec![format!("127.0.0.1:{port}"), format!("[::1]:{port}")],
+            })
+            .collect(),
         mounts: backup_folder
             .map(|f| vec![format!("{f} (backups only)")])
             .unwrap_or_default(),
@@ -598,32 +604,32 @@ mod tests {
 
     #[test]
     fn the_plan_listens_on_loopback_only_and_mounts_nothing_unasked() {
-        let dir = crate::release::tests::tempdir();
-        let package = crate::release::local(
-            &crate::release::tests::archive(&dir, "0.4.0"),
-            &mut Vec::new(),
-        )
-        .expect("package");
-        let plan = plan(Kind::Lima, Resources::default(), &package, None);
-        assert!(plan.mounts.is_empty());
-        for listener in &plan.listeners {
+        let laptops = laptops();
+        let lima = plan(Kind::Lima, Resources::default(), &laptops, "v0.4.0", None);
+        assert!(lima.mounts.is_empty());
+        assert_eq!(lima.listeners, ["127.0.0.1:8460", "127.0.0.1:8461"]);
+        assert_eq!(lima.origin, "http://localhost:8460");
+        assert!(lima.components.iter().any(|c| c.starts_with("Lima v2.")));
+        let wsl = plan(
+            Kind::Wsl,
+            Resources::default(),
+            &laptops,
+            "v0.4.0",
+            Some("D:\\Backups\\Iki"),
+        );
+        assert!(wsl.resources.is_none());
+        assert_eq!(wsl.mounts, ["D:\\Backups\\Iki (backups only)"]);
+        for listener in &wsl.listeners {
             assert!(
                 listener.starts_with("127.0.0.1:") || listener.starts_with("[::1]:"),
                 "{listener}"
             );
         }
-        assert_eq!(plan.origin, "http://localhost:8460");
-        assert!(plan.components.iter().any(|c| c.starts_with("Lima v2.")));
-        let wsl = plan_for_wsl(&package);
-        assert!(wsl.resources.is_none());
     }
 
-    fn plan_for_wsl(package: &crate::release::Package) -> Plan {
-        plan(
-            Kind::Wsl,
-            Resources::default(),
-            package,
-            Some("D:\\Backups\\Iki"),
-        )
+    #[test]
+    fn this_builds_pins_match_the_installers_lock() {
+        let embedded = crate::release::embedded().expect("embedded pins");
+        assert_eq!(embedded.lima.version, laptops().lima.version);
     }
 }
