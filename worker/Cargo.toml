@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/iki-collector",
+  "crates/iki-personal",
   "crates/iki-previews",
   "crates/iki-protocol",
   "crates/iki-wasm",

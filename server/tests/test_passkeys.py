@@ -19,7 +19,7 @@ from test_api_entities import create
 from test_signatures import LOT, start
 from test_states import ANALYST
 
-from iki_server.accounts.models import IdentityProvider, User
+from iki_server.accounts.models import IdentityProvider, Kind, User
 from iki_server.audit.models import AuditEvent
 from iki_server.org import services as org
 from iki_server.org.models import (
@@ -140,6 +140,25 @@ def test_admin_is_created_after_passkey_sign_in_and_can_return(invitation: str) 
     assert signed.status_code == 200
     assert again.session["_auth_user_id"] == str(owner.pk)
     assert again.answer("authenticate", login, proof).status_code == 403
+
+
+def test_the_owner_enrolls_after_the_sample_data_and_gets_it(
+    invitation: str, s3: Any, django_capture_on_commit_callbacks: Any
+) -> None:
+    """The installer loads the samples before the owner enrolls: the sample data's service
+    account is no reason to refuse the first person, who then gets the sample finished."""
+    from iki_server.samples import load
+
+    loaded = load()
+    assert not loaded.complete
+    assert User.objects.filter(kind=Kind.SERVICE).exists()
+    with django_capture_on_commit_callbacks(execute=True):
+        owner = enroll(PersonalBrowser(), invitation, VirtualPasskey(ORIGIN))
+    assert Installation.get().is_set_up
+    membership = ProjectMembership.objects.get(project=loaded.project, user=owner)
+    assert membership.role == ProjectRole.ADMIN
+    again = load()
+    assert again.complete and not again.created
 
 
 def test_invitation_request_requires_csrf_the_deployment_and_its_origin(

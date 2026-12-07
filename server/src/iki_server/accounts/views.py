@@ -137,6 +137,7 @@ allauth_urlpatterns = [
     ),
     path("passkey/confirm/", passkey_views.ceremony, {"step": "confirm"}, name="passkey_confirm"),
     path("passkey/enroll/", passkey_views.ceremony, {"step": "enroll"}, name="passkey_enroll"),
+    path("passkey/setup/", passkey_views.setup, name="passkey_setup"),
     path("passkey/login/", passkey_views.ceremony, {"step": "login"}, name="passkey_login"),
     path(
         "passkey/authenticate/",

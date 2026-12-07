@@ -1227,7 +1227,9 @@ class Backups(install.ClusterTools):
             "id": point_id,
             "installation_id": self.state.installation_id,
             "taken_at": install.stamp(),
-            "restorable_at": iso(restorable_at),
+            # To the microsecond, as the marker's time is: cut to the second, a point taken
+            # in the marker's second would read as older than its marker, and fail its check.
+            "restorable_at": restorable_at.isoformat().replace("+00:00", "Z"),
             "files_listed_at": files["listed_at"],
             "marker": marker,
             "marker_at": marker_at,

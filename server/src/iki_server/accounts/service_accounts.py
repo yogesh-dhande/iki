@@ -38,7 +38,8 @@ def _taken(name: str) -> Refused:
     return Refused(f"There's already a service account called “{name}”.")
 
 
-def create(name: str, description: str, *, by: User) -> User:
+def create(name: str, description: str, *, by: User | None) -> User:
+    """``by`` None: Iki made it itself, for its own work (sample data, ``iki_server.samples``)."""
     name = _clean_name(name)
     try:
         with transaction.atomic():

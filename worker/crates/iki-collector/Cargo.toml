@@ -10,20 +10,20 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
-base64 = "0.22.1"
+base64 = "0.23.1"
 cap-std = "=3.4.5"
 hex = "0.4.3"
 iki-protocol.workspace = true
 iki-worker-client.workspace = true
-jiff = "=0.2.40"
-notify = { version = "=8.2.0", default-features = false, features = ["macos_fsevent"] }
+jiff = "=1.0.3"
+notify = { version = "=9.0.0", default-features = false, features = ["macos_fsevent"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
-proptest = { version = "=1.9.0", default-features = false, features = ["std"] }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

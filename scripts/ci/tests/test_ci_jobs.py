@@ -58,17 +58,30 @@ def test_ci_job_selection() -> None:
     assert ci["on"]["pull_request"] == ""
     assert ci["on"]["push"] == {"branches": ["main"]}
     jobs = ci["jobs"]
-    assert set(jobs) == LIGHT_JOB_CONDITIONS.keys() | {"post-merge"}
+    assert set(jobs) == LIGHT_JOB_CONDITIONS.keys() | {"newest", "post-merge"}
     for job, expected_condition in LIGHT_JOB_CONDITIONS.items():
         condition = jobs[job].get("if")
         if condition is not None:
             condition = " ".join(condition.split())
         assert condition == expected_condition, job
 
-    # Only code pushes to main can start or supersede the post-merge suite.
+    # Only code pushes to main can start or supersede the post-merge suite, and only
+    # while their commit is still main's newest code: a stale run that reached the
+    # concurrency group would cancel a newer run's suites.
+    newest = jobs["newest"]
+    assert newest["if"] == f"{MAIN_PUSH} && {CODE_CHECK}"
+    assert newest["needs"] == "changes"
+    assert newest["permissions"] == {"contents": "read"}
+    assert newest["outputs"] == {"newest": "${{ steps.check.outputs.newest }}"}
+    check = newest["steps"][-1]
+    assert check["id"] == "check"
+    assert check["run"] == "scripts/ci/newest-on-main.sh"
+    assert check["env"]["SHA"] == "${{ github.sha }}"
     post_merge = jobs["post-merge"]
-    assert post_merge["if"] == f"{MAIN_PUSH} && {CODE_CHECK}"
-    assert post_merge["needs"] == "changes"
+    assert " ".join(post_merge["if"].split()) == (
+        f"{MAIN_PUSH} && {CODE_CHECK} && needs.newest.outputs.newest == 'true'"
+    )
+    assert post_merge["needs"] == ["changes", "newest"]
     assert post_merge["uses"] == "./.github/workflows/post-merge.yml"
     assert post_merge["with"]["migrations"] == "${{ needs.changes.outputs.migrations }}"
     assert post_merge["concurrency"] == {

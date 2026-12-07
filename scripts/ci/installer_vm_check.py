@@ -1,6 +1,6 @@
 # ruff: noqa: T201 - the drill reports on the guest console.
 """In the installer drill's guest: Iki answers over HTTPS, the owner enrolls a passkey
-from the installer's invitation, and a notebook entry written through the API reads back.
+from the installer's one-time link, and a notebook entry written through the API reads back.
 Then the owner adds a file, and Admin → Backup health shows the installer's backups.
 
     python3 -B installer_vm_check.py enroll CA INVITATION STATE
@@ -49,15 +49,20 @@ def api(session: requests.Session, method: str, path: str, body: Any = None) -> 
 
 
 def enroll(ca: str, invitation: Path, state: Path) -> None:
-    code = invitation.read_text().strip()
+    # The installer's file holds the owner's one-time link, its code in the fragment.
+    link = invitation.read_text().strip()
+    page_url, _, fragment = link.partition("#code=")
+    if page_url != f"{ORIGIN}/accounts/passkey/setup/" or not fragment:
+        raise SystemExit("The installer's file holds no enrolment link for this Iki.")
+    code = fragment
     session = requests.Session()
     session.verify = ca
     ready = session.get(f"{ORIGIN}/healthz/ready", timeout=120)
     if ready.status_code != 200:
         raise SystemExit(f"Iki is not ready: HTTP {ready.status_code}")
-    page = session.get(f"{ORIGIN}/login/", timeout=120)
+    page = session.get(page_url, timeout=120)
     if "Set up your passkey" not in page.text:
-        raise SystemExit("The sign-in page does not offer passkey setup.")
+        raise SystemExit("The link's page does not offer passkey setup.")
     token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.text)
     if token is None:
         raise SystemExit("The sign-in page has no CSRF token.")
@@ -79,7 +84,7 @@ def enroll(ca: str, invitation: Path, state: Path) -> None:
         "enroll",
         {"ceremony": options["ceremony"], "credential": key.assert_key(options["publicKey"])},
     )
-    print("The owner enrolled a passkey from the installer's invitation and signed in.")
+    print("The owner enrolled a passkey from the installer's link and signed in.")
 
     me = check(api(session, "GET", "/me"), 200, "who signed in")
     if "org_admin" not in me["org_roles"]:

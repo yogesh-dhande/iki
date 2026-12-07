@@ -6,7 +6,27 @@
   const error = form.querySelector("[data-passkey-error]");
   const status = form.querySelector("[data-passkey-status]");
   const code = form.elements.namedItem("code");
+  const codeField = form.querySelector("[data-code-field]");
   let pendingAssertion;
+  // An invitation link carries its code in the fragment, which browsers never send to a
+  // server. Take it, then drop it from the address bar and history straight away.
+  const linked = code
+    ? new window.URLSearchParams(window.location.hash.slice(1)).get("code")
+    : null;
+  if (window.location.hash) {
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + window.location.search,
+    );
+  }
+  if (linked) {
+    code.value = linked;
+    codeField.hidden = true;
+    const hint = document.querySelector("[data-code-hint]");
+    if (hint) hint.hidden = true;
+    status.textContent = "Your invitation link is ready. Create a passkey to continue.";
+  }
 
   function decode(text) {
     const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
@@ -74,9 +94,9 @@
         });
         code.value = "";
         code.required = false;
-        form.querySelector("[data-code-field]").hidden = true;
+        codeField.hidden = true;
         button.textContent = "Sign in with your passkey";
-        status.textContent = "Passkey created. Sign in with it to finish setup.";
+        status.textContent = "Passkey created. Sign in with it to finish.";
         return;
       }
       const challenge = pendingAssertion || (await post(form.action, {}));
@@ -95,7 +115,9 @@
     } catch (failure) {
       if (code && !pendingAssertion) {
         code.required = true;
-        form.querySelector("[data-code-field]").hidden = false;
+        // A link's code stays out of view when only the passkey prompt was cancelled. One the
+        // server refused is shown, so it can be checked or replaced.
+        codeField.hidden = Boolean(linked) && failure.name === "NotAllowedError";
         button.textContent = "Create a passkey";
         status.textContent = "";
       }

@@ -269,6 +269,9 @@ Exceptions live in `osv-scanner.toml` (vulnerabilities expire on a set date),
   (CC0-1.0).
 - Data that only development tools read (caniuse-lite, language-subtag-registry,
   mdn-data), and a crate locked only for a platform Iki never builds for.
+- regex (Apache-2.0 AND CNRI-Python, the permissive licence of Python 1.6.1),
+  which python-hcl2 needs to read OpenTofu modules for the release manifest, in CI
+  only.
 - A denial-of-service advisory in minimatch, reachable only through ESLint's
   handling of our own lint config. Expires 2027-01-15.
 - In images (`.grype.yaml`, each with a `# Until` date that

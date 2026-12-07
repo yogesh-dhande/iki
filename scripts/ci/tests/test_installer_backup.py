@@ -18,6 +18,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -644,6 +645,20 @@ def configured(subject: backup.Backups, location: str = "/srv/iki-backup") -> No
 
 def version(key: str, version_id: str, modified: str, size: int = 2048) -> dict[str, Any]:
     return {"k": key, "v": version_id, "m": modified, "s": size}
+
+
+def test_a_point_taken_in_its_markers_second_is_not_older_than_its_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The restore check needs the marker at or before the point's time, to the microsecond."""
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    # The marker is at 09:00:00.12; the installer reads its clock later in the same second.
+    monkeypatch.setattr(install, "now", lambda: datetime(2026, 12, 6, 9, 0, 0, 500000, UTC))
+    point = subject.run_backup()
+    assert point["restorable_at"] == "2026-12-06T09:00:00.500000Z"
+    assert backup.parse_time(point["marker_at"]) <= backup.parse_time(point["restorable_at"])
 
 
 def test_a_point_holds_the_database_new_file_versions_and_the_keys(tmp_path: Path) -> None:

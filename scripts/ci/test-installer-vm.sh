@@ -9,12 +9,20 @@
 # to its recovery point; one that moves to the next release; and the refusals of a rerun
 # and of an earlier release.
 #
+# A second guest installs Iki for one person on that machine alone, with the sample data:
+# nothing answers from another machine, not even by routing to the cluster's addresses;
+# the owner opens the installer's one-time link in Chromium, creates a passkey with its
+# virtual authenticator and signs in; the sample project is there, its registry offered
+# to no team, and it archives; loading the samples again changes nothing; and owner-reset
+# gives a link that replaces the passkey.
+#
 # The server images are built here from this commit: the installed release, under a
 # revision of its own, and the next one. The guest's k3s pulls them by digest
 # through a local HTTPS registry mirror, as an institution's mirror would serve it; every
 # other pinned input comes from its upstream. Uses KVM when this host grants it, and
 # QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
-#   IKI_INSTALLER_DRILL_MINUTES  the guest's time limit (default 240)
+#   IKI_INSTALLER_DRILL_MINUTES    each guest's time limit (default 240)
+#   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot: server, personal or both (the default)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
@@ -33,71 +41,12 @@ case "$(uname -m)" in
 esac
 # Ubuntu 24.04, published 2026-11-23, for running QEMU where the host has none.
 qemu_base=docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
-commit=$(git rev-parse HEAD)
-# The release installed first, and the next one the drill upgrades it to. The first is
-# this commit's build under a revision of its own, so the two images differ.
-previous_commit=$(printf 'Iki installer drill: the release before %s' "$commit" | sha1sum | cut -c1-40)
-version=0.0.0-dryrun.1
-next_version=0.0.0-dryrun.2
+# The server images and the two installer archives, from this commit.
+bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+# shellcheck source=/dev/null
+. "$work/inputs.env"
 name="iki-installer-$version"
 next_name="iki-installer-$next_version"
-owner=yogesh-dhande
-
-# build REVISION LAYOUT: the server image as an OCI layout; prints its digest.
-build() {
-  echo "Building the server image for linux/$arch at revision $1" >&2
-  docker buildx build --platform "linux/$arch" --file server/Dockerfile \
-    --build-arg "IKI_BUILD_REVISION=$1" --provenance=false --sbom=false \
-    --output "type=oci,dest=$work/$2.tar" . >&2
-  mkdir "$work/$2"
-  tar -xf "$work/$2.tar" -C "$work/$2"
-  rm "$work/$2.tar"
-  python3 -IB -c 'import json, sys; (m,) = json.load(open(sys.argv[1]))["manifests"]; print(m["digest"])' \
-    "$work/$2/index.json"
-}
-previous_digest=$(build "$previous_commit" server)
-digest=$(build "$commit" next)
-echo "Server images $previous_digest (installed first) and $digest (the upgrade)"
-# One layout serves both, as one registry would.
-python3 -IB - "$work/server" "$work/next" <<'PY'
-import json
-import shutil
-import sys
-from pathlib import Path
-
-into, other = Path(sys.argv[1]), Path(sys.argv[2])
-for blob in (other / "blobs" / "sha256").iterdir():
-    if not (into / "blobs" / "sha256" / blob.name).exists():
-        shutil.copyfile(blob, into / "blobs" / "sha256" / blob.name)
-index = json.loads((into / "index.json").read_text())
-index["manifests"] += json.loads((other / "index.json").read_text())["manifests"]
-(into / "index.json").write_text(json.dumps(index))
-shutil.rmtree(other)
-PY
-
-# package VERSION COMMIT DIGEST: the installer archive of that release.
-package() {
-  helm package deploy/helm/iki --version "$1" --app-version "$1" -d "$work"
-  python3 -IB - "$work/manifest-$1.json" "$1" "$2" "$3" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-path, version, commit, digest = sys.argv[1:]
-Path(path).write_text(json.dumps({
-    "schema_version": 1,
-    "tag": f"v{version}",
-    "version": version,
-    "commit": commit,
-    "migration_anchor": {"server_image_digest": digest},
-}))
-PY
-  python3 -IB scripts/ci/package_installer.py --chart "$work/iki-$1.tgz" \
-    --manifest "$work/manifest-$1.json" --output "$work" --repo "$owner/iki" \
-    --tag "v$1" --commit "$2"
-}
-package "$version" "$previous_commit" "$previous_digest"
-package "$next_version" "$commit" "$digest"
 
 cd "$work"
 # The mirror's certificate, from a CA that only the guest's k3s trusts. QEMU's user
@@ -132,25 +81,51 @@ gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg 
 awk -v image="$image" '$2 == image || $2 == "*" image' SHA256SUMS \
   | sha256sum --strict --check -
 
-python3 -IB - "$name" "$port" "$root" "$next_name" <<'PY'
+# The browser the personal guest drives, pinned by the hashes in uv.lock.
+python3 -IB - "$root/uv.lock" > browser-requirements.txt <<'PY'
+import sys
+import tomllib
+
+packages = {p["name"]: p for p in tomllib.load(open(sys.argv[1], "rb"))["package"]}
+wanted = ["playwright", *(d["name"] for d in packages["playwright"].get("dependencies", []))]
+for name in wanted:
+    package = packages[name]
+    hashes = " ".join(f"--hash={w['hash']}" for w in package.get("wheels", []))
+    print(f"{name}=={package['version']} {hashes}")
+PY
+
+# user_data SCENARIO: the guest's cloud-init for that scenario, in user-data.
+user_data() {
+  python3 -IB - "$1" "$name" "$port" "$root" "$next_name" <<'PY'
 import base64
 import sys
 from pathlib import Path
 
-name, port, root, next_name = sys.argv[1:]
+scenario, name, port, root, next_name = sys.argv[1:]
 root_path = Path(root)
 files = {
     "installer.tar.gz": Path(f"{name}.tar.gz"),
     "installer.tar.gz.sha256": Path(f"{name}.tar.gz.sha256"),
-    "next.tar.gz": Path(f"{next_name}.tar.gz"),
-    "next.tar.gz.sha256": Path(f"{next_name}.tar.gz.sha256"),
-    # The drill's fault injection, which no release ships, for the upgrade that must fail.
-    "drill_faults.py": root_path / "deploy/installer/drill_faults.py",
     "mirror-ca.crt": Path("mirror-ca.crt"),
-    "guest.sh": root_path / "scripts/ci/installer-vm-guest.sh",
     "installer_vm_check.py": root_path / "scripts/ci/installer_vm_check.py",
     "deploy/dev/virtual_passkey.py": root_path / "deploy/dev/virtual_passkey.py",
 }
+if scenario == "server":
+    files |= {
+        "next.tar.gz": Path(f"{next_name}.tar.gz"),
+        "next.tar.gz.sha256": Path(f"{next_name}.tar.gz.sha256"),
+        # The drill's fault injection, which no release ships, for the upgrade that must fail.
+        "drill_faults.py": root_path / "deploy/installer/drill_faults.py",
+        "guest.sh": root_path / "scripts/ci/installer-vm-guest.sh",
+    }
+    command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}', {next_name}]"
+else:
+    files |= {
+        "guest.sh": root_path / "scripts/ci/installer-vm-personal.sh",
+        "installer_vm_browser.py": root_path / "scripts/ci/installer_vm_browser.py",
+        "browser-requirements.txt": Path("browser-requirements.txt"),
+    }
+    command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}']"
 with Path("user-data").open("w") as config:
     config.write("#cloud-config\nusers: [default]\nwrite_files:\n")
     for filename, source in files.items():
@@ -159,12 +134,12 @@ with Path("user-data").open("w") as config:
             f"  - path: /var/tmp/iki-installer-drill/{filename}\n"
             f"    encoding: b64\n    content: {content}\n"
         )
-    config.write(
-        "runcmd:\n"
-        f"  - [bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}', {next_name}]\n"
-    )
-Path("meta-data").write_text("instance-id: iki-installer-drill\nlocal-hostname: iki-installer-drill\n")
+    config.write(f"runcmd:\n  - {command}\n")
+Path("meta-data").write_text(
+    f"instance-id: iki-installer-drill-{scenario}\nlocal-hostname: iki-installer-drill\n"
+)
 PY
+}
 
 if [[ "$arch" == amd64 ]]; then
   qemu=qemu-system-x86_64
@@ -191,29 +166,50 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
 fi
 minutes=${IKI_INSTALLER_DRILL_MINUTES:-240}
 guest=(
-  bash -c 'cloud-localds seed.iso user-data meta-data &&
+  bash -c 'rm -f guest.qcow2 seed.iso && cloud-localds seed.iso user-data meta-data &&
     qemu-img create -f qcow2 -F qcow2 -b "$1" guest.qcow2 64G >/dev/null && shift &&
     exec "$@"' guest "$image"
   timeout "${minutes}m" "$qemu" "${machine[@]}" "${accel[@]}" -smp 8 -m 12G
   "${disks[@]}" -object rng-random,filename=/dev/urandom,id=rng -device virtio-rng-pci,rng=rng
   -netdev user,id=guestnet -device virtio-net-pci,netdev=guestnet,romfile=
-  -display none -serial file:console.log -monitor none -no-reboot
+  -display none -monitor none -no-reboot
 )
-echo "Booting Ubuntu 24.04 $arch (${accel[1]%%,*}) for up to $minutes minutes"
-# The guest's steps as it reaches them; its whole console follows at the end.
-tail -n +1 -F --pid=$$ console.log 2>/dev/null | grep -a --line-buffered '^== ' &
-rc=0
-if command -v "$qemu" >/dev/null && command -v cloud-localds >/dev/null; then
-  "${guest[@]}" || rc=$?
-else
+if ! { command -v "$qemu" >/dev/null && command -v cloud-localds >/dev/null; }; then
   docker build --quiet --tag iki-installer-drill-qemu - >/dev/null <<EOF
 FROM $qemu_base
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
     --no-install-recommends ${packages[*]} qemu-utils cloud-image-utils \
  && rm -rf /var/lib/apt/lists/*
 EOF
-  docker run --rm --network host --user "$(id -u):$(id -g)" "${devices[@]}" \
-    -v "$work:$work" -w "$work" iki-installer-drill-qemu "${guest[@]}" || rc=$?
+  guest=(docker run --rm --network host --user "$(id -u):$(id -g)" "${devices[@]}"
+    -v "$work:$work" -w "$work" iki-installer-drill-qemu "${guest[@]}")
 fi
-if [[ -f console.log ]]; then tail -400 console.log; fi
-[[ "$rc" -eq 0 ]] && grep -q '^IKI_INSTALLER_DRILL_RC=0' console.log
+
+# boot SCENARIO: a fresh guest runs that scenario, with its console in console-SCENARIO.log.
+boot() {
+  local rc=0 began=$SECONDS console="console-$1.log"
+  user_data "$1"
+  touch "$console"
+  echo "Booting Ubuntu 24.04 $arch (${accel[1]%%,*}) for the $1 drill, up to $minutes minutes"
+  # The guest's steps as it reaches them; its whole console follows at the end.
+  tail -n +1 -F --pid=$$ "$console" 2>/dev/null | grep -a --line-buffered '^== ' &
+  "${guest[@]}" -serial "file:$console" || rc=$?
+  tail -400 "$console"
+  echo "The $1 drill took $(((SECONDS - began) / 60)) min $(((SECONDS - began) % 60)) s"
+  [[ "$rc" -eq 0 ]] && grep -q '^IKI_INSTALLER_DRILL_RC=0' "$console"
+}
+
+status=0
+for scenario in ${IKI_INSTALLER_DRILL_SCENARIOS:-server personal}; do
+  case "$scenario" in
+    server | personal) ;;
+    *) echo "Unknown drill scenario: $scenario" >&2; exit 2 ;;
+  esac
+  if boot "$scenario"; then
+    echo "IKI_INSTALLER_DRILL_SCENARIO $scenario passed"
+  else
+    echo "IKI_INSTALLER_DRILL_SCENARIO $scenario FAILED"
+    status=1
+  fi
+done
+exit "$status"

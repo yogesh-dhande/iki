@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   test:
-    name: Fresh Ubuntu 24.04 (${{ matrix.arch }})
+    name: Fresh Ubuntu 24.04 (${{ matrix.arch }}, ${{ matrix.scenario }})
     runs-on: ${{ matrix.runner }}
     # Builds the server image, then installs Iki in a guest: with KVM where the runner
     # has it, otherwise under QEMU's software virtualization, which takes hours.
@@ -16,6 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # server: a lab's installation on its own hostname, its backups and upgrades.
+        # personal: one person's, on this machine only, with the sample data.
+        scenario: [server, personal]
+        arch: [amd64, arm64]
         include:
           - arch: amd64
             runner: ubuntu-24.04
@@ -51,4 +55,5 @@ jobs:
       - name: Build the installer and install Iki on a fresh guest
         env:
           IKI_INSTALLER_DRILL_MINUTES: "300"
+          IKI_INSTALLER_DRILL_SCENARIOS: ${{ matrix.scenario }}
         run: bash scripts/ci/test-installer-vm.sh

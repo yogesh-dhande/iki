@@ -1,7 +1,10 @@
 # Install Iki on one server
 
 The Iki installer runs Iki on one Linux server or VM, for a lab, a department
-or a pilot. It installs a single-node Kubernetes (k3s) and the same Helm chart
+or a pilot, or on your own Linux machine for yourself
+([Try Iki on your own machine](#try-iki-on-your-own-machine)), or on your
+Mac or Windows laptop
+([Try Iki on your Mac or Windows laptop](#try-iki-on-your-mac-or-windows-laptop)). It installs a single-node Kubernetes (k3s) and the same Helm chart
 as larger deployments, with PostgreSQL and object storage on the machine or
 your institution's own. It sets up TLS, stages the first administrator and
 checks that Iki is ready. The design is in
@@ -101,8 +104,10 @@ JSON
 ```
 
 Run the install as root with the same choices you gave preflight. It runs
-the preflight first and stops if a check fails. Personal access also needs a
-new private file for the owner's invitation code.
+the preflight first and stops if a check fails. With personal access, the
+installer ends with the owner's one-time enrolment link. It prints the link
+only to a terminal. When you're setting Iki up for someone else, or the
+output goes to a log, name a new private file for the link instead.
 
 ```bash
 sudo python3 -IB install.py install \
@@ -113,15 +118,18 @@ sudo python3 -IB install.py install \
   --tls provided --certificate /path/to/fullchain.pem --private-key /path/to/key.pem \
   --ca-file /path/to/institution-ca.pem \
   --bootstrap-config /root/iki-setup/bootstrap.json \
-  --invitation-out /root/iki-setup/invitation.code
+  --invitation-out /root/iki-setup/enrolment.link
 ```
 
 The installer reports each step as it goes. It refuses private files that
 other users can read, such as the bootstrap settings, a private key or
 service credentials. Only Kubernetes Secrets and their encrypted datastore
 hold their contents afterwards. At the end it prints the address, the
-install receipt and what to do next. Give a personal invitation code to the
-owner privately. It expires 30 minutes after the install staged it. For
+install receipt and what to do next. Give a personal enrolment link to the
+owner privately, then delete its file. The owner opens it and creates a
+passkey. It works once, within 30 minutes of the install staging it. Its code
+travels in the part of the link after `#`, which browsers never send to a
+server, and the page removes it from the address bar at once. For
 organization access, the designated administrator signs in through the
 identity provider within 30 minutes. Delete the bootstrap file afterwards.
 
@@ -166,8 +174,10 @@ pinned by digest, so a mirror cannot substitute other content.
   Its data and Iki's volumes live in the data directory. Kubernetes Secrets
   are encrypted at rest.
 - A host firewall rule set that keeps the cluster's API server, kubelet,
-  network overlay and node ports off the network. Ports 80 and 443 and your
-  existing administration access are unchanged.
+  network overlay and node ports off the network. It also drops packets that
+  other machines route to the cluster's pod and service addresses through
+  this one. Ports 80 and 443 and your existing administration access are
+  unchanged.
 - Bundled PostgreSQL through CloudNativePG, with data checksums, a restricted
   app role and certificate-verified TLS, on a retained local volume.
 - Bundled storage through a versioned SeaweedFS S3 gateway on its own HTTPS
@@ -207,6 +217,276 @@ that has since been changed by someone else.
 To move to a later release, see [Upgrade Iki](#upgrade-iki). Managed laptop
 guests and moving work follow the design in
 [ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md).
+
+## Try Iki on your own machine
+
+On your own Ubuntu 24.04 workstation or laptop, Iki can run for you alone. It
+listens only on this machine, at `http://localhost:8460`. You need no
+hostname, certificate or identity provider. You sign in with a passkey: your
+laptop's fingerprint reader or face unlock, your phone or a security key.
+Nobody else can reach it. On a Mac or a Windows laptop, iki-personal runs
+the same install in a Linux guest of its own
+([Try Iki on your Mac or Windows laptop](#try-iki-on-your-mac-or-windows-laptop)).
+
+Check the machine first. The plan shows that Iki listens on this machine
+only, on ports 8460 and 8461 (for files). Use `--port` to choose another pair.
+
+```bash
+python3 -IB preflight.py preflight --loopback \
+  --data-dir /var/lib/iki --access personal \
+  --database bundled --object-store bundled
+```
+
+Name yourself as the owner in a private file, then install. You can also
+start with some sample data. When you leave out `--samples` or
+`--no-samples`, the installer asks, and the answer defaults to no.
+
+```bash
+sudo install -d -m 700 /root/iki-setup
+sudo sh -c 'umask 077; cat > /root/iki-setup/bootstrap.json' <<'JSON'
+{"profile": "personal", "organization_name": "Raman lab notebook",
+ "admin_name": "Priya Raman", "admin_email": "priya.raman@example.org"}
+JSON
+sudo python3 -IB install.py install --loopback \
+  --data-dir /var/lib/iki --access personal \
+  --database bundled --object-store bundled \
+  --bootstrap-config /root/iki-setup/bootstrap.json --samples
+```
+
+When it's ready, the installer prints your one-time link:
+
+```text
+Open this one-time link to create your passkey. It works once, on this Iki only,
+until 2026-12-07T01:42:10Z. Don't share it:
+
+    http://localhost:8460/accounts/passkey/setup/#code=...
+```
+
+Open it in a browser on this machine and choose **Create a passkey**. Then
+sign in with it. The link works once, within 30 minutes. Iki records your
+setup in its audit log. Admin → Sign-in and provisioning shows that this Iki
+is personal: one owner, signing in with a passkey. There's no password to
+set or lose.
+
+### Use it from another computer
+
+If Iki runs on a workstation you reach over SSH, bring it to your own
+computer through an SSH tunnel. The installer prints the command for this
+machine:
+
+```bash
+ssh -N -L 8460:localhost:8460 -L 8461:localhost:8461 priya@lab-workstation.example.org
+```
+
+While the tunnel is open, `http://localhost:8460` on your computer is Iki.
+Open the enrolment link there. Your passkey belongs to `localhost`, so it
+keeps working through the tunnel. The same address on this machine works as
+well. `sudo python3 -IB install.py status` shows the command again.
+
+### Sample data
+
+The sample is a published Tox21 screen: apigenin and daidzein inhibiting
+firefly luciferase, from
+[PubChem BioAssay 1224835](https://pubchem.ncbi.nlm.nih.gov/bioassay/1224835).
+These are U.S. government data in the public domain. They load into a project
+of their own, named _Tox21 luciferase inhibition (sample)_: the deposited
+data files, the organism and a notebook entry for the experiment. The
+entries are written when you first sign in, because choosing how a
+project's entries are reviewed is a person's act. The project's registry
+has the same name.
+Iki offers that registry to no team, so nothing you register in your own
+projects mixes with the sample. When you're done with the sample, archive the
+project: Project settings → Archive project.
+
+To load the sample later, or to check it's there:
+
+```bash
+sudo python3 -IB install.py samples load
+```
+
+Loading it again changes nothing. An archived sample project stays archived.
+
+### Lost your passkey
+
+If your passkey is gone, a new one needs root on this machine. Iki has no
+password reset for anyone to abuse.
+
+```bash
+sudo python3 -IB install.py owner-reset
+```
+
+It prints a new one-time link, or writes it to a new private file with
+`--invitation-out`. The link works once, within 30 minutes. Before setup is
+finished, the new link replaces the earlier one. After setup, it lets you
+create a new passkey. Your old passkey stops working, and every session
+signed in with it ends. Iki's audit log records the link and the
+replacement. The installer's record notes who asked for the link, never the
+link itself.
+
+### Bring your lab in
+
+On a server with its own hostname (personal access on the network, as in
+[Install](#install)), you can move sign-in to your lab's identity provider.
+Your records, roles, signatures and audit history stay as they are:
+
+```bash
+sudo python3 -IB install.py switch-to-sso --bootstrap-config /root/iki-setup/sso.json
+```
+
+The file names the provider and your subject there, as for an
+[operator bootstrap](operator-bootstrap.md). Your passkey keeps working until
+you first sign in through the provider, within 30 minutes. That sign-in links
+the provider identity to your account and retires the passkey. An Iki on
+`localhost` can't switch, because nobody else could reach it. Install Iki for
+your lab on a server and move your work there. Moving work between
+installations comes in a later release.
+
+## Try Iki on your Mac or Windows laptop
+
+`iki-personal` runs Iki for you on an Apple-silicon Mac or an x86-64 Windows
+laptop. It makes a Linux guest of Iki's own and installs Iki in it with the
+same installer. Iki listens only on this computer, at
+`http://localhost:8460`. Nothing on your network can reach it. You sign in
+with a passkey, as on Linux. The design is in
+[ADR 0376](adr/0376-laptops-run-personal-iki-in-a-managed-linux-guest.md).
+
+| Laptop                                    | Guest                                                  | Needs                                           |
+| ----------------------------------------- | ------------------------------------------------------ | ----------------------------------------------- |
+| Mac with Apple silicon, macOS 15 or later | A Lima VM, with Apple's Virtualization framework       | 16 GiB of memory, 64 GiB free                   |
+| Windows 11 24H2 or later, x86-64          | An Ubuntu WSL 2 distribution named `Iki`, with systemd | WSL 3.0.1 or later, 10 GiB for WSL, 64 GiB free |
+
+Iki is tested on Apple silicon. Intel Macs can run it, but it isn't tested on
+them, and macOS 26 is their last release. On Windows, Iki is tested with
+WSL's default NAT networking; mirrored networking is allowed on Windows 11
+but not yet tested end to end. Windows on Arm isn't supported yet.
+
+### Download and verify iki-personal
+
+iki-personal isn't notarized by Apple or signed for Windows' SmartScreen yet.
+Instead, every release signs it with Sigstore and records where it was built.
+Verify that before you run it. On a computer with an authenticated
+[GitHub CLI](https://cli.github.com):
+
+```bash
+REPO=yogesh-dhande/iki
+TAG=v0.1.0 # The Iki release you want.
+NAME="iki-personal-${TAG#v}-aarch64-apple-darwin" # x86_64-pc-windows-msvc on Windows
+gh release download "$TAG" --repo "$REPO" --pattern "$NAME.*"
+gh attestation verify "$NAME.tar.gz" --repo "$REPO" \
+  --cert-identity "https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$TAG" \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com \
+  --predicate-type https://slsa.dev/provenance/v1
+tar -xzf "$NAME.tar.gz" # On Windows, the .zip: Expand-Archive
+```
+
+A file downloaded with `gh` runs as it is. A file downloaded in a browser is
+marked as from the internet. macOS then refuses to open it ("Apple could not
+verify..."), and Windows SmartScreen warns. That warning is about the
+missing Apple or Microsoft signature, not about the file. Once
+`gh attestation verify` passes, you know the file is Iki's release build.
+On a Mac, remove the mark with
+`xattr -d com.apple.quarantine iki-personal`. On Windows, choose **More info
+→ Run anyway**, or **Unblock** in the file's Properties. Never do this for a
+file that didn't verify.
+
+iki-personal checks the installer archive it downloads in the same way,
+against Sigstore, before it uses anything in it.
+
+### Install
+
+Check the laptop first. Nothing is changed or downloaded:
+
+```bash
+./iki-personal preflight
+```
+
+It checks the OS version, the CPU and its virtualization, memory, CPUs,
+disk, ports 8460 and 8461, and WSL's version and settings. Each failed check
+says what to do. On Windows, WSL gives one VM half the computer's memory by
+default, shared by all your distributions. If that's less than 10 GiB, the
+preflight asks you to add `memory=10GB` under `[wsl2]` in
+`%UserProfile%\.wslconfig`, then run `wsl --shutdown`. iki-personal never
+changes that file.
+
+Then install:
+
+```bash
+./iki-personal install --name "Priya Raman" --email priya.raman@example.org --samples
+```
+
+It downloads the release's installer, Lima (on a Mac) and the pinned Ubuntu
+image, each checked by its signature or its SHA-256. It makes the guest and
+installs Iki in it, which takes 10 to 30 minutes. If it stops, run the same
+command again to resume it. At the end it prints your one-time link. Open
+it in a browser on this computer within 30 minutes and create your passkey.
+When the output doesn't go to a terminal, name a new private file for the
+link with `--invitation-out`.
+
+On a Mac, the guest gets 4 CPUs, 10 GiB of memory and a disk that grows to
+64 GiB. Change them with `--cpus`, `--memory-gib` and `--disk-gib`. On
+Windows, WSL's own settings size the guest.
+
+### What the guest can see
+
+Nothing of your laptop. No folder or drive is shared with the guest, and
+under WSL it can't run Windows programs. Iki's ports reach your laptop on
+its loopback only. Programs that Iki runs inside the guest (plugins, actions)
+can't reach anything on your laptop's own loopback either: a dev server, a
+password manager's agent or a local database stays private. The guest gets
+one folder of yours only if you give it one for backups.
+
+### Every day
+
+```bash
+./iki-personal status
+./iki-personal stop      # waits for a backup that's running, then powers the guest off
+./iki-personal start
+./iki-personal restart
+```
+
+Iki stops when you stop it or restart the laptop. Run `start` to bring it
+back. Starting at login isn't automatic yet.
+
+### Back up
+
+Back up before you rely on it. Give the guest one folder of this computer,
+or an external drive, a share or a bucket:
+
+```bash
+./iki-personal backup configure --backup-folder "/Volumes/Lab backup/Iki" \
+  --recovery-kit-out ~/iki-recovery-kit.txt
+./iki-personal backup status
+./iki-personal restore-test
+```
+
+The folder is the one thing of yours the guest sees, at `/mnt/backups`.
+Backups are encrypted. Move the recovery kit to your password manager,
+because nobody can read the backups without it. `--backup-target` takes a
+share or a bucket instead, as in [Choose where backups go](#choose-where-backups-go).
+Backups on the laptop's own disk don't survive losing the laptop: use an
+external drive, a share or a bucket for that.
+
+### Upgrade, reset your passkey, sample data
+
+```bash
+./iki-personal upgrade            # to this iki-personal's release, from a verified backup
+./iki-personal owner-reset        # a new one-time link, if your passkey is gone
+./iki-personal samples load
+```
+
+`upgrade` works as on Linux ([Upgrade Iki](#upgrade-iki)): it needs a
+backup, and rolls back if the new release fails. Download the newer
+iki-personal and run its `upgrade`. `owner-reset` needs only your account on
+this laptop, because the guest is yours.
+
+### Uninstall
+
+```bash
+./iki-personal uninstall
+```
+
+It asks you to run it again with the installation's ID, then deletes the
+guest and everything in it. Backups stay where they are.
 
 ## Back up and restore test
 

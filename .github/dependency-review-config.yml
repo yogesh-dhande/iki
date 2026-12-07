@@ -8,6 +8,7 @@ allow-licenses:
   - BlueOak-1.0.0
   - BSD-2-Clause
   - BSD-3-Clause
+  - BSL-1.0
   - ISC
   - MIT
   - MIT-0
@@ -36,9 +37,12 @@ allow-dependencies-licenses:
   # pillow is under MIT-CMU, which RDKit brings in; its reviewed exception is in
   # osv-scanner.toml and covers pillow alone, not MIT-CMU in general.
   - pkg:pypi/pillow
+  # regex (Apache-2.0 AND CNRI-Python) reads OpenTofu modules for the release manifest,
+  # in CI only; its reviewed exception is in osv-scanner.toml.
+  - pkg:pypi/regex
   # The collector's filesystem watcher and its capability-based Windows support.
   # Their license exceptions are in worker/deny.toml.
-  - pkg:cargo/notify@8.2.0
+  - pkg:cargo/notify@9.0.0
   - pkg:cargo/winx@0.36.4
 # Mirrors the time-limited exception in osv-scanner.toml.
 allow-ghsas:
