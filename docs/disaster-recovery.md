@@ -885,7 +885,12 @@ depends on it.
 | AWS regional recovery with the regional recovery tier                         | The read replica in the DR region, promoted                                      | About five minutes. Check how far the copy in the other region is behind in Backup Health; the replicated backups are the fallback, at thirty.                                                                                                                                      |
 | AWS source credentials lost                                                   | Completed snapshot in the independent AWS Backup vault                           | One hour. The hourly schedule has a start window, and completion, copy delays or maintenance can extend actual data loss. Backup Health alerts when the source snapshot is older than one hour.                                                                                     |
 | Google Cloud everyday recovery, and project loss with the source's IAM intact | Cloud SQL PITR through the independently administered plan and vault data source | Five minutes. The recovery administrators' conditioned clone role on the serving instance authorizes the cross-project PITR. Backup Health reports the latest restorable time. If transaction logs are unavailable, recover the selected retained backup and report its actual age. |
-| Google Cloud source IAM lost or tampered with                                 | Newest completed backup in the locked vault                                      | Six hours, the shortest rule Backup and DR allows Cloud SQL. Backup Health alerts when the newest locked backup is older than six hours.                                                                                                                                            |
+
+Google Cloud has no restore from the vault that the recovery administrators can make
+alone once the source project's IAM is lost or tampered with: both a point-in-time
+restore and a whole-backup restore check a permission on the source instance
+([ADR 0375's findings](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md#findings-what-a-restore-from-the-vault-checks-in-the-source-project-2026-12-07)).
+No recovery point is promised for that case yet.
 
 Allow for the file copy lag when choosing a point. The S3 recovery rule uses
 replication time control. The GCP copy job starts every five minutes and writes

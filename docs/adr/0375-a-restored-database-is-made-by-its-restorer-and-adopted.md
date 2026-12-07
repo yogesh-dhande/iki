@@ -103,14 +103,11 @@ The plan tests check the role holds only `clone`, only the administrators hold i
 the condition names only the serving instance.
 
 **What that means for the recovery point.** Everyday recovery, and losing the source
-project's resources while its IAM still stands, keep five minutes: Cloud SQL PITR
-through the vault's data source. If the source's IAM is lost or tampered with, the
-recovery administrators can't make that clone, and the recovery point is the newest
-retained backup in the vault: data lost is up to the backup rule's interval. Backup
-and DR allows Cloud SQL an hourly frequency of 6 to 23 hours, so the plan's rule runs
-every six hours, the shortest it can, and Backup Health alerts when the newest locked
-backup is older than that. AWS's credentials-lost promise is one hour; Google Cloud's
-is six until Backup and DR allows Cloud SQL a shorter rule.
+project's resources while its IAM still stands, keep five minutes: Cloud SQL PITR through
+the vault's data source, under the clone role. Once the source's IAM is lost or tampered
+with, the recovery administrators have no restore from the vault they can make alone
+(the findings below). A path that doesn't depend on the source project is undecided, and
+no recovery point is promised for that case until it's built and proven.
 
 **In production**, a customer's source administrators grant this by applying the
 production root with the recovery-copies root's `source_configuration` as
@@ -183,8 +180,9 @@ instance.
   Admin in the target project, Backup and DR Restore User on the vault's project, and,
   for a point in time, the conditioned clone role in the source project. OpenTofu never
   holds the right to restore from the vault.
-- With the source's IAM lost or tampered with, Google Cloud's recovery point is the
-  newest locked backup, up to six hours old, not five minutes.
+- With the source's IAM lost or tampered with, the recovery administrators can't
+  restore from Google Cloud's vault at all (the findings below): no recovery point is
+  promised for that case yet.
 - A rollback leaves the failed instance and its replica running, outside OpenTofu, until
   someone lifts their deletion protection and deletes them. They hold the failed
   upgrade's work.
@@ -211,3 +209,22 @@ audit event adds `pulled`, the reference the machine was given, and what an
 administrator is told to check names both. The runtime refuses any other bytes under
 the digest, and signatures are checked by digest, so an aliased pull runs exactly what
 the build approved.
+
+## Findings: what a restore from the vault checks in the source project (2026-12-07)
+
+Google's documentation for restoring Cloud SQL from a backup vault lists Backup and DR
+Restore User on the vault's project and Cloud SQL Admin on the target project. Live runs
+found that both kinds of restore also check a permission on the source instance, in the
+source project, as the audit logs show:
+
+| Restore                                             | Run           | Source instance | Checked on the source      | Granted                                |
+| --------------------------------------------------- | ------------- | --------------- | -------------------------- | -------------------------------------- |
+| Point-in-time, from the vault's data source         | ikic-12071144 | serving         | `cloudsql.instances.clone` | No, before the clone role existed      |
+| Point-in-time, from the vault's data source         | ikic-12071550 | deleted         | `cloudsql.instances.clone` | No: the source root's grants were gone |
+| Whole backup, `restoreBackup` with `backupdrBackup` | ikic-12071550 | deleted         | `cloudsql.backupRuns.get`  | No: the source root's grants were gone |
+
+In each case the target-side permission (`cloudsql.instances.clone` or
+`cloudsql.instances.restoreBackup` on the new instance in the recovery project) was
+granted. The probes ran as the recovery administrators alone, after the run's teardown,
+and made no instance. So while the source's IAM stands, the conditioned clone role keeps
+point-in-time recovery; once it's lost or tampered with, neither restore can be made.
