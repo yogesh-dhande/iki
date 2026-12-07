@@ -409,8 +409,10 @@ pass "a registered object's version is pinned: a later write doesn't change what
 before=$(kc exec "pod/$ops" -c web -- iki-server shell -c "
 from iki_server.audit.models import AuditEvent
 print(AuditEvent.objects.filter(action='samples.started').count())" | tail -1)
-first=$(kc exec "pod/$ops" -c web -- iki-server load_samples --json | tail -1)
-second=$(kc exec "pod/$ops" -c web -- iki-server load_samples --json | tail -1)
+# In the tasks pod, which may reach the file scanner as Iki's own pods do; the ops pod has
+# none of their labels, so the network policies keep it from clamd.
+first=$(kc exec deploy/iki-tasks -c tasks -- iki-server load_samples --json | tail -1)
+second=$(kc exec deploy/iki-tasks -c tasks -- iki-server load_samples --json | tail -1)
 project=$(jq -r .project_id <<<"$first")
 [ -n "$project" ] && [ "$project" = "$(jq -r .project_id <<<"$second")" ] ||
   fail "two loads of the sample named different projects: $first, then $second"

@@ -170,7 +170,7 @@ def _current(installation: Installation) -> PersonalPasskey:
     """The owner's passkey that an invitation after setup replaces."""
     passkey = (
         PersonalPasskey.objects.select_related("owner")
-        .select_for_update()
+        .select_for_update(of=("self",))
         .filter(installation=installation)
         .first()
     )
