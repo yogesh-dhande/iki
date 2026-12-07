@@ -8,6 +8,7 @@ import io
 import json
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from dataclasses import asdict
@@ -931,7 +932,7 @@ def test_status_shows_the_access_and_how_to_reach_a_loopback_iki(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     subject = completed(tmp_path)
-    monkeypatch.setattr(install.socket, "getfqdn", lambda: "lab-workstation.example.org")
+    monkeypatch.setattr(socket, "getfqdn", lambda: "lab-workstation.example.org")
     monkeypatch.setenv("SUDO_USER", "priya")
     out = io.StringIO()
     assert install.status(subject.paths, as_json=False, out=out) == 0

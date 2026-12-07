@@ -10,7 +10,9 @@
   let pendingAssertion;
   // An invitation link carries its code in the fragment, which browsers never send to a
   // server. Take it, then drop it from the address bar and history straight away.
-  const linked = code ? new URLSearchParams(window.location.hash.slice(1)).get("code") : null;
+  const linked = code
+    ? new window.URLSearchParams(window.location.hash.slice(1)).get("code")
+    : null;
   if (window.location.hash) {
     window.history.replaceState(
       window.history.state,
