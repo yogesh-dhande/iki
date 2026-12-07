@@ -152,7 +152,7 @@ instance.
   someone lifts their deletion protection and deletes them. They hold the failed
   upgrade's work.
 - The escrow is only as current as its last `escrow-secrets.sh` run. Backup Health
-  doesn't check it yet. The live recovery test (`make gcp-live-recovery`) restores
+  doesn't check it yet. The live recovery test (`make check-gcp-recovery-live`) restores
   from it and fails if anything a restored database needs is missing.
 - The recovery project's leftovers after a test are what the copies' retention locks:
   the bucket's objects, the vault's backups and the keys. A follow-up after the window

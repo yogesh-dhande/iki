@@ -62,31 +62,20 @@ import yaml
 from gcp_recovery import RecoverySettings
 from iki_live import REPO, Iki, until
 
-# The standard suite's checks, on the source, before the recovery's own: pytest collects
-# them here as there, with this module's deployment fixture.
-from test_gcp_live import (  # noqa: F401 - collected by pytest
-    admin,
-    compute_admin,
-    iki,
-    project,
-    setup_build,
-    test_a_backend_worker_computes_a_proteins_properties,
-    test_a_compute_admin_asks_for_a_setup_build,
-    test_a_file_goes_up_and_comes_down_through_urls_iam_signed,
-    test_a_vm_tier_run_reads_the_volume_from_its_image_on_a_machine_of_its_own,
-    test_an_org_admin_creates_a_project_and_an_entity,
-    test_backend_workers_reach_the_server_only_at_its_load_balancers_address,
-    test_file_soft_delete_covers_the_database_recovery_window,
-    test_recovery_pauses_and_resumes_the_real_task_queue,
-    test_setup_storage_finds_the_bucket_as_iki_needs_it,
-    test_the_collectors_file_replication_lag_is_measured,
-    test_the_database_is_reached_privately_and_over_verified_tls,
-    test_the_service_account_cannot_delete_durable_file_generations,
-    test_the_setup_build_fills_its_volume_on_a_compute_engine_machine,
-    test_the_setup_link_opens_the_wizard,
-    test_unfenced_database_cannot_be_offered_for_cutover,
-    test_web_pods_are_ready_with_their_database,
-)
+# The standard suite's fixtures, with this module's deployment.
+from test_gcp_live import admin, compute_admin, iki, project, setup_build  # noqa: F401
+
+#: The standard suite's checks run on the source first, in its order, so a pass here is
+#: also GCP's release-gate run: every one but its teardown, which comes last here, for both
+#: projects. Taken as the suite defines them, so a check added there runs here too.
+STANDARD = [
+    name
+    for name, check in vars(live).items()
+    if name.startswith("test_")
+    and callable(check)
+    and name != "test_tearing_down_leaves_only_what_google_cloud_keeps"
+]
+globals().update({name: getattr(live, name) for name in STANDARD})
 
 pytestmark = pytest.mark.gcp_live
 
@@ -800,49 +789,7 @@ def fence(d: RecoveryDeployment) -> None:
     nodes' and the VM tier's machines' every egress, at the highest priority, so nothing
     the source runs can write anywhere. It narrows; it opens nothing."""
     s, gcp = d.settings, d.gcp
-    gcp.kubectl(
-        "-n",
-        "iki",
-        "patch",
-        "cronjob",
-        "iki-maintenance",
-        "--type=merge",
-        "-p",
-        '{"spec":{"suspend":true}}',
-    )
-    if gcp.exists("-n", "iki", "cronjob", "iki-backup-health"):
-        gcp.kubectl(
-            "-n",
-            "iki",
-            "patch",
-            "cronjob",
-            "iki-backup-health",
-            "--type=merge",
-            "-p",
-            '{"spec":{"suspend":true}}',
-        )
-    gcp.kubectl("-n", "iki", "scale", "deploy", "--all", "--replicas=0")
-    gcp.kubectl(
-        "-n",
-        "iki",
-        "wait",
-        "--for=delete",
-        "pod",
-        "-l",
-        "app.kubernetes.io/instance=iki,app.kubernetes.io/component notin (maintenance,migrate)",
-        "--timeout=10m",
-        timeout=700,
-    )
-    gcp.kubectl(
-        "-n",
-        "iki-runs",
-        "delete",
-        "jobs",
-        "-l",
-        "app.kubernetes.io/managed-by=iki-provisioner",
-        "--cascade=foreground",
-        check=False,
-    )
+    gcp_release_exercise.fence_deployment(gcp)
     accounts = gcp_recovery.fence_accounts(
         gcp.gcloud_json(
             "container", "node-pools", "list", "--cluster", s.name, "--location", s.region

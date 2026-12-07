@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import iki_live
-from test_gcp_live import Gcp, Settings
+from test_gcp_live import VM_CA_SECRET, Gcp, Settings
 
 #: The recovery window, in days, the copies are kept for: the shortest the root takes,
 #: since everything locked for it is left behind until it passes.
@@ -287,7 +287,7 @@ def restored_chart_values(registry: str, digests: Mapping[str, str]) -> dict[str
                 "digest": digests["worker-base"],
             }
         },
-        "vmTier": {"caSecret": {"name": "iki-test-vm-ca", "key": "ca.crt"}},
+        "vmTier": {"caSecret": {"name": VM_CA_SECRET, "key": "ca.crt"}},
         "backendWorkers": {
             "enabled": True,
             "image": {"repository": f"{registry}/iki-worker", "digest": digests["worker"]},

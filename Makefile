@@ -225,6 +225,11 @@ check-gcp-live: ## Deploy Iki to the Google Cloud project IKI_GCP_PROJECT for re
 	@test -n "$(IKI_GCP_PROJECT)" || (echo "Set IKI_GCP_PROJECT: the project to deploy in, and bill." && false)
 	uv run pytest deploy/gcp/tests/test_gcp_live.py --gcp-live -p no:xdist -v -s
 
+.PHONY: check-gcp-recovery-live
+check-gcp-recovery-live: ## The live recovery test (row 62ah): the standard checks, then a restore from the recovery copies in IKI_GCP_RECOVERY_PROJECT as its administrators. Bills both projects (make gcp-live-cost ESTIMATE=1 RECOVERY=1). PREFLIGHT=1: plan every root, make nothing. Never on CI.
+	@test -n "$(IKI_GCP_PROJECT)" -a -n "$(IKI_GCP_RECOVERY_PROJECT)" || (echo "Set IKI_GCP_PROJECT and IKI_GCP_RECOVERY_PROJECT, and IKI_GCP_RECOVERY_TOKEN_COMMAND." && false)
+	$(if $(PREFLIGHT),IKI_GCP_PREFLIGHT=1) uv run pytest deploy/gcp/tests/test_gcp_recovery_live.py --gcp-live -p no:xdist -v -s
+
 .PHONY: gcp-live-cost
 gcp-live-cost: ## What the last check-gcp-live run cost: lifetimes from the audit logs, list prices from the Billing Catalog (ESTIMATE=1: before a run; RECOVERY=1: the recovery run)
 	@test -n "$(ESTIMATE)" || test -n "$(IKI_GCP_PROJECT)" || (echo "Set IKI_GCP_PROJECT: the project the run deployed in." && false)

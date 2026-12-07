@@ -383,6 +383,55 @@ def point_after(marker_output: str, now: datetime.datetime) -> tuple[str, str]:
 # --- The exercise ---------------------------------------------------------------------------
 
 
+def fence_deployment(gcp: live.Gcp) -> None:
+    """The runbook's fence: maintenance suspended, the Deployments at zero and their
+    pods gone, the migration Job and any maintenance Jobs deleted, runs' Jobs too."""
+
+    def k(*args: str, **kwargs: Any) -> str:
+        return gcp.kubectl("-n", NAMESPACE, *args, **kwargs)
+
+    for cronjob in ("iki-maintenance", "iki-backup-health"):
+        if gcp.exists("-n", NAMESPACE, "cronjob", cronjob):
+            k("patch", "cronjob", cronjob, "--type=merge", "-p", '{"spec":{"suspend":true}}')
+    k("scale", "deploy", "--all", "--replicas=0")
+    k(
+        "wait",
+        "--for=delete",
+        "pod",
+        "-l",
+        "app.kubernetes.io/instance=iki,app.kubernetes.io/component notin (maintenance,migrate)",
+        "--timeout=10m",
+        timeout=660,
+    )
+    k("delete", "job", "iki-migrate", "--ignore-not-found", "--cascade=foreground")
+    jobs = json.loads(k("get", "jobs", "-o", "json"))
+    for job in jobs["items"]:
+        owners = job["metadata"].get("ownerReferences") or []
+        if any(
+            o.get("kind") == "CronJob" and o.get("name") in ("iki-maintenance", "iki-backup-health")
+            for o in owners
+        ):
+            k(
+                "delete",
+                "job",
+                job["metadata"]["name"],
+                "--ignore-not-found",
+                "--cascade=foreground",
+            )
+    gcp.run(
+        "kubectl",
+        "-n",
+        "iki-runs",
+        "delete",
+        "jobs",
+        "-l",
+        "app.kubernetes.io/managed-by=iki-provisioner",
+        "--cascade=foreground",
+        "--ignore-not-found",
+        check=False,
+    )
+
+
 class _Exercise:
     """One run of the exercise on a stood-up deployment (test_gcp_live.Deployment)."""
 
@@ -701,52 +750,7 @@ class _Exercise:
         return host_of(base64.b64decode(data).decode()) if data else ""
 
     def fence(self) -> None:
-        """The runbook's fence: maintenance suspended, the Deployments at zero and their
-        pods gone, the migration Job and any maintenance Jobs deleted, runs' Jobs too."""
-        for cronjob in ("iki-maintenance", "iki-backup-health"):
-            if self.gcp.exists("-n", NAMESPACE, "cronjob", cronjob):
-                self.k(
-                    "patch", "cronjob", cronjob, "--type=merge", "-p", '{"spec":{"suspend":true}}'
-                )
-        self.k("scale", "deploy", "--all", "--replicas=0")
-        self.k(
-            "wait",
-            "--for=delete",
-            "pod",
-            "-l",
-            "app.kubernetes.io/instance=iki,"
-            "app.kubernetes.io/component notin (maintenance,migrate)",
-            "--timeout=10m",
-            timeout=660,
-        )
-        self.k("delete", "job", "iki-migrate", "--ignore-not-found", "--cascade=foreground")
-        jobs = json.loads(self.k("get", "jobs", "-o", "json"))
-        for job in jobs["items"]:
-            owners = job["metadata"].get("ownerReferences") or []
-            if any(
-                o.get("kind") == "CronJob"
-                and o.get("name") in ("iki-maintenance", "iki-backup-health")
-                for o in owners
-            ):
-                self.k(
-                    "delete",
-                    "job",
-                    job["metadata"]["name"],
-                    "--ignore-not-found",
-                    "--cascade=foreground",
-                )
-        self.gcp.run(
-            "kubectl",
-            "-n",
-            "iki-runs",
-            "delete",
-            "jobs",
-            "-l",
-            "app.kubernetes.io/managed-by=iki-provisioner",
-            "--cascade=foreground",
-            "--ignore-not-found",
-            check=False,
-        )
+        fence_deployment(self.gcp)
 
     def web_images(self) -> set[str]:
         pods = json.loads(

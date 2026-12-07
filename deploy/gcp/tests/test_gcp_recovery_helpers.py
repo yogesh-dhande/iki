@@ -730,7 +730,7 @@ def test_the_restored_chart_runs_the_sources_digests_from_the_recovery_registry(
 
 
 def test_one_off_jobs_take_the_deployments_template_with_only_their_command() -> None:
-    deployment = {
+    deployment: dict[str, Any] = {
         "spec": {
             "template": {
                 "metadata": {"labels": {"app.kubernetes.io/component": "web"}},
