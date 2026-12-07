@@ -1,0 +1,400 @@
+"""Reading Compute Engine versions of a volume back for a restore check (ADR 0373): a small
+machine from the deployment's instance template gets a disk from the version's image,
+attached read-only, reads it with `iki-worker manifest` and no network, and says what it
+found on its console; the check deletes it however the read ended. Compute Engine is
+:class:`test_vm_tier_gce.FakeGce`, its readers answering as `reads` says."""
+
+import json
+from typing import Any
+
+import pytest
+from org_world import World
+from test_container_tier import FakeCluster
+from test_vm_tier_gce import KEY, PROJECT, SOURCE, FakeGce
+from test_vm_volumes import ALPHAFOLD, HELD
+from test_vm_volumes_gce import build_version, fleet, keep_connection, world
+
+from iki_server.core import restore
+from iki_server.runs import gce_volume_reads
+from iki_server.runs.gce import (
+    LOCKED_DOWN,
+    OWNER_LABEL,
+    SETUP_LABEL,
+    VOLUME_LABEL,
+    GceError,
+    startup_script,
+)
+from iki_server.runs.gce_fleet import GceFleet
+from iki_server.runs.gce_volume_reads import CHECK_LABEL, MARKER, outcome
+from iki_server.runs.models import ManagedVolume, SetupBuild
+from iki_server.runs.volume_checks import Read, Version
+from iki_server.runs.volume_manifests import Manifest
+
+pytestmark = pytest.mark.django_db
+
+__all__ = ["keep_connection", "world"]
+
+#: What af-db holds when another release filled it.
+OTHER = {"files": 48_213, "bytes": 2_540_473_159_680, "sha256": "e" * 64}
+
+
+class Readers(FakeGce):
+    """Compute Engine whose readers say on their console what `reads` holds for the image
+    their disk is made from: (MANIFEST, GONE or ERROR, what follows), or nothing yet."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads: dict[str, tuple[str, str]] = {}
+        self.console_fails = False
+
+    def read_back(self, build: SetupBuild, held: dict[str, Any] = HELD["af-db"]) -> None:
+        self.reads[image_of(build)] = ("MANIFEST", json.dumps(held))
+
+    def console(self, project: str, zone: str, name: str) -> str:
+        instance = self.made[name]
+        value = instance["labels"].get(CHECK_LABEL)
+        if value is None:
+            return super().console(project, zone, name)
+        if self.console_fails:
+            raise RuntimeError("the check itself broke")
+        source = instance["disks"][1]["initializeParams"]["sourceImage"]
+        said = self.reads.get(source.rsplit("/", 1)[-1])
+        if said is None:
+            return "Booting Container-Optimized OS\n"
+        what, rest = said
+        # The script runner's prefix, and a carriage return, as consoles have them.
+        return f"Booting\nstartup-script: {MARKER}-{what} {value} {rest}\r\nlogin:\n"
+
+    def readers(self) -> list[dict[str, Any]]:
+        return [i for i in self.made.values() if CHECK_LABEL in i["labels"]]
+
+
+def image_of(build: SetupBuild) -> str:
+    return ManagedVolume.objects.get(build=build).handle.rsplit("/", 1)[-1]
+
+
+def checked(machines: GceFleet, within: float = 5) -> restore.Check:
+    return restore.volumes(read=True, within=within, cluster=FakeCluster(), machines=machines)
+
+
+@pytest.fixture
+def gce() -> Readers:
+    return Readers()
+
+
+# --- The reader ------------------------------------------------------------------------------
+
+
+def test_a_version_is_read_on_a_small_machine_with_its_image_attached_read_only(
+    world: World, gce: Readers
+) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    gce.read_back(build)
+    found = checked(machines, within=900)
+    assert found.ok, found.problems
+    assert found.checked == 1
+    (reader,) = gce.readers()
+    request = reader["request"]
+    instance = request["instance"]
+    assert request["sourceInstanceTemplate"] == SOURCE
+    # Named for the deployment, so the provisioner's IAM condition allows it.
+    assert instance["name"].startswith("iki-test-check-")
+    assert instance["machineType"].endswith("/machineTypes/e2-small")
+    labels = instance["labels"]
+    assert labels[OWNER_LABEL] == "iki-test"
+    assert labels[SETUP_LABEL] == str(build.pk)
+    assert labels[VOLUME_LABEL] == "af-db"
+    assert labels[CHECK_LABEL]
+    boot, disk = instance["disks"]
+    assert boot["boot"] is True and boot["autoDelete"] is True
+    assert boot["diskEncryptionKey"] == {"kmsKeyName": KEY}
+    volume = ManagedVolume.objects.get(build=build)
+    assert disk["mode"] == "READ_ONLY"
+    assert disk["autoDelete"] is True
+    assert disk["deviceName"] == "iki-volume-1"
+    assert disk["initializeParams"]["sourceImage"] == volume.handle
+    assert disk["diskEncryptionKey"] == {"kmsKeyName": KEY}
+    # No public address: the template has none, and the request adds none.
+    assert "networkInterfaces" not in instance
+    assert instance["guestAccelerators"] == []
+    assert instance["shieldedInstanceConfig"]["enableSecureBoot"] is True
+    items = {i["key"]: i["value"] for i in instance["metadata"]["items"]}
+    assert {k: items[k] for k in LOCKED_DOWN} == LOCKED_DOWN
+    scheduling = instance["scheduling"]
+    assert scheduling["provisioningModel"] == "STANDARD"
+    # Deleted by Compute Engine if the check isn't there to delete it.
+    assert scheduling["maxRunDuration"] == {"seconds": str(900 + gce_volume_reads.GRACE)}
+    assert scheduling["instanceTerminationAction"] == "DELETE"
+    script = startup_script(instance)
+    assert "mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/disk/by-id/google-iki-volume-1" in (
+        script
+    )
+    assert "docker run --rm --network none --read-only" in script
+    assert "-v /mnt/disks/iki-volume-check:/v:ro" in script
+    assert "manifest /v 2>&1)" in script
+    assert f"{MARKER}-$1 {labels[CHECK_LABEL]} $2" in script
+    # Done with, it's deleted, and its disks with it.
+    assert reader["status"] == "DELETED"
+    assert all(
+        d["status"] == "DELETED"
+        for (_, name), d in gce.disks_made.items()
+        if name.startswith(instance["name"])
+    )
+
+
+def test_a_template_that_gives_a_public_address_starts_no_reader(
+    world: World, gce: Readers
+) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    gce.read_back(build)
+    gce.properties = {"networkInterfaces": [{"accessConfigs": [{"type": "ONE_TO_ONE_NAT"}]}]}
+    (problem,) = checked(machines).problems
+    assert problem.startswith(build.hrid)
+    assert problem.endswith("gives machines a public address")
+    assert gce.readers() == []
+
+
+def test_a_version_that_holds_other_contents_fails_by_name(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    gce.read_back(build, OTHER)
+    (problem,) = checked(machines).problems
+    assert problem.startswith(build.hrid)
+    assert "holds 48213 files" in problem and problem.endswith("as recorded")
+    assert all(r["status"] == "DELETED" for r in gce.readers())
+
+
+def test_a_read_that_fails_says_why(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    gce.reads[image_of(build)] = ("ERROR", "couldn't mount the version's disk read-only")
+    (problem,) = checked(machines).problems
+    assert problem == (
+        f"{build.hrid} {build.environment}/af-db "
+        f"(version {build.version}, {build.place}): couldn't be read: couldn't mount the "
+        "version's disk read-only"
+    )
+    (reader,) = gce.readers()
+    assert reader["status"] == "DELETED"
+
+
+def test_a_reader_that_says_nothing_in_time_fails_and_is_deleted(
+    world: World, gce: Readers
+) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    (problem,) = checked(machines, within=0).problems
+    assert problem.startswith(build.hrid)
+    assert "couldn't be read within 0 seconds" in problem
+    (reader,) = gce.readers()
+    assert reader["status"] == "DELETED"
+
+
+def test_it_waits_for_the_reader_until_its_time_is_up(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    (version,) = [v for v in restore_versions() if v.build.pk == build.pk]
+    now = [0.0]
+
+    def sleep_only(seconds: float) -> None:
+        now[0] += seconds
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+        if now[0] >= 30:
+            gce.read_back(build)
+
+    reads = gce_volume_reads.read_all(
+        machines, [version], within=60, every=10, clock=lambda: now[0], sleep=sleep
+    )
+    assert reads[version.volume].manifest == Manifest.model_validate(HELD["af-db"])
+    assert now[0] == 30
+    # Nothing said, it's asked every 10 seconds until the minute is up.
+    now[0] = 0.0
+    gce.reads.clear()
+    reads = gce_volume_reads.read_all(
+        machines, [version], within=60, every=10, clock=lambda: now[0], sleep=sleep_only
+    )
+    assert reads[version.volume].error.startswith("it couldn't be read within 60 seconds")
+    assert now[0] == 60
+    assert all(r["status"] == "DELETED" for r in gce.readers())
+
+
+def test_every_reader_is_deleted_even_when_the_check_breaks(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    build_version(world, gce, machines)
+    gce.console_fails = True
+    with pytest.raises(RuntimeError):
+        checked(machines)
+    (reader,) = gce.readers()
+    assert reader["status"] == "DELETED"
+
+
+def test_a_reader_compute_engine_wont_start_fails_the_version(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    gce.no["STANDARD"] = "ZONE_RESOURCE_POOL_EXHAUSTED"
+    (problem,) = checked(machines).problems
+    assert problem.startswith(build.hrid)
+    assert problem.endswith(
+        "its reader couldn't start: no e2-small free (us-central1-a: "
+        "ZONE_RESOURCE_POOL_EXHAUSTED; us-central1-b: ZONE_RESOURCE_POOL_EXHAUSTED)"
+    )
+    gce.no["STANDARD"] = "PERMISSION_DENIED"
+    (problem,) = checked(machines).problems
+    assert "its reader couldn't start: PERMISSION_DENIED" in problem
+    assert all(r["status"] == "DELETED" for r in gce.readers())
+
+
+def test_an_image_that_isnt_ready_fails_without_a_reader(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    gce.images_made[image_of(build)]["status"] = "FAILED"
+    (problem,) = checked(machines).problems
+    assert problem.endswith(f"couldn't be read: its image {image_of(build)} is failed")
+    assert gce.readers() == []
+
+
+def test_images_that_cant_be_listed_fail_every_version(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+
+    def refused(project: str, owner: str) -> list[dict[str, Any]]:
+        raise GceError("PERMISSION_DENIED", "no")
+
+    gce.images = refused  # type: ignore[method-assign]
+    (problem,) = checked(machines).problems
+    assert problem.startswith(build.hrid)
+    assert problem.endswith("Compute Engine's images couldn't be listed: PERMISSION_DENIED")
+
+
+# --- Lost, and built again ------------------------------------------------------------------
+
+
+def test_a_lost_image_is_recovered_by_a_build_that_records_the_same_contents(
+    world: World, gce: Readers
+) -> None:
+    machines = fleet(gce)
+    lost = build_version(world, gce, machines)
+    # The project that held its image is gone.
+    del gce.images_made[image_of(lost)]
+    (problem,) = checked(machines).problems
+    assert problem.startswith(lost.hrid)
+    assert problem.endswith(
+        f"lost, and not built again. A Compute admin can build {ALPHAFOLD} "
+        "again under Compute → Volumes."
+    )
+    assert gce.readers() == []  # nothing to read
+    again = build_version(world, gce, machines)
+    gce.read_back(again)
+    found = checked(machines)
+    assert found.ok, found.problems
+    assert found.note == (
+        f"Lost and built again with the same contents: {lost.hrid} by {again.hrid}."
+    )
+    # The rebuild's own image was read back.
+    (reader,) = gce.readers()
+    assert reader["labels"][SETUP_LABEL] == str(again.pk)
+
+
+def test_a_rebuild_whose_image_holds_other_contents_fails(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    lost = build_version(world, gce, machines)
+    del gce.images_made[image_of(lost)]
+    again = build_version(world, gce, machines)
+    gce.read_back(again, OTHER)
+    # The rebuild recorded the same contents, but its image doesn't hold them: the check
+    # fails on it, by name.
+    found = checked(machines)
+    (problem,) = found.problems
+    assert problem.startswith(again.hrid) and "holds 48213 files" in problem
+
+
+def test_an_image_in_another_project_is_lost_with_it(world: World, gce: Readers) -> None:
+    """A restored deployment runs in a project of its own; the restored database names
+    images in the old one. Those are lost with it, and Compute Engine isn't asked."""
+    machines = fleet(gce)
+    lost = build_version(world, gce, machines)
+    volume = ManagedVolume.objects.get(build=lost)
+    old = volume.handle.replace(f"projects/{PROJECT}/", "projects/acme-iki-lost/")
+    ManagedVolume.objects.filter(pk=volume.pk).update(handle=old)
+    asked: list[str] = []
+    listed = gce.images
+
+    def images(project: str, owner: str) -> list[dict[str, Any]]:
+        asked.append(project)
+        return listed(project, owner)
+
+    gce.images = images  # type: ignore[method-assign]
+    (problem,) = checked(machines).problems
+    assert problem.startswith(lost.hrid) and "lost, and not built again" in problem
+    assert asked == []
+    assert gce.readers() == []
+    # Built again in the new project, the rebuild's image is read, and the lost one passes.
+    again = build_version(world, gce, machines)
+    gce.read_back(again)
+    asked.clear()
+    found = checked(machines)
+    assert found.ok, found.problems
+    assert found.note == (
+        f"Lost and built again with the same contents: {lost.hrid} by {again.hrid}."
+    )
+    assert asked == [PROJECT]
+
+
+# --- Where it can't read -------------------------------------------------------------------
+
+
+def test_without_compute_engine_settings_it_fails_and_says_so(
+    world: World, gce: Readers, settings: Any
+) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    settings.IKI_RUNS_VM_OWNER = ""
+    found = restore.volumes(read=True, within=5, cluster=FakeCluster())
+    (problem,) = found.problems
+    assert problem.startswith(build.hrid)
+    assert "Compute Engine settings aren't here" in problem
+
+
+def restore_versions() -> list[Version]:
+    from iki_server.runs import volume_checks
+
+    return volume_checks.ready()
+
+
+@pytest.mark.parametrize(
+    ("console", "read"),
+    [
+        (
+            f"startup-script: {MARKER}-MANIFEST ab12-0 "
+            + json.dumps(HELD["af-db"], separators=(",", ":"))
+            + "\r",
+            Read(manifest=Manifest.model_validate(HELD["af-db"])),
+        ),
+        (
+            f"{MARKER}-GONE ab12-0 iki-worker: there's nothing at /v",
+            Read(gone=True),
+        ),
+        (
+            f"{MARKER}-ERROR ab12-0 iki-worker: Couldn't read /v/x: Input/output error",
+            Read(error="Couldn't read /v/x: Input/output error"),
+        ),
+        (f"{MARKER}-ERROR ab12-0 ", Read(error="its reader failed")),
+        (
+            f"{MARKER}-MANIFEST ab12-0 {{not json",
+            Read(error="its reader said something Iki couldn't read"),
+        ),
+        (
+            f'{MARKER}-MANIFEST ab12-0 {{"files": -1}}',
+            Read(error="its reader said something Iki couldn't read"),
+        ),
+        # Another reader's line, or none yet.
+        (f"{MARKER}-GONE ab12-1 iki-worker: there's nothing at /v", None),
+        ("Booting\nlogin:", None),
+    ],
+)
+def test_the_console_says_what_the_reader_found(console: str, read: Read | None) -> None:
+    assert outcome(f"Booting\n{console}\nlogin:\n", "ab12-0") == read

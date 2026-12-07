@@ -1764,9 +1764,9 @@ def test_the_setup_build_fills_its_volume_on_a_compute_engine_machine(
     log = compute_admin.api("GET", f"{ref}/log").json()["text"]
     assert build["state"] == "succeeded", f"{build}\n{log[-3000:]}"
     assert build["template"] == VM_TEMPLATE and build["place"] == s.region, build
-    token = build["data_version"].removeprefix("Live check ")
-    assert re.fullmatch(r"[0-9a-f-]{36}", token), build["data_version"]
-    assert f"Wrote the reference data, {token}." in log, log[-2000:]
+    # The same reference data every time, so a build again records the same contents.
+    assert build["data_version"] == "Live check reference 1", build
+    assert "Wrote the reference data, release 1." in log, log[-2000:]
     (volume,) = build["volumes"]
     assert volume["state"] == "ready", volume
     image = volume["handle"].rsplit("/", 1)[-1]
@@ -1835,8 +1835,8 @@ def test_a_vm_tier_run_reads_the_volume_from_its_image_on_a_machine_of_its_own(
         assert got.status_code == 200, got.text[:300]
         return got.text
 
-    token = build["data_version"].removeprefix("Live check ")
-    assert content("reference.txt") == f"Iki live check reference data {token}\n"
+    # Which version it read is the attempt's record above; this is what that version holds.
+    assert content("reference.txt") == "Iki live check reference data, release 1\n"
     # /proc/mounts: device, where, type, options. Read-only, from a disk of its own.
     (mount,) = content("mount.txt").splitlines()
     fields = mount.split()

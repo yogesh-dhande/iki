@@ -234,11 +234,13 @@ kubectl -n iki delete job iki-check-volumes
 ```
 
 A Job in each run namespace mounts each version read-only, as runs' pods do, and
-`iki-worker manifest` reads it. Reading takes as long as reading the bytes: give large
-volumes `--volume-timeout` in seconds (an hour by default). A version that holds other
-contents than recorded fails the check by name. Retire it under **Compute → Volumes**
-and build the environment again. VM-tier versions can't be read by this check yet, and
-fail it, saying so.
+`iki-worker manifest` reads it. On Google Cloud's VM tier, a small Compute Engine
+machine gets a read-only disk made from each version's image, reads it the same way and
+says what it found on its console. The check deletes it after. Reading takes as long as
+reading the bytes: give large volumes `--volume-timeout` in seconds (an hour by
+default). A version that holds other contents than recorded fails the check by name.
+Retire it under **Compute → Volumes** and build the environment again. Versions on AWS's
+VM tier can't be read by this check yet, and fail it, saying so.
 
 After losing the account that held the snapshots, every version is lost. Under
 **Compute → Volumes**, build each environment again, with the same plugin version, then
