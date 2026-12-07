@@ -915,9 +915,10 @@ class Deployment(iki_live.Live):
         return steps
 
 
-def run_teardown(gcp: Gcp, s: Settings) -> None:
+def run_teardown(gcp: Gcp, s: Settings, *, bootstrap: bool = True) -> None:
     """teardown.sh, and once more if it fails: it skips what's gone, so a second run
-    finishes what a passing failure (an API's hiccup, a lock) stopped."""
+    finishes what a passing failure (an API's hiccup, a lock) stopped. With bootstrap, the
+    state's bucket and key too."""
     for attempt in (1, 2):
         try:
             gcp.mint()
@@ -925,7 +926,7 @@ def run_teardown(gcp: Gcp, s: Settings) -> None:
                 "deploy/gcp/scripts/teardown.sh",
                 s.project,
                 s.name,
-                "--bootstrap",
+                *(["--bootstrap"] if bootstrap else []),
                 log="teardown.log",
                 timeout=5400,
             )

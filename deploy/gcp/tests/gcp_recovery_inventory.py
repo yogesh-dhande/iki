@@ -259,7 +259,24 @@ def teardown_restored(recovery_gcp: Gcp, rs: RecoverySettings) -> None:
     assert recovery_gcp.settings.project == s.project
     if not _initialized(recovery_gcp, "production"):
         return
-    live.run_teardown(recovery_gcp, s)
+    live.run_teardown(recovery_gcp, s, bootstrap=False)
+
+
+def teardown_recovery_state(recovery_gcp: Gcp, rs: RecoverySettings) -> None:
+    """The recovery administrators' bootstrap, which keeps the states of the copies and of
+    the restored deployment: last, once both are gone. teardown.sh needs the production
+    root initialized, and finds nothing left in it."""
+    if not _initialized(recovery_gcp, "bootstrap"):
+        return
+    if not _initialized(recovery_gcp, "production"):
+        recovery_gcp.tofu(
+            "production",
+            "init",
+            "-input=false",
+            "-lockfile=readonly",
+            "-backend-config=backend.hcl",
+        )
+    live.run_teardown(recovery_gcp, rs.restored)
 
 
 def delete_association(copies_gcp: Gcp, rs: RecoverySettings) -> None:
@@ -333,6 +350,7 @@ def teardown_copies(copies_gcp: Gcp, rs: RecoverySettings) -> None:
             check=False,
         )
         if out.returncode == 0 and out.stdout.strip().startswith("{"):
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(out.stdout)
     empty_registry(copies_gcp, rs)
     state = _in_state(copies_gcp, "recovery-copies")
@@ -496,14 +514,16 @@ def recovery_teardown_steps(
     """What goes before the source's standard teardown, in order: the restored deployment;
     the plan association, while the recovery administrators still hold the attach role the
     source's teardown removes; the copies, but what their retention holds; the release
-    exercise's kept instances; and the source's fence, which would keep its network from
-    being deleted. Each step skips what's already gone."""
+    exercise's kept instances; the source's fence, which would keep its network from being
+    deleted; and last the recovery side's state, which the restored deployment and the copies
+    shared. Each step skips what's already gone."""
     return [
         ("the restored deployment", lambda: teardown_restored(recovery_gcp, rs)),
         ("the plan association", lambda: delete_association(copies_gcp, rs)),
         ("the recovery copies, but what's locked", lambda: teardown_copies(copies_gcp, rs)),
         ("the release exercise's kept instances", lambda: delete_kept_instances(source_gcp, rs)),
         ("the source's fence", lambda: delete_fence(source_gcp, rs)),
+        ("the recovery administrators' state", lambda: teardown_recovery_state(recovery_gcp, rs)),
     ]
 
 

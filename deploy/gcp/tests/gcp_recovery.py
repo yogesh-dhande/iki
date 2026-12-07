@@ -87,8 +87,9 @@ class RecoverySettings:
     @property
     def copies(self) -> Settings:
         """The recovery-copies root's: the recovery project, as the recovery identity, in
-        its own work directory (its own OpenTofu state)."""
-        return replace(self.restored, name=self.source.name, workdir=self.source.workdir / "copies")
+        the restored deployment's work directory, whose bootstrap keeps both roots' states
+        (each under a prefix of its own)."""
+        return replace(self.restored, name=self.source.name)
 
 
 def _source(name: str) -> Settings:

@@ -108,6 +108,9 @@ class Fake:
     def mint(self) -> None:
         pass
 
+    def stream(self, *argv: str, log: str = "", timeout: float = 0) -> None:
+        self.log.append((self.settings.project, *argv))
+
 
 def inventory(**sections: set[str]) -> Inventory:
     listings: dict[str, set[str]] = {section: set() for section in live.LISTINGS}
@@ -358,6 +361,7 @@ def test_teardown_deletes_the_association_before_the_source_loses_the_grants(
         "the recovery copies, but what's locked",
         "the release exercise's kept instances",
         "the source's fence",
+        "the recovery administrators' state",
     ]
     for _, step in steps:
         step()
@@ -430,7 +434,32 @@ def test_an_association_that_cant_be_read_fails_the_step(tmp_path: Path) -> None
 def test_nothing_of_the_restored_deployment_made_means_nothing_to_tear_down(tmp_path: Path) -> None:
     restored = Fake(RECOVERY, tmp_path)
     rec.teardown_restored(restored, settings(tmp_path))  # type: ignore[arg-type]
+    rec.teardown_recovery_state(restored, settings(tmp_path))  # type: ignore[arg-type]
     assert restored.log == []
+
+
+def test_the_shared_recovery_state_goes_only_after_both_roots(tmp_path: Path) -> None:
+    """The restored deployment's teardown leaves the bootstrap: the copies' state is in it.
+    The last step takes it, initializing the production root if the run never reached it."""
+    rs = settings(tmp_path)
+    recovery = Fake(RECOVERY, tmp_path / "recovery")
+    for root in ("production", "bootstrap"):
+        (tmp_path / "recovery" / "deploy" / "gcp" / root / ".terraform").mkdir(parents=True)
+    rec.teardown_restored(recovery, rs)  # type: ignore[arg-type]
+    assert recovery.log == [
+        (RECOVERY, "deploy/gcp/scripts/teardown.sh", RECOVERY, f"{RUN}-r"),
+    ]
+    recovery.log.clear()
+    (tmp_path / "recovery" / "deploy" / "gcp" / "production" / ".terraform").rmdir()
+    rec.teardown_recovery_state(recovery, rs)  # type: ignore[arg-type]
+    assert recovery.log[0][1:4] == ("tofu", "production", "init")
+    assert recovery.log[1] == (
+        RECOVERY,
+        "deploy/gcp/scripts/teardown.sh",
+        RECOVERY,
+        f"{RUN}-r",
+        "--bootstrap",
+    )
 
 
 def test_the_release_exercises_kept_instances_go_replica_first(tmp_path: Path) -> None:
