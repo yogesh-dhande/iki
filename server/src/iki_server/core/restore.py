@@ -189,13 +189,16 @@ def volumes(
     read: bool = False,
     within: float | None = None,
     cluster: Any = None,  # noqa: ANN401 - a Cluster
+    machines: Any = None,  # noqa: ANN401 - a GceFleet
 ) -> Check:
     """Each ready version of an environment's volume (ADR 0373). Its build must have
     succeeded and recorded what it held. With `read`, a Job reads each back where runs' pods
-    mount it and its contents must match the record. A version whose snapshot or directory
-    is gone passes only once a later build of the same setup recorded the same contents:
-    volumes are derived data, built again after their account is lost."""
-    from iki_server.runs import volume_checks
+    mount it, or a small Compute Engine machine reads a VM-tier version's image (as
+    `machines`, the deployment's), and its contents must match the record. A version whose
+    snapshot, image or directory is gone passes only once a later build of the same setup
+    recorded the same contents: volumes are derived data, built again after their account
+    is lost."""
+    from iki_server.runs import gce_volume_reads, volume_checks
     from iki_server.runs.volume_manifests import Manifest
 
     found = Check("Volume versions")
@@ -226,19 +229,35 @@ def volumes(
 
     readable = [v for v in versions if not volume_checks.recorded_problems(v)]
     on_kubernetes = [v for v in readable if volume_checks.on_kubernetes(v.build)]
+    on_compute_engine = [v for v in readable if volume_checks.on_compute_engine(v.build)]
     for version in readable:
-        if version not in on_kubernetes:
+        if version in on_kubernetes or version in on_compute_engine:
+            continue
+        if volume_checks.template_of(version.build) is None:
             found.problem(
-                f"{version.label}: on the VM tier, whose versions this check can't read yet"
+                f"{version.label}: couldn't be read: its compute template "
+                f"{version.build.template} is gone"
             )
-    reads = volume_checks.read_all(
-        cluster,
-        on_kubernetes,
-        run_pods(),
-        within=volume_checks.WITHIN if within is None else within,
-    )
+        else:
+            found.problem(
+                f"{version.label}: on AWS's VM tier, whose versions this check can't read yet"
+            )
+    timeout = volume_checks.WITHIN if within is None else within
+    reads = volume_checks.read_all(cluster, on_kubernetes, run_pods(), within=timeout)
+    if on_compute_engine:
+        if machines is None:
+            machines = _compute_engine()
+        if machines is None:
+            for version in on_compute_engine:
+                found.problem(
+                    f"{version.label}: couldn't be read: this deployment's Compute Engine "
+                    "settings aren't here. Run the check from the provisioner's template."
+                )
+            on_compute_engine = []
+        else:
+            reads |= gce_volume_reads.read_all(machines, on_compute_engine, within=timeout)
     rebuilt: list[str] = []
-    for version in on_kubernetes:
+    for version in on_kubernetes + on_compute_engine:
         recorded = version.recorded
         assert recorded is not None  # noqa: S101 - readable ones have a record
         got = reads[version.volume]
@@ -269,6 +288,24 @@ def volumes(
     if rebuilt:
         found.note = "Lost and built again with the same contents: " + ", ".join(rebuilt) + "."
     return found
+
+
+def _compute_engine() -> Any:  # noqa: ANN401 - a GceFleet
+    """The VM tier's Compute Engine, as the provisioner reaches it, if this deployment has
+    one: the provisioner's settings, and its Google credentials (Workload Identity)."""
+    from django.conf import settings
+
+    if not (
+        settings.IKI_RUNS_VM_OWNER
+        and settings.IKI_RUNS_VM_CLOUD == "gcp"
+        and settings.IKI_RUNS_VM_GCP_PROJECT
+        and settings.IKI_RUNS_WORKER_IMAGE
+    ):
+        return None
+    from iki_server.runs.gce import GoogleGce
+    from iki_server.runs.gce_fleet import GceFleet
+
+    return GceFleet(GoogleGce())
 
 
 def _cluster() -> Any:  # noqa: ANN401 - a Cluster
