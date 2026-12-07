@@ -184,6 +184,40 @@ def test_workers_receive_a_hold_instead_of_a_usable_result_or_artifact(
     assert (decision.upload_id is not None) == (endpoint == "artifacts")
 
 
+@override_settings(IKI_FILES_SCAN_MAX_BYTES=len(PDB) - 1)
+def test_a_worker_is_told_its_result_is_larger_than_the_deployment_scans(
+    world: World, s3: Any
+) -> None:
+    """A run's large result is held by the deployment's policy, and the run says so."""
+    pod, _, job = aligning(world)
+    started = pod.report(
+        job,
+        "uploads",
+        name="structure.pdb",
+        media_type="chemical/x-pdb",
+        size=len(PDB),
+        sha256=hashlib.sha256(PDB).hexdigest(),
+    )
+    assert started.status_code == 201, started.content
+    upload = started.json()
+    send(upload, PDB)
+    path = f"uploads/{upload['id']}/complete"
+    pod.report(job, path)
+    run_tasks()
+    result = pod.report(job, path).json()
+    assert result["state"] == "failed" and result["file"] is None
+    assert result["error"] == (
+        "This file is held: it's larger than this deployment scans, and its policy holds files "
+        "it can't scan."
+    )
+    decision = BlobScan.objects.get()
+    assert (decision.state, decision.reason, decision.allow_unscanned) == (
+        "not_scanned",
+        "too_large",
+        False,
+    )
+
+
 @override_settings(IKI_FILES_SCANNER="test_file_scan_ingestion.inspect")
 def test_a_held_bundle_is_not_opened_until_its_finding_is_released(world: World, s3: Any) -> None:
     admin = world.users["admin"]

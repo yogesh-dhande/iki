@@ -231,6 +231,12 @@ and your compute admins to review changes, with `CODEOWNERS` if you use it.
   threshold below 2 GiB. Objects above the threshold stay held unless
   the deployment sets `files.scanner.oversizePolicy: allow`. The file keeps the
   recorded size exception in either case. [ADR 0216](../../docs/adr/0216-files-wait-for-a-scan.md)
+  A run's results are scanned too, including a bulk import's file of records
+  ([ADR 0056](../../docs/adr/0056-bulk-imports.md)), which takes a few hundred
+  bytes a record and more with long sequences: at 100 MiB, an import of a few
+  hundred thousand records is held. A lab that imports at scale raises the
+  threshold, up to 2147483647 bytes with bundled clamd, and sets the oversize
+  policy for imports larger than its scanner takes.
 
 - Bundles move validated entities, with their history, from staging to
   production ([ADR 0096](../../docs/adr/0096-bundles-carry-entities-between-deployments-with-their-history.md)).

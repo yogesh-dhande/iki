@@ -26,6 +26,10 @@ pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
 __all__ = ["keep_connection", "world"]  # the fixtures, used here too
 
 RECORDS = int(os.environ.get("IKI_SCALE_RECORDS", "10000000"))
+# Every file waits for a scan (ADR 0216), and one larger than the deployment scans is held.
+# A deployment that imports millions of records raises its threshold to what its scanner
+# takes: bundled clamd scans up to 2 GiB, and 10M of these lines are 1.7 GiB.
+SCANS_UP_TO = 2**31 - 1
 AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY"
 
 
@@ -81,8 +85,9 @@ def upload(pod: WorkerClient, job: dict[str, Any], path: Path) -> str:
 
 
 def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
-    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, s3: Any
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, s3: Any, settings: Any
 ) -> None:
+    settings.IKI_FILES_SCAN_MAX_BYTES = SCANS_UP_TO
     file_id = stored(world)
     run = launch(api_as(world, "editor"), world.project, {}, IMPORT, params={"file": file_id})
     assert run.status_code == 201, run.content
@@ -91,6 +96,7 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
     path = tmp_path / "creates.ndjson"
     began = time.monotonic()
     write(path, file_id, RECORDS)
+    assert path.stat().st_size <= SCANS_UP_TO, "more lines than bundled clamd scans in one file"
     creates = upload(pod, job, path)
     path.unlink()
     print(f"\nwrote and uploaded {RECORDS:,} lines in {time.monotonic() - began:.0f}s")  # noqa: T201 - its report

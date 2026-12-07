@@ -1179,11 +1179,16 @@ def _upload_out(upload: Upload) -> dict[str, Any]:
             state = UploadState.CHECKING
         elif not decision.usable:
             state = UploadState.FAILED
-            error = (
-                "This file is quarantined."
-                if decision.state == "infected"
-                else "This file could not be scanned and is held."
-            )
+            if decision.state == "infected":
+                error = "This file is quarantined."
+            elif decision.reason == "too_large":
+                # As a run's held input says (runs.included.held): what the deployment can change.
+                error = (
+                    "This file is held: it's larger than this deployment scans, and its policy "
+                    "holds files it can't scan."
+                )
+            else:
+                error = "This file could not be scanned and is held."
     return {
         "id": upload.pk,
         "state": state,
