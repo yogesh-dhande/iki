@@ -38,7 +38,7 @@ module-name = "iki_runtime"
 # One exact uv_build: it writes the same bytes for the same source, so the wheel a release
 # ships with Iki and the one it publishes to PyPI are the same file, wherever it's built.
 [build-system]
-requires = ["uv_build==0.13.9"]
+requires = ["uv_build==0.13.10"]
 build-backend = "uv_build"
 
 [tool.ruff]
