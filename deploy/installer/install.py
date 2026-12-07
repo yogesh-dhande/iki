@@ -93,7 +93,9 @@ FIREWALL = """#!/usr/sbin/nft -f
 # Written by the Iki installer. Only the application's HTTP and HTTPS ports and the
 # machine's existing administration access are reachable from other machines.
 # Nor can a neighbour route to the cluster's pod and service addresses through this
-# machine: the packet is dropped before Kubernetes' NAT would deliver it.
+# machine: the packet is dropped before Kubernetes' NAT would deliver it. Replies to the
+# machine's own connections pass, whatever port they return to: pods' traffic leaves
+# masqueraded to random ports, the cluster's among them.
 table inet iki_installer
 delete table inet iki_installer
 table inet iki_installer {
@@ -101,11 +103,75 @@ table inet iki_installer {
     type filter hook prerouting priority -150; policy accept;
     iifname { "lo", "cni0", "flannel.1", "flannel-v6.1" } accept
     ip daddr { 10.42.0.0/16, 10.43.0.0/16 } drop
+    ct state { established, related } accept
     fib daddr type != local accept
     tcp dport { 6443, 10250, 10256, 30000-32767 } drop
     udp dport { 8472, 30000-32767 } drop
   }
 }
+"""
+#: Iki on one person's machine alone (``--loopback``): its pods never reach a service on
+#: this machine but the cluster's own, nor, in a laptop's managed guest, the laptop's. The
+#: laptop set holds the laptop's addresses as the guest sees them: iki-host-guard fills it
+#: at each boot. DNS is the one service pods may ask of either, as CoreDNS forwards to it.
+#: A pod's replies pass: the kubelet's probes and the API server's calls start on the
+#: machine, and their answers come back to it. Pods have IPv4 addresses alone, so IPv6
+#: is the machine's own.
+POD_GUARD = """
+table inet iki_installer {
+  set laptop {
+    type ipv4_addr
+  }
+  chain pods {
+    type filter hook prerouting priority -160; policy accept;
+    meta nfproto != ipv4 accept
+    ip saddr != 10.42.0.0/16 accept
+    ct state { established, related } accept
+    meta l4proto { tcp, udp } th dport 53 accept
+    fib daddr type local tcp dport { 6443, 10250 } accept
+    fib daddr type local drop
+    ip daddr @laptop drop
+  }
+}
+"""
+#: A managed guest's view of the laptop: its default gateways, which are the laptop's own
+#: addresses under Lima and WSL's NAT, and Lima's name for the laptop's loopback.
+HOST_GUARD = """#!/bin/sh
+# Written by the Iki installer. Iki's pods never reach the laptop this guest runs on: its
+# addresses, as this guest sees them, join the firewall's laptop set at each boot.
+set -eu
+gateways=""
+for _ in $(seq 60); do
+  gateways=$(ip -4 route show default | awk '{ print $3 }')
+  [ -n "$gateways" ] && break
+  sleep 1
+done
+if [ -z "$gateways" ]; then
+  echo "No default route: the laptop's address is unknown, so k3s waits." >&2
+  exit 1
+fi
+aliases=$(getent ahostsv4 host.lima.internal | awk '{ print $1 }' || true)
+elements=$(printf '%s\n' $gateways $aliases | sort -u | paste -sd, -)
+nft flush set inet iki_installer laptop
+nft add element inet iki_installer laptop "{ $elements }"
+echo "Iki's pods can't reach the laptop at $elements."
+"""
+HOST_GUARD_UNIT = """[Unit]
+Description=Keep Iki's pods off the laptop this guest runs on
+Documentation=https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md
+After=iki-firewall.service
+Requires=iki-firewall.service
+PartOf=iki-firewall.service
+Before=k3s.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /etc/iki/host-guard.sh
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=k3s.service
 """
 FIREWALL_UNIT = """[Unit]
 Description=Iki host firewall for the cluster's internal ports
@@ -292,6 +358,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "restart", help="restart k3s and Iki, once a running backup or restore test finishes"
     )
     commands.add_parser(
+        "stop",
+        help="a laptop's managed guest: power it off once a running backup or restore test "
+        "finishes (iki-personal stop)",
+    )
+    commands.add_parser(
         "restore-test",
         help="restore the latest recovery point into an isolated copy and verify it",
     )
@@ -468,6 +539,9 @@ class Settings:
     #: Personal access on this machine only: Iki's port on the loopback addresses, and its
     #: files' the next one. None: Iki is on the network at its hostname.
     loopback_port: int | None = None
+    #: The laptop's managed Linux guest this machine is, for iki-personal (ADR 0376): lima
+    #: or wsl. None on a machine of its own.
+    managed_guest: str | None = None
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> Settings:
@@ -497,6 +571,7 @@ class Settings:
             acme_email=args.acme_email if args.tls == "acme" else None,
             registry_mirrors=tuple(sorted(args.registry_mirror)),
             loopback_port=port,
+            managed_guest=getattr(args, "managed_guest", None) if port is not None else None,
         )
 
     def arguments(self, **files: Path | None) -> argparse.Namespace:
@@ -506,6 +581,7 @@ class Settings:
             hostname=None if self.loopback else self.hostname,
             address=[ipaddress.ip_address(a) for a in self.addresses],
             loopback=self.loopback,
+            managed_guest=self.managed_guest,
             port=self.loopback_port or preflight.LOOPBACK_PORT,
             data_dir=Path(self.data_dir),
             access=self.access,
@@ -568,7 +644,22 @@ class Settings:
         record = asdict(self)
         if self.loopback_port is None:
             del record["loopback_port"]
+        if self.managed_guest is None:
+            del record["managed_guest"]
         return record
+
+    @property
+    def firewall(self) -> str:
+        """The firewall's rules: a personal installation's also keep its pods off this
+        machine's services, and a managed guest's off the laptop's."""
+        return FIREWALL + POD_GUARD if self.loopback else FIREWALL
+
+    def reach(self, host: str, user: str) -> str:
+        """How the owner reaches a loopback Iki from elsewhere: a managed guest's laptop
+        already has it at the same address; another machine needs an SSH tunnel."""
+        if self.managed_guest:
+            return f"open {self.origin} in a browser on this computer"
+        return "from another computer: " + self.tunnel(host, user)
 
     def tunnel(self, host: str, user: str) -> str:
         """The SSH command that brings this machine's Iki to another computer's localhost,
@@ -640,6 +731,14 @@ class Paths:
     @property
     def firewall_unit(self) -> Path:
         return self.at("/etc/systemd/system/iki-firewall.service")
+
+    @property
+    def host_guard(self) -> Path:
+        return self.iki_etc / "host-guard.sh"
+
+    @property
+    def host_guard_unit(self) -> Path:
+        return self.at("/etc/systemd/system/iki-host-guard.service")
 
     @property
     def units(self) -> Path:
@@ -1911,12 +2010,22 @@ class Installer(ClusterTools):
         return {"data_directory": str(data)}
 
     def firewall(self) -> dict[str, Any]:
-        self.owned_file(self.paths.firewall, FIREWALL.encode(), 0o600)
+        rules = self.settings.firewall.encode()
+        self.owned_file(self.paths.firewall, rules, 0o600)
         self.owned_file(self.paths.firewall_unit, FIREWALL_UNIT.encode())
+        if self.settings.managed_guest:
+            self.owned_file(self.paths.host_guard, HOST_GUARD.encode(), 0o700)
+            self.owned_file(self.paths.host_guard_unit, HOST_GUARD_UNIT.encode())
         self.run("systemctl", "daemon-reload")
         self.run("systemctl", "enable", "--now", "iki-firewall.service")
         self.run("systemctl", "restart", "iki-firewall.service")
-        return {"rules_sha256": sha256_bytes(FIREWALL.encode())}
+        detail = {"rules_sha256": sha256_bytes(rules)}
+        if self.settings.managed_guest:
+            # Before k3s starts: its pods never run without the laptop's addresses blocked.
+            self.run("systemctl", "enable", "--now", "iki-host-guard.service")
+            self.run("systemctl", "restart", "iki-host-guard.service")
+            detail["host_guard_sha256"] = sha256_bytes(HOST_GUARD.encode())
+        return detail
 
     def install_k3s(self) -> dict[str, Any]:
         k3s = self.dependencies["k3s"]
@@ -2684,10 +2793,17 @@ class Installer(ClusterTools):
                 "Open this one-time link to create your passkey. It works once, on this "
                 f"Iki only, until {expires}. Don't share it:\n\n    {self._link}\n"
             )
+        elif self.settings.managed_guest:
+            how = "For a new enrolment link, run: iki-personal owner-reset"
         else:
             how = "For a new enrolment link, run: sudo python3 -IB install.py owner-reset"
         if not self.settings.loopback:
             return how
+        if self.settings.managed_guest:
+            return (
+                f"{how}\nIki listens only on this computer, at {self.settings.origin}. Open the "
+                "link in a browser here.\n"
+            )
         return (
             f"{how}\nIki listens only on this machine, at {self.settings.origin}. From another "
             "computer, open an SSH tunnel first, then open the link there:\n\n    "
@@ -2765,7 +2881,14 @@ def token(size: int) -> bytes:
 
 
 def operator() -> str:
-    return os.environ.get("SUDO_USER") or os.environ.get("USER") or "root"
+    """Who ran the command, for the records: iki-personal names the laptop's user, whose
+    commands reach a managed guest as root."""
+    return (
+        os.environ.get("IKI_INSTALLER_OPERATOR")
+        or os.environ.get("SUDO_USER")
+        or os.environ.get("USER")
+        or "root"
+    )
 
 
 class Personal:
@@ -2907,6 +3030,29 @@ class Restart(ClusterTools):
         return 0
 
 
+def stop(paths: Paths, runner: Runner = run_command, out: IO[str] = sys.stdout) -> int:
+    """`install.py stop`, for iki-personal: a laptop's managed guest powers off once no
+    backup or restore test runs. None starts meanwhile, and shutting down stops Iki's
+    database cleanly. The guest's next start takes a recovery point ten minutes in."""
+    if os.geteuid() != 0 and paths.root == Path("/"):
+        raise InstallError("Run the stop as root, for example with sudo.")
+    state = State.load(paths.state)
+    if state is None or not state.completed_at:
+        raise InstallError("This machine has no completed Iki installation to stop.")
+    if not Settings(**state.settings).managed_guest:
+        raise InstallError(
+            "install.py stop powers off a laptop's managed guest. On this machine, restart Iki "
+            "with install.py restart, or shut the machine down as usual."
+        )
+    with exclusive(paths.lock, out=out):
+        state.event("stopped", operator=operator())
+        state.save(paths.state)
+        print("Stopping Iki and its guest ...", file=out, flush=True)
+        # The lock is held until the guest is down: no backup starts in between.
+        runner("systemctl", "poweroff", "--no-block")
+    return 0
+
+
 def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
     state = State.load(paths.state)
     if state is None:
@@ -2922,8 +3068,7 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
     print(f"  Access: {preflight.ACCESS[settings.access]}", file=out)
     if settings.loopback:
         print(
-            "  Listens on this machine only. From another computer: "
-            + settings.tunnel(socket.getfqdn(), operator()),
+            "  Listens on this machine only: " + settings.reach(socket.getfqdn(), operator()),
             file=out,
         )
     for key, detail in state.steps.items():
@@ -2961,6 +3106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "backup": "Backup",
         "restore-test": "Restore test",
         "restart": "Restart",
+        "stop": "Stop",
         "upgrade": "Upgrade",
         "owner-reset": "Owner reset",
         "samples": "Loading the sample data",
@@ -2971,6 +3117,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return status(Paths(), as_json=args.json)
         if args.command == "restart":
             return Restart(Paths()).restart()
+        if args.command == "stop":
+            return stop(Paths())
         if args.command in {"backup", "restore-test"}:
             return int(backup_module().main(args, package))
         if args.command == "upgrade":

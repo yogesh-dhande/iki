@@ -74,5 +74,49 @@
         "sha256": "1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef"
       }
     }
+  },
+  "laptops": {
+    "lima": {
+      "version": "v2.3.0",
+      "published_at": "2026-11-06T14:49:43Z",
+      "archives": {
+        "arm64": {
+          "url": "https://github.com/lima-vm/lima/releases/download/v2.3.0/lima-2.3.0-Darwin-arm64.tar.gz",
+          "sha256": "b7af444bd8f91d3c307477e562f2cf3bd7595d62b9429185e4fa841563578cfc"
+        },
+        "amd64": {
+          "url": "https://github.com/lima-vm/lima/releases/download/v2.3.0/lima-2.3.0-Darwin-x86_64.tar.gz",
+          "sha256": "d58bc7d6b8158d638720d8c8fdb17eb58527dfead6a29a5b60f48a35ee4a65a6"
+        }
+      }
+    },
+    "ubuntu_cloud_image": {
+      "release": "release-20261017",
+      "published_at": "2026-10-17T20:31:29Z",
+      "images": {
+        "arm64": {
+          "url": "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.img",
+          "sha256": "50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e"
+        },
+        "amd64": {
+          "url": "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img",
+          "sha256": "04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94"
+        }
+      }
+    },
+    "ubuntu_wsl": {
+      "release": "24.04.5",
+      "published_at": "2026-09-08T00:19:19Z",
+      "images": {
+        "amd64": {
+          "url": "https://releases.ubuntu.com/noble/ubuntu-24.04.5-wsl-amd64.wsl",
+          "sha256": "bb415d824822c4b878125729af451a5d18fb13d1cf5cbed9a7393ad64ac6039e"
+        }
+      }
+    },
+    "wsl": {
+      "minimum_version": "3.0.1",
+      "qualified_version": "3.0.5"
+    }
   }
 }

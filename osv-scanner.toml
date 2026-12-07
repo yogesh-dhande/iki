@@ -183,6 +183,12 @@ name = "iki-wasm"
 ecosystem = "crates.io"
 license.override = ["Apache-2.0"]
 
+# The laptop host tool (ADR 0376), Apache-2.0 like the rest of the workspace.
+[[PackageOverrides]]
+name = "iki-personal"
+ecosystem = "crates.io"
+license.override = ["Apache-2.0"]
+
 # The file previews' readers, which the web app runs in a worker (ADR 0226). Apache-2.0,
 # like the rest of the workspace.
 [[PackageOverrides]]

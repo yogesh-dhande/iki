@@ -11,6 +11,7 @@ import tarfile
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?"
@@ -75,6 +76,8 @@ def validate_lock(lock: bytes, now: datetime) -> None:
         if binary["url"] != url or not re.fullmatch(SHA256, binary["sha256"]):
             raise ValueError(f"Invalid restic pin for {arch}.")
 
+    validate_laptops(data["laptops"], now)
+
     database = data["cloudnative_pg"]
     certificates = data["cert_manager"]
     if certificates["images"].keys() != {
@@ -97,6 +100,44 @@ def validate_lock(lock: bytes, now: datetime) -> None:
     for image in images:
         if not re.fullmatch(rf"[^@\s]+@sha256:{SHA256}", image):
             raise ValueError("Pin installer images by OCI digest.")
+
+
+#: Where each laptop guest's pinned inputs come from (ADR 0376): Lima's own releases, and
+#: Ubuntu's signed cloud images and WSL images.
+LAPTOP_SOURCES = {
+    "lima": (r"https://github\.com/lima-vm/lima/releases/download/(v[0-9.]+)/"
+             r"lima-([0-9.]+)-Darwin-(arm64|x86_64)\.tar\.gz", ("arm64", "amd64")),
+    "ubuntu_cloud_image": (r"https://cloud-images\.ubuntu\.com/releases/noble/"
+                           r"(release-[0-9]{8})/ubuntu-24\.04-server-cloudimg-(arm64|amd64)\.img",
+                           ("arm64", "amd64")),
+    "ubuntu_wsl": (r"https://releases\.ubuntu\.com/noble/ubuntu-(24\.04\.[0-9]+)-wsl-amd64\.wsl",
+                   ("amd64",)),
+}  # fmt: skip
+
+
+def validate_laptops(laptops: dict[str, Any], now: datetime) -> None:
+    """The managed laptop guests' pins: Lima for macOS, Ubuntu's images for its guests and
+    WSL, each from its publisher, by SHA-256, and published at least 72 hours ago."""
+    for name, (pattern, arches) in LAPTOP_SOURCES.items():
+        pin = laptops[name]
+        published = datetime.fromisoformat(pin["published_at"])
+        if published.utcoffset() is None or now - published < timedelta(days=3):
+            raise ValueError(f"The pinned {name} must be at least 72 hours old.")
+        files = pin["archives"] if name == "lima" else pin["images"]
+        if set(files) != set(arches):
+            raise ValueError(f"Pin {name} for each laptop architecture.")
+        for arch, entry in files.items():
+            found = re.fullmatch(pattern, entry["url"])
+            if not found or not re.fullmatch(SHA256, entry["sha256"]):
+                raise ValueError(f"Invalid {name} pin for {arch}.")
+            release = pin["version"] if name == "lima" else pin["release"]
+            if found.group(1) != release or (name == "lima" and found.group(2) != release[1:]):
+                raise ValueError(f"The {name} pin for {arch} isn't from {release}.")
+    if not all(
+        re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", laptops["wsl"][key])
+        for key in ("minimum_version", "qualified_version")
+    ):
+        raise ValueError("Name WSL's minimum and qualified versions.")
 
 
 def package_installer(

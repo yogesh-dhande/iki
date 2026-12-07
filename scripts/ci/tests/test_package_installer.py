@@ -162,3 +162,31 @@ def test_lock_refuses_an_image_tag_without_a_digest() -> None:
     lock["seaweedfs"]["image"] = "docker.io/chrislusf/seaweedfs:4.54"
     with pytest.raises(ValueError, match="Pin installer images by OCI digest"):
         validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+
+
+@pytest.mark.parametrize(
+    ("name", "change", "message"),
+    [
+        ("lima", {"published_at": "2026-12-01T00:00:01Z"}, "lima must be at least 72 hours old"),
+        ("ubuntu_wsl", {"images": {}}, "ubuntu_wsl for each laptop architecture"),
+        ("ubuntu_cloud_image", {"release": "release-20260101"}, "isn't from release-20260101"),
+    ],
+)
+def test_lock_requires_qualified_laptop_pins(
+    name: str, change: dict[str, object], message: str
+) -> None:
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["laptops"][name].update(change)
+    with pytest.raises(ValueError, match=message):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+
+
+def test_lock_takes_laptop_images_only_from_their_publishers() -> None:
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["laptops"]["lima"]["archives"]["arm64"]["url"] = "https://example.org/lima.tar.gz"
+    with pytest.raises(ValueError, match="Invalid lima pin for arm64"):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["laptops"]["wsl"]["minimum_version"] = "latest"
+    with pytest.raises(ValueError, match="WSL's minimum and qualified versions"):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)

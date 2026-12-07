@@ -942,3 +942,351 @@ def test_status_shows_the_access_and_how_to_reach_a_loopback_iki(
         "ssh -N -L 8460:localhost:8460 -L 8461:localhost:8461 priya@lab-workstation.example.org"
         in shown
     )
+
+
+# --- A laptop's managed guest (iki-personal, ADR 0376) -----------------------------------------
+
+
+def guest_installer(tmp_path: Path, guest: str = "lima", **kwargs: Any) -> install.Installer:
+    return loopback_installer(tmp_path, "--managed-guest", guest, **kwargs)
+
+
+def test_a_managed_guest_is_part_of_the_installation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    chosen = loopback(tmp_path, "--managed-guest", "wsl")
+    assert chosen.managed_guest == "wsl" and chosen.record()["managed_guest"] == "wsl"
+    assert install.Settings.from_args(chosen.arguments()) == chosen
+    # A machine of its own records nothing, so its fingerprint reads as before.
+    assert "managed_guest" not in loopback(tmp_path).record()
+    assert "managed_guest" not in settings(tmp_path).record()
+    with pytest.raises(SystemExit):
+        parse(tmp_path, "--managed-guest", "lima")
+    assert "--managed-guest only with --loopback" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        install.parse_args(loopback_arguments(tmp_path, "--managed-guest", "parallels"))
+    plan = guest_installer(tmp_path).plan
+    assert plan["managed_guest"] == "lima"
+    assert plan["listen"] == "This computer only (loopback, through its managed Linux guest)"
+
+
+def test_pods_of_a_personal_iki_never_reach_this_machines_services(tmp_path: Path) -> None:
+    server = settings(tmp_path).firewall
+    assert server == install.FIREWALL and "chain pods" not in server
+    rules = loopback(tmp_path).firewall
+    assert rules.startswith(install.FIREWALL)
+    pods = rules[rules.index("chain pods") :]
+    lines = [line.strip() for line in pods.splitlines()]
+    # Only Iki's pods: the guest's own processes are the same person's, as root.
+    assert lines[1:9] == [
+        "type filter hook prerouting priority -160; policy accept;",
+        "meta nfproto != ipv4 accept",
+        "ip saddr != 10.42.0.0/16 accept",
+        # Replies to the machine's own connections: the kubelet's probes, the API server.
+        "ct state { established, related } accept",
+        "meta l4proto { tcp, udp } th dport 53 accept",
+        "fib daddr type local tcp dport { 6443, 10250 } accept",
+        "fib daddr type local drop",
+        "ip daddr @laptop drop",
+    ]
+    # Before kube-proxy's DNAT (priority -100): pods still reach the API through its service.
+    assert "set laptop {\n    type ipv4_addr\n  }" in rules
+
+
+def test_the_firewall_rules_load(tmp_path: Path) -> None:
+    """nftables parses the rules, in a network namespace of the test's own."""
+    nft = shutil.which("nft") or "/usr/sbin/nft"
+    unshare = shutil.which("unshare")
+    rules = tmp_path / "firewall.nft"
+    rules.write_text(loopback(tmp_path).firewall)
+    probe = (
+        subprocess.run(  # noqa: S603 - fixed argv
+            [unshare or "unshare", "-rn", "true"], capture_output=True, check=False, timeout=30
+        )
+        if unshare
+        else None
+    )
+    if not Path(nft).exists() or probe is None or probe.returncode != 0:
+        pytest.skip("nft or an unprivileged network namespace isn't available here")
+    loaded = subprocess.run(  # noqa: S603 - fixed argv
+        [unshare or "unshare", "-rn", "sh", "-c",
+         f'{nft} -f "$1" && {nft} add element inet iki_installer laptop "{{ 192.168.5.2 }}" '
+         f"&& {nft} list set inet iki_installer laptop", "sh", str(rules)],
+        capture_output=True, text=True, check=False, timeout=30,
+    )  # fmt: skip
+    assert loaded.returncode == 0, loaded.stderr
+    assert "192.168.5.2" in loaded.stdout
+
+
+def namespace_tools() -> tuple[str, str, str, str]:
+    """nft, unshare, ip and nsenter, or the test is skipped where they or user namespaces
+    aren't available."""
+    nft = shutil.which("nft") or "/usr/sbin/nft"
+    unshare, ip, nsenter = shutil.which("unshare"), shutil.which("ip"), shutil.which("nsenter")
+    if not (Path(nft).exists() and unshare and ip and nsenter):
+        pytest.skip("nft, ip, unshare or nsenter isn't available here")
+    if subprocess.run([unshare, "-rn", "true"], capture_output=True, check=False).returncode:  # noqa: S603
+        pytest.skip("an unprivileged network namespace isn't available here")
+    return nft, unshare, ip, nsenter
+
+
+#: Run in a network namespace of the test's own with the loopback rules loaded: a "pod"
+#: address and another of the machine's, both on lo, and TCP between them.
+POD_GUARD_PROBE = r"""
+import socket, sys
+
+def reach(source, target, family=socket.AF_INET):
+    server = socket.socket(family)
+    server.bind((target, 0))
+    server.listen()
+    client = socket.socket(family)
+    client.settimeout(2)
+    client.bind((source, 0))
+    try:
+        client.connect(server.getsockname()[:2])
+    except OSError:
+        return "blocked"
+    finally:
+        client.close()
+        server.close()
+    return "reached"
+
+print("pod->machine", reach("10.42.0.5", "127.0.0.1"))
+print("pod->laptop", reach("10.42.0.5", "192.168.5.2"))
+print("machine->pod", reach("10.0.0.1", "10.42.0.5"))
+print("machine->machine", reach("127.0.0.1", "127.0.0.1"))
+print("ipv6", reach("::1", "::1", socket.AF_INET6))
+"""
+
+
+def test_the_pod_guard_drops_pods_calls_to_the_machine_but_not_its_replies(
+    tmp_path: Path,
+) -> None:
+    """Pods can't open a connection to the machine; the machine's own connections to pods,
+    as the kubelet's probes are, still get their answers, and IPv6 is untouched."""
+    nft, unshare, ip, _ = namespace_tools()
+    rules = tmp_path / "firewall.nft"
+    rules.write_text(loopback(tmp_path).firewall)
+    script = (
+        f"{ip} link set lo up && {ip} addr add 10.42.0.5/32 dev lo"
+        f" && {ip} addr add 10.0.0.1/32 dev lo && {ip} addr add 192.168.5.2/32 dev lo"
+        f' && {nft} -f "$1" && {nft} add element inet iki_installer laptop "{{ 192.168.5.2 }}"'
+        f' && exec "$2" -I -c "$3"'
+    )
+    probed = subprocess.run(  # noqa: S603 - fixed argv
+        [unshare, "-rn", "sh", "-c", script, "sh", str(rules), sys.executable, POD_GUARD_PROBE],
+        capture_output=True, text=True, check=False, timeout=60,
+    )  # fmt: skip
+    assert probed.returncode == 0, probed.stderr
+    assert probed.stdout.split("\n")[:-1] == [
+        "pod->machine blocked",
+        "pod->laptop blocked",
+        "machine->pod reached",
+        "machine->machine reached",
+        "ipv6 reached",
+    ]
+
+
+#: Run with the machine's rules loaded in a network namespace of the test's own, and a
+#: neighbour's namespace joined to it by a veth pair; the argument is the neighbour's.
+FIREWALL_PROBE = r"""
+import os, socket, sys
+
+machine = os.open("/proc/self/ns/net", os.O_RDONLY)
+neighbour = os.open(sys.argv[1], os.O_RDONLY)
+
+def reach(server_ns, server_address, client_ns, target, source=("", 0)):
+    os.setns(server_ns, os.CLONE_NEWNET)
+    server = socket.socket()
+    server.bind(server_address)
+    server.listen()
+    os.setns(client_ns, os.CLONE_NEWNET)
+    client = socket.socket()
+    client.settimeout(2)
+    client.bind(source)
+    try:
+        client.connect((target, server.getsockname()[1]))
+    except OSError:
+        return "blocked"
+    finally:
+        client.close()
+        server.close()
+    return "reached"
+
+# flannel masquerades pods' traffic to random ports, cluster ports among them.
+away = ("192.0.2.2", 0)
+print("reply to 31000", reach(neighbour, away, machine, "192.0.2.2", ("192.0.2.1", 31000)))
+print("reply to 6443", reach(neighbour, away, machine, "192.0.2.2", ("192.0.2.1", 6443)))
+print("pod network", reach(machine, ("10.42.0.1", 0), neighbour, "10.42.0.1"))
+print("api server", reach(machine, ("0.0.0.0", 6443), neighbour, "192.0.2.1"))
+print("node port", reach(machine, ("0.0.0.0", 31000), neighbour, "192.0.2.1"))
+print("application", reach(machine, ("0.0.0.0", 0), neighbour, "192.0.2.1"))
+"""
+
+
+def test_the_firewall_keeps_neighbours_out_but_answers_the_machines_own_connections(
+    tmp_path: Path,
+) -> None:
+    """A neighbour reaches neither the cluster's ports nor its pod network, yet replies to
+    the machine's own connections arrive whatever port they come back to: pods' traffic
+    leaves masqueraded to random ports, cluster ports among them."""
+    nft, unshare, ip, nsenter = namespace_tools()
+    rules = tmp_path / "firewall.nft"
+    rules.write_text(install.FIREWALL)
+    script = f"""set -e
+{ip} link set lo up
+{ip} link add veth0 type veth peer name veth1
+{unshare} -n sleep 60 &
+pid=$!
+while [ "$(readlink /proc/$pid/ns/net)" = "$(readlink /proc/$$/ns/net)" ]; do sleep 0.05; done
+{ip} link set veth1 netns $pid
+{ip} addr add 192.0.2.1/24 dev veth0
+{ip} link set veth0 up
+{ip} addr add 10.42.0.1/24 dev lo
+{nsenter} -t $pid -n sh -c '{ip} link set lo up && {ip} addr add 192.0.2.2/24 dev veth1 \
+  && {ip} link set veth1 up && {ip} route add 10.42.0.0/16 via 192.0.2.1'
+{nft} -f "$1"
+"$2" -I -c "$3" /proc/$pid/ns/net
+kill $pid
+"""
+    probed = subprocess.run(  # noqa: S603 - fixed argv
+        [unshare, "-rn", "sh", "-c", script, "sh", str(rules), sys.executable, FIREWALL_PROBE],
+        capture_output=True, text=True, check=False, timeout=90,
+    )  # fmt: skip
+    assert probed.returncode == 0, probed.stderr
+    assert probed.stdout.split("\n")[:-1] == [
+        "reply to 31000 reached",
+        "reply to 6443 reached",
+        "pod network blocked",
+        "api server blocked",
+        "node port blocked",
+        "application reached",
+    ]
+
+
+def test_a_managed_guest_blocks_the_laptops_addresses_before_k3s_starts(tmp_path: Path) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def runner(*command: str, **_: Any) -> subprocess.CompletedProcess[bytes]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    subject = guest_installer(tmp_path, runner=runner)
+    subject._state = install.State("id", "now", "f", {}, {})
+    detail = subject.firewall()
+    assert subject.paths.firewall.read_text() == subject.settings.firewall
+    assert subject.paths.host_guard.read_text() == install.HOST_GUARD
+    assert subject.paths.host_guard.stat().st_mode & 0o777 == 0o700
+    unit = subject.paths.host_guard_unit.read_text()
+    assert "Before=k3s.service" in unit and "RequiredBy=k3s.service" in unit
+    assert "PartOf=iki-firewall.service" in unit
+    assert ("systemctl", "enable", "--now", "iki-host-guard.service") in calls
+    assert detail["host_guard_sha256"] == install.sha256_bytes(install.HOST_GUARD.encode())
+    # A machine of its own has no laptop to guard against.
+    plain = loopback_installer(tmp_path / "plain", runner=runner)
+    plain._state = install.State("id", "now", "f", {}, {})
+    assert "host_guard_sha256" not in plain.firewall()
+    assert not plain.paths.host_guard.exists()
+
+
+@pytest.mark.parametrize(
+    ("routes", "aliases", "elements"),
+    [
+        # Lima: the gateway is the Mac, and host.lima.internal names its loopback.
+        ("default via 192.168.5.2 dev eth0 proto dhcp", "192.168.5.2 STREAM host.lima.internal",
+         "192.168.5.2"),
+        # WSL's NAT: the gateway is Windows' side of the virtual switch.
+        ("default via 172.29.16.1 dev eth0", "", "172.29.16.1"),
+        # Two default routes, and an alias elsewhere.
+        ("default via 10.0.0.1 dev eth0\ndefault via 10.0.1.1 dev eth1",
+         "192.168.5.2 STREAM host.lima.internal", "10.0.0.1,10.0.1.1,192.168.5.2"),
+    ],
+)  # fmt: skip
+def test_the_host_guard_fills_the_laptop_set_from_the_guests_view(
+    tmp_path: Path, routes: str, aliases: str, elements: str
+) -> None:
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    log = tmp_path / "nft.log"
+    fakes = {
+        "ip": f"printf '%s\\n' '{routes}'",
+        "getent": f"[ -n '{aliases}' ] && printf '%s\\n' '{aliases}' || exit 2",
+        "nft": f'echo "$*" >> {log}',
+    }
+    for name, body in fakes.items():
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tools / name).chmod(0o755)
+    script = tmp_path / "host-guard.sh"
+    script.write_text(install.HOST_GUARD)
+    ran = subprocess.run(  # noqa: S603 - fixed argv
+        ["/bin/sh", str(script)], capture_output=True, text=True, check=False, timeout=30,
+        env={"PATH": f"{tools}:/usr/bin:/bin"},
+    )  # fmt: skip
+    assert ran.returncode == 0, ran.stderr
+    assert log.read_text().splitlines() == [
+        "flush set inet iki_installer laptop",
+        f"add element inet iki_installer laptop {{ {elements} }}",
+    ]
+
+
+def test_the_host_guard_keeps_k3s_waiting_without_a_route(tmp_path: Path) -> None:
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name in ("ip", "getent", "nft", "sleep"):
+        (tools / name).write_text("#!/bin/sh\nexit 0\n")
+        (tools / name).chmod(0o755)
+    script = tmp_path / "host-guard.sh"
+    script.write_text(install.HOST_GUARD)
+    ran = subprocess.run(  # noqa: S603 - fixed argv
+        ["/bin/sh", str(script)], capture_output=True, text=True, check=False, timeout=30,
+        env={"PATH": f"{tools}:/usr/bin:/bin"},
+    )  # fmt: skip
+    assert ran.returncode == 1 and "k3s waits" in ran.stderr
+
+
+def test_a_managed_guests_owner_opens_iki_on_the_laptop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subject = guest_installer(tmp_path)
+    state = install.State(
+        "installation-1", "now", "f", asdict(subject.settings), subject.plan, completed_at="now"
+    )
+    state.save(subject.paths.state)
+    out = io.StringIO()
+    assert install.status(subject.paths, as_json=False, out=out) == 0
+    shown = out.getvalue()
+    assert "open http://localhost:8460 in a browser on this computer" in shown
+    assert "ssh -N" not in shown
+    subject._state = state
+    steps = subject.enrolment_steps({"invitation_expires_at": "later"})
+    assert "iki-personal owner-reset" in steps and "ssh" not in steps
+    # The laptop's user is the operator iki-personal names, whose commands arrive as root.
+    monkeypatch.setenv("SUDO_USER", "root")
+    monkeypatch.setenv("IKI_INSTALLER_OPERATOR", "priya")
+    assert install.operator() == "priya"
+
+
+def test_stop_powers_off_a_managed_guest_once_jobs_finish(tmp_path: Path) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def runner(*command: str, **_: Any) -> subprocess.CompletedProcess[bytes]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    plain = loopback_installer(tmp_path / "plain")
+    install.State("i", "now", "f", asdict(plain.settings), plain.plan, completed_at="now").save(
+        plain.paths.state
+    )
+    with pytest.raises(install.InstallError, match="powers off a laptop's managed guest"):
+        install.stop(plain.paths, runner, io.StringIO())
+    subject = guest_installer(tmp_path)
+    with pytest.raises(install.InstallError, match="no completed Iki installation"):
+        install.stop(subject.paths, runner, io.StringIO())
+    install.State("i", "now", "f", asdict(subject.settings), subject.plan, completed_at="now").save(
+        subject.paths.state
+    )
+    out = io.StringIO()
+    assert install.stop(subject.paths, runner, out) == 0
+    assert calls == [("systemctl", "poweroff", "--no-block")]
+    state = install.State.load(subject.paths.state)
+    assert state is not None and state.events[-1]["event"] == "stopped"
