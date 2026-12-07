@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, TextIO
@@ -35,10 +36,21 @@ DRILL_FAILED = "recovery.drill_failed"
 STARTED = "deployment.migration_started"
 BYPASSED = "deployment.recovery_overridden"
 FINISHED = "deployment.migration_finished"
+UNCHANGED = "deployment.unchanged"
 
 
 class RecoveryError(Exception):
     """An operator can correct the evidence or explicitly override the gate."""
+
+
+@dataclass(frozen=True)
+class Unchanged:
+    """A run that deploys the build this database last finished deploying, with nothing to
+    migrate: proved from the database and the running build, never declared (ADR 0344's
+    2026-12-07 amendment). Only ``upgrade_preflight.unchanged`` makes one."""
+
+    deployed: AuditEvent
+    compared: dict[str, Any]
 
 
 class Evidence(BaseModel):
@@ -351,14 +363,31 @@ def authorize(
     image: str,
     override_reason: str,
     operator: str,
+    unchanged: Unchanged | None = None,
 ) -> AuditEvent | None:
-    """Call under the deploy lock, in autocommit, before even core migrations."""
+    """Call under the deploy lock, in autocommit, before even core migrations.
+
+    A run with neither evidence nor an override that ``unchanged`` proved changes nothing
+    needs no recovery point: there's nothing a point would recover. It records that instead.
+    """
     if not MigrationRecorder(connection).applied_migrations():
         return None
     candidate = build_identity(image) if image else {"image_digest": None}
     if connection.in_atomic_block or not connection.get_autocommit():
         raise RecoveryError("Run deployment migrations outside a transaction.")
     with audit.cli():
+        if unchanged is not None and not (filename or override_reason or operator):
+            if unchanged.compared["image_digest"] != candidate["image_digest"]:
+                raise RecoveryError("The unchanged deployment's proof names another build.")
+            return audit.record(
+                UNCHANGED,
+                data={
+                    "candidate": candidate,
+                    "deployed": str(unchanged.deployed.pk),
+                    "compared": unchanged.compared,
+                    "key_versions": key_versions(),
+                },
+            )
         if override_reason or operator:
             if filename or not 1 <= len(override_reason.strip()) <= 1000:
                 raise RecoveryError(
@@ -399,6 +428,15 @@ def authorize(
 
 
 def finish(start: AuditEvent | None, image: str) -> None:
+    if (
+        start is not None
+        and start.action == UNCHANGED
+        and migration_revision() != start.data["compared"]["migration_revision"]
+    ):
+        raise RecoveryError(
+            "A deployment proved unchanged changed the applied migrations. Check the database "
+            "against its recovery point before serving from it."
+        )
     with audit.cli():
         if start is not None or image:
             audit.record(

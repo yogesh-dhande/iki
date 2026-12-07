@@ -454,15 +454,16 @@ class _Exercise:
     def helm(self, *extra: str) -> None:
         self.gcp.helm(*self.chart, *extra, "--wait", "--timeout", "20m")
 
-    def override(self, reason: str) -> tuple[str, ...]:
-        """An emergency override on this disposable deployment, named and recorded: for an
-        upgrade that changes no schema and has no recovery point to start from."""
-        return (
-            "--set-string",
-            f"migrate.recovery.overrideOperator={OPERATOR}",
-            "--set-string",
-            f"migrate.recovery.overrideReason={reason}",
+    def unchanged(self) -> None:
+        """The upgrade just made kept the build the database last finished deploying, so its
+        migrate Job proved nothing changes and let it through with neither a recovery point
+        nor an override (ADR 0344, amended 2026-12-07)."""
+        found = self.gcp.shell(
+            "from iki_server.audit.models import AuditEvent; from iki_server.core import recovery; "
+            "finished = AuditEvent.objects.filter(action=recovery.FINISHED).first(); "
+            "print(AuditEvent.objects.get(pk=finished.data['started']).action)"
         )
+        assert found.strip().splitlines()[-1] == "deployment.unchanged", found
 
     def tofu(self, *args: str, timeout: float = 3000) -> None:
         self.gcp.tofu("production", *args, log="release-tofu.log", timeout=timeout)
@@ -511,8 +512,7 @@ class _Exercise:
     def record_key_versions(self) -> None:
         """migrate.recovery.keyVersions, which a point needs outside dev and test: the
         keyed secrets' versions, in a values file the chart takes from now on. The upgrade
-        that sets it changes no schema; it's made with a recorded override, as the standard
-        suite's first upgrade is."""
+        that sets it keeps the build and changes no schema: it needs no recovery point."""
         latest = {}
         for secret in KEYED_SECRETS:
             latest[secret] = self.gcp.gcloud(
@@ -528,7 +528,8 @@ class _Exercise:
         values = self.s.workdir / "deploy/gcp/production/values-release.yaml"
         values.write_text(yaml.safe_dump(release_values(key_versions(latest))))
         self.chart = (*self.chart, "-f", str(values))
-        self.helm(*self.override("Record the secrets' versions a recovery point names"))
+        self.helm()
+        self.unchanged()
 
     def start_v2_build(self) -> tuple[str, str]:
         """1.1.0's server image, building in Cloud Build while the point is verified: the
@@ -976,13 +977,10 @@ class _Exercise:
             "--reason",
             "Rolled back to 1.0.0; 1.1.0's work stays held from replay",
         )
-        # Out of recovery mode, the migration Job runs again. The restored database is
-        # already 1.0.0's and nothing migrates: there's no newer point to start from.
-        self.helm(
-            "--set-string",
-            f"image.digest={self.v1_digest}",
-            *self.override("Resume 1.0.0 on the restored database after the rollback"),
-        )
+        # Out of recovery mode, the migration Job runs again. The restored database last
+        # finished deploying 1.0.0 and nothing migrates, so it needs no point or override.
+        self.helm("--set-string", f"image.digest={self.v1_digest}")
+        self.unchanged()
         self.phase("serving the clone", started)
 
         # 8. What was recovered.
