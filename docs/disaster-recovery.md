@@ -205,6 +205,13 @@ For a planned move to another database endpoint, follow the [verified database c
 
 ## Check environment volumes
 
+After losing the account or project, volumes are rebuilt from their pinned setup and
+checked against what each version recorded. The recovery copies hold the database and
+files, not volume images
+([ADR 0373](adr/0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)). If a
+lab's reference data can't be downloaded again, keep your own copy of the source, for
+example in a bucket under your own retention, and point the setup at it.
+
 Environments' volumes (reference databases that setup builds fill) are derived data
 ([ADR 0373](adr/0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)). Each
 version records what it held when it was built. The restore check above confirms that

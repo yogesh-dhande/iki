@@ -182,6 +182,8 @@ RELEVANT: dict[str, tuple[str, ...]] = {
         "server/src/iki_server/runs/gce.py",
         "server/src/iki_server/runs/gce_fleet.py",
         "server/src/iki_server/runs/gce_volumes.py",
+        # Restores read Compute Engine's volume versions back (check_restore --volumes).
+        "server/src/iki_server/runs/gce_volume_reads.py",
         # Its VM-tier run (48h): the live check plugin it installs and runs on Compute
         # Engine, EC2's boot script and host config its machines share, what every
         # machine's worker is given (its settings, the CA's certificates), the provisioner
