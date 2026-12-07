@@ -3198,21 +3198,43 @@ def test_every_iki_container_keeps_its_pool_minimum_within_its_maximum() -> None
     """psycopg_pool refuses a pool whose minimum is above its maximum, so a container given
     a small pool, as recovery mode's one-connection enter-recovery is, must get a minimum to
     match: live run ikic-12071819's rollback left every web and tasks pod crash-looping on
-    "max_size must be greater or equal than min_size"."""
-    values = merged(CONTAINERS, WORKERS)
-    for docs in (manifests(values), manifests({**values, "recoveryMode": True})):
-        checked = 0
-        for name, spec in pod_specs(docs):
-            for container in [*spec.get("initContainers", []), *spec["containers"]]:
-                env = {e["name"]: e.get("value") for e in container.get("env", [])}
-                if "IKI_DB_POOL_MAX_SIZE" not in env:
-                    continue
-                checked += 1
-                low, high = int(env["IKI_DB_POOL_MIN_SIZE"]), int(env["IKI_DB_POOL_MAX_SIZE"])
-                assert 0 <= low <= high, f"{name}/{container['name']}: pool {low}..{high}"
-        assert checked
-    recovering = manifests({**values, "recoveryMode": True})
-    web = named(recovering, "Deployment", "iki-web")["spec"]["template"]["spec"]
-    (enter,) = [c for c in web["initContainers"] if c["name"] == "enter-recovery"]
-    env = {e["name"]: e.get("value") for e in enter["env"]}
-    assert (env["IKI_DB_POOL_MIN_SIZE"], env["IKI_DB_POOL_MAX_SIZE"]) == ("1", "1")
+    "max_size must be greater or equal than min_size". Every workload the chart renders
+    with a database pool is checked, on Google Cloud's and AWS's production values and
+    with every optional workload on, in normal and recovery mode."""
+    optional = merged(
+        EGRESS,
+        CONTAINERS,
+        {"operatorBootstrap": {"existingSecret": "bootstrap-tmp"}},
+        {"tasks": {"concurrency": 1}},
+    )
+    bases = [
+        optional,
+        _merged(GCP / "values-production.yaml", GCP / "tests" / "helm-values.yaml"),
+        _merged(AWS / "values-production.yaml", AWS / "tests" / "helm-values.yaml"),
+    ]
+    seen: set[str] = set()
+    for base in bases:
+        for values in (base, {**base, "recoveryMode": True}):
+            for name, spec in pod_specs(manifests(values)):
+                for container in [*spec.get("initContainers", []), *spec["containers"]]:
+                    env = {e["name"]: e.get("value") for e in container.get("env", [])}
+                    if "IKI_DB_POOL_MAX_SIZE" not in env:
+                        continue
+                    seen.add(f"{name}/{container['name']}")
+                    low = int(env["IKI_DB_POOL_MIN_SIZE"])
+                    high = int(env["IKI_DB_POOL_MAX_SIZE"])
+                    assert 0 <= low <= high, f"{name}/{container['name']}: pool {low}..{high}"
+    # Each template that gives its containers a pool rendered at least once.
+    for workload in (
+        "Deployment/iki-web/web",
+        "Deployment/iki-web/enter-recovery",
+        "Deployment/iki-tasks/tasks",
+        "Deployment/iki-tasks/enter-recovery",
+        "Deployment/iki-provisioner/provisioner",
+        "Deployment/iki-egress-proxy/egress-proxy",
+        "CronJob/iki-maintenance/maintenance",
+        "CronJob/iki-backup-health/collect",
+        "Job/iki-operator-bootstrap/bootstrap",
+    ):
+        assert any(w.startswith(workload.rsplit("/", 1)[0]) for w in seen), (workload, seen)
+    assert "Deployment/iki-web/enter-recovery" in seen

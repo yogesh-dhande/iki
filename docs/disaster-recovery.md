@@ -923,9 +923,10 @@ Google Cloud has no restore from the vault that the recovery administrators can 
 alone once the source project's IAM is lost or tampered with: both a point-in-time
 restore and a whole-backup restore check a permission on the source instance
 ([ADR 0375's findings](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md#findings-what-a-restore-from-the-vault-checks-in-the-source-project-2026-12-07)).
-Scheduled database exports into the locked recovery bucket, which the recovery
-administrators restore alone, are being built for that case (roadmap row 62ao);
-until they're proven, no recovery point is promised for it.
+The per-cloud recovery paths are being unified into one architecture on both
+clouds: a standby copy of the database owned by the recovery project or account,
+which its administrators promote alone (roadmap row 62ao). Until it's proven, no
+recovery point is promised for that case.
 
 Allow for the file copy lag when choosing a point. The S3 recovery rule uses
 replication time control. The GCP copy job starts every five minutes and writes

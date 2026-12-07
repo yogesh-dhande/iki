@@ -111,10 +111,10 @@ the condition names only the serving instance.
 project's resources while its IAM still stands, keep five minutes: Cloud SQL PITR through
 the vault's data source, under the clone role. Once the source's IAM is lost or tampered
 with, the recovery administrators have no restore from the vault they can make alone
-(the findings below). That case gets a path of its own, independent of the source
-project: scheduled database exports into the locked recovery bucket, which the recovery
-administrators restore alone, being built (roadmap row 62ao). Until it's proven, no
-recovery point is promised for it.
+(the findings below). The per-cloud recovery paths are being unified into one
+architecture on both clouds, a standby copy of the database owned by the recovery
+project or account, which its administrators promote alone (roadmap row 62ao). Until
+it's proven, no recovery point is promised for that case.
 
 **In production**, a customer's source administrators grant this by applying the
 production root with the recovery-copies root's `source_configuration` as
@@ -188,9 +188,9 @@ instance.
   for a point in time, the conditioned clone role in the source project. OpenTofu never
   holds the right to restore from the vault.
 - With the source's IAM lost or tampered with, the recovery administrators can't
-  restore from Google Cloud's vault at all (the findings below). Scheduled exports into
-  the locked recovery bucket, restored by the recovery administrators alone, are being
-  built for that case (roadmap row 62ao).
+  restore from Google Cloud's vault at all (the findings below). The per-cloud recovery
+  paths are being unified into one standby architecture owned by the recovery project or
+  account (roadmap row 62ao).
 - A rollback leaves the failed instance and its replica running, outside OpenTofu, until
   someone lifts their deletion protection and deletes them. They hold the failed
   upgrade's work.
