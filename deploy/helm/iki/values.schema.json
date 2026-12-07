@@ -105,11 +105,16 @@
         "replicaRegion": { "type": "string" },
         "rule": { "type": "string" },
         "replica": { "type": "string" },
+        "replicaInstance": {
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9-]{0,61}[a-z0-9])?$"
+        },
         "targets": {
           "type": "object",
           "properties": {
             "databaseMinutes": { "type": "integer", "minimum": 1 },
             "replicaMinutes": { "type": "integer", "minimum": 1 },
+            "backupCopyMinutes": { "type": "integer", "minimum": 1 },
             "fileReplicationMinutes": { "type": "integer", "minimum": 1 },
             "restoreDrillDays": { "type": "integer", "minimum": 1 }
           },

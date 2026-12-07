@@ -83,9 +83,13 @@ check-infra: ## OpenTofu: fmt, validate and tests (mocked providers) for the AWS
 	@# Secrets' values never enter OpenTofu's state: no module writes one (ADR 0097, 0107).
 	@# On Google Cloud, an HMAC key's or service account key's secret, or a database user's
 	@# password, would be in the state too.
-	@! grep -rnE 'resource "(aws_secretsmanager_secret_version|google_secret_manager_secret_version|google_storage_hmac_key|google_service_account_key)"|resource "random_(password|bytes|string)"|^\s*(root_)?password(_wo)?\s*=' \
+	@! grep -rnE 'resource "(aws_secretsmanager_secret_version|google_secret_manager_secret_version|google_storage_hmac_key|google_service_account_key)"|resource "random_(password|bytes|string)"|^\s*(root_)?password\s*=' \
 	  --include='*.tf' $(INFRA_CLOUDS) \
 	  || (echo "A module writes a secret's value, which would put it in OpenTofu's state." && false)
+	@# A write-only password is never stored, but only an ephemeral value keeps it out of
+	@# state everywhere else: anything else written to one is refused too (ADR 0371).
+	@! grep -rnE '^\s*(root_)?password_wo\s*=' --include='*.tf' $(INFRA_CLOUDS) | grep -v '= *[^#]*ephemeral\.' \
+	  || (echo "A write-only password must come from an ephemeral value, never one kept in state." && false)
 	@set -e; for module in $(INFRA_MODULES); do \
 	  echo "== $$module"; \
 	  tofu -chdir=$$module init -input=false -backend=false -lockfile=readonly -no-color >/dev/null; \

@@ -9466,7 +9466,7 @@ export interface components {
             at: string | null;
             /**
              * Key
-             * @description database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
+             * @description database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
              */
             key: string;
             /** Label */
@@ -9508,11 +9508,21 @@ export interface components {
              */
             checks: components["schemas"]["BackupCheckOut"][];
             /**
-             * Database Replica
-             * @description The database's copy in its other region: unavailable when none is set up to be read.
+             * Database Backup Copy
+             * @description On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.
              * @enum {string}
              */
-            database_replica: "measured" | "missing" | "unavailable" | "unknown";
+            database_backup_copy: "measured" | "missing" | "broken" | "unavailable" | "unknown";
+            /** Database Backup Copy Lag Seconds */
+            database_backup_copy_lag_seconds: number | null;
+            /** Database Backup Copy Restorable At */
+            database_backup_copy_restorable_at: string | null;
+            /**
+             * Database Replica
+             * @description The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.
+             * @enum {string}
+             */
+            database_replica: "measured" | "missing" | "broken" | "unavailable" | "unknown";
             /** Database Replica Lag Seconds */
             database_replica_lag_seconds: number | null;
             /** Database Replica Restorable At */

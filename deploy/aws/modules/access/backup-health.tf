@@ -8,6 +8,17 @@ data "aws_iam_policy_document" "backup_health" {
     resources = [var.backup_health.database_arn]
   }
 
+  # The database's read replica in the replica region, if it has one: whether it's there
+  # and still replicating. Its lag comes from CloudWatch, below.
+  dynamic "statement" {
+    for_each = var.backup_health.replica_instance_arn == null ? [] : [var.backup_health.replica_instance_arn]
+    content {
+      sid       = "ReadItsReadReplica"
+      actions   = ["rds:DescribeDBInstances"]
+      resources = [statement.value]
+    }
+  }
+
   # These read APIs do not support resource ARNs. Keep each in the region that owns
   # its telemetry. The collector sends the exact database and bucket filters.
   statement {
@@ -20,6 +31,7 @@ data "aws_iam_policy_document" "backup_health" {
       values   = [data.aws_region.here.region]
     }
   }
+  # S3's replication latency, and the read replica's ReplicaLag, both published there.
   statement {
     sid       = "ReadReplicationMetricsInTheReplicaRegion"
     actions   = ["cloudwatch:GetMetricStatistics"]

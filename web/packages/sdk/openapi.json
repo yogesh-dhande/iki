@@ -2343,7 +2343,7 @@
             "title": "At"
           },
           "key": {
-            "description": "database, database_replica, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.",
+            "description": "database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.",
             "title": "Key",
             "type": "string"
           },
@@ -2432,11 +2432,47 @@
             "title": "Checks",
             "type": "array"
           },
-          "database_replica": {
-            "description": "The database's copy in its other region: unavailable when none is set up to be read.",
+          "database_backup_copy": {
+            "description": "On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.",
             "enum": [
               "measured",
               "missing",
+              "broken",
+              "unavailable",
+              "unknown"
+            ],
+            "title": "Database Backup Copy",
+            "type": "string"
+          },
+          "database_backup_copy_lag_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Backup Copy Lag Seconds"
+          },
+          "database_backup_copy_restorable_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Backup Copy Restorable At"
+          },
+          "database_replica": {
+            "description": "The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.",
+            "enum": [
+              "measured",
+              "missing",
+              "broken",
               "unavailable",
               "unknown"
             ],
@@ -2667,6 +2703,9 @@
           "database_replica",
           "database_replica_restorable_at",
           "database_replica_lag_seconds",
+          "database_backup_copy",
+          "database_backup_copy_restorable_at",
+          "database_backup_copy_lag_seconds",
           "last_restore_drill_at",
           "restore_drill_age_seconds",
           "recovery_window_days",

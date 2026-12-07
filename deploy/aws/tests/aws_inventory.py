@@ -48,6 +48,11 @@ _CREDENTIAL_VARIABLES = {
 # --- Settings ------------------------------------------------------------------------------
 
 
+#: IKI_AWS_DATABASE_REPLICA's values, and the mode each means. Unset, then-on: the run that
+#: checks both tier states, the only one the release gate counts (live_runs.py).
+REPLICA_MODES = {"": "then-on", "then-on": "then-on", "0": "off", "1": "on"}
+
+
 @dataclass(frozen=True)
 class Settings:
     role_arn: str
@@ -61,6 +66,11 @@ class Settings:
     database_class: str
     cap_hours: float
     workdir: Path
+    #: The DR Region's zones, for the database's read replica's subnets.
+    dr_zones: tuple[str, ...] = ()
+    #: The regional recovery tier (ADR 0368), a read replica: "off", "on" from the start,
+    #: or "then-on", off at first and turned on in the running deployment.
+    replica_mode: str = "then-on"
 
     @classmethod
     def from_env(cls, *, new: bool = False) -> "Settings":
@@ -70,19 +80,39 @@ class Settings:
         name = iki_live.run_name("aws", env.get("IKI_AWS_NAME", ""), new=new)
         region = env.get("IKI_AWS_REGION", "us-east-1")
         zones = env.get("IKI_AWS_ZONES", f"{region}a,{region}b")
+        dr_region = env.get("IKI_AWS_DR_REGION", "us-west-2")
+        dr_zones = env.get("IKI_AWS_DR_ZONES", f"{dr_region}a,{dr_region}b")
+        replica = REPLICA_MODES.get(env.get("IKI_AWS_DATABASE_REPLICA", ""))
+        if replica is None:
+            raise ValueError(
+                "IKI_AWS_DATABASE_REPLICA is 1 to turn the read replica on, then-on to start "
+                "without it and turn it on, or 0."
+            )
         return cls(
             role_arn=env["IKI_AWS_ROLE_ARN"],
             token_command=env["IKI_AWS_TOKEN_COMMAND"],
             name=name,
             region=region,
-            dr_region=env.get("IKI_AWS_DR_REGION", "us-west-2"),
+            dr_region=dr_region,
             zones=tuple(z.strip() for z in zones.split(",") if z.strip()),
             system_type=env.get("IKI_AWS_SYSTEM_TYPE", "m7i-flex.large"),
             runs_type=env.get("IKI_AWS_RUNS_TYPE", "c7i-flex.large"),
             database_class=env.get("IKI_AWS_DATABASE_CLASS", "db.t4g.small"),
-            cap_hours=float(env.get("IKI_AWS_CAP_HOURS", "2")),
+            # Turning the tier on in place adds the replica's making: about 40 minutes.
+            cap_hours=float(env.get("IKI_AWS_CAP_HOURS", "3" if replica == "then-on" else "2")),
             workdir=Path(env.get("IKI_AWS_WORKDIR", REPO / "build" / "aws-live" / name)).resolve(),
+            dr_zones=tuple(z.strip() for z in dr_zones.split(",") if z.strip()),
+            replica_mode=replica,
         )
+
+    @property
+    def replica_from_the_start(self) -> bool:
+        return self.replica_mode == "on"
+
+    @property
+    def variant(self) -> str:
+        """What the run's record says it exercised, beside its checks (live_runs.py)."""
+        return f"database_replica={self.replica_mode}"
 
     @property
     def regions(self) -> tuple[str, str]:

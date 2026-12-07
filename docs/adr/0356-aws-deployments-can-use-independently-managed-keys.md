@@ -20,13 +20,27 @@ carry singleton key and alias addresses into indexed state entries
 without changing the AWS resources. With a supplied ARN, OpenTofu reads
 key metadata and leaves key, policy, and alias lifecycle with the owner.
 For independent recovery copies, the recovery account can supply both
-its vault key and its S3 key through the same pattern.
+its vault key and its S3 key through the same pattern. There's no role
+for the database's master password: no password of the master is kept
+([ADR 0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md)).
 
 Use a saved OpenTofu plan for changes. Check the deployment identity's
 access to describe each supplied key before applying the plan. Inspect
 the plan for key or alias management against supplied keys, and refuse
 implicit rekeying or replacement of existing databases and buckets.
 Installation and teardown keep the external keys and aliases intact.
+
+Teardown checks its plans too. Its first plan only turns off the
+databases' deletion protection, and the check refuses anything else,
+with one exception: an in-place update to the parameter group a
+database uses, named exactly by the group the database has in state.
+Targeting a database brings its parameter group into the plan, and RDS
+can read a group back differently from how it was set, so without the
+exception a deployment could refuse to be torn down. The databases are
+destroyed straight after, and a parameter group holds no data. Making,
+replacing, deleting or renaming a group, any other group, and any other
+resource are still refused, and only this check makes the exception.
+Teardown's destroy plan may only delete.
 
 For regional recovery, record the exact RDS backup ARN and its KMS key,
 the replica bucket's default SSE-KMS key, and the keys for the exact file

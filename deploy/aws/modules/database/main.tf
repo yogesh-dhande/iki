@@ -23,7 +23,6 @@ module "external_keys" {
   keys = {
     storage              = var.kms_key_arns.storage
     performance_insights = var.kms_key_arns.performance_insights
-    master_secret        = var.kms_key_arns.master_secret
     logs                 = var.kms_key_arns.logs
   }
 }
@@ -35,12 +34,11 @@ module "external_backup_key" {
 }
 
 locals {
-  managed_database_key  = one(aws_kms_key.database[*].arn)
-  database_key_arn      = var.kms_key_arns.storage == null ? local.managed_database_key : module.external_keys.arns["storage"]
-  insights_key_arn      = var.kms_key_arns.performance_insights == null ? local.managed_database_key : module.external_keys.arns["performance_insights"]
-  master_secret_key_arn = var.kms_key_arns.master_secret == null ? local.managed_database_key : module.external_keys.arns["master_secret"]
-  logs_key_arn          = var.kms_key_arns.logs == null ? aws_kms_key.logs[0].arn : module.external_keys.arns["logs"]
-  backup_key_arn        = var.kms_key_arns.backup_replica == null ? aws_kms_key.dr[0].arn : module.external_backup_key.arns["backup_replica"]
+  managed_database_key = one(aws_kms_key.database[*].arn)
+  database_key_arn     = var.kms_key_arns.storage == null ? local.managed_database_key : module.external_keys.arns["storage"]
+  insights_key_arn     = var.kms_key_arns.performance_insights == null ? local.managed_database_key : module.external_keys.arns["performance_insights"]
+  logs_key_arn         = var.kms_key_arns.logs == null ? aws_kms_key.logs[0].arn : module.external_keys.arns["logs"]
+  backup_key_arn       = var.kms_key_arns.backup_replica == null ? aws_kms_key.dr[0].arn : module.external_backup_key.arns["backup_replica"]
 }
 
 data "aws_iam_policy_document" "account_key" {
@@ -75,14 +73,14 @@ data "aws_iam_policy_document" "account_key" {
   }
 }
 
-# Data, snapshots, Performance Insights and the master password's secret.
+# Data, snapshots and Performance Insights.
 moved {
   from = aws_kms_key.database
   to   = aws_kms_key.database[0]
 }
 
 resource "aws_kms_key" "database" {
-  count                   = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null || var.kms_key_arns.master_secret == null ? 1 : 0
+  count                   = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null ? 1 : 0
   description             = "${var.name}: the database"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -96,7 +94,7 @@ moved {
 }
 
 resource "aws_kms_alias" "database" {
-  count         = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null || var.kms_key_arns.master_secret == null ? 1 : 0
+  count         = var.kms_key_arns.storage == null || var.kms_key_arns.performance_insights == null ? 1 : 0
   name          = "alias/${var.name}-database"
   target_key_id = aws_kms_key.database[0].key_id
 }
@@ -181,47 +179,40 @@ resource "aws_vpc_security_group_ingress_rule" "clients" {
   to_port                      = 5432
 }
 
+# The database's parameters, which its read replica in the DR region (the database-replica
+# module) is given too, so the two never differ.
+locals {
+  parameters = [
+    # TLS 1.2 or later for every connection. Both are RDS's defaults already, and RDS reads
+    # them back as pending-reboot whatever they were set with: asked for as immediate, every
+    # plan would change the group again (and teardown's, which may change only deletion
+    # protection, would be refused).
+    { name = "rds.force_ssl", value = "1", apply_method = "pending-reboot" },
+    { name = "ssl_min_protocol_version", value = "TLSv1.2", apply_method = "pending-reboot" },
+    # Who connected, from where, and for how long.
+    { name = "log_connections", value = local.major == "18" ? "receipt,authentication,authorization" : "1", apply_method = "immediate" },
+    { name = "log_disconnections", value = "1", apply_method = "immediate" },
+    # Every change to the schema or to roles, through pgaudit: the database's own audit
+    # trail, beside Iki's (ADR 0025).
+    { name = "shared_preload_libraries", value = "pg_stat_statements,pgaudit", apply_method = "pending-reboot" },
+    { name = "pgaudit.log", value = "ddl,role", apply_method = "immediate" },
+    { name = "pgaudit.log_parameter", value = "0", apply_method = "immediate" },
+    { name = "log_statement", value = "ddl", apply_method = "immediate" },
+  ]
+}
+
 resource "aws_db_parameter_group" "this" {
   name        = "${var.name}-postgres${local.major}"
   family      = "postgres${local.major}"
   description = "${var.name}: TLS only, connections and DDL logged"
 
-  # TLS 1.2 or later for every connection.
-  parameter {
-    name  = "rds.force_ssl"
-    value = "1"
-  }
-  parameter {
-    name  = "ssl_min_protocol_version"
-    value = "TLSv1.2"
-  }
-  # Who connected, from where, and for how long.
-  parameter {
-    name  = "log_connections"
-    value = local.major == "18" ? "receipt,authentication,authorization" : "1"
-  }
-  parameter {
-    name  = "log_disconnections"
-    value = "1"
-  }
-  # Every change to the schema or to roles, through pgaudit: the database's own audit
-  # trail, beside Iki's (ADR 0025).
-  parameter {
-    name         = "shared_preload_libraries"
-    value        = "pg_stat_statements,pgaudit"
-    apply_method = "pending-reboot"
-  }
-  parameter {
-    name  = "pgaudit.log"
-    value = "ddl,role"
-  }
-  parameter {
-    name  = "pgaudit.log_parameter"
-    value = "0"
-  }
-  parameter {
-    name  = "log_statement"
-    value = "ddl"
+  dynamic "parameter" {
+    for_each = local.parameters
+    content {
+      name         = parameter.value.name
+      value        = parameter.value.value
+      apply_method = parameter.value.apply_method
+    }
   }
 
   tags = local.tags
@@ -252,6 +243,13 @@ resource "aws_iam_role_policy_attachment" "monitoring" {
   policy_arn = "arn:${local.partition}:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
 }
 
+# Only the database's creation reads it; it's never stored.
+ephemeral "aws_secretsmanager_random_password" "master" {
+  count               = var.restore_from == null ? 1 : 0
+  password_length     = 64
+  exclude_punctuation = true
+}
+
 resource "aws_db_instance" "this" {
   identifier     = var.name
   engine         = "postgres"
@@ -260,11 +258,15 @@ resource "aws_db_instance" "this" {
   # A restore brings the database, its roles and its master user with it.
   db_name = var.restore_from == null ? "iki" : null
 
-  # The master user only creates Iki's two roles (ADR 0025): its password lives in
-  # Secrets Manager, where RDS rotates it, and never in OpenTofu's state.
-  username                      = var.restore_from == null ? "iki_admin" : null
-  manage_master_user_password   = true
-  master_user_secret_kms_key_id = local.master_secret_key_arn
+  # The master user only creates Iki's two roles (ADR 0025) and signs in with IAM tokens
+  # alone (ADR 0371): no password of it is kept anywhere. RDS needs one to create the
+  # database, so it gets a random one that's written once and never stored, in state or
+  # plan; create-database-roles.sh sets another, held only in its memory, to grant the
+  # master rds_iam. RDS can't make a read replica (ADR 0368) of a database whose
+  # master password it manages in Secrets Manager. A restore keeps its source's master.
+  username            = var.restore_from == null ? "iki_admin" : null
+  password_wo         = var.restore_from == null ? ephemeral.aws_secretsmanager_random_password.master[0].random_password : null
+  password_wo_version = var.restore_from == null ? 1 : null
 
   storage_type          = "gp3"
   allocated_storage     = var.allocated_storage_gib
@@ -305,11 +307,13 @@ resource "aws_db_instance" "this" {
   monitoring_interval                   = 30
   monitoring_role_arn                   = aws_iam_role.monitoring.arn
 
-  # Recovering from a lost region: the lost database, from its backups copied here.
+  # Recovering from a lost region: the lost database, from its backups copied here or from
+  # its read replica here, promoted.
   dynamic "restore_to_point_in_time" {
     for_each = var.restore_from == null ? [] : [var.restore_from]
     content {
       source_db_instance_automated_backups_arn = restore_to_point_in_time.value.automated_backups_arn
+      source_db_instance_identifier            = restore_to_point_in_time.value.source_db_instance
       restore_time                             = restore_to_point_in_time.value.restore_time
       use_latest_restorable_time               = restore_to_point_in_time.value.restore_time == null ? true : null
     }
@@ -320,8 +324,10 @@ resource "aws_db_instance" "this" {
 
   lifecycle {
     # How the database began, which a later apply mustn't redo: replacing it would
-    # lose it (and deletion protection refuses).
-    ignore_changes = [restore_to_point_in_time, db_name, username]
+    # lose it (and deletion protection refuses). Its first password too: setting one
+    # later would reset the master's privileges, and a restored database has none to
+    # set (ADR 0371).
+    ignore_changes = [restore_to_point_in_time, db_name, username, password_wo_version]
   }
 }
 
@@ -355,7 +361,7 @@ moved {
 resource "aws_kms_key" "dr" {
   count                   = var.kms_key_arns.backup_replica == null ? 1 : 0
   provider                = aws.dr
-  description             = "${var.name}: database backups copied from ${local.region}"
+  description             = "${var.name}: database copies from ${local.region}"
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.dr_key.json
@@ -376,7 +382,8 @@ resource "aws_kms_alias" "dr" {
 
 # Snapshots and transaction logs, copied as they're made: the database can be restored
 # in the DR region to any point in the last dr_backup_retention_days, up to 30 minutes
-# behind (ADR 0097).
+# behind (ADR 0097). With a read replica there too (the database-replica module), these
+# are what recovery restores from when the replica can't be used (ADR 0368).
 resource "aws_db_instance_automated_backups_replication" "dr" {
   provider               = aws.dr
   source_db_instance_arn = aws_db_instance.this.arn

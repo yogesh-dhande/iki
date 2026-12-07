@@ -73,7 +73,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- toYaml $egress.to | nindent 8 }}
+        {{- include "iki.peers" (dict "ctx" $ "peers" $egress.to "path" "networkPolicy.egress.identityProvider.to") | nindent 8 }}
       ports:
         {{- range $egress.ports }}
         - { protocol: TCP, port: {{ . }} }
