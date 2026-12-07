@@ -1491,6 +1491,9 @@ def plan_roots(d: RecoveryDeployment) -> None:
         (d.gcp, "production", source_vars),
         (d.side, "production", restored_vars),
     ]
+    # The restored root's first step only: its import block adopts an instance that the
+    # restore command makes after it, and a plan of a missing object fails.
+    first = {("production", r.project): ("-target=module.network", "-target=module.kms")}
     for tools, root, variables in plans:
         where = work / root
         (where / "terraform.tfvars.json").write_text(json.dumps(variables, indent=1))
@@ -1509,6 +1512,7 @@ def plan_roots(d: RecoveryDeployment) -> None:
             "plan",
             "-input=false",
             "-lock=false",
+            *first.get((root, tools.settings.project), ()),
             log="preflight.log",
             timeout=1800,
         )
