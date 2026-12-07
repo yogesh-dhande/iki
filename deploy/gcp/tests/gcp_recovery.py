@@ -140,6 +140,21 @@ def copies_variables(
     }
 
 
+def copied_through(listing: str) -> datetime.datetime | None:
+    """The newest time the copy job finished a pass from, by its watermarks in the locked
+    bucket (recovery_files' complete-through/<started>), from a gcloud storage ls."""
+    found = []
+    for line in listing.split():
+        name = line.rstrip("/").rsplit("/", 1)[-1]
+        try:
+            when = datetime.datetime.fromisoformat(name)
+        except ValueError:
+            continue
+        if when.tzinfo is not None:
+            found.append(when)
+    return max(found, default=None)
+
+
 def lag_points(series: Mapping[str, Any]) -> list[float]:
     """Cloud Monitoring's points, in seconds, from a timeSeries.list answer."""
     found = []

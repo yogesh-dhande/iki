@@ -635,6 +635,18 @@ def test_the_preflight_predicts_the_copies_configuration_by_its_names(tmp_path: 
     assert registry["url"] == f"us-central1-docker.pkg.dev/{RECOVERY}/{RUN}-recovery-images"
 
 
+def test_the_copy_is_complete_through_its_newest_watermark() -> None:
+    listing = (
+        "gs://b/complete-through/2026-12-07T17:55:00.000001+00:00\n"
+        "gs://b/complete-through/2026-12-07T18:05:00.123456+00:00\n"
+        "gs://b/complete-through/not-a-time\n"
+    )
+    assert gcp_recovery.copied_through(listing) == datetime.datetime(
+        2026, 12, 7, 18, 5, 0, 123456, tzinfo=datetime.UTC
+    )
+    assert gcp_recovery.copied_through("") is None
+
+
 def test_replica_lag_is_read_from_monitorings_points() -> None:
     series = {
         "timeSeries": [

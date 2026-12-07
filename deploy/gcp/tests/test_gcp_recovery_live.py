@@ -798,6 +798,19 @@ def test_a_lab_works_until_the_incident(
     assert not [p for p in pods.split() if "maintenance" not in p], pods
     rule = d.gcp.gcloud_json("compute", "firewall-rules", "describe", rinv.fence_rule(d.rs))
     assert rule["direction"] == "EGRESS" and rule["denied"], rule
+    # The copy job runs in the recovery project, which the fence doesn't touch: a pass that
+    # started after the incident has copied every file written before it.
+    bucket = copies_output(d, "source_configuration")["files_bucket"]
+
+    def through() -> datetime.datetime | None:
+        listing = d.side.run(
+            "gcloud", "storage", "ls", f"gs://{bucket}/complete-through/", check=False
+        ).stdout
+        done = gcp_recovery.copied_through(listing)
+        return done if done and done >= incident else None
+
+    d.facts["copied_through"] = until("a copy pass after the incident", through, 1800, every=30)
+    d.facts["copy_lag_seconds"] = (d.facts["copied_through"] - incident).total_seconds()
     del s
 
 
@@ -1293,24 +1306,10 @@ def test_the_restored_deployment_runs_its_plugins(deployment: RecoveryDeployment
     )
     assert volumes["ok"], volumes
     d.facts["volumes"] = volumes
-    launched = lab_admin.api(
-        "POST",
-        f"/actions/{live.VM_ACTION}/runs",
-        {"project": lab_project["id"], "inputs": {}, "params": {}},
+    # The standard check, on the restored deployment: the run reads the rebuilt version.
+    live.test_a_vm_tier_run_reads_the_volume_from_its_image_on_a_machine_of_its_own(
+        r, lab_admin, lab_project, built
     )
-    assert launched.status_code == 201, launched.text[:500]
-    run_id = launched.json()["id"]
-    run = live.followed(
-        r,
-        "the VM-tier run",
-        lambda: lab_admin.api("GET", f"/runs/{run_id}").json(),
-        {"succeeded", "failed", "cancelled"},
-        1800,
-    )
-    assert run["status"] == "succeeded", run
-    (attempt,) = lab_admin.api("GET", f"/runs/{run_id}/attempts").json()["items"]
-    read = attempt["volumes"][live.VM_VOLUME]
-    assert read["data_version"] == built["data_version"], read
 
 
 def test_data_lost_and_time_taken_are_within_the_targets(deployment: RecoveryDeployment) -> None:
