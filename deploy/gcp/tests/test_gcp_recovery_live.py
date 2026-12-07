@@ -91,6 +91,9 @@ CRANE = (
     "go-containerregistry_Linux_x86_64.tar.gz",
     "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0",
 )
+#: Backup and DR takes a vault's lock time between 1 and 30 days ahead: the copies' vault
+#: locks the day after the run. Until then Backup Health says so (A1, attached).
+VAULT_LOCK_DELAY = datetime.timedelta(days=1, hours=1)
 #: How long the markers run after the vault's backup before the incident is declared.
 MARKER_MINUTES = 8
 #: Where commands in a pod write what is read back.
@@ -106,6 +109,15 @@ class Both:
 
     source: live.Inventory
     recovery: live.Inventory
+
+    # The standard teardown reads the source project's listings and grants.
+    @property
+    def listings(self) -> dict[str, set[str]]:
+        return self.source.listings
+
+    @property
+    def bindings(self) -> set[tuple[str, str]]:
+        return self.source.bindings
 
     def write(self, path: Path) -> None:
         self.source.write(path)
@@ -372,7 +384,7 @@ def make_copies(d: RecoveryDeployment) -> dict[str, Any]:
     number = d.gcp.gcloud(
         "projects", "describe", rs.source.project, "--format=value(projectNumber)"
     ).strip()
-    lock = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=2)
+    lock = datetime.datetime.now(datetime.UTC) + VAULT_LOCK_DELAY
     d.copies = gcp_recovery.copies_variables(
         rs,
         source_number=number,
@@ -707,7 +719,65 @@ def test_the_backup_plan_protects_the_instance_the_source_serves_from(
         every=60,
     )
     d.facts["attach"] = {"seconds": round(time.monotonic() - started), "backup": backup}
-    iki_live.check_recovery_copies(d.gcp, "gcp", d.rs.window_days)
+    check_copies_before_their_lock(d, vault, backup)
+
+
+def check_copies_before_their_lock(d: RecoveryDeployment, vault: str, backup: str) -> None:
+    """What holds of the copies from the start, read as the recovery administrators: the
+    bucket's retention locked for the window, the vault's minimum retention the window, and
+    the backup in it kept that long whatever anyone asks. The vault's own lock takes effect
+    on the day Backup and DR allows at the earliest, after the run: until then the source's
+    Backup Health reads the copies but flags the window and the backup as unverified
+    rather than claiming them."""
+    window = d.rs.window_days * 86400
+    held = d.side.gcloud_json(
+        "backup-dr",
+        "backup-vaults",
+        "describe",
+        vault.rsplit("/", 1)[-1],
+        f"--location={d.settings.region}",
+    )
+    assert held["backupMinimumEnforcedRetentionDuration"] == f"{window}s", held
+    effective = datetime.datetime.fromisoformat(held["effectiveTime"])
+    assert effective > datetime.datetime.now(datetime.UTC), held
+    (kept,) = [
+        b
+        for b in vault_backups(d, vault, d.gcp.output("database_instance").strip())
+        if b["name"] == backup
+    ]
+    made = datetime.datetime.fromisoformat(kept["createTime"])
+    until_ = datetime.datetime.fromisoformat(kept["enforcedRetentionEndTime"])
+    assert (until_ - made).total_seconds() >= window - 60, kept
+    bucket = copies_output(d, "source_configuration")["files_bucket"]
+    retention = d.side.gcloud_json("storage", "buckets", "describe", f"gs://{bucket}")[
+        "retention_policy"
+    ]
+    assert retention["isLocked"] is True, retention
+    assert int(retention["retentionPeriod"]) == window, retention
+
+    def flagged() -> dict[str, Any] | None:
+        report: dict[str, Any] = json.loads(
+            d.gcp.shell(
+                "import json; from iki_server.core.backup_health import as_dict; "
+                "print(json.dumps(as_dict(), default=str))"
+            )
+            .strip()
+            .splitlines()[-1]
+        )
+        # Read the copies (their file watermarks) before judging what it makes of the vault.
+        return report if report["locked_files_lag_seconds"] is not None else None
+
+    report = until("Backup Health to read the recovery copies", flagged, 900)
+    alerts = {check["alert"] for check in report["checks"]}
+    assert report["expected_recovery_window_days"] == d.rs.window_days, report
+    assert report["recovery_window_days"] is None, "Backup Health claims a lock not yet in effect"
+    assert report["locked_backup_at"] is None, "Backup Health counts an unlocked vault's backup"
+    assert {"recovery_window_unknown", "locked_backup_unknown"} <= alerts, report
+    d.facts["copies_before_lock"] = {
+        "vault_locks_at": held["effectiveTime"],
+        "backup_kept_until": kept["enforcedRetentionEndTime"],
+        "bucket_retention_locked": True,
+    }
 
 
 def vault_backups(d: RecoveryDeployment, vault: str, instance: str) -> list[dict[str, Any]]:
@@ -1447,7 +1517,7 @@ def plan_roots(d: RecoveryDeployment) -> None:
     number = d.gcp.gcloud(
         "projects", "describe", s.project, "--format=value(projectNumber)"
     ).strip()
-    lock = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=2)
+    lock = datetime.datetime.now(datetime.UTC) + VAULT_LOCK_DELAY
     copies = gcp_recovery.copies_variables(
         rs, source_number=number, administrator=administrator, source=source, vault_lock_time=lock
     )
