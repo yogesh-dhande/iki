@@ -1017,3 +1017,38 @@ def test_the_shared_state_stays_while_the_copies_state_holds_anything(tmp_path: 
     with pytest.raises(AssertionError, match="kept the state"):
         rec.teardown_recovery_state(recovery, rs)  # type: ignore[arg-type]
     assert not [c for c in recovery.log if "deploy/gcp/scripts/teardown.sh" in c]
+
+
+def test_the_labs_files_are_what_their_names_say_so_iki_keeps_them() -> None:
+    """Iki checks a file's bytes against its type: random bytes named gel.tif fail."""
+    from iki_spec.builtin import core_plugin
+    from iki_spec.formats import FormatRegistry
+
+    formats = FormatRegistry([core_plugin()])
+    files = gcp_recovery.lab_files()
+    found = {
+        name: formats.recognize(name, body[: formats.signature_bytes])
+        for name, body in files.items()
+    }
+    assert {name: f.canonical if f else None for name, f in found.items()} == {
+        "plate-map.csv": "text/csv",
+        "gel.tif": "image/tiff",
+        "run.fastq.gz": "application/gzip",
+    }
+    assert 1 << 20 <= len(files["gel.tif"]) < 2 << 20
+    assert len(files["run.fastq.gz"]) > 7 << 20
+    assert files["plate-map.csv"].startswith(b"well,sample,dilution\nA1,S-001,")
+
+
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [("604800s", 604800), ("P7D", 604800), ("PT1H30M", 5400), ("P1DT0.5S", 86400), ("90s", 90)],
+)
+def test_a_duration_reads_the_same_from_the_api_and_from_gcloud(text: str, seconds: int) -> None:
+    assert gcp_recovery.duration_seconds(text) == seconds
+
+
+@pytest.mark.parametrize("text", ["P", "PT", "7D", "P7"])
+def test_what_is_not_a_duration_is_refused(text: str) -> None:
+    with pytest.raises(AssertionError, match="not a duration"):
+        gcp_recovery.duration_seconds(text)

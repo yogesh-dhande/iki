@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import gcp_recovery_inventory as rinv
-from gcp_recovery import RecoverySettings
+from gcp_recovery import RecoverySettings, duration_seconds
 
 BACKUPDR = "https://backupdr.googleapis.com/v1/"
 STORAGE = "https://storage.googleapis.com/storage/v1/"
@@ -244,7 +244,7 @@ def read_held(
     listed = get(f"{STORAGE}b/{bucket}/o", {"versions": "true", "maxResults": "3"})
     return Held(
         vault=vault,
-        minimum_seconds=int(described["backupMinimumEnforcedRetentionDuration"].rstrip("s")),
+        minimum_seconds=duration_seconds(described["backupMinimumEnforcedRetentionDuration"]),
         effective=datetime.datetime.fromisoformat(described["effectiveTime"]),
         backups=backups,
         bucket=bucket,

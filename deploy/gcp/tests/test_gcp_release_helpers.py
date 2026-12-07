@@ -144,7 +144,7 @@ def test_a_clones_endpoint_is_its_private_services_name_and_address() -> None:
         "ipAddresses": [{"type": "PRIVATE", "ipAddress": "10.40.240.7"}],
     }
     assert release.clone_endpoint(described) == (
-        "abc.def.us-central1.sql-psa.goog",
+        "abc.def.us-central1.sql-psa.goog.",
         "10.40.240.7",
     )
     with pytest.raises(AssertionError, match="no single private name"):

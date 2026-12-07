@@ -760,7 +760,8 @@ def check_copies_before_their_lock(d: RecoveryDeployment, vault: str, backup: st
         vault.rsplit("/", 1)[-1],
         f"--location={d.settings.region}",
     )
-    assert held["backupMinimumEnforcedRetentionDuration"] == f"{window}s", held
+    minimum = gcp_recovery.duration_seconds(held["backupMinimumEnforcedRetentionDuration"])
+    assert minimum == window, held
     effective = datetime.datetime.fromisoformat(held["effectiveTime"])
     assert effective > datetime.datetime.now(datetime.UTC), held
     (kept,) = [
@@ -868,9 +869,8 @@ def test_a_lab_works_until_the_incident(
     incident; the incident declared, and the source fenced (A4)."""
     d = deployment
     s = d.settings
-    sizes = {"plate-map.csv": 2 * 1024, "gel.tif": 1024 * 1024, "run.fastq.gz": 7 * 1024 * 1024}
     d.facts["files"] = {
-        name: upload(admin, project, name, os.urandom(size)) for name, size in sizes.items()
+        name: upload(admin, project, name, body) for name, body in gcp_recovery.lab_files().items()
     }
     # The recovery marker verify_recovery_point finds in the restored database.
     image = f"{d.images['server']}/iki-server@{d.digests['server']}"

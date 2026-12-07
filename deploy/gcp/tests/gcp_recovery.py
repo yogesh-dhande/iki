@@ -10,15 +10,19 @@ from the environment only, never the repository.
 """
 
 import datetime
+import gzip
 import hashlib
+import io
 import json
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import iki_live
+from PIL import Image
 from test_gcp_live import VM_CA_SECRET, Gcp, Settings
 
 #: The recovery window, in days, the copies are kept for: the shortest the root takes,
@@ -486,3 +490,44 @@ def predicted_registry(rs: RecoverySettings) -> dict[str, str]:
         "repository": f"projects/{rs.project}/locations/{s.region}/repositories/{name}",
         "url": f"{s.region}-docker.pkg.dev/{rs.project}/{name}",
     }
+
+
+# --- The lab's files --------------------------------------------------------------------------
+
+_BASES = bytes(b"ACGT"[i % 4] for i in range(256))
+_QUALITIES = bytes(ord("#") + i % 40 for i in range(256))  # Phred+33, Q2 to Q41
+
+
+def lab_files() -> dict[str, bytes]:
+    """What a lab adds before the incident, each a real file of its kind, since Iki checks
+    a file's bytes against its type: a plate map, a gel image (a 16-bit TIFF, about 1 MiB)
+    and a run's reads (gzipped FASTQ, over 7 MiB, so it goes up in several parts)."""
+    rows = ["well,sample,dilution"]
+    rows += [
+        f"{row}{column},S-{(ord(row) - ord('A')) * 12 + column:03d},1:{10 ** (column % 4)}"
+        for row in "ABCDEFGH"
+        for column in range(1, 13)
+    ]
+    side = 725
+    gel = io.BytesIO()
+    Image.frombytes("I;16", (side, side), os.urandom(side * side * 2)).save(gel, format="TIFF")
+    reads = b"".join(
+        b"@RUN01.%d %d length=150\n%s\n+\n%s\n"
+        % (n, n, os.urandom(150).translate(_BASES), os.urandom(150).translate(_QUALITIES))
+        for n in range(1, 45_001)
+    )
+    return {
+        "plate-map.csv": ("\n".join(rows) + "\n").encode(),
+        "gel.tif": gel.getvalue(),
+        "run.fastq.gz": gzip.compress(reads, mtime=0),
+    }
+
+
+def duration_seconds(text: str) -> int:
+    """A duration as Google's APIs give it ("604800s") or as gcloud prints it ("P7D")."""
+    if text.endswith("s") and not text.startswith("P"):
+        return round(float(text[:-1]))
+    found = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?", text)
+    assert found and text not in ("P", "PT"), f"not a duration: {text!r}"
+    days, hours, minutes, seconds = (float(g or 0) for g in found.groups())
+    return round(((days * 24 + hours) * 60 + minutes) * 60 + seconds)

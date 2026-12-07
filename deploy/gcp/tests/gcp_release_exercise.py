@@ -158,10 +158,11 @@ def ops_pod(deployment: Mapping[str, Any], name: str, image: str, hours: float) 
 
 
 def clone_endpoint(described: Mapping[str, Any]) -> tuple[str, str]:
-    """A Cloud SQL instance's name for Private Services Access, which its certificate
-    names, and its private address."""
+    """A Cloud SQL instance's name for Private Services Access, with its final dot as its
+    certificate names it (libpq matches the host exactly, as the database module's address
+    says), and its private address."""
     names = [
-        d["name"].rstrip(".")
+        d["name"].rstrip(".") + "."
         for d in described.get("dnsNames") or []
         if d.get("connectionType") == "PRIVATE_SERVICES_ACCESS" and d.get("dnsScope") == "INSTANCE"
     ]
