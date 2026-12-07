@@ -828,6 +828,19 @@ def policy_changed(before: Any, after: Any) -> list[str]:
 @dataclass
 class Deployment(iki_live.Live):
     settings: Settings = None  # type: ignore[assignment]
+    #: What standing up made, for checks that go on from it (test_gcp_recovery_live.py):
+    #: the registries, the chart's Helm arguments, and the images' digests by name.
+    images: dict[str, str] = field(default_factory=dict)
+    chart: tuple[str, ...] = ()
+    digests: dict[str, str] = field(default_factory=dict)
+
+    def production_variables(self, state_key: str, writers: list[str]) -> dict[str, Any]:
+        """The production root's variables; a run that adds to the deployment adds here."""
+        return variables(self.settings, self.gcp, state_key, writers)
+
+    def extra_plugins(self, work: Path) -> dict[str, Path]:
+        """Plugins the server's image holds beyond the standard ones and the live check."""
+        return {}
 
     @property
     def gcp(self) -> Gcp:
@@ -1181,7 +1194,7 @@ def stand_up(d: Deployment) -> None:
     )
     writers = [f"serviceAccount:{builder.strip().split('/')[-1]}"]
     (work / "deploy/gcp/production/terraform.tfvars.json").write_text(
-        json.dumps(variables(s, gcp, state_key, writers), indent=1)
+        json.dumps(d.production_variables(state_key, writers), indent=1)
     )
     gcp.tofu(
         "production", "init", "-input=false", "-lockfile=readonly", "-backend-config=backend.hcl"
@@ -1202,7 +1215,7 @@ def stand_up(d: Deployment) -> None:
     worker_base = f"{images['worker']}/iki-worker-base:live"
     registry = images["server"].split("/", 1)[0]
     live_check, plugin_image = live_check_plugin(work, images["plugins"])
-    iki_live.build_plugins(work, {LIVE_CHECK: live_check}, vm_compute(s))
+    iki_live.build_plugins(work, {LIVE_CHECK: live_check, **d.extra_plugins(work)}, vm_compute(s))
     archive = iki_live.source_archive(work, "build/gcp-live")
     # Tagged, so the cost report finds its builds.
     (work / "cloudbuild.yaml").write_text(f"{CLOUDBUILD}tags: [{s.name}]\n")
@@ -1255,6 +1268,12 @@ def stand_up(d: Deployment) -> None:
     server_digest, worker_digest = digest(gcp, server), digest(gcp, worker)
     # The VM tier's machines copy iki-worker out of it: the plugins aren't needed there.
     worker_base_digest = digest(gcp, worker_base)
+    d.images = images
+    d.digests = {
+        "server": server_digest,
+        "worker": worker_digest,
+        "worker-base": worker_base_digest,
+    }
     assert digest(gcp, plugin_image.destination) == plugin_image.pinned.rpartition("@")[2], (
         f"{plugin_image.destination} isn't the image its plugin names"
     )
@@ -1339,6 +1358,7 @@ def stand_up(d: Deployment) -> None:
         str(values / "values-live.yaml"),
     )
     gcp.helm(*chart, "--wait", "--timeout", "20m")
+    d.chart = chart
     gcp.kubectl("apply", "-f", "-", input=gcp.output("gateway"))
     gcp.kubectl(
         "-n",
