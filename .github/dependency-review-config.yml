@@ -8,6 +8,7 @@ allow-licenses:
   - BlueOak-1.0.0
   - BSD-2-Clause
   - BSD-3-Clause
+  - BSL-1.0
   - ISC
   - MIT
   - MIT-0
@@ -38,7 +39,7 @@ allow-dependencies-licenses:
   - pkg:pypi/pillow
   # The collector's filesystem watcher and its capability-based Windows support.
   # Their license exceptions are in worker/deny.toml.
-  - pkg:cargo/notify@8.2.0
+  - pkg:cargo/notify@9.0.0
   - pkg:cargo/winx@0.36.4
 # Mirrors the time-limited exception in osv-scanner.toml.
 allow-ghsas:
