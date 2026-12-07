@@ -345,7 +345,17 @@ with the source configuration and key versions.
 2. Fence the failed deployment as described above. Keep its database: it holds
    the failed upgrade's work, and the auditors' copy of what happened.
 3. Restore `recovery.backup` at `recovery.restorable_at` into a new database
-   instance, as when the point was verified.
+   instance, as when the point was verified. On Google Cloud, set the
+   production root's `restored_database` to a new instance cloned from the
+   failed one at that time, and make it with the `restore_database` output
+   ([ADR 0375](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)):
+
+   ```console
+   # restored_database = { instance = "iki-production-r1",
+   #   point_in_time = "<restorable_at>", source_instance = "iki-production" }
+   eval "$(tofu output -raw restore_database)"
+   ```
+
 4. Against the new database, make the manifest's file versions current. Use
    the manifest archived with the point: the command refuses any other.
 
@@ -376,7 +386,19 @@ with the source configuration and key versions.
 
 6. Point the deployment at the new database, and deploy the source image by
    digest with its recorded plugin lockfile and secret versions, with
-   `recoveryMode=true`. Reconcile outside effects as in
+   `recoveryMode=true`. On Google Cloud, take the failed instance and its
+   replica out of OpenTofu's state, keeping both, let the next apply adopt the
+   clone, and point the database secrets at it:
+
+   ```console
+   tofu state rm module.database.google_sql_database_instance.this \
+     'module.database.google_sql_database_instance.dr[0]'
+   tofu apply
+   deploy/gcp/scripts/rehost-database-secrets.sh "$PROJECT" iki-production "$(tofu output -raw database_address)"
+   ```
+
+   With recovery copies, have their administrators set the recovery-copies
+   root's `instance` to the clone and apply, so the vault protects it. Reconcile outside effects as in
    [Verify before resuming writes](#verify-before-resuming-writes), then
    resume writes.
 
@@ -667,7 +689,10 @@ Use separate administrators and credentials for the AWS recovery account or
 Google Cloud recovery project. Keep the recovery infrastructure state, release
 image and plugin lock, application decryption-key versions, and the recovery
 bucket and vault identifiers available to those administrators. Copy signing
-and decryption material through the deployment's approved secrets escrow.
+and decryption material through the deployment's approved secrets escrow. On
+Google Cloud, that's the recovery project's escrow: run
+`deploy/gcp/scripts/escrow-secrets.sh` after `put-secrets.sh` and after every
+rotation ([the recovery-copies root](../deploy/gcp/recovery-copies/README.md)).
 Retain each source decryption key version while any retained record or backup
 depends on it.
 
@@ -697,11 +722,31 @@ Replication before claiming coverage.
    RDS snapshot's `SnapshotDatabaseTime`, or its original snapshot creation
    time when the former is unavailable. Record the recovery point ARN, the
    cutoff and the observed lag. On GCP, find the Cloud SQL data source in the
-   recovery vault and perform `pointInTimeRestore` from that data source at
-   the requested RFC 3339 time. Use the recovery administrators' permissions
-   and grant the replacement SQL service identity cryptographic use of the
-   appropriate key. [AWS Backup restore](https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-rds.html)
+   recovery vault:
+
+   ```console
+   gcloud backup-dr data-sources list --project "$RECOVERY_PROJECT" \
+     --location "$REGION" --backup-vault "$VAULT"
+   ```
+
+   As the recovery administrators, apply the production root for the
+   replacement deployment, in the recovery project or a new one, with
+   `restored_database = { instance, point_in_time, data_source }` and
+   `restored_files` naming the lost deployment's files bucket. Apply its
+   network and keys first, make the instance with the `restore_database`
+   output, which restores it under the replacement's own database key, then
+   apply in full
+   ([ADR 0375](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)).
+   Copy the escrowed secrets into it, naming its database host, then let
+   `put-secrets.sh` set Cloud SQL's `postgres` password:
+
+   ````console
+   deploy/gcp/scripts/recover-secrets.sh "$PROJECT" iki-production iki-production \
+     "$(tofu output -raw database_address)" --from "$RECOVERY_PROJECT" "$ESCROW_PREFIX"
+   ``` [AWS Backup restore](https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-rds.html)
    and [Cloud SQL vaulted PITR](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/pitr#perform_a_pitr_using_the_backup_vault).
+   ````
+
 3. With the recovery credentials, materialize the matching durable object
    versions. Run one of these from the released server environment with the
    correct AWS region or Google credentials. Supply the original configured

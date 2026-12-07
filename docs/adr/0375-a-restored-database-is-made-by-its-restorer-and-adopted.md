@@ -1,0 +1,138 @@
+# 0375. A restored database is made by its restorer and adopted
+
+- Status: Accepted
+- Date: 2026-12-07
+- Refines: [0344](0344-deployment-migrations-start-from-a-verified-recovery-point.md) and
+  [0349](0349-recovery-copies-have-independent-administrators.md); builds on
+  [0373](0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)
+
+## Context
+
+ADR 0349 keeps locked recovery copies under separate administrators: on Google Cloud, a
+Backup and DR vault and plan for Cloud SQL, a locked bucket of file versions, and keys,
+all in a recovery project. ADR 0344 rolls a failed upgrade back to the point its deploy
+record names. Both ended in a runbook step that said "restore into a new instance", and
+then nothing the production root could manage:
+
+- **The production root couldn't take a restored instance on.** Its `recovery` input
+  covers losing a region: it adopts the promoted replica. A restore from the vault, or a
+  rollback's point-in-time clone, has a name and a key of its own, and nothing adopted
+  it. Cloud SQL can't rename an instance, so the AWS same-region trick of swapping names
+  doesn't exist here.
+- **OpenTofu can't make the restore.** The Google provider's
+  `point_in_time_restore_context` takes no private network, address range or key, so a
+  restore from another project's vault can't land in the deployment's private network
+  under its key. `gcloud sql instances point-in-time-restore` and `clone` can.
+- **The recovery administrators couldn't attach.** The recovery-copies root granted the
+  vault's service account a role in the source project, which its administrators can't
+  do there by design, and the runbook left their own permission to attach the plan as
+  "scoped Cloud SQL association permissions" with no list.
+- **Nothing kept the application's secrets beyond the source.** A database restored after
+  losing the source project holds values encrypted with Iki's encryption keys, bundles
+  signed with its signing key, and its roles' passwords. The runbook said "the
+  deployment's approved secrets escrow", which Iki didn't provide.
+
+## Decision
+
+**A restored database is made by whoever restores it, with a command the production root
+writes, and adopted by the next apply.**
+
+- The production root's `restored_database` input names the instance, the point in time,
+  and where it comes from: the recovery copies' vault (`data_source`) after losing the
+  source, or the deployment's own instance (`source_instance`) after a failed upgrade.
+  Its `restore_database` output is the command, `scripts/restore-database.sh`, with the
+  deployment's network, address range and database key filled in.
+- The order is: apply the network and keys (`-target=module.network -target=module.kms`),
+  run the command, then apply. An import block adopts the instance, as it adopts a lost
+  region's promoted replica, and the apply puts back what a restore doesn't carry
+  (flags, maintenance, backups, deletion protection).
+- A rollback serves from the clone. The failed instance and its replica are taken out of
+  the state and kept, as ADR 0344 asks. The clone's replica is named for the clone,
+  since Cloud SQL holds a deleted instance's name for a week.
+  `scripts/rehost-database-secrets.sh` adds versions of the two database URIs naming the
+  clone's host. The roles and passwords came with the clone.
+- After losing the source, the restored deployment runs in another project, the recovery
+  project or a new one, under its own keys: the restore is made under its database key,
+  not the source's. Its files are the locked copies, restored by `recovery_files
+gcs-restore` into its own bucket. `restored_files` names the source's bucket, and the
+  chart reads records that name it from the new one (`files.bucketAliases`).
+- `restored_database` and `recovery` can't both be set. A restored instance must be named
+  for the deployment and differently from the instance it's cloned from.
+
+**The source grants the recovery administrators one named role, and nothing more.** With
+`recovery_copies`, the production root makes the custom role `<name>_recovery_attach`
+(dashes become underscores) in the source project, and binds it to the members in
+`recovery_copies.administrators`. It holds:
+
+| Permission                                                                                   | Why                                                |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `backupdr.backupPlanAssociations.createForCloudSqlInstance`                                  | Attach the vault's plan to the instance            |
+| `backupdr.backupPlanAssociations.updateForCloudSqlInstance`                                  | Change the attached plan                           |
+| `backupdr.backupPlanAssociations.deleteForCloudSqlInstance`                                  | Move the plan to a rollback's clone (attach first) |
+| `backupdr.backupPlanAssociations.triggerBackupForCloudSqlInstance`                           | Start a backup into the vault on demand            |
+| `backupdr.backupPlanAssociations.getForCloudSqlInstance`, `fetchForCloudSqlInstance`, `list` | Read the association                               |
+| `backupdr.dataSourceReferences.getForCloudSqlInstance`, `fetchForCloudSqlInstance`, `list`   | Read what the vault holds for the instance         |
+| `backupdr.locations.get`, `backupdr.operations.get`, `list`                                  | Follow the operations they start                   |
+| `cloudsql.instances.get`                                                                     | Read the instance the plan protects                |
+
+None of it can change the instance, its data, its key or anyone's access. The plan
+tests check that. The root also makes the vault's service account a
+`roles/backupdr.cloudSqlOperator` in the source project, the role Backup and DR
+documents for backing up Cloud SQL from another project's vault. The recovery-copies
+root used to grant this itself, which its administrators can't do in the source project.
+Its `source_configuration` output now carries the vault's service account and the
+administrators for the source root to grant.
+
+**In production**, a customer's source administrators grant this by applying the
+production root with the recovery-copies root's `source_configuration` as
+`recovery_copies`. A deployment managed some other way grants the same:
+
+```console
+gcloud iam roles create <name>_recovery_attach --project <source-project> \
+  --title "Attach <name>'s recovery copies" --permissions <the permissions above, comma-separated>
+gcloud projects add-iam-policy-binding <source-project> \
+  --member <each recovery administrator> --role projects/<source-project>/roles/<name>_recovery_attach
+gcloud projects add-iam-policy-binding <source-project> \
+  --member serviceAccount:<the vault's service account> --role roles/backupdr.cloudSqlOperator
+```
+
+The role is named for the deployment. IAM keeps a deleted custom role for 7 days and
+refuses its ID for 37, so two deployments in one project, or a deployment made again
+under the same name within that time, can't share one. Retiring the copies removes the
+binding and the role with the deployment's next apply without `recovery_copies`.
+
+**The source's secrets are escrowed in the recovery project.** The recovery-copies root
+makes a Secret Manager secret for each of Iki's secrets a restored database needs (the
+secret key, encryption keys, signing key, the two database URIs, plugins' run secrets,
+the mail server and a backend worker token) under a key of its own. The members in
+`escrow_writers`, the source's administrators or their automation, may add versions and
+nothing else. They can't read, disable or destroy one, so losing their credentials loses
+nothing escrowed. `scripts/escrow-secrets.sh` adds the current versions after
+`put-secrets.sh` and after any rotation. After losing the source,
+`scripts/recover-secrets.sh ... --from <escrow-project> <prefix>` copies the latest
+versions into the restored deployment's own secrets, naming its database host. Cloud
+SQL's `postgres` password isn't escrowed: `put-secrets.sh` sets a new one there.
+
+**The copy job is made once its image is mirrored.** The recovery-copies root's
+`replicator_image` may be left unset until attaching. Attaching needs it, so the file
+copies start when the database's do. The plan's `instance` follows the instance the
+source serves from: after a rollback, attach the clone before detaching the failed
+instance.
+
+## Consequences
+
+- Recovering after losing the source is a sequence of applies and two scripts, each
+  checked by the plan tests against a mocked provider. No step is a hand-written
+  `gcloud` command with network and key paths copied from elsewhere.
+- The restore needs `gcloud` and the restorer's own permission to restore: Cloud SQL
+  Admin in the target project, and Backup and DR Restore User on the vault's project.
+  OpenTofu never holds the right to restore from the vault.
+- A rollback leaves the failed instance and its replica running, outside OpenTofu, until
+  someone lifts their deletion protection and deletes them. They hold the failed
+  upgrade's work.
+- The escrow is only as current as its last `escrow-secrets.sh` run. Backup Health
+  doesn't check it yet. The live recovery test (`make gcp-live-recovery`) restores
+  from it and fails if anything a restored database needs is missing.
+- The recovery project's leftovers after a test are what the copies' retention locks:
+  the bucket's objects, the vault's backups and the keys. A follow-up after the window
+  removes the rest.

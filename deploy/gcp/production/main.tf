@@ -11,6 +11,20 @@ locals {
     key      = "projects/${var.project_id}/locations/${var.region}/keyRings/${var.recovery.name}-dr/cryptoKeys/database-dr"
     bucket   = "${var.recovery.name}-files-${var.project_id}"
   }
+  # The database's key: the recovery project's when its copies protect this deployment
+  # (they're encrypted with it), and otherwise this deployment's own.
+  database_key = var.recovery_copies == null ? module.kms.keys["database"] : var.recovery_copies.database_key
+  # A database restored outside OpenTofu (ADR 0375), or a lost region's promoted replica,
+  # adopted as this deployment's: by import, with the key it's encrypted with.
+  adopted_database = (
+    var.restored_database != null ? {
+      instance = var.restored_database.instance, kms_key = local.database_key
+      # Its replica is named for it: the instance it replaces may keep its own, and a
+      # deleted one's name can't be reused for a week.
+      replica = var.restored_database.instance == var.name ? null : "${var.restored_database.instance}-dr"
+    } :
+    local.lost != null ? { instance = local.lost.instance, kms_key = local.lost.key, replica = null } : null
+  )
   # The files bucket's two regions. Recovering, the lost deployment's bucket stays where
   # it is: changing its regions would replace it.
   files_regions = local.lost == null ? [var.region, var.dr_region] : [var.recovery.lost_region, var.region]
@@ -99,7 +113,7 @@ module "database" {
   region                = var.region
   network_id            = module.network.network_id
   allocated_ip_range    = module.network.managed_services_range_name
-  kms_key               = var.recovery_copies == null ? module.kms.keys["database"] : var.recovery_copies.database_key
+  kms_key               = local.database_key
   engine_version        = var.database_engine_version
   tier                  = var.database_tier
   backup_retention_days = var.database_backup_retention_days
@@ -109,7 +123,7 @@ module "database" {
   dr_kms_key            = module.kms.keys["database-dr"]
   iam_principals        = var.database_iam_principals
   deletion_protection   = var.deletion_protection
-  adopt                 = local.lost == null ? null : { instance = local.lost.instance, kms_key = local.lost.key }
+  adopt                 = local.adopted_database
   labels                = var.labels
   # Cloud SQL's addresses come from the peering with Google's managed services.
   depends_on = [module.network]
@@ -248,9 +262,14 @@ module "access" {
 # --- Recovering from a lost region --------------------------------------------------------
 
 # The lost deployment's promoted replica and its files bucket become this deployment's,
-# rather than new ones made: imported on the first apply, then managed as if made here.
+# rather than new ones made: imported on the first apply, then managed as if made here. So
+# does a database restored outside OpenTofu (restored_database, ADR 0375). After a rollback,
+# the instance the deployment served from, and its replica, are still in the state: take
+# them out first, keeping both (tofu state rm module.database.google_sql_database_instance.this
+# 'module.database.google_sql_database_instance.dr[0]'). The restored instance gets a
+# replica of its own.
 import {
-  for_each = local.lost == null ? {} : { database = local.lost.instance }
+  for_each = local.adopted_database == null ? {} : { database = local.adopted_database.instance }
   to       = module.database.google_sql_database_instance.this
   id       = "projects/${var.project_id}/instances/${each.value}"
 }

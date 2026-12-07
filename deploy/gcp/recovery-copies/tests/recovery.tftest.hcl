@@ -33,6 +33,8 @@ variables {
   window_days           = 35
   vault_lock_time       = "2030-01-01T00:00:00Z"
   replicator_image      = "europe-west1-docker.pkg.dev/iki-recovery-test/recovery/iki@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  administrators        = ["group:recovery-admins@example.com"]
+  escrow_writers        = ["group:platform@example.com"]
 }
 
 run "shared_retention_and_limited_identities" {
@@ -81,4 +83,75 @@ run "reject_short_window" {
     window_days = 5
   }
   expect_failures = [var.window_days]
+}
+
+run "the_source_grants_what_attaching_needs" {
+  command = plan
+  assert {
+    condition     = output.source_configuration.vault_service_account == "recovery-agent@vault-project.iam.gserviceaccount.com" && one(output.source_configuration.administrators) == "group:recovery-admins@example.com"
+    error_message = "The source root is given the vault's service account and the administrators to grant in the source project."
+  }
+}
+
+run "the_plan_follows_the_instance_the_source_serves_from" {
+  command = plan
+  variables {
+    association_enabled = true
+    instance            = "iki-test-r1"
+  }
+  assert {
+    condition     = google_backup_dr_backup_plan_association.source[0].resource == "projects/iki-workload-test/instances/iki-test-r1"
+    error_message = "After a rollback the plan protects the clone the deployment serves from."
+  }
+}
+
+run "the_copy_job_waits_for_its_image" {
+  command = plan
+  variables {
+    replicator_image = null
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_job.replicate) == 0 && length(google_cloud_scheduler_job.replicate) == 0
+    error_message = "Without an image there's no copy job yet."
+  }
+}
+
+run "refuses_to_attach_without_the_copy_job" {
+  command = plan
+  variables {
+    replicator_image    = null
+    association_enabled = true
+  }
+  expect_failures = [var.association_enabled]
+}
+
+run "escrow_writers_add_versions_and_nothing_more" {
+  command = plan
+  assert {
+    condition     = alltrue([for m in google_secret_manager_secret_iam_member.escrow : m.role == "roles/secretmanager.secretVersionAdder"]) && length(google_secret_manager_secret_iam_member.escrow) == 8
+    error_message = "The source's administrators may add each secret's versions, never read, disable or destroy one."
+  }
+  assert {
+    condition = alltrue([
+      for s in google_secret_manager_secret.escrow :
+      s.deletion_protection && s.version_destroy_ttl == "${var.window_days * 86400}s"
+    ])
+    error_message = "Escrowed secrets survive a mistaken deletion for the recovery window."
+  }
+  assert {
+    condition     = contains(keys(google_kms_crypto_key.recovery), "escrow") && google_kms_crypto_key_iam_member.escrow.role == "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+    error_message = "Escrowed secrets are under a key of the recovery project's own."
+  }
+  assert {
+    condition     = output.escrow.prefix == "iki-test-recovery-escrow"
+    error_message = "escrow-secrets.sh and recover-secrets.sh --from use the escrow's prefix."
+  }
+}
+
+run "reject_no_administrators" {
+  command = plan
+  variables {
+    administrators = []
+  }
+  expect_failures = [var.administrators]
 }

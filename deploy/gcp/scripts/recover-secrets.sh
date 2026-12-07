@@ -8,31 +8,44 @@
 # left alone, so running it again is safe.
 #
 #   deploy/gcp/scripts/recover-secrets.sh <project> <lost-deployment> <deployment> <database-host>
+#   deploy/gcp/scripts/recover-secrets.sh <project> <lost-deployment> <deployment> <database-host> \
+#     --from <escrow-project> <escrow-prefix>
 #
 # <lost-deployment> is the lost deployment's name (iki-production); <deployment> this one's
 # (iki-production-r1); <database-host> its database_address output. The postgres user's
 # password isn't copied: put-secrets.sh, run next, sets a new one.
-# Needs gcloud.
+#
+# With --from, after losing the source's project or credentials (ADR 0375), the secrets
+# come from their escrow in the recovery project (the recovery-copies root's escrow output),
+# the latest version of each, into <project>, where the restored deployment runs. There,
+# <deployment> may have the lost one's name. Needs gcloud.
 set -euo pipefail
 
-if [[ $# -ne 4 ]]; then
-  sed -n '10,16p' "$0" >&2
+if [[ $# -ne 4 && ($# -ne 7 || ${5:-} != --from) ]]; then
+  sed -n '10,13p' "$0" >&2
   exit 2
 fi
 project=$1
 lost=$2
 deployment=$3
 host=$4
-[[ $lost != "$deployment" ]] || { echo "The two deployments must have different names." >&2; exit 2; }
+from_project=$project
+from_prefix=$lost
+if [[ $# -eq 7 ]]; then
+  from_project=$6
+  from_prefix=$7
+fi
+[[ $from_prefix != "$deployment" || $from_project != "$project" ]] ||
+  { echo "The two deployments must have different names." >&2; exit 2; }
 
 umask 077
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-exists() { gcloud secrets describe "$1" --project "$project" >/dev/null 2>&1; }
+exists() { gcloud secrets describe "$1" --project "${2:-$project}" >/dev/null 2>&1; }
 
 has_value() {
-  [[ -n $(gcloud secrets versions list "$1" --project "$project" --filter=state=ENABLED \
+  [[ -n $(gcloud secrets versions list "$1" --project "${2:-$project}" --filter=state=ENABLED \
     --limit=1 --format='value(name)') ]]
 }
 
@@ -41,8 +54,8 @@ rehost() { sed -E "s#^(postgres://[^@]+@)[^:/]+(:[0-9]+/)#\1${host}\2#"; }
 
 copied=0
 for name in secret-key encryption-keys bundle-signing-key database database-migrator run-secrets email backend-worker-token; do
-  from="$lost-$name" to="$deployment-$name" file="$work/$name"
-  if ! exists "$from" || ! has_value "$from"; then
+  from="$from_prefix-$name" to="$deployment-$name" file="$work/$name"
+  if ! exists "$from" "$from_project" || ! has_value "$from" "$from_project"; then
     echo "$from: none to copy."
     continue
   fi
@@ -55,7 +68,7 @@ for name in secret-key encryption-keys bundle-signing-key database database-migr
     continue
   fi
   # --out-file writes the value as it is, with no newline added.
-  gcloud secrets versions access latest --secret "$from" --project "$project" --out-file="$file"
+  gcloud secrets versions access latest --secret "$from" --project "$from_project" --out-file="$file"
   case $name in
     database | database-migrator) rehost <"$file" >"$file.new" && mv "$file.new" "$file" ;;
   esac

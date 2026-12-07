@@ -47,9 +47,36 @@ variable "deployment" {
   type = string
 }
 variable "association_enabled" {
-  description = "Associate the already provisioned production instance with the vault."
+  description = "Associate the already provisioned production instance with the vault, and start the file copy job. Needs replicator_image, and the source root applied with this root's source_configuration (it grants the vault's service account and the administrators what attaching needs)."
   type        = bool
   default     = false
+  validation {
+    condition     = !var.association_enabled || var.replicator_image != null
+    error_message = "Mirror the released server image into this project and set replicator_image before attaching."
+  }
+}
+variable "instance" {
+  description = "The source's Cloud SQL instance the backup plan protects: the deployment's own, or, after a rollback or a restore in the same project, the instance the deployment now serves from (ADR 0375). Moving the plan to another instance replaces the association: attach the new one before detaching the old."
+  type        = string
+  default     = null
+}
+variable "administrators" {
+  description = "The recovery project's administrators, as IAM members: the source root lets them attach the backup plan to its instance and start backups there, and nothing else in the source project."
+  type        = list(string)
+  validation {
+    condition     = length(var.administrators) > 0 && alltrue([for m in var.administrators : can(regex("^(user|group|serviceAccount):", m))])
+    error_message = "Name at least one administrator, as user:, group: or serviceAccount:."
+  }
+}
+variable "deletion_protection" {
+  description = "Refuse to delete the copy job and the escrowed secrets. Set false and apply only to retire these copies once their window has passed; the locked bucket and vault hold theirs regardless."
+  type        = bool
+  default     = true
+}
+variable "escrow_writers" {
+  description = "Who may add versions of the source's secrets to the escrow here, as IAM members (the source's administrators or their automation): they can add a version, and never read, disable or destroy one."
+  type        = list(string)
+  default     = []
 }
 variable "vault_lock_time" {
   description = "RFC3339 time after which the vault's minimum retention can no longer be lowered."
@@ -71,10 +98,11 @@ variable "files_prefix" {
   default = ""
 }
 variable "replicator_image" {
-  description = "The released Iki server image mirrored into Artifact Registry controlled by the recovery administrators."
+  description = "The released Iki server image mirrored into Artifact Registry controlled by the recovery administrators. It may be left unset until attaching: the copy job is made once it's given."
   type        = string
+  default     = null
   validation {
-    condition     = can(regex("^[a-z0-9-]+-docker[.]pkg[.]dev/${var.project_id}/.+@sha256:[0-9a-f]{64}$", var.replicator_image))
+    condition     = var.replicator_image == null || can(regex("^[a-z0-9-]+-docker[.]pkg[.]dev/${var.project_id}/.+@sha256:[0-9a-f]{64}$", var.replicator_image))
     error_message = "Pin the mirrored recovery replicator image by digest in the recovery project."
   }
 }
@@ -85,12 +113,20 @@ locals {
   source_sql    = "serviceAccount:service-${var.source_project_number}@gcp-sa-cloud-sql.iam.gserviceaccount.com"
   observer      = "serviceAccount:${substr(var.deployment, 0, 16)}-bkh-${substr(sha256(var.deployment), 0, 8)}@${var.source_project_id}.iam.gserviceaccount.com"
   seconds       = var.window_days * 86400
+  instance      = coalesce(var.instance, var.deployment)
+  # The source's secrets, escrowed here (ADR 0375): what a deployment restored from these
+  # copies needs to read what the restored database encrypted, signed and can sign in with.
+  escrowed = toset([
+    "secret-key", "encryption-keys", "bundle-signing-key", "database", "database-migrator",
+    "run-secrets", "email", "backend-worker-token",
+  ])
 }
 
 resource "google_project_service" "recovery" {
   for_each = toset([
     "artifactregistry.googleapis.com", "backupdr.googleapis.com", "cloudkms.googleapis.com",
-    "cloudscheduler.googleapis.com", "run.googleapis.com", "storage.googleapis.com",
+    "cloudscheduler.googleapis.com", "run.googleapis.com", "secretmanager.googleapis.com",
+    "storage.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false
@@ -115,7 +151,7 @@ resource "google_kms_key_ring" "recovery" {
 }
 resource "google_kms_crypto_key" "recovery" {
   #checkov:skip=CKV_GCP_82:Provider deletion protection retains the keys at every apply.
-  for_each                   = toset(["files", "database", "vault"])
+  for_each                   = toset(["files", "database", "vault", "escrow"])
   name                       = each.value
   key_ring                   = google_kms_key_ring.recovery.id
   rotation_period            = "7776000s"
@@ -204,23 +240,18 @@ resource "google_kms_crypto_key_iam_member" "vault_service_database" {
   member        = "serviceAccount:${google_backup_dr_backup_vault.database.service_account}"
 }
 
-resource "google_project_iam_member" "vault_service_source" {
-  count   = var.association_enabled ? 1 : 0
-  project = var.source_project_id
-  role    = "roles/backupdr.cloudSqlOperator"
-  member  = "serviceAccount:${google_backup_dr_backup_vault.database.service_account}"
-}
-
 resource "google_backup_dr_backup_plan_association" "source" {
   count                      = var.association_enabled ? 1 : 0
   project                    = var.source_project_id
   location                   = var.region
   backup_plan_association_id = local.name
   resource_type              = "sqladmin.googleapis.com/Instance"
-  resource                   = "projects/${var.source_project_id}/instances/${var.deployment}"
+  resource                   = "projects/${var.source_project_id}/instances/${local.instance}"
   backup_plan                = google_backup_dr_backup_plan.database.id
   deletion_policy            = "PREVENT"
-  depends_on                 = [google_project_iam_member.vault_service_source, google_kms_crypto_key_iam_member.vault_service_database]
+  # The vault's service account is a Cloud SQL operator in the source project, and the
+  # administrators may attach there, by the source root's grants (source_configuration).
+  depends_on = [google_kms_crypto_key_iam_member.vault_service_database]
 }
 
 resource "google_project_iam_custom_role" "observe" {
@@ -255,5 +286,68 @@ output "source_configuration" {
     plan         = google_backup_dr_backup_plan.database.id
     files_bucket = google_storage_bucket.files.name
     file_reader  = google_service_account.replicator.member
+    # What the source root grants in the source project: the vault's service account
+    # operates Cloud SQL's backups, and the administrators attach the plan and start
+    # backups (ADR 0375).
+    vault_service_account = google_backup_dr_backup_vault.database.service_account
+    administrators        = var.administrators
   }
+}
+
+output "escrow" {
+  description = "Where the source's secrets are escrowed: the project and the prefix of each secret's name, for scripts/escrow-secrets.sh and, after losing the source, scripts/recover-secrets.sh --from."
+  value = {
+    project = var.project_id
+    prefix  = "${local.name}-escrow"
+  }
+}
+
+# --- The source's secrets, in escrow (ADR 0375) ------------------------------------------------
+
+# A deployment restored from these copies reads what the restored database encrypted and
+# signed, and signs in to it, with the source's keys: they're escrowed here, under a key of
+# this project's. The source's administrators may add versions, and nothing more: they
+# can't read, disable or destroy one, so losing their credentials loses nothing escrowed.
+resource "google_project_service_identity" "secrets" {
+  provider   = google-beta
+  project    = var.project_id
+  service    = "secretmanager.googleapis.com"
+  depends_on = [google_project_service.recovery]
+}
+
+resource "google_kms_crypto_key_iam_member" "escrow" {
+  crypto_key_id = google_kms_crypto_key.recovery["escrow"].id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = google_project_service_identity.secrets.member
+}
+
+resource "google_secret_manager_secret" "escrow" {
+  for_each  = local.escrowed
+  secret_id = "${local.name}-escrow-${each.key}"
+  labels    = { iki-deployment = var.deployment, secret = each.key }
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+        customer_managed_encryption {
+          kms_key_name = google_kms_crypto_key.recovery["escrow"].id
+        }
+      }
+    }
+  }
+  # A version destroyed by mistake can be restored for the whole recovery window.
+  version_destroy_ttl = "${local.seconds}s"
+  deletion_protection = var.deletion_protection
+  depends_on          = [google_kms_crypto_key_iam_member.escrow]
+}
+
+resource "google_secret_manager_secret_iam_member" "escrow" {
+  for_each = {
+    for pair in setproduct(local.escrowed, var.escrow_writers) : "${pair[0]} ${pair[1]}" => {
+      secret = pair[0], member = pair[1]
+    }
+  }
+  secret_id = google_secret_manager_secret.escrow[each.value.secret].id
+  role      = "roles/secretmanager.secretVersionAdder"
+  member    = each.value.member
 }

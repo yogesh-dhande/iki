@@ -224,6 +224,11 @@ in a separate project. Supply its `source_configuration` output as
 region. The plan's log window must match `database_backup_retention_days` and
 the source bucket's soft-delete window must cover it.
 
+The root makes the vault's service account a Cloud SQL backup operator here,
+and gives the recovery administrators the `<name>_recovery_attach` role, which
+attaches the plan and starts backups and nothing else
+([ADR 0375](../../../docs/adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)).
+
 Cloud SQL enhanced backups use the instance's key. On an existing deployment
 with a workload-owned key, use a planned cutover into an instance encrypted
 under the recovery administrator's key. Follow the
@@ -238,6 +243,26 @@ locked copy before qualifying the deployment.
 
 Use [the account-loss runbook](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials)
 to recover from the vault and materialize the corresponding object versions.
+
+## A restored database
+
+`restored_database` adopts an instance made outside OpenTofu: a restore from the
+recovery copies' vault after losing the source (`data_source`), or a
+point-in-time clone of this deployment's own instance after a failed upgrade
+(`source_instance`). Apply the network and keys, make the instance with the
+`restore_database` output's command, then apply again, which imports it:
+
+```console
+tofu apply -target=module.network -target=module.kms
+eval "$(tofu output -raw restore_database)"
+tofu apply
+```
+
+After a rollback, take the failed instance and its replica out of the state
+first, keeping both, and point the secrets at the clone with
+`scripts/rehost-database-secrets.sh`. The
+[rollback runbook](../../../docs/disaster-recovery.md#roll-back-to-the-recorded-point)
+has every step.
 
 ## Idle activation
 

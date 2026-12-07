@@ -17,6 +17,11 @@ variable "recovery_copies" {
     database_key = string
     vault        = string
     plan         = string
+    # The vault's service account, a Cloud SQL operator here so it can back the instance
+    # up, and the recovery administrators, who may attach the plan and start backups here
+    # and nothing else (ADR 0375).
+    vault_service_account = string
+    administrators        = list(string)
   })
   default = null
 
@@ -29,7 +34,9 @@ variable "recovery_copies" {
       startswith(var.recovery_copies.database_key, "projects/${var.recovery_copies.project_id}/locations/${var.region}/keyRings/") &&
       startswith(var.recovery_copies.vault, "projects/${var.recovery_copies.project_id}/locations/${var.region}/backupVaults/") &&
       startswith(var.recovery_copies.plan, "projects/${var.recovery_copies.project_id}/locations/${var.region}/backupPlans/") &&
-      endswith(var.recovery_copies.file_reader, "@${var.recovery_copies.project_id}.iam.gserviceaccount.com")
+      endswith(var.recovery_copies.file_reader, "@${var.recovery_copies.project_id}.iam.gserviceaccount.com") &&
+      length(var.recovery_copies.administrators) > 0 &&
+      alltrue([for m in var.recovery_copies.administrators : can(regex("^(user|group|serviceAccount):", m))])
     )
     error_message = "Use an independent project's recovery key, vault and plan in the source database region, with matching PITR and sufficient file retention."
   }
@@ -47,4 +54,51 @@ resource "google_storage_bucket_iam_member" "recovery_copy_reader" {
   bucket = module.storage.bucket
   role   = "roles/storage.objectViewer"
   member = var.recovery_copies.file_reader
+}
+
+# The vault's service account backs the instance up as a Cloud SQL operator here: the
+# recovery administrators can't grant that in this project, so this root does.
+resource "google_project_iam_member" "recovery_vault" {
+  count   = var.recovery_copies == null ? 0 : 1
+  project = var.project_id
+  role    = "roles/backupdr.cloudSqlOperator"
+  member  = "serviceAccount:${var.recovery_copies.vault_service_account}"
+}
+
+# What attaching the recovery project's backup plan to this deployment's instance, and
+# starting a backup into its vault, needs here, and nothing else (ADR 0375): the recovery
+# administrators attach it from their own project, under their own credentials.
+locals {
+  recovery_attach = [
+    "backupdr.backupPlanAssociations.createForCloudSqlInstance",
+    "backupdr.backupPlanAssociations.deleteForCloudSqlInstance",
+    "backupdr.backupPlanAssociations.fetchForCloudSqlInstance",
+    "backupdr.backupPlanAssociations.getForCloudSqlInstance",
+    "backupdr.backupPlanAssociations.list",
+    "backupdr.backupPlanAssociations.triggerBackupForCloudSqlInstance",
+    "backupdr.backupPlanAssociations.updateForCloudSqlInstance",
+    "backupdr.dataSourceReferences.fetchForCloudSqlInstance",
+    "backupdr.dataSourceReferences.getForCloudSqlInstance",
+    "backupdr.dataSourceReferences.list",
+    "backupdr.locations.get",
+    "backupdr.operations.get",
+    "backupdr.operations.list",
+    "cloudsql.instances.get",
+  ]
+}
+
+resource "google_project_iam_custom_role" "recovery_attach" {
+  count       = var.recovery_copies == null ? 0 : 1
+  project     = var.project_id
+  role_id     = "${replace(var.name, "-", "_")}_recovery_attach"
+  title       = "Attach ${var.name}'s recovery copies"
+  description = "Lets the recovery project's administrators attach its backup plan to ${var.name}'s database and start backups into its vault."
+  permissions = local.recovery_attach
+}
+
+resource "google_project_iam_member" "recovery_attach" {
+  for_each = toset(var.recovery_copies == null ? [] : var.recovery_copies.administrators)
+  project  = var.project_id
+  role     = google_project_iam_custom_role.recovery_attach[0].id
+  member   = each.value
 }

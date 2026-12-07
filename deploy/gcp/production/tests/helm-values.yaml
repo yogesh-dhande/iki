@@ -34,6 +34,7 @@ encryptionKeys:
   existingSecret: iki-encryption-keys
 files:
   backend: gcs
+  bucketAliases: {}
   bucket: iki-test-files-iki-test-project
   prefix: ""
 ingress:
