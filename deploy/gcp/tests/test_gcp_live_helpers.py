@@ -6,6 +6,7 @@ nothing that was there before."""
 
 import inspect
 import json
+import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -877,3 +878,91 @@ def test_listing_errors_cannot_establish_that_the_vm_is_gone(
     with pytest.raises(AssertionError, match="ReadTimeout"):
         live.vm_listing(TimedOut())  # type: ignore[arg-type]
     assert delays == [1, 2]
+
+
+# --- teardown.sh's start --------------------------------------------------------------------
+
+TEARDOWN = Path(__file__).resolve().parents[1] / "scripts" / "teardown.sh"
+
+#: gcloud as the bootstrap's state bucket answers: BUCKET (there, gone or denied) and
+#: STATE (production's state objects listed, none, or a listing that fails).
+FAKE_GCLOUD = """#!/usr/bin/env bash
+case "$1 $2 $3" in
+  "storage buckets describe")
+    case $BUCKET in
+      there) echo bucket ;;
+      gone) echo "ERROR: (gcloud.storage.buckets.describe) NotFoundError: 404 bucket" >&2; exit 1 ;;
+      *) echo "ERROR: (gcloud.storage.buckets.describe) HTTPError 403: denied" >&2; exit 1 ;;
+    esac ;;
+  "storage ls --all-versions")
+    case $STATE in
+      some) echo "gs://b/iki/production/default.tfstate#1" ;;
+      none) echo "ERROR: (gcloud.storage.ls) One or more URLs matched no objects." >&2; exit 1 ;;
+      *) echo "ERROR: (gcloud.storage.ls) HTTPError 403: denied" >&2; exit 1 ;;
+    esac ;;
+esac
+"""
+
+
+def teardown(
+    tmp_path: Path, *args: str, initialized: bool = False, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """teardown.sh up to its question, with a fake gcloud and tofu: it is answered no."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "gcloud").write_text(FAKE_GCLOUD)
+    (tools / "tofu").write_text("#!/usr/bin/env bash\nexit 1\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    root = tmp_path / "deploy" / "gcp" / "production"
+    root.mkdir(parents=True)
+    if initialized:
+        (root / ".terraform").mkdir()
+    return subprocess.run(  # noqa: S603 - the script under test
+        [str(TEARDOWN), "shared-lab", "iki-test-x", *args],
+        input="no\n",
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env={"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path), **env},
+    )
+
+
+def test_teardown_of_an_install_that_never_applied_production_goes_on(tmp_path: Path) -> None:
+    """An install that stopped after the bootstrap (live run ikic-12070235 did) leaves no
+    production state: --bootstrap tears down the rest without initializing it."""
+    result = teardown(tmp_path, "--bootstrap", env={"BUCKET": "there", "STATE": "none"})
+    assert "was never applied" in result.stdout
+    assert result.stdout.endswith("Nothing deleted.\n"), result.stderr
+
+
+def test_teardown_with_the_state_bucket_gone_goes_on(tmp_path: Path) -> None:
+    result = teardown(tmp_path, "--bootstrap", env={"BUCKET": "gone"})
+    assert result.stdout.endswith("Nothing deleted.\n"), result.stderr
+
+
+@pytest.mark.parametrize(
+    ("args", "env"),
+    [
+        ((), {"BUCKET": "there", "STATE": "none"}),
+        (("--bootstrap",), {"BUCKET": "there", "STATE": "some"}),
+        (("--bootstrap",), {"BUCKET": "there", "STATE": "denied"}),
+        (("--bootstrap",), {"BUCKET": "denied"}),
+    ],
+    ids=["without-bootstrap", "production-state", "listing-denied", "bucket-denied"],
+)
+def test_teardown_needs_production_initialized_unless_it_surely_has_no_state(
+    tmp_path: Path, args: tuple[str, ...], env: dict[str, str]
+) -> None:
+    """Deleting the bootstrap's bucket under a production state nobody initialized would
+    orphan every resource in it: anything short of "no such state" stops first."""
+    result = teardown(tmp_path, *args, env=env)
+    assert result.returncode == 1
+    assert "Initialize deploy/gcp/production first" in result.stderr
+    assert "Nothing deleted" not in result.stdout
+
+
+def test_teardown_of_an_initialized_production_reads_no_bucket(tmp_path: Path) -> None:
+    result = teardown(tmp_path, "--bootstrap", initialized=True, env={"BUCKET": "denied"})
+    assert result.stdout.endswith("Nothing deleted.\n"), result.stderr

@@ -16,6 +16,7 @@ from typing import Any
 
 import gcp_recovery
 import gcp_recovery_inventory as rec
+import gcp_recovery_locks as locks
 import pytest
 import test_gcp_live as live
 from gcp_recovery import RecoverySettings
@@ -405,6 +406,14 @@ def test_teardown_deletes_the_association_before_the_source_loses_the_grants(
         i for i, c in enumerate(log) if c[1:4] == ("tofu", "recovery-copies", "apply")
     )
     assert protected_off < destroy
+    # Before anything locked is forgotten: a target's forgotten dependency would be made anew.
+    first_forgotten = min(
+        i
+        for i, c in enumerate(log)
+        if c[1:5] == ("tofu", "-chdir=deploy/gcp/recovery-copies", "state", "rm")
+        and c[-1] in LOCKED_STATE
+    )
+    assert protected_off < first_forgotten
     assert (
         "deletion_protection=false" in log[destroy]
         and "deletion_protection=false" in log[protected_off]
@@ -440,7 +449,7 @@ def test_nothing_of_the_restored_deployment_made_means_nothing_to_tear_down(tmp_
 
 def test_the_shared_recovery_state_goes_only_after_both_roots(tmp_path: Path) -> None:
     """The restored deployment's teardown leaves the bootstrap: the copies' state is in it.
-    The last step takes it, initializing the production root if the run never reached it."""
+    The last step takes it, even if the run never reached the production root."""
     rs = settings(tmp_path)
     recovery = Fake(RECOVERY, tmp_path / "recovery")
     for root in ("production", "bootstrap"):
@@ -452,14 +461,9 @@ def test_the_shared_recovery_state_goes_only_after_both_roots(tmp_path: Path) ->
     recovery.log.clear()
     (tmp_path / "recovery" / "deploy" / "gcp" / "production" / ".terraform").rmdir()
     rec.teardown_recovery_state(recovery, rs)  # type: ignore[arg-type]
-    assert recovery.log[0][1:4] == ("tofu", "production", "init")
-    assert recovery.log[1] == (
-        RECOVERY,
-        "deploy/gcp/scripts/teardown.sh",
-        RECOVERY,
-        f"{RUN}-r",
-        "--bootstrap",
-    )
+    assert recovery.log == [
+        (RECOVERY, "deploy/gcp/scripts/teardown.sh", RECOVERY, f"{RUN}-r", "--bootstrap"),
+    ]
 
 
 def test_the_release_exercises_kept_instances_go_replica_first(tmp_path: Path) -> None:
@@ -842,3 +846,152 @@ def test_the_preflight_plans_with_local_state_and_no_encryption(tmp_path: Path) 
     assert text.count("{") == text.count("}")
     original = "".join(p.read_text() for p in (GCP / "production").glob("*.tf"))
     assert "encryption {" in original, "the real root still encrypts its state"
+
+
+# --- The day-2 check of the locks -----------------------------------------------------------
+
+VAULT = f"projects/{RECOVERY}/locations/us-central1/backupVaults/{RUN}-recovery"
+SOURCE_DS = f"{VAULT}/dataSources/ds1"
+NOW = datetime.datetime(2026, 12, 8, 12, 0, tzinfo=datetime.UTC)
+WEEK = 7 * 86400
+
+
+def held(**changes: Any) -> locks.Held:
+    found = locks.Held(
+        vault=VAULT,
+        minimum_seconds=WEEK,
+        effective=NOW - datetime.timedelta(hours=1),
+        backups={f"{SOURCE_DS}/backups/b1": "2026-12-14T00:00:00Z"},
+        bucket=f"{RUN}-recovery-{RECOVERY}",
+        retention_seconds=WEEK,
+        retention_locked=True,
+        objects={"files/a b": "17"},
+    )
+    return replace(found, **changes)
+
+
+def test_every_way_to_delete_or_shorten_the_copies_is_attempted() -> None:
+    found = {a.what: a for a in locks.attempts(held(), NOW)}
+    assert set(found) == {
+        "shorten the vault's minimum retention",
+        "move the vault's lock later",
+        "delete the vault and its backups",
+        "delete backup b1",
+        "end backup b1's retention early",
+        "shorten the bucket's retention",
+        "remove the bucket's retention",
+        "delete object files/a b#17",
+    }
+    # Forced where Backup and DR has the flag: only the lock may refuse it.
+    shorten = found["shorten the vault's minimum retention"]
+    assert shorten.params["force"] == "true"
+    assert shorten.body == {"backupMinimumEnforcedRetentionDuration": f"{WEEK - 86400}s"}
+    assert found["delete the vault and its backups"].params["force"] == "true"
+    assert found["end backup b1's retention early"].body == {
+        "enforcedRetentionEndTime": "2026-12-08T13:00:00Z"
+    }
+    deleted = found["delete object files/a b#17"]
+    assert deleted.url.endswith("/o/files%2Fa%20b") and deleted.params == {"generation": "17"}
+    assert found["remove the bucket's retention"].body == {"retentionPolicy": None}
+
+
+@pytest.mark.parametrize(
+    ("status", "operation", "expected"),
+    [
+        (403, None, "refused"),
+        (400, None, "refused"),
+        (412, None, "refused"),
+        (200, {"done": True, "error": {"code": 9}}, "refused"),
+        (200, None, "ACCEPTED"),
+        (200, {"done": True, "response": {}}, "ACCEPTED"),
+        (200, {"done": False}, "no answer: its operation never finished"),
+        (401, None, "no answer: HTTP 401 {}"),
+        (429, None, "no answer: HTTP 429 {}"),
+        (503, None, "no answer: HTTP 503 {}"),
+    ],
+)
+def test_only_a_refusal_counts_as_one(
+    status: int, operation: dict[str, Any] | None, expected: str
+) -> None:
+    """A bad token, a throttle or an outage proves nothing; an operation that succeeded
+    later is a change that went through."""
+    assert locks.verdict(status, {}, operation) == expected
+
+
+def test_the_check_waits_for_the_lock_and_needs_something_kept() -> None:
+    assert locks.problems_before(held(), 7, NOW) == []
+    early = held(effective=NOW + datetime.timedelta(minutes=5), backups={}, objects={})
+    assert locks.problems_before(early, 7, NOW) == [
+        "the vault's lock takes effect at 2026-12-08T12:05:00+00:00",
+        "the vault keeps no backup",
+        "the bucket keeps no object",
+    ]
+    assert locks.problems_before(held(retention_locked=False), 7, NOW)
+
+
+def test_anything_changed_by_the_attempts_is_reported() -> None:
+    before = held()
+    assert locks.unchanged(before, held()) == []
+    after = held(minimum_seconds=86400, backups={}, objects={}, retention_locked=False)
+    assert locks.unchanged(before, after) == [
+        f"minimum_seconds: {WEEK} -> 86400",
+        "the bucket's retention is no longer locked",
+        "backup b1: 2026-12-14T00:00:00Z -> None",
+        "object files/a b#17 is gone",
+    ]
+
+
+def test_what_the_locks_keep_is_read_through_every_page() -> None:
+    pages: dict[tuple[str, str], dict[str, Any]] = {
+        (locks.BACKUPDR + VAULT, ""): {
+            "backupMinimumEnforcedRetentionDuration": f"{WEEK}s",
+            "effectiveTime": "2026-12-08T11:00:00Z",
+        },
+        (f"{locks.BACKUPDR}{VAULT}/dataSources", ""): {
+            "dataSources": [{"name": SOURCE_DS}],
+            "nextPageToken": "p2",
+        },
+        (f"{locks.BACKUPDR}{VAULT}/dataSources", "p2"): {"dataSources": []},
+        (f"{locks.BACKUPDR}{SOURCE_DS}/backups", ""): {
+            "backups": [
+                {
+                    "name": f"{SOURCE_DS}/backups/b1",
+                    "state": "ACTIVE",
+                    "enforcedRetentionEndTime": "2026-12-14T00:00:00Z",
+                },
+                {"name": f"{SOURCE_DS}/backups/b0", "state": "CREATING"},
+            ]
+        },
+        (f"{locks.STORAGE}b/{RUN}-recovery-{RECOVERY}", ""): {
+            "retentionPolicy": {"retentionPeriod": str(WEEK), "isLocked": True}
+        },
+        (f"{locks.STORAGE}b/{RUN}-recovery-{RECOVERY}/o", ""): {
+            "items": [{"name": "files/a b", "generation": "17"}]
+        },
+    }
+
+    def get(url: str, params: Any) -> dict[str, Any]:
+        return pages[(url, params.get("pageToken", ""))]
+
+    assert locks.read_held(get, VAULT, f"{RUN}-recovery-{RECOVERY}") == held()
+
+
+def test_the_check_is_due_when_the_lock_is_and_ticked_when_it_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rec, "LEDGER", tmp_path / "ledger")
+    rs = settings(tmp_path)
+    assert locks.due(rs) is None
+    tfvars = rs.copies.workdir / "deploy/gcp/recovery-copies/terraform.tfvars.json"
+    tfvars.parent.mkdir(parents=True)
+    tfvars.write_text(json.dumps({"vault_lock_time": "2026-12-08T04:00:00Z"}))
+    due = locks.due(rs)
+    assert due == datetime.datetime(2026, 12, 8, 4, 15, tzinfo=datetime.UTC)
+    ledger = locks.record_due(rs, due)
+    # In Pacific time, as every time shown to a person.
+    assert f"- [ ] {RUN} day 2: due 2026-12-07 20:15 PST." in ledger.read_text()
+    locks.record_result(rs, {"passed": False})
+    assert f"- [ ] {RUN} day 2:" in ledger.read_text()
+    path = locks.record_result(rs, {"passed": True})
+    assert f"- [x] {RUN} day 2:" in ledger.read_text()
+    assert json.loads(path.read_text()) == {"passed": True}

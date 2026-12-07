@@ -551,16 +551,27 @@ def report(
     return result
 
 
+#: What Google Cloud says of an API that's off in the project: there's nothing of it to price.
+API_OFF = ("SERVICE_DISABLED", "API has not been used in project")
+
+
 def _builds(cloud: Cloud, window: Window) -> list[dict[str, Any]]:
-    builds = (
-        cloud.gcloud_json(
-            "builds",
-            "list",
-            f"--filter=tags={window.name} AND createTime>={window.start.isoformat()}",
-            "--format=json(id,startTime,finishTime,options.machineType)",
+    """The run's Cloud Build builds; none in a project without Cloud Build on (the recovery
+    project's: its images are copied there, never built)."""
+    try:
+        builds = (
+            cloud.gcloud_json(
+                "builds",
+                "list",
+                f"--filter=tags={window.name} AND createTime>={window.start.isoformat()}",
+                "--format=json(id,startTime,finishTime,options.machineType)",
+            )
+            or []
         )
-        or []
-    )
+    except AssertionError as error:
+        if not any(marker in str(error) for marker in API_OFF):
+            raise
+        return []
     return [b for b in builds if b.get("startTime") and b.get("finishTime")]
 
 

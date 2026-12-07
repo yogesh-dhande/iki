@@ -9,7 +9,9 @@
 #   deploy/gcp/scripts/teardown.sh <project> <deployment> [--bootstrap]
 #
 # Run it from the repository's root, with deploy/gcp/production initialized
-# (tofu init -backend-config=backend.hcl) and its terraform.tfvars in place. --bootstrap
+# (tofu init -backend-config=backend.hcl) and its terraform.tfvars in place; with
+# --bootstrap and an install that stopped before production was ever applied (no state
+# of it in the bootstrap's bucket), it needn't be. --bootstrap
 # also destroys deploy/gcp/bootstrap and its state bucket: do that last, once nothing
 # else keeps its state there. It asks before it starts; IKI_TEARDOWN_YES=1 doesn't.
 # Needs gcloud, tofu, kubectl, helm and jq. Safe to run again after a failure: each step
@@ -38,7 +40,27 @@ tofu() {
 # `tofu output -raw` prints a warning, on its standard output, that there are none.
 out() { tofu -chdir="$root" output -json 2>/dev/null | jq -er --arg k "$1" '.[$k].value // empty'; }
 
-[[ -d $root/.terraform ]] || { echo "Initialize $root first: tofu -chdir=$root init -backend-config=backend.hcl" >&2; exit 1; }
+state_bucket="$deployment-tofu-state-$project"
+# Whether the bootstrap's bucket holds no state of deploy/gcp/production: it was never
+# applied (an install stopped before it). Anything else, a listing that fails included,
+# isn't taken as no state.
+no_production_state() {
+  local found
+  if ! found=$(gcloud storage buckets describe "gs://$state_bucket" --project "$project" --format='value(name)' 2>&1); then
+    [[ $found == *"NotFound"* || $found == *"not found"* || $found == *"404"* ]]
+    return
+  fi
+  found=$(gcloud storage ls --all-versions "gs://$state_bucket/iki/production/**" --project "$project" 2>&1) && return 1
+  [[ $found == *"matched no objects"* ]]
+}
+if [[ ! -d $root/.terraform ]]; then
+  if [[ $bootstrap == --bootstrap ]] && no_production_state; then
+    echo "$root was never applied: no state of it in gs://$state_bucket. Tearing down the rest."
+  else
+    echo "Initialize $root first: tofu -chdir=$root init -backend-config=backend.hcl" >&2
+    exit 1
+  fi
+fi
 if [[ $(out project_id || true) != "" && $(out project_id) != "$project" ]]; then
   echo "$root's state is for project $(out project_id), not $project." >&2
   exit 1
@@ -201,7 +223,6 @@ fi
 if [[ $bootstrap == --bootstrap ]]; then
   log "deploy/gcp/bootstrap"
   boot=deploy/gcp/bootstrap
-  state_bucket="$deployment-tofu-state-$project"
   # Its state bucket and key are kept from OpenTofu (prevent_destroy): forget them, destroy
   # the rest (the APIs stay on: disable_on_destroy is false), then delete the bucket here.
   if [[ -n $(tofu -chdir="$boot" state list 2>/dev/null) ]]; then

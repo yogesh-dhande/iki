@@ -342,3 +342,32 @@ def test_estimate_writes_its_two_reports_without_a_deployment(
 
 def catalog_of(cache: Path) -> gcp_cost.Catalog:
     return gcp_cost.Catalog(lambda: "not-a-token", cache)
+
+
+class NoCloudBuild(FakeProject):
+    """A project with Cloud Build off, as the recovery project is; or one that refuses."""
+
+    def __init__(self, entries: list[Any], error: str) -> None:
+        super().__init__(entries)
+        self.error = error
+
+    def gcloud_json(self, *args: str) -> Any:
+        if args[:2] == ("builds", "list"):
+            raise AssertionError(f"gcloud builds list ... exited 1:\n[]\n\n{self.error}")
+        return super().gcloud_json(*args)
+
+
+def test_a_project_without_cloud_build_has_no_builds_to_price() -> None:
+    off = (
+        "ERROR: (gcloud.builds.list) PERMISSION_DENIED: Cloud Build API has not been used in "
+        "project 123 before or it is disabled. reason: SERVICE_DISABLED"
+    )
+    window = gcp_cost.Window("p", "iki-test-x", "us-central1", START, START)
+    assert gcp_cost._builds(NoCloudBuild([], off), window) == []
+
+
+def test_builds_that_cant_be_listed_otherwise_fail_the_report() -> None:
+    denied = "ERROR: (gcloud.builds.list) PERMISSION_DENIED: cloudbuild.builds.list denied"
+    window = gcp_cost.Window("p", "iki-test-x", "us-central1", START, START)
+    with pytest.raises(AssertionError, match=r"cloudbuild\.builds\.list"):
+        gcp_cost._builds(NoCloudBuild([], denied), window)

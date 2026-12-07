@@ -624,6 +624,26 @@ def test_an_account_that_cant_be_listed_after_tearing_down_is_never_taken_as_cle
     assert not d.tools.token.dir.exists()
 
 
+class Unstepped(Fake):
+    """Its teardown's steps can't be made (G1's paired inventory lacked what they read)."""
+
+    def teardown_steps(self) -> list[tuple[str, Any]]:
+        raise AttributeError("'Both' object has no attribute 'listings'")
+
+
+def test_teardown_steps_that_cant_be_made_still_list_whats_left(tmp_path: Path) -> None:
+    d = Unstepped(tmp_path, fake_tools(tmp_path))
+    life = iki_live.lifecycle(d, Request)  # type: ignore[arg-type]
+    next(life)
+    problems = d.tear_down()
+    assert problems == [
+        "the teardown's steps: AttributeError(\"'Both' object has no attribute 'listings'\")"
+    ]
+    assert d.done.count("inventory") == 2
+    with pytest.raises(pytest.fail.Exception, match="teardown's steps"):
+        next(life, None)
+
+
 def test_preconditions_that_fail_make_nothing(tmp_path: Path) -> None:
     d = Fake(tmp_path, fake_tools(tmp_path), fail="preconditions")
     with pytest.raises(RuntimeError):

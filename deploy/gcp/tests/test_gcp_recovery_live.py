@@ -53,6 +53,7 @@ from typing import Any
 import gcp_cost
 import gcp_recovery
 import gcp_recovery_inventory as rinv
+import gcp_recovery_locks
 import gcp_release_exercise
 import iki_live
 import pytest
@@ -248,6 +249,12 @@ class RecoveryDeployment(live.Deployment):
             sys.stdout.write(
                 f"\nDay-8 follow-up: {script}, due {due.isoformat()} (noted in {ledger})\n"
             )
+            # The vault's lock takes effect after the run: its own check is due then.
+            locked = rinv.locked_left(self.after.recovery, "backup vaults", self.rs)
+            if locked and (lock_due := gcp_recovery_locks.due(self.rs)):
+                gcp_recovery_locks.record_due(self.rs, lock_due)
+                self.facts["lock_check_due"] = lock_due.isoformat()
+                sys.stdout.write(f"Day-2 locks check due {lock_due.isoformat()} (in {ledger})\n")
         return problems
 
     def cost_report(self, start: datetime.datetime) -> str:

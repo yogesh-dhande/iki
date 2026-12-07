@@ -206,6 +206,11 @@ version's destruction, 30 days out. `--bootstrap` then does the same for the
 bootstrap's state bucket and key, keeping the APIs on. Cloud Logging deletes the log
 bucket after 7 days, and IAM the custom roles; their names can't be reused until then.
 
+If an install stopped after the bootstrap but before this root was ever applied,
+`--bootstrap` tears down what there is without this root initialized. It goes ahead
+only when the bootstrap's bucket has no state of this root. If it holds some, or
+can't be listed, initialize this root first.
+
 ## Checking it
 
 `make check-infra` plans this root against a mocked Google provider and

@@ -1230,7 +1230,13 @@ class Live:
         _stop_cap()  # tearing down is never cut short
         for forward in self.forwards:
             stop(forward)
-        for what, step in [("a fresh token", self.tools.mint), *self.teardown_steps()]:
+        steps: list[tuple[str, Callable[[], object]]] = [("a fresh token", self.tools.mint)]
+        try:
+            steps += self.teardown_steps()
+        except Exception as error:
+            # Still listed after, so what it left is reported rather than taken as gone.
+            self.teardown_errors.append(f"the teardown's steps: {error!r}")
+        for what, step in steps:
             try:
                 step()
             except Exception as error:

@@ -245,7 +245,8 @@ PROTECTED = ("google_secret_manager_secret.escrow", "google_cloud_run_v2_job.rep
 
 def _in_state(gcp: Gcp, root: str) -> list[str]:
     listed = gcp.run("tofu", f"-chdir=deploy/gcp/{root}", "state", "list", check=False)
-    return listed.stdout.split() if listed.returncode == 0 else []
+    # One address a line: a for_each key can hold a space ("<secret> <member>").
+    return [a for a in listed.stdout.splitlines() if a.strip()] if listed.returncode == 0 else []
 
 
 def _initialized(gcp: Gcp, root: str) -> bool:
@@ -264,18 +265,10 @@ def teardown_restored(recovery_gcp: Gcp, rs: RecoverySettings) -> None:
 
 def teardown_recovery_state(recovery_gcp: Gcp, rs: RecoverySettings) -> None:
     """The recovery administrators' bootstrap, which keeps the states of the copies and of
-    the restored deployment: last, once both are gone. teardown.sh needs the production
-    root initialized, and finds nothing left in it."""
+    the restored deployment: last, once both are gone. teardown.sh finds nothing left in
+    the production root, or, if the run never reached it, no state of it in the bucket."""
     if not _initialized(recovery_gcp, "bootstrap"):
         return
-    if not _initialized(recovery_gcp, "production"):
-        recovery_gcp.tofu(
-            "production",
-            "init",
-            "-input=false",
-            "-lockfile=readonly",
-            "-backend-config=backend.hcl",
-        )
     live.run_teardown(recovery_gcp, rs.restored)
 
 
@@ -323,8 +316,8 @@ def delete_association(copies_gcp: Gcp, rs: RecoverySettings) -> None:
 def teardown_copies(copies_gcp: Gcp, rs: RecoverySettings) -> None:
     """The recovery-copies root, but what its retention holds: the copy job's schedule
     paused, its source configuration kept (source_grants_left reads it), the released
-    images' registry emptied, what retention holds forgotten (LOCKED_ADDRESSES), deletion
-    protection off, then the rest destroyed, the registry and the push role with it."""
+    images' registry emptied, deletion protection off, what retention holds forgotten
+    (LOCKED_ADDRESSES), then the rest destroyed, the registry and the push role with it."""
     s = rs.copies
     if not _initialized(copies_gcp, "recovery-copies"):
         return
@@ -354,9 +347,8 @@ def teardown_copies(copies_gcp: Gcp, rs: RecoverySettings) -> None:
             path.write_text(out.stdout)
     empty_registry(copies_gcp, rs)
     state = _in_state(copies_gcp, "recovery-copies")
-    for address in state:
-        if address.split("[")[0] in LOCKED_ADDRESSES:
-            copies_gcp.run("tofu", "-chdir=deploy/gcp/recovery-copies", "state", "rm", address)
+    # Protection off while the state still has what's locked: a target's dependencies
+    # forgotten first would be planned anew (the key ring, which exists, then refused).
     overrides = ("-var", "deletion_protection=false", "-var", "association_enabled=false")
     targets = [f"-target={a}" for a in state if a.split("[")[0] in PROTECTED]
     if targets:
@@ -369,6 +361,9 @@ def teardown_copies(copies_gcp: Gcp, rs: RecoverySettings) -> None:
             *targets,
             log="copies.log",
         )
+    for address in state:
+        if address.split("[")[0] in LOCKED_ADDRESSES:
+            copies_gcp.run("tofu", "-chdir=deploy/gcp/recovery-copies", "state", "rm", address)
     copies_gcp.tofu(
         "recovery-copies", "destroy", "-input=false", "-auto-approve", *overrides, log="copies.log"
     )
@@ -536,7 +531,7 @@ def due(rs: RecoverySettings, torn_down: datetime.datetime) -> datetime.datetime
     return torn_down + datetime.timedelta(days=rs.window_days + 1)
 
 
-def _locked(after: Inventory, section: str, rs: RecoverySettings) -> list[str]:
+def locked_left(after: Inventory, section: str, rs: RecoverySettings) -> list[str]:
     return sorted(x for x in after.listings.get(section, set()) if expected_locked(section, x, rs))
 
 
@@ -577,7 +572,7 @@ def followup(
     stamp = when.strftime("%Y-%m-%dT%H:%M:%SZ")
     lines = [FOLLOWUP_HEAD.format(name=rs.source.name, due=q(stamp), project=q(rs.project))]
     lines.append("# The locked bucket: every version of every object, then the bucket.")
-    for bucket in _locked(after, "buckets", rs):
+    for bucket in locked_left(after, "buckets", rs):
         url = q(f"gs://{bucket}")
         lines += [
             f"if g storage buckets describe {url} >/dev/null 2>&1; then",
@@ -588,14 +583,16 @@ def followup(
             f"g storage buckets describe {url} >/dev/null 2>&1 && left+=({url})",
         ]
     lines.append("# The vault's backups, then the vault and its data sources, then the plan.")
-    lines += [f"g backup-dr backups delete {q(b)} || true" for b in _locked(after, "backups", rs)]
-    for vault in _locked(after, "backup vaults", rs):
+    lines += [
+        f"g backup-dr backups delete {q(b)} || true" for b in locked_left(after, "backups", rs)
+    ]
+    for vault in locked_left(after, "backup vaults", rs):
         lines += [
             f"g backup-dr backup-vaults delete {q(vault)} --ignore-inactive-datasources \\",
             "  --ignore-backup-plan-references --no-async",
             f"g backup-dr backup-vaults describe {q(vault)} >/dev/null 2>&1 && left+=({q(vault)})",
         ]
-    for plan in _locked(after, "backup plans", rs):
+    for plan in locked_left(after, "backup plans", rs):
         lines += [
             f"g backup-dr backup-plans delete {q(plan)}",
             f"g backup-dr backup-plans describe {q(plan)} >/dev/null 2>&1 && left+=({q(plan)})",
