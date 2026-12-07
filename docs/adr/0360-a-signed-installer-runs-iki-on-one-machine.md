@@ -70,7 +70,8 @@ use a dedicated Ubuntu instance under [WSL 2](https://github.com/microsoft/WSL)
 kernel and systemd services the installer needs. Use the platform
 virtualization features already available on each host and keep guest
 settings scoped to the Iki instance. Qualify both host and guest pairs
-independently of native Linux.
+independently of native Linux. [ADR 0376](0376-laptops-run-personal-iki-in-a-managed-linux-guest.md)
+builds this as `iki-personal`, a host tool for macOS and Windows.
 
 Require an explicit configuration for the public origin, access mode and
 storage choices. A read-only preflight checks OS and architecture, usable
@@ -526,3 +527,18 @@ second time. The drill finds the sample project and checks that its
 registry is offered to no team. It archives the project, loads the samples
 again without change, and follows an owner-reset link that replaces the
 passkey and ends the earlier session.
+
+## Implementation on laptops
+
+[ADR 0376](0376-laptops-run-personal-iki-in-a-managed-linux-guest.md) has
+the details. `iki-personal` makes the guest and runs this installer in it
+with `--loopback --managed-guest lima|wsl`. The guest is a Lima VM under the
+Virtualization framework on a Mac, or a WSL 2 distribution on Windows. It
+mounts nothing of the laptop but a backup folder the person gives it. Only
+Iki's two ports reach the laptop, on its loopback. The installer's
+loopback mode keeps pods off every address of the machine and, in a managed
+guest, off the laptop's addresses as the guest sees them, so pods never
+reach a service on the laptop's loopback. `install.py stop` powers a
+managed guest off once a backup or restore test finishes. The laptop drill (`laptop-drill.yml`, and `laptop-drill-mac.sh` on a real
+Apple-silicon Mac) qualifies Apple-silicon Macs and Windows with WSL's NAT
+networking, as this ADR asks.
