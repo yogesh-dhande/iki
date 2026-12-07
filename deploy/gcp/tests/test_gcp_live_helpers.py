@@ -592,6 +592,38 @@ def test_the_live_check_runs_its_image_from_the_deployments_registry(tmp_path: P
     assert copy.pinned == f"{REPOSITORY}/python@{DIGEST}"
 
 
+def test_the_live_checks_setup_writes_the_same_reference_data_every_time(
+    tmp_path: Path,
+) -> None:
+    """A build again after its version was lost records the same contents (ADR 0373), as
+    the recovery run checks: the setup writes nothing of its own build."""
+    import subprocess
+
+    made = []
+    for n in (1, 2):
+        volume, output = tmp_path / f"volume-{n}", tmp_path / f"output-{n}.json"
+        volume.mkdir()
+        done = subprocess.run(  # noqa: S603 - the repository's own script
+            ["/bin/sh", str(live.LIVE_CHECK_DIR / "setup" / "fill.sh")],
+            env={"IKI_VOLUME_REFERENCE": str(volume), "IKI_OUTPUT": str(output)},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        made.append(
+            (
+                {p.name: p.read_bytes() for p in volume.iterdir()},
+                json.loads(output.read_text()),
+                done.stdout,
+            )
+        )
+    assert made[0] == made[1]
+    files, said, log = made[0]
+    assert files == {"reference.txt": b"Iki live check reference data, release 1\n"}
+    assert said == {"data_version": "Live check reference 1"}
+    assert "Wrote the reference data, release 1." in log
+
+
 def test_bootstrap_applies_both_live_run_labels(tmp_path: Path) -> None:
     class Bootstrap:
         def tofu(self, root: str, command: str, *args: str, log: str) -> None:
