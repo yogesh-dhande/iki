@@ -298,10 +298,15 @@ def restored_chart_values(registry: str, digests: Mapping[str, str]) -> dict[str
     }
 
 
-def files_job(image: str, account: str, args: list[str]) -> dict[str, Any]:
+#: The Kubernetes service account the restore of files runs as: one Workload Identity lets
+#: act as the server's Google identity (the maintenance pods'), made for the Job and deleted
+#: after it, before the chart makes its own.
+FILES_ACCOUNT = "iki-maintenance"
+
+
+def files_job(image: str, args: list[str]) -> dict[str, Any]:
     """recovery_files in a Job of the restored cluster, as its server's Google identity
-    (through a Kubernetes service account of its own), with nothing else mounted."""
-    del account
+    (the maintenance pods' Kubernetes service account), with nothing else mounted."""
     return {
         "apiVersion": "batch/v1",
         "kind": "Job",
@@ -310,15 +315,17 @@ def files_job(image: str, account: str, args: list[str]) -> dict[str, Any]:
             "backoffLimit": 0,
             "template": {
                 "spec": {
-                    "serviceAccountName": "iki-recover-files",
+                    "serviceAccountName": FILES_ACCOUNT,
                     "restartPolicy": "Never",
                     "securityContext": {
                         "runAsNonRoot": True,
                         "seccompProfile": {"type": "RuntimeDefault"},
                     },
+                    "volumes": [{"name": "tmp", "emptyDir": {}}],
                     "containers": [
                         {
                             "name": "restore",
+                            "volumeMounts": [{"name": "tmp", "mountPath": "/tmp"}],  # noqa: S108 - its own emptyDir
                             "image": image,
                             "command": ["python", "-m", "iki_server.core.recovery_files", *args],
                             "securityContext": {

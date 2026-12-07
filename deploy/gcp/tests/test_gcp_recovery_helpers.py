@@ -759,9 +759,7 @@ def test_one_off_jobs_take_the_deployments_template_with_only_their_command() ->
 
 
 def test_the_files_job_runs_only_the_restore_hardened() -> None:
-    job = gcp_recovery.files_job(
-        "img@" + SHA, "srv@x.iam.gserviceaccount.com", ["gcs-restore", "a", "b"]
-    )
+    job = gcp_recovery.files_job("img@" + SHA, ["gcs-restore", "a", "b"])
     (container,) = job["spec"]["template"]["spec"]["containers"]
     assert container["command"][-3:] == ["gcs-restore", "a", "b"]
     assert container["securityContext"]["capabilities"] == {"drop": ["ALL"]}

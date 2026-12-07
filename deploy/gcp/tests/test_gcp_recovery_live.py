@@ -1036,28 +1036,25 @@ def restore_files(d: RecoveryDeployment, locked: str, prefix: str) -> None:
         args = ["gcs-restore", locked, bucket, "--cutoff", d.facts["incident_at"]]
         if prefix:
             args += ["--prefix", prefix]
-        job = gcp_recovery.files_job(image, account, args)
+        job = gcp_recovery.files_job(image, args)
         side.kubectl("create", "namespace", "iki", check=False)
-        side.kubectl("-n", "iki", "create", "serviceaccount", "iki-recover-files", check=False)
+        side.kubectl(
+            "-n", "iki", "create", "serviceaccount", gcp_recovery.FILES_ACCOUNT, check=False
+        )
         side.kubectl(
             "-n",
             "iki",
             "annotate",
             "serviceaccount",
-            "iki-recover-files",
+            gcp_recovery.FILES_ACCOUNT,
             f"iam.gke.io/gcp-service-account={account}",
             "--overwrite",
         )
         side.kubectl("apply", "-f", "-", input=json.dumps(job))
-        side.kubectl(
-            "-n",
-            "iki",
-            "wait",
-            "--for=condition=complete",
-            "job/iki-recover-files",
-            "--timeout=60m",
-            timeout=3700,
-        )
+        ended = wait_job(side, "iki-recover-files", 3600)
+        assert ended == "Complete", side.kubectl("-n", "iki", "logs", "job/iki-recover-files")[
+            -3000:
+        ]
         d.facts["files_restored"] = side.kubectl("-n", "iki", "logs", "job/iki-recover-files")[
             -2000:
         ]
@@ -1078,7 +1075,7 @@ def restore_files(d: RecoveryDeployment, locked: str, prefix: str) -> None:
             "iki",
             "delete",
             "serviceaccount",
-            "iki-recover-files",
+            gcp_recovery.FILES_ACCOUNT,
             "--ignore-not-found",
             check=False,
         )
@@ -1143,20 +1140,31 @@ def restore_job(
     job = gcp_recovery.one_off_job(spec, name, container, args)
     side.kubectl("-n", "iki", "delete", "job", name, "--ignore-not-found")
     side.kubectl("apply", "-f", "-", input=json.dumps(job))
-    until(
-        f"the {name} Job",
-        lambda: (
-            side.kubectl(
-                "-n", "iki", "get", "job", name, "-o", "jsonpath={.status.conditions[*].type}"
-            ).strip()
-            or None
-        ),
-        4 * 3600,
-        every=15,
-    )
+    ended = wait_job(side, name, 4 * 3600)
     out = side.kubectl("-n", "iki", "logs", f"job/{name}")
     side.kubectl("-n", "iki", "delete", "job", name, "--ignore-not-found", check=False)
+    assert ended == "Complete", f"the {name} Job: {ended}\n{out[-3000:]}"
     return gcp_release_exercise.json_report(out, "ok")
+
+
+def wait_job(side: live.Gcp, name: str, seconds: float) -> str:
+    """How a Job in the iki namespace ended: Complete or Failed."""
+    found: str = until(
+        f"the {name} Job",
+        lambda: next(
+            (
+                c
+                for c in side.kubectl(
+                    "-n", "iki", "get", "job", name, "-o", "jsonpath={.status.conditions[*].type}"
+                ).split()
+                if c in ("Complete", "Failed")
+            ),
+            None,
+        ),
+        seconds,
+        every=15,
+    )
+    return found
 
 
 def verify_point(d: RecoveryDeployment, data_source: str) -> dict[str, Any]:
