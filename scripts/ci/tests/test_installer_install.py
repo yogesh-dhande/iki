@@ -1018,6 +1018,18 @@ def test_the_firewall_rules_load(tmp_path: Path) -> None:
     assert "192.168.5.2" in loaded.stdout
 
 
+def namespace_tools() -> tuple[str, str, str, str]:
+    """nft, unshare, ip and nsenter, or the test is skipped where they or user namespaces
+    aren't available."""
+    nft = shutil.which("nft") or "/usr/sbin/nft"
+    unshare, ip, nsenter = shutil.which("unshare"), shutil.which("ip"), shutil.which("nsenter")
+    if not (Path(nft).exists() and unshare and ip and nsenter):
+        pytest.skip("nft, ip, unshare or nsenter isn't available here")
+    if subprocess.run([unshare, "-rn", "true"], capture_output=True, check=False).returncode:  # noqa: S603
+        pytest.skip("an unprivileged network namespace isn't available here")
+    return nft, unshare, ip, nsenter
+
+
 #: Run in a network namespace of the test's own with the loopback rules loaded: a "pod"
 #: address and another of the machine's, both on lo, and TCP between them.
 POD_GUARD_PROBE = r"""
@@ -1052,12 +1064,7 @@ def test_the_pod_guard_drops_pods_calls_to_the_machine_but_not_its_replies(
 ) -> None:
     """Pods can't open a connection to the machine; the machine's own connections to pods,
     as the kubelet's probes are, still get their answers, and IPv6 is untouched."""
-    nft = shutil.which("nft") or "/usr/sbin/nft"
-    unshare, ip = shutil.which("unshare"), shutil.which("ip")
-    if not (Path(nft).exists() and unshare and ip):
-        pytest.skip("nft, ip or unshare isn't available here")
-    if subprocess.run([unshare, "-rn", "true"], capture_output=True, check=False).returncode:  # noqa: S603
-        pytest.skip("an unprivileged network namespace isn't available here")
+    nft, unshare, ip, _ = namespace_tools()
     rules = tmp_path / "firewall.nft"
     rules.write_text(loopback(tmp_path).firewall)
     script = (
@@ -1077,6 +1084,83 @@ def test_the_pod_guard_drops_pods_calls_to_the_machine_but_not_its_replies(
         "machine->pod reached",
         "machine->machine reached",
         "ipv6 reached",
+    ]
+
+
+#: Run with the machine's rules loaded in a network namespace of the test's own, and a
+#: neighbour's namespace joined to it by a veth pair; the argument is the neighbour's.
+FIREWALL_PROBE = r"""
+import os, socket, sys
+
+machine = os.open("/proc/self/ns/net", os.O_RDONLY)
+neighbour = os.open(sys.argv[1], os.O_RDONLY)
+
+def reach(server_ns, server_address, client_ns, target, source=("", 0)):
+    os.setns(server_ns, os.CLONE_NEWNET)
+    server = socket.socket()
+    server.bind(server_address)
+    server.listen()
+    os.setns(client_ns, os.CLONE_NEWNET)
+    client = socket.socket()
+    client.settimeout(2)
+    client.bind(source)
+    try:
+        client.connect((target, server.getsockname()[1]))
+    except OSError:
+        return "blocked"
+    finally:
+        client.close()
+        server.close()
+    return "reached"
+
+# flannel masquerades pods' traffic to random ports, cluster ports among them.
+away = ("192.0.2.2", 0)
+print("reply to 31000", reach(neighbour, away, machine, "192.0.2.2", ("192.0.2.1", 31000)))
+print("reply to 6443", reach(neighbour, away, machine, "192.0.2.2", ("192.0.2.1", 6443)))
+print("pod network", reach(machine, ("10.42.0.1", 0), neighbour, "10.42.0.1"))
+print("api server", reach(machine, ("0.0.0.0", 6443), neighbour, "192.0.2.1"))
+print("node port", reach(machine, ("0.0.0.0", 31000), neighbour, "192.0.2.1"))
+print("application", reach(machine, ("0.0.0.0", 0), neighbour, "192.0.2.1"))
+"""
+
+
+def test_the_firewall_keeps_neighbours_out_but_answers_the_machines_own_connections(
+    tmp_path: Path,
+) -> None:
+    """A neighbour reaches neither the cluster's ports nor its pod network, yet replies to
+    the machine's own connections arrive whatever port they come back to: pods' traffic
+    leaves masqueraded to random ports, cluster ports among them."""
+    nft, unshare, ip, nsenter = namespace_tools()
+    rules = tmp_path / "firewall.nft"
+    rules.write_text(install.FIREWALL)
+    script = f"""set -e
+{ip} link set lo up
+{ip} link add veth0 type veth peer name veth1
+{unshare} -n sleep 60 &
+pid=$!
+while [ "$(readlink /proc/$pid/ns/net)" = "$(readlink /proc/$$/ns/net)" ]; do sleep 0.05; done
+{ip} link set veth1 netns $pid
+{ip} addr add 192.0.2.1/24 dev veth0
+{ip} link set veth0 up
+{ip} addr add 10.42.0.1/24 dev lo
+{nsenter} -t $pid -n sh -c '{ip} link set lo up && {ip} addr add 192.0.2.2/24 dev veth1 \
+  && {ip} link set veth1 up && {ip} route add 10.42.0.0/16 via 192.0.2.1'
+{nft} -f "$1"
+"$2" -I -c "$3" /proc/$pid/ns/net
+kill $pid
+"""
+    probed = subprocess.run(  # noqa: S603 - fixed argv
+        [unshare, "-rn", "sh", "-c", script, "sh", str(rules), sys.executable, FIREWALL_PROBE],
+        capture_output=True, text=True, check=False, timeout=90,
+    )  # fmt: skip
+    assert probed.returncode == 0, probed.stderr
+    assert probed.stdout.split("\n")[:-1] == [
+        "reply to 31000 reached",
+        "reply to 6443 reached",
+        "pod network blocked",
+        "api server blocked",
+        "node port blocked",
+        "application reached",
     ]
 
 

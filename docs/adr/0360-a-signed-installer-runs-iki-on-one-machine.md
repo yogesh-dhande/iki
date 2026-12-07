@@ -224,7 +224,9 @@ encrypted Secrets, its data under the Iki data directory, and no local-path
 provisioner. Bundled PostgreSQL and object data use retained local
 persistent volumes bound to their claims. An nftables table drops traffic to
 the API server, kubelet, VXLAN and node ports from other machines and
-leaves all other host rules alone. Every image is pinned by digest, so
+leaves all other host rules alone. Replies to the machine's own connections
+pass on any port, since flannel masquerades pods' traffic to random ports,
+cluster ports among them. Every image is pinned by digest, so
 registry mirrors only change where layers come from.
 
 Pods reach the bundled S3 gateway at its public HTTPS name, which CoreDNS

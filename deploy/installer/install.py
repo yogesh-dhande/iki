@@ -93,7 +93,9 @@ FIREWALL = """#!/usr/sbin/nft -f
 # Written by the Iki installer. Only the application's HTTP and HTTPS ports and the
 # machine's existing administration access are reachable from other machines.
 # Nor can a neighbour route to the cluster's pod and service addresses through this
-# machine: the packet is dropped before Kubernetes' NAT would deliver it.
+# machine: the packet is dropped before Kubernetes' NAT would deliver it. Replies to the
+# machine's own connections pass, whatever port they return to: pods' traffic leaves
+# masqueraded to random ports, the cluster's among them.
 table inet iki_installer
 delete table inet iki_installer
 table inet iki_installer {
@@ -101,6 +103,7 @@ table inet iki_installer {
     type filter hook prerouting priority -150; policy accept;
     iifname { "lo", "cni0", "flannel.1", "flannel-v6.1" } accept
     ip daddr { 10.42.0.0/16, 10.43.0.0/16 } drop
+    ct state { established, related } accept
     fib daddr type != local accept
     tcp dport { 6443, 10250, 10256, 30000-32767 } drop
     udp dport { 8472, 30000-32767 } drop
