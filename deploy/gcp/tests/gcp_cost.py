@@ -245,7 +245,7 @@ class Catalog:
 METHODS = (
     r"(ClusterManager\.(Create|Delete)Cluster"
     r"|compute\.(instances|disks|images|forwardingRules|routers|addresses)\.(insert|delete)"
-    r"|cloudsql\.instances\.(create|delete)"
+    r"|cloudsql\.instances\.(create|delete|clone|pointInTimeRestore|restoreBackup)"
     r"|ArtifactRegistry\.(Create|Delete)Repository"
     r"|CreateCryptoKey|DestroyCryptoKeyVersion"
     r"|storage\.buckets\.(create|delete)"
@@ -261,7 +261,9 @@ def lifetimes(cloud: Cloud, window: Window) -> dict[str, Life]:
         f'logName="projects/{window.project}/logs/cloudaudit.googleapis.com%2Factivity"'
         f' AND timestamp>="{window.start.isoformat()}" AND timestamp<="{until.isoformat()}"'
         f' AND protoPayload.methodName=~"{METHODS}"'
-        f' AND (protoPayload.resourceName:"{window.name}" OR protoPayload.resourceName:"gkegw1-")'
+        f' AND (protoPayload.resourceName:"{window.name}" OR protoPayload.resourceName:"gkegw1-"'
+        # Cloud SQL logs an instance's create against the project, naming it in the request.
+        f' OR protoPayload.resourceName="projects/{window.project}")'
     )
     entries = (
         cloud.gcloud_json(
@@ -279,13 +281,59 @@ def lifetimes(cloud: Cloud, window: Window) -> dict[str, Life]:
         payload = entry.get("protoPayload", {})
         method, resource = payload.get("methodName", ""), payload.get("resourceName", "")
         kind = _kind(method)
+        request = payload.get("request")
+        made = bool(re.search(r"(Create|create|insert)", method.rsplit(".", 1)[-1]))
         if kind == "kms":
             resource = resource.split("/cryptoKeyVersions/")[0]
+        elif kind == "sql" and not method.endswith(".delete"):
+            making = sql_made(window.project, resource, request)
+            if making is None:
+                continue  # an operation's other entries, or a check on a clone's source
+            resource, request = making
+            if not resource.rsplit("/", 1)[-1].startswith(window.name):
+                continue  # another deployment's, in a shared project
+            made = True
         key = f"{kind}:{resource.rstrip('/')}"
         life = found.setdefault(key, Life(kind, resource.rsplit("/", 1)[-1]))
-        made = bool(re.search(r"(Create|create|insert)", method.rsplit(".", 1)[-1]))
-        life.saw(_time(entry["timestamp"]), made=made, request=payload.get("request"))
+        life.saw(_time(entry["timestamp"]), made=made, request=request)
     return found
+
+
+def sql_made(project: str, resource: str, request: Any) -> tuple[str, dict[str, Any]] | None:
+    """The Cloud SQL instance an entry's request makes, and the settings it gives it: a
+    create names it in its body (logged against the project), a clone in its clone context,
+    a restore from a vault in its context (logged as a clone), a backup's restore as its
+    target, or else the instance the entry is logged against. Restored and cloned
+    instances are billed like any other: live run ikic-12072111's report missed one that
+    ran for an hour."""
+    if not isinstance(request, dict):
+        return None
+
+    def part(found: Any, key: str) -> dict[str, Any]:
+        value = found.get(key) if isinstance(found, dict) else None
+        return value if isinstance(value, dict) else {}
+
+    body, context = part(request, "body"), part(request, "context")
+    kind = str(request.get("@type", "")).rsplit(".", 1)[-1]
+    name: str = ""
+    settings: dict[str, Any] = {}
+    if kind in ("SqlInstancesInsertRequest", ""):
+        name, settings = str(body.get("name") or ""), part(body, "settings")
+    elif kind == "SqlInstancesCloneRequest":
+        name = str(part(body, "cloneContext").get("destinationInstanceName") or "")
+    elif kind == "SqlInstancesPointInTimeRestoreRequest":
+        name = str(context.get("targetInstance") or "")
+        settings = part(part(context, "targetInstanceSettings"), "settings")
+    elif kind == "SqlInstancesRestoreBackupRequest":
+        name = str(request.get("instance") or "")
+        settings = part(part(body, "restoreInstanceSettings"), "settings")
+    if name:
+        return f"projects/{project}/instances/{name}", {"settings": settings}
+    if kind in ("SqlInstancesInsertRequest", "SqlInstancesRestoreBackupRequest", "") and (
+        "/instances/" in resource
+    ):
+        return resource, {"settings": settings}
+    return None
 
 
 def _kind(method: str) -> str:

@@ -3,6 +3,7 @@ project and a catalog of a few SKUs, so it needs no credentials and runs everywh
 
 import datetime
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -371,3 +372,76 @@ def test_builds_that_cant_be_listed_otherwise_fail_the_report() -> None:
     window = gcp_cost.Window("p", "iki-test-x", "us-central1", START, START)
     with pytest.raises(AssertionError, match=r"cloudbuild\.builds\.list"):
         gcp_cost._builds(NoCloudBuild([], denied), window)
+
+
+def test_every_cloud_sql_instance_the_run_made_or_restored_is_priced_from_its_making(
+    catalog: Path,
+) -> None:
+    """Cloud SQL logs a create against the project, naming the instance in its request; a
+    rollback's clone against its source, naming the clone; and a restore from the vault as
+    a clone of the new instance, with a point-in-time restore's request. Live run
+    ikic-12072111's report priced its instances from the window's start and missed the
+    restored one, which no apply adopted and nothing deleted until after the report."""
+    tier = {"tier": "db-perf-optimized-N-2", "dataDiskSizeGb": "100"}
+    insert = "type.googleapis.com/google.cloud.sql.v1beta4.SqlInstancesInsertRequest"
+    clone = "type.googleapis.com/google.cloud.sql.v1beta4.SqlInstancesCloneRequest"
+    pitr = "type.googleapis.com/google.cloud.sql.v1beta4.SqlInstancesPointInTimeRestoreRequest"
+    source, rollback = "projects/p/instances/iki-test", "projects/p/instances/iki-test-r1"
+    restored = "projects/p/instances/iki-test-r"
+    project = FakeProject(
+        [
+            entry(
+                30,
+                "cloudsql.instances.create",
+                "projects/p",
+                {"@type": insert, "body": {"name": "iki-test", "settings": tier}},
+            ),
+            entry(31, "cloudsql.instances.create", "projects/p", None),  # the operation's end
+            entry(
+                40,
+                "cloudsql.instances.create",
+                "projects/p",
+                {"@type": insert, "body": {"name": "other-lab", "settings": tier}},
+            ),
+            entry(
+                60,
+                "cloudsql.instances.clone",
+                source,
+                {
+                    "@type": clone,
+                    "body": {"cloneContext": {"destinationInstanceName": "iki-test-r1"}},
+                },
+            ),
+            entry(65, "cloudsql.instances.clone", source, None),
+            entry(
+                120,
+                "cloudsql.instances.clone",
+                restored,
+                {
+                    "@type": pitr,
+                    "context": {
+                        "targetInstance": "iki-test-r",
+                        "targetInstanceSettings": {"settings": tier},
+                    },
+                },
+            ),
+            # The restore's check on the source it was cloned from makes nothing.
+            entry(120, "cloudsql.instances.clone", rollback, None),
+            entry(150, "cloudsql.instances.delete", source),
+            entry(170, "cloudsql.instances.delete", rollback),
+        ]
+    )
+    window = gcp_cost.Window("p", "iki-test", "us-central1", START, END)
+    lives = {life.name: life for life in gcp_cost.lifetimes(project, window).values()}
+    assert set(lives) == {"iki-test", "iki-test-r1", "iki-test-r"}
+    hours = {name: life.hours(window) for name, life in lives.items()}
+    assert hours == pytest.approx({"iki-test": 2.0, "iki-test-r1": 110 / 60, "iki-test-r": 1.0})
+    assert lives["iki-test-r"].end is None  # open: priced until the window's end
+    result = gcp_cost.report(
+        project, window, {"database_tier": "db-perf-optimized-N-2"}, {}, catalog
+    )
+    # And the log query asks for those entries: the fake answers whatever it's asked.
+    for method in ("create", "clone", "pointInTimeRestore", "restoreBackup", "delete"):
+        assert re.search(gcp_cost.METHODS, f"cloudsql.instances.{method}")
+    priced = {line.resource for line in result.lines if line.resource.startswith("Cloud SQL")}
+    assert {r.split(" ")[2] for r in priced} == {"iki-test", "iki-test-r1", "iki-test-r"}
