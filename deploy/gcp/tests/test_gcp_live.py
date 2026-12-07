@@ -1082,7 +1082,8 @@ steps:
   - id: server-base
     name: docker:27.5.1-cli
     entrypoint: docker
-    args: [buildx, build, --builder, iki, -f, server/Dockerfile, -t, "${_SERVER_BASE}", --push, .]
+    args: [buildx, build, --builder, iki, -f, server/Dockerfile,
+           --build-arg, "IKI_BUILD_REVISION=${_REVISION}", -t, "${_SERVER_BASE}", --push, .]
     waitFor: [builder]
   - id: server
     name: docker:27.5.1-cli
@@ -1232,6 +1233,7 @@ def stand_up(d: Deployment) -> None:
             str(work / "cloudbuild.yaml"),
             f"--gcs-source-staging-dir=gs://{s.project}_cloudbuild/{s.name}-live",
             f"--substitutions=_SERVER={server},_WORKER={worker},_REGISTRY={registry},"
+            f"_REVISION={iki_live.source_revision()},"
             f"_SERVER_BASE={images['server']}/iki-server-base:live,"
             f"_WORKER_BASE={worker_base},"
             f"_PLUGIN_SOURCE={plugin_image.source},_PLUGIN_IMAGE={plugin_image.destination}",

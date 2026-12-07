@@ -553,3 +553,8 @@ def duration_seconds(text: str) -> int:
     assert found and text not in ("P", "PT"), f"not a duration: {text!r}"
     days, hours, minutes, seconds = (float(g or 0) for g in found.groups())
     return round(((days * 24 + hours) * 60 + minutes) * 60 + seconds)
+
+
+def backup_busy(stderr: str) -> bool:
+    """Backup and DR's refusal to queue another backup while one runs: retried, not failed."""
+    return "code=409" in stderr and "unable to queue the operation" in stderr

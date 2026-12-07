@@ -1181,3 +1181,13 @@ def test_each_permission_an_audit_entry_checked_is_one_finding() -> None:
         'timestamp >= "2026-12-07T13:20:00Z" AND protoPayload.serviceName = '
         '"cloudsql.googleapis.com" AND protoPayload.resourceName : "/instances/ikic-12071144"'
     )
+
+
+def test_a_backup_already_running_is_waited_out_and_anything_else_fails() -> None:
+    busy = (
+        "ERROR: (gcloud.backup-dr.backup-plan-associations.trigger-backup) "
+        "ResponseError: code=409, message=unable to queue the operation"
+    )
+    assert gcp_recovery.backup_busy(busy)
+    assert not gcp_recovery.backup_busy("ResponseError: code=403, message=permission denied")
+    assert not gcp_recovery.backup_busy("ResponseError: code=409, message=already exists")

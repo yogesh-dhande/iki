@@ -47,6 +47,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -742,18 +743,13 @@ def test_the_backup_plan_protects_the_instance_the_source_serves_from(
     # Backup Health reads the copies once the chart has the root's new values (its
     # backupHealth.recoveryCopy), as the production README has an operator do.
     (s.workdir / "deploy/gcp/production/values-gcp.yaml").write_text(d.gcp.output("helm_values"))
-    chart = d.release.chart if d.release is not None else d.chart
-    d.gcp.helm(*chart, "--wait", "--timeout", "20m")
+    d.gcp.helm(*serving_chart(d), "--wait", "--timeout", "20m")
     association = rinv.association(d.rs)
-    d.side.gcloud(
-        "backup-dr",
-        "backup-plan-associations",
-        "trigger-backup",
-        association,
-        "--backup-rule-id=six-hourly",
-        "--location",
-        s.region,
-        timeout=600,
+    until(
+        "Backup and DR to queue a backup",
+        partial(trigger_backup, d, association),
+        1800,
+        every=60,
     )
     vault = copies_output(d, "source_configuration")["vault"]
     backup = until(
@@ -764,6 +760,31 @@ def test_the_backup_plan_protects_the_instance_the_source_serves_from(
     )
     d.facts["attach"] = {"seconds": round(time.monotonic() - started), "backup": backup}
     check_copies_before_their_lock(d, vault, backup)
+
+
+def serving_chart(d: RecoveryDeployment) -> tuple[str, ...]:
+    """The Helm command the source serves under now: the release exercise's, once it has
+    run (with its recorded key versions), else the stand-up's with the key versions' values
+    file if the exercise got as far as writing it, so a later upgrade never drops them."""
+    if d.release is not None:
+        return tuple(d.release.chart)
+    values = d.settings.workdir / "deploy/gcp/production/values-release.yaml"
+    return (*d.chart, "-f", str(values)) if values.exists() else tuple(d.chart)
+
+
+def trigger_backup(d: RecoveryDeployment, association: str) -> bool:
+    """An on-demand backup into the vault, once Backup and DR will queue it: just after
+    attaching, the association's own first backup can still hold it (HTTP 409, "unable to
+    queue the operation", in live run ikic-12071550)."""
+    done = d.side.run(
+        "gcloud", "backup-dr", "backup-plan-associations", "trigger-backup", association,
+        "--backup-rule-id=six-hourly", "--location", d.settings.region,
+        "--project", d.side.settings.project, check=False, timeout=600,
+    )  # fmt: skip
+    if done.returncode == 0:
+        return True
+    assert gcp_recovery.backup_busy(done.stderr), f"trigger-backup: {done.stderr[-600:]}"
+    return False
 
 
 def check_copies_before_their_lock(d: RecoveryDeployment, vault: str, backup: str) -> None:

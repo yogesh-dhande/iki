@@ -622,6 +622,20 @@ def build_plugins(
     return out
 
 
+def source_revision() -> str:
+    """The commit source_archive archives (HEAD): the server image's build revision, which
+    an upgrade's deployment preflight names the serving build by, as release builds set it."""
+    revision = subprocess.run(  # noqa: S603 - argv built here
+        [tool("git"), "-C", str(REPO), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout.strip()
+    assert re.fullmatch(r"[0-9a-f]{40}", revision), f"HEAD is {revision!r}"
+    return revision
+
+
 def source_archive(root: Path, plugins_at: str) -> Path:
     """The repository at HEAD, and the plugins built for this deployment at plugins_at
     (build/<cloud>-live), gzipped: what the images are built from."""

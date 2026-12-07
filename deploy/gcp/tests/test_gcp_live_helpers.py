@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 import requests
 import test_gcp_live as live
+import yaml
 
 SETTINGS = live.Settings(
     project="shared-lab",
@@ -966,3 +967,11 @@ def test_teardown_needs_production_initialized_unless_it_surely_has_no_state(
 def test_teardown_of_an_initialized_production_reads_no_bucket(tmp_path: Path) -> None:
     result = teardown(tmp_path, "--bootstrap", initialized=True, env={"BUCKET": "denied"})
     assert result.stdout.endswith("Nothing deleted.\n"), result.stderr
+
+
+def test_the_server_image_carries_the_commit_it_was_built_from() -> None:
+    """An upgrade's deployment preflight names the serving build by its revision, a
+    40-character commit: live run ikic-12071550's images had none, and its request failed."""
+    config = yaml.safe_load(live.CLOUDBUILD)
+    (base,) = [step for step in config["steps"] if step["id"] == "server-base"]
+    assert "IKI_BUILD_REVISION=${_REVISION}" in base["args"]

@@ -5,6 +5,7 @@ import ast
 import datetime
 import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -927,3 +928,15 @@ def test_without_a_way_to_reconnect_a_lost_forward_fails(monkeypatch: pytest.Mon
     monkeypatch.setattr(client.http, "request", request)
     with pytest.raises(requests.ConnectionError):
         client.request("GET", "/projects/")
+
+
+def test_the_source_revision_is_the_archived_commit() -> None:
+    revision = iki_live.source_revision()
+    assert re.fullmatch(r"[0-9a-f]{40}", revision)
+    head = subprocess.run(  # noqa: S603 - argv built here
+        [iki_live.tool("git"), "-C", str(iki_live.REPO), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert revision == head.stdout.strip()
