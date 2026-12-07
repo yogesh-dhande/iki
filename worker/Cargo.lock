@@ -840,7 +840,7 @@ dependencies = [
 name = "iki-collector"
 version = "0.1.0-dev.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "cap-std",
  "hex",
  "iki-protocol",
