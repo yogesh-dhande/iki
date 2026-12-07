@@ -222,9 +222,9 @@ check-gcp-live: ## Deploy Iki to the Google Cloud project IKI_GCP_PROJECT for re
 	uv run pytest deploy/gcp/tests/test_gcp_live.py --gcp-live -p no:xdist -v -s
 
 .PHONY: gcp-live-cost
-gcp-live-cost: ## What the last check-gcp-live run cost: lifetimes from the audit logs, list prices from the Billing Catalog
-	@test -n "$(IKI_GCP_PROJECT)" || (echo "Set IKI_GCP_PROJECT: the project the run deployed in." && false)
-	PYTHONPATH=deploy/live uv run python deploy/gcp/tests/gcp_cost.py
+gcp-live-cost: ## What the last check-gcp-live run cost: lifetimes from the audit logs, list prices from the Billing Catalog (ESTIMATE=1: before a run; RECOVERY=1: the recovery run)
+	@test -n "$(ESTIMATE)" || test -n "$(IKI_GCP_PROJECT)" || (echo "Set IKI_GCP_PROJECT: the project the run deployed in." && false)
+	PYTHONPATH=deploy/live uv run python deploy/gcp/tests/gcp_cost.py $(if $(ESTIMATE),--estimate) $(if $(RECOVERY),--recovery)
 
 .PHONY: check-aws-live
 check-aws-live: ## Deploy Iki to AWS as IKI_AWS_ROLE_ARN for real, check it, tear it all down. Bills that account: a few US dollars a run. Never on CI.
