@@ -13,7 +13,15 @@ START = datetime.datetime(2026, 11, 17, 10, 0, tzinfo=datetime.UTC)
 END = START + datetime.timedelta(hours=3)
 
 
-def sku(sku_id: str, description: str, unit: str, usd: float, *, free: bool = False) -> Any:
+def sku(
+    sku_id: str,
+    description: str,
+    unit: str,
+    usd: float,
+    *,
+    free: bool = False,
+    regions: tuple[str, ...] = ("us-central1",),
+) -> Any:
     units, nanos = int(usd), round((usd - int(usd)) * 1e9)
     tiers = [{"startUsageAmount": 0, "unitPrice": {"units": str(units), "nanos": nanos}}]
     if free:
@@ -23,7 +31,7 @@ def sku(sku_id: str, description: str, unit: str, usd: float, *, free: bool = Fa
         "skuId": sku_id,
         "description": description,
         "category": {"usageType": "OnDemand"},
-        "serviceRegions": ["us-central1"],
+        "serviceRegions": list(regions),
         "pricingInfo": [{"pricingExpression": {"usageUnit": unit, "tieredRates": tiers}}],
     }
 
@@ -88,8 +96,66 @@ def catalog(tmp_path: Path) -> Path:
                 "GiBy.mo",
                 0.34,
             ),
+            sku(
+                "ZCPU",
+                "Cloud SQL for PostgreSQL: Zonal - Enterprise Plus N vCPU in Carolina",
+                "h",
+                0.05,
+                regions=("us-east1",),
+            ),
+            sku(
+                "ZMEM",
+                "Cloud SQL for PostgreSQL: Zonal - Enterprise Plus N RAM in Carolina",
+                "GiBy.h",
+                0.01,
+                regions=("us-east1",),
+            ),
+            sku(
+                "ZSSD",
+                "Cloud SQL for PostgreSQL: Zonal - Enterprise Plus Standard Storage in Carolina",
+                "GiBy.mo",
+                0.17,
+                regions=("us-east1",),
+            ),
         ],
         "Cloud Logging": [sku("LOG", "Log Storage cost", "GiBy", 0.5, free=True)],
+        "Networking": [
+            sku(
+                "ILB",
+                "Regional Internal Application Load Balancer Proxy Instance Charge for Iowa",
+                "h",
+                0.025,
+            ),
+            sku("NAT", "Networking Cloud Nat Gateway Uptime", "h", 0.0014),
+            sku("NATIP", "Networking Cloud NAT IP Usage", "h", 0.005),
+        ],
+        "Cloud DNS": [sku("DNS", "ManagedZone", "mo", 0.2)],
+        "Cloud Key Management Service (KMS)": [
+            sku("KMS", "Active software symmetric key versions", "mo", 0.06)
+        ],
+        "Artifact Registry": [sku("AR", "Artifact Registry Storage", "GiBy.mo", 0.1)],
+        "Backup and DR Service": [
+            sku(
+                "BDR",
+                "BackupDR: Management - In GCP - Cloud SQL -  in us-central1",
+                "GiBy.mo",
+                0.05,
+            ),
+            sku(
+                "BDRS",
+                "BackupDR: Storage - In GCP - Long-Term - Standard - in us-central1",
+                "GiBy.mo",
+                0.045,
+            ),
+        ],
+        "Cloud Storage": [
+            sku("GCS", "Standard Storage US Regional", "GiBy.mo", 0.02, regions=("us-central1",))
+        ],
+        "Cloud Run": [
+            sku("RUNCPU", "Jobs CPU in us-central1", "s", 0.000018),
+            sku("RUNMEM", "Jobs Memory in us-central1", "GiBy.s", 0.000002),
+        ],
+        "Cloud Scheduler": [sku("SCHED", "Jobs", "count", 0.1 / 31, regions=("global",))],
         "Cloud Build": [
             sku("CB-CPU", "E2 cpu utilization per minute in us-central1", "min", 0.0001),
             sku("CB-RAM", "E2 ram utilization per minute in us-central1", "GiBy.min", 0.00001),
@@ -204,3 +270,75 @@ def test_a_resource_without_a_price_is_shown_not_dropped(catalog: Path) -> None:
     (life,) = lives.values()
     assert life.end is None and life.hours(window) == pytest.approx(3)
     assert gcp_cost._machine("g2-standard-8") is None
+
+
+#: What only the recovery run makes.
+RECOVERY_LINES = ("G1+:", "release exercise:", "recovery:", "recovery copies:", "Cloud Build (the")
+
+
+def test_an_estimate_prices_the_standard_run_usually_and_at_its_cap(catalog: Path) -> None:
+    usual = gcp_cost.estimate(catalog_of(catalog), "us-central1", "us-east1", gcp_cost.Plan(1.0))
+    capped = gcp_cost.estimate(catalog_of(catalog), "us-central1", "us-east1", gcp_cost.Plan(3.0))
+    for found in (usual, capped):
+        unpriced = [line.resource for line in found.lines if line.sku == "?"]
+        assert not unpriced, unpriced
+        assert not [line for line in found.lines if line.resource.startswith(RECOVERY_LINES)]
+        assert found.total == pytest.approx(sum(line.cost for line in found.lines))
+    assert 0 < usual.total < capped.total
+    lines = {line.resource: line for line in usual.lines}
+    # The cluster from ten minutes in: 50 minutes of the regional fee.
+    assert lines["source: GKE regional cluster"].cost == pytest.approx(0.1 * 5 / 6)
+    # The database from twenty minutes in: 2 vCPUs, 16 GiB and 100 GiB for 40 minutes.
+    sql = sum(c.cost for n, c in lines.items() if n.startswith("source: Cloud SQL"))
+    assert sql == pytest.approx((2 * 0.1 + 16 * 0.02 + 100 * 0.34 / 730) * 2 / 3)
+    assert "Estimate of the standard run (G0)" in usual.text()
+
+
+def test_an_estimate_of_the_recovery_run_adds_what_only_it_makes(catalog: Path) -> None:
+    plan = gcp_cost.Plan(4.5, 1.75)
+    found = gcp_cost.estimate(catalog_of(catalog), "us-central1", "us-east1", plan)
+    capped = gcp_cost.estimate(
+        catalog_of(catalog), "us-central1", "us-east1", gcp_cost.Plan(6.5, 3.0)
+    )
+    unpriced = [line.resource for line in found.lines if line.sku == "?"]
+    assert not unpriced, unpriced
+    lines = {line.resource: line for line in found.lines}
+    for prefix in RECOVERY_LINES:
+        assert any(name.startswith(prefix) for name in lines), prefix
+    # The replica is priced in the DR region, as a zonal instance.
+    replica = [c for n, c in lines.items() if n.startswith("G1+:")]
+    assert {c.sku for c in replica} == {"ZCPU", "ZMEM", "ZSSD"}
+    hours = 4.5 - 1 / 3
+    assert sum(c.cost for c in replica) == pytest.approx(
+        hours * (2 * 0.05 + 16 * 0.01 + 100 * 0.17 / 730)
+    )
+    # Backup and DR's fee and the vault's storage, for 2 GiB kept eight days.
+    assert lines["recovery copies: vault's Cloud SQL protection"].cost == pytest.approx(
+        2 * 0.05 * 192 / 730
+    )
+    assert lines["recovery copies: vault storage"].cost == pytest.approx(2 * 0.045 * 192 / 730)
+    # The recovery project's deployment for its own hours, not the source's.
+    assert lines["recovery: GKE regional cluster"].lifetime_hours == pytest.approx(1.75 - 1 / 6)
+    standard = gcp_cost.estimate(catalog_of(catalog), "us-central1", "us-east1", gcp_cost.Plan(4.5))
+    assert found.total > standard.total
+    assert found.total < capped.total
+    assert found.total == pytest.approx(sum(line.cost for line in found.lines))
+
+
+def test_estimate_writes_its_two_reports_without_a_deployment(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """--estimate needs only a token for the Catalog: no deployment, settings or project."""
+    real = gcp_cost.Catalog
+    monkeypatch.setattr(gcp_cost, "Catalog", lambda token, cache: real(token, catalog))
+    monkeypatch.setattr(gcp_cost, "_token", lambda command: lambda: "not-a-token")
+    monkeypatch.setattr(gcp_cost, "build_dir", lambda: tmp_path)
+    monkeypatch.delenv("IKI_GCP_PROJECT", raising=False)
+    gcp_cost.main(["--estimate", "--recovery"])
+    text = (tmp_path / "estimate-g1.txt").read_text()
+    assert "A usual run:" in text and "At the cap:" in text
+    assert (tmp_path / "estimate-g1-cap.txt").exists()
+
+
+def catalog_of(cache: Path) -> gcp_cost.Catalog:
+    return gcp_cost.Catalog(lambda: "not-a-token", cache)
