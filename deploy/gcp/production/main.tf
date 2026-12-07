@@ -25,6 +25,14 @@ locals {
     } :
     local.lost != null ? { instance = local.lost.instance, kms_key = local.lost.key, replica = null } : null
   )
+  # The recovery registry a restored deployment runs the source's images from (ADR 0375).
+  restored_registry = var.restored_images == null ? null : regex(
+    "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/repositories/(?P<name>[^/]+)$",
+    var.restored_images.repository,
+  )
+  restored_image_urls = local.restored_registry == null ? [] : [
+    "${local.restored_registry.location}-docker.pkg.dev/${local.restored_registry.project}/${local.restored_registry.name}"
+  ]
   # The files bucket's two regions. Recovering, the lost deployment's bucket stays where
   # it is: changing its regions would replace it.
   files_regions = local.lost == null ? [var.region, var.dr_region] : [var.recovery.lost_region, var.region]
@@ -202,7 +210,10 @@ module "binary_authorization" {
   name         = var.name
   project_id   = var.project_id
   repositories = values(module.registry.repositories)
-  images       = distinct(concat(local.runbook_images, var.plugin_images, var.extra_images, local.config_images))
+  images = distinct(concat(
+    local.runbook_images, var.plugin_images, var.extra_images, local.config_images,
+    [for url in local.restored_image_urls : "${url}/**"],
+  ))
 }
 
 module "vm_tier" {
@@ -278,4 +289,18 @@ import {
   for_each = local.lost == null ? {} : { files = local.lost.bucket }
   to       = module.storage.google_storage_bucket.files
   id       = "${var.project_id}/${each.value}"
+}
+
+# A restored deployment's nodes and VM tier pull the source's released images from the
+# recovery registry, where they were pushed by digest (ADR 0375).
+resource "google_artifact_registry_repository_iam_member" "restored_images" {
+  for_each = local.restored_registry == null ? {} : merge(
+    { nodes = "serviceAccount:${module.cluster.node_service_account}" },
+    local.vm_tier ? { machines = module.vm_tier[0].member } : {},
+  )
+  project    = local.restored_registry.project
+  location   = local.restored_registry.location
+  repository = local.restored_registry.name
+  role       = "roles/artifactregistry.reader"
+  member     = each.value
 }

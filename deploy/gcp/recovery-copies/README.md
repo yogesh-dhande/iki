@@ -19,8 +19,11 @@ starting backups, and nothing else
 ([ADR 0375](../../../docs/adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)
 lists its permissions, and how to grant them without the production root).
 
-Mirror the released Iki server image by digest into a recovery Artifact Registry
-repository and set `replicator_image`. The copy job uses that image without a
+List the source's release automation in `image_pushers`. It pushes every
+released image (server, worker, and plugins' environment images) into the
+`images` output's registry by digest, with `crane copy`, which keeps it. It may
+add images and tag them once, never move a tag or delete or change an image.
+Set `replicator_image` to the server image there. The copy job uses that image without a
 database, credentials file or Helm deployment. Apply again with
 `association_enabled = true` to attach the backup plan and start capture. The
 recovery project reads the source versions and creates independent archive

@@ -35,6 +35,7 @@ variables {
   replicator_image      = "europe-west1-docker.pkg.dev/iki-recovery-test/recovery/iki@sha256:1111111111111111111111111111111111111111111111111111111111111111"
   administrators        = ["group:recovery-admins@example.com"]
   escrow_writers        = ["group:platform@example.com"]
+  image_pushers         = ["serviceAccount:release@iki-workload-test.iam.gserviceaccount.com"]
 }
 
 run "shared_retention_and_limited_identities" {
@@ -154,4 +155,23 @@ run "reject_no_administrators" {
     administrators = []
   }
   expect_failures = [var.administrators]
+}
+
+run "release_automation_only_adds_images" {
+  command = plan
+  assert {
+    condition     = one(google_artifact_registry_repository.images.docker_config).immutable_tags
+    error_message = "A tag in the recovery registry names its image for good."
+  }
+  assert {
+    condition = alltrue([
+      for p in google_project_iam_custom_role.push.permissions :
+      !can(regex("[.](delete|update|setIamPolicy)$|^artifactregistry[.](files|packages|attachments)[.]", p))
+    ]) && contains(google_project_iam_custom_role.push.permissions, "artifactregistry.repositories.uploadArtifacts")
+    error_message = "The source's release automation can push, and can't move a tag, delete or change an image."
+  }
+  assert {
+    condition     = alltrue([for m in google_artifact_registry_repository_iam_member.push : m.role == google_project_iam_custom_role.push.id])
+    error_message = "Pushers get only the add-only role."
+  }
 }

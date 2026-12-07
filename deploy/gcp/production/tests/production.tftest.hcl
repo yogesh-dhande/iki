@@ -493,6 +493,25 @@ run "restored_from_the_vault_into_this_projects_network_under_its_own_key" {
       data_source   = "projects/iki-recovery-test/locations/europe-west1/backupVaults/iki-test-recovery/dataSources/ds-1"
     }
     restored_files = "iki-test-files-iki-source-project"
+    vm_tier        = {}
+    restored_images = {
+      repository = "projects/iki-recovery-test/locations/europe-west1/repositories/iki-test-recovery-images"
+      aliases = {
+        "europe-west1-docker.pkg.dev/iki-source-project/iki-test-plugins" = "europe-west1-docker.pkg.dev/iki-recovery-test/iki-test-recovery-images"
+      }
+    }
+  }
+  assert {
+    condition     = yamldecode(output.helm_values).images.registryAliases == { "europe-west1-docker.pkg.dev/iki-source-project/iki-test-plugins" = "europe-west1-docker.pkg.dev/iki-recovery-test/iki-test-recovery-images" }
+    error_message = "Runs pull plugins' images pinned in the source's registry from the recovery registry."
+  }
+  assert {
+    condition     = contains(module.binary_authorization.allowed, "europe-west1-docker.pkg.dev/iki-recovery-test/iki-test-recovery-images/**")
+    error_message = "The cluster may run the source's images from the recovery registry."
+  }
+  assert {
+    condition     = toset(keys(google_artifact_registry_repository_iam_member.restored_images)) == toset(["nodes", "machines"]) && alltrue([for m in google_artifact_registry_repository_iam_member.restored_images : m.role == "roles/artifactregistry.reader" && m.repository == "iki-test-recovery-images"])
+    error_message = "The nodes and the VM tier may only read the recovery registry."
   }
   assert {
     condition = output.restore_database == join(" ", [
@@ -575,4 +594,12 @@ run "refuses_restored_files_without_a_vault_restore" {
     restored_files = "iki-source-files-iki-source-project"
   }
   expect_failures = [var.restored_files]
+}
+
+run "refuses_restored_images_without_a_vault_restore" {
+  command = plan
+  variables {
+    restored_images = { repository = "projects/p/locations/l/repositories/r", aliases = { "l-docker.pkg.dev/a/b" = "l-docker.pkg.dev/p/r" } }
+  }
+  expect_failures = [var.restored_images]
 }

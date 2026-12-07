@@ -37,6 +37,8 @@ files:
   bucketAliases: {}
   bucket: iki-test-files-iki-test-project
   prefix: ""
+images:
+  registryAliases: {}
 ingress:
   enabled: false
 networkPolicy:

@@ -113,6 +113,27 @@ nothing escrowed. `scripts/escrow-secrets.sh` adds the current versions after
 versions into the restored deployment's own secrets, naming its database host. Cloud
 SQL's `postgres` password isn't escrowed: `put-secrets.sh` sets a new one there.
 
+**The source's released images are kept in the recovery project, add-only.** The
+source's server image pins plugins' environment images by digest in the source's
+registries, which go with the source. The recovery-copies root makes a registry,
+`<deployment>-recovery-images`, under a key of its own, with tags that can't be moved.
+The source's release automation (`image_pushers`) pushes each released image there by
+digest (`crane copy` keeps it) under the custom role `<deployment>_release_push`:
+
+| Permission                                                                              | Why                                      |
+| --------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `artifactregistry.repositories.uploadArtifacts`                                         | Push an image's layers and manifest      |
+| `artifactregistry.tags.create`                                                          | Tag it, once: tags can't be moved        |
+| `artifactregistry.repositories.downloadArtifacts`, `repositories.get`                   | See what's there already, as a push does |
+| `artifactregistry.dockerimages.get`, `list`, `tags.get`, `list`, `versions.get`, `list` | Read what was pushed                     |
+
+`roles/artifactregistry.writer` isn't used: it can move a tag (`tags.update`), delete
+attachments and change files and packages. So the source's identities can add an image
+and never remove or rewrite one. A restored deployment's `restored_images` names the
+registry: its nodes and VM tier may read it, Binary Authorization allows it, and the chart's
+`images.registryAliases` has runs pull each image pinned in a source registry from it,
+by the same digest.
+
 **The copy job is made once its image is mirrored.** The recovery-copies root's
 `replicator_image` may be left unset until attaching. Attaching needs it, so the file
 copies start when the database's do. The plan's `instance` follows the instance the

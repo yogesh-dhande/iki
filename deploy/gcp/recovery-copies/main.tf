@@ -73,6 +73,16 @@ variable "deletion_protection" {
   type        = bool
   default     = true
 }
+variable "image_pushers" {
+  description = "Who may push released images into the recovery registry, as IAM members (the source's release automation): add-only, under <deployment>_release_push. They can upload and tag, never move a tag, delete or change an image (ADR 0375)."
+  type        = list(string)
+  default     = []
+}
+variable "image_readers" {
+  description = "Who may pull from the recovery registry, as IAM members: a deployment restored from these copies (its nodes' and VM tier's service accounts), once it's made."
+  type        = list(string)
+  default     = []
+}
 variable "escrow_writers" {
   description = "Who may add versions of the source's secrets to the escrow here, as IAM members (the source's administrators or their automation): they can add a version, and never read, disable or destroy one."
   type        = list(string)
@@ -151,7 +161,7 @@ resource "google_kms_key_ring" "recovery" {
 }
 resource "google_kms_crypto_key" "recovery" {
   #checkov:skip=CKV_GCP_82:Provider deletion protection retains the keys at every apply.
-  for_each                   = toset(["files", "database", "vault", "escrow"])
+  for_each                   = toset(["files", "database", "vault", "escrow", "images"])
   name                       = each.value
   key_ring                   = google_kms_key_ring.recovery.id
   rotation_period            = "7776000s"
@@ -350,4 +360,81 @@ resource "google_secret_manager_secret_iam_member" "escrow" {
   secret_id = google_secret_manager_secret.escrow[each.value.secret].id
   role      = "roles/secretmanager.secretVersionAdder"
   member    = each.value.member
+}
+
+# --- Released images, kept for a restore (ADR 0375) --------------------------------------------
+
+# The images a deployment restored from these copies runs: the released server and worker
+# images, and plugins' environment images, pushed here by digest as they're released. Tags
+# can't be moved, and the source's release automation may only add: so an image the source's
+# records pin is here, unchanged, after the source is lost.
+resource "google_project_service_identity" "registry" {
+  provider   = google-beta
+  project    = var.project_id
+  service    = "artifactregistry.googleapis.com"
+  depends_on = [google_project_service.recovery]
+}
+
+resource "google_kms_crypto_key_iam_member" "images" {
+  crypto_key_id = google_kms_crypto_key.recovery["images"].id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = google_project_service_identity.registry.member
+}
+
+resource "google_artifact_registry_repository" "images" {
+  location      = var.region
+  repository_id = "${local.name}-images"
+  description   = "${var.deployment}'s released images, for a restore"
+  format        = "DOCKER"
+  kms_key_name  = google_kms_crypto_key.recovery["images"].id
+  labels        = { iki-deployment = var.deployment }
+  docker_config {
+    immutable_tags = true
+  }
+  # Nothing is cleaned up: a restored deployment's records pin these.
+  depends_on = [google_kms_crypto_key_iam_member.images]
+}
+
+# Add-only: upload, tag once, read. No tags.update (moving a tag), no delete, no
+# files/packages/attachments changes: roles/artifactregistry.writer has all of those.
+resource "google_project_iam_custom_role" "push" {
+  role_id     = "${replace(var.deployment, "-", "_")}_release_push"
+  title       = "Push ${var.deployment}'s released images for recovery"
+  description = "Adds images to ${var.deployment}'s recovery registry; can't move a tag, delete or change one."
+  permissions = [
+    "artifactregistry.dockerimages.get",
+    "artifactregistry.dockerimages.list",
+    "artifactregistry.repositories.downloadArtifacts",
+    "artifactregistry.repositories.get",
+    "artifactregistry.repositories.uploadArtifacts",
+    "artifactregistry.tags.create",
+    "artifactregistry.tags.get",
+    "artifactregistry.tags.list",
+    "artifactregistry.versions.get",
+    "artifactregistry.versions.list",
+  ]
+}
+
+resource "google_artifact_registry_repository_iam_member" "push" {
+  for_each   = toset(var.image_pushers)
+  location   = var.region
+  repository = google_artifact_registry_repository.images.name
+  role       = google_project_iam_custom_role.push.id
+  member     = each.value
+}
+
+resource "google_artifact_registry_repository_iam_member" "read" {
+  for_each   = toset(var.image_readers)
+  location   = var.region
+  repository = google_artifact_registry_repository.images.name
+  role       = "roles/artifactregistry.reader"
+  member     = each.value
+}
+
+output "images" {
+  description = "The recovery registry: push released images here by digest (crane copy keeps it), and point a restored deployment's restored_images at it."
+  value = {
+    repository = google_artifact_registry_repository.images.id
+    url        = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
+  }
 }

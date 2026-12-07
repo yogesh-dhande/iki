@@ -324,6 +324,28 @@ variable "restored_database" {
   }
 }
 
+variable "restored_images" {
+  description = "With restored_database from the vault: the recovery registry the recovery-copies root keeps the source's released images in (its images output's repository), and each source repository it stands in for, by URL. This deployment's nodes and VM tier may pull from it, Binary Authorization allows it, and runs pull plugins' images pinned in a source repository from it, by the same digest (ADR 0375)."
+  type = object({
+    repository = string
+    aliases    = map(string)
+  })
+  default = null
+
+  validation {
+    condition = var.restored_images == null || try(
+      can(regex("^projects/[a-z0-9-]+/locations/[a-z0-9-]+/repositories/[a-z0-9-]+$", var.restored_images.repository)) &&
+      length(var.restored_images.aliases) > 0 &&
+      alltrue([for from, to in var.restored_images.aliases : can(regex("^[a-z0-9.-]+[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9-]+$", from)) && can(regex("^[a-z0-9.-]+[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9-]+$", to))]), false
+    )
+    error_message = "repository is projects/<p>/locations/<l>/repositories/<r>; aliases map each source repository's URL (<l>-docker.pkg.dev/<p>/<r>) to one here."
+  }
+  validation {
+    condition     = var.restored_images == null || try(var.restored_database.data_source != null, false)
+    error_message = "restored_images goes with a restored_database from the recovery copies' vault."
+  }
+}
+
 variable "restored_files" {
   description = "With restored_database from the vault: the source deployment's files bucket, whose records this deployment reads from its own bucket, where recovery_files gcs-restore put the locked copies (ADR 0375). The chart aliases it to this deployment's bucket."
   type        = string

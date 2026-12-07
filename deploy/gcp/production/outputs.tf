@@ -41,6 +41,9 @@ output "helm_values" {
       # read from this one, where the locked copies were restored (ADR 0375).
       bucketAliases = var.restored_files == null ? {} : { (var.restored_files) = module.storage.bucket }
     }
+    # Plugins' images pinned in the source's registries are pulled from the recovery
+    # registry, by the same digest (ADR 0375).
+    images = { registryAliases = var.restored_images == null ? {} : var.restored_images.aliases }
     backupHealth = {
       provider           = "gcp"
       project            = var.project_id
