@@ -293,6 +293,16 @@ name = "fpdf2"
 ecosystem = "PyPI"
 license.ignore = true
 
+# regex (Apache-2.0 AND CNRI-Python: parts derive from CPython's sre, under the
+# permissive CNRI licence of Python 1.6.1) is a dependency of python-hcl2, which only
+# scripts/ci/release_manifest.py uses, in CI, to read OpenTofu modules. It is in the
+# dev and release-manifest groups only: no image or package Iki ships installs it.
+# This exception covers regex alone, not CNRI-Python in general.
+[[PackageOverrides]]
+name = "regex"
+ecosystem = "PyPI"
+license.ignore = true
+
 # Data packages used only by development tools. They are never bundled into
 # the web app or installed in an image, so nothing under these licenses ships.
 # Each exception covers that package alone, not the license in general.
