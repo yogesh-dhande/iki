@@ -1,0 +1,152 @@
+name: Laptop drill
+
+# iki-personal on real laptops' operating systems (ADR 0376): a Windows runner, with WSL's
+# NAT networking, installs Iki from this commit and checks it end to end
+# (scripts/ci/laptop_drill.py). GitHub's Apple-silicon runners can't nest a VM: the arm64
+# inputs and iki-personal are built here for a drill on a real Apple-silicon Mac
+# (scripts/ci/laptop-drill-mac.sh). No runner can drill the rest: Windows Server 2025
+# has no mirrored networking for WSL (it falls back to none), and the Intel Mac runner's
+# nested guest is too slow for Iki's pods to start within their deadlines.
+#
+# Runs nightly (nightly.yml), on demand, and on a push to a drill/** branch.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ["drill/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: laptop-drill-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.7"
+
+jobs:
+  server-wasm:
+    name: Server Wasm
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-server-wasm.yml # zizmor: ignore[self-repository]
+
+  inputs:
+    name: Drill inputs (${{ matrix.arch }})
+    needs: server-wasm
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.server-wasm.outputs.artifact-id }}
+          path: ${{ runner.temp }}/server-wasm
+      - name: Build the server images and both installer archives
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          work="$RUNNER_TEMP/build"
+          IKI_SERVER_WASM="$RUNNER_TEMP/server-wasm" bash scripts/ci/installer-drill-inputs.sh "$work" "$ARCH"
+          . "$work/inputs.env"
+          out="$RUNNER_TEMP/inputs"
+          mkdir "$out"
+          tar -C "$work/server" -cf "$out/server-oci.tar" .
+          cp "$work"/iki-installer-*.tar.gz "$work"/iki-installer-*.tar.gz.sha256 "$out/"
+          # The registry mirror runs in the guest, on its loopback: its certificate is
+          # for 127.0.0.1, from a CA only the guest's k3s trusts.
+          cd "$out"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj '/CN=Iki laptop drill mirror CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign' \
+            -keyout "$work/mirror-ca.key" -out mirror-ca.crt 2>/dev/null
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=127.0.0.1 \
+            -keyout mirror.key -out "$work/mirror.csr" 2>/dev/null
+          printf '%s\n' 'subjectAltName=IP:127.0.0.1' 'extendedKeyUsage=serverAuth' > "$work/mirror.ext"
+          openssl x509 -req -in "$work/mirror.csr" -CA mirror-ca.crt -CAkey "$work/mirror-ca.key" \
+            -CAcreateserial -days 3 -extfile "$work/mirror.ext" -out mirror.crt 2>/dev/null
+          python3 -IB -c 'import json, sys; print(json.dumps(dict(zip(["version", "next_version", "owner"], sys.argv[1:]))))' \
+            "$version" "$next_version" "$owner" > inputs.json
+          ls -la
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: laptop-drill-inputs-${{ matrix.arch }}
+          path: ${{ runner.temp }}/inputs/
+          if-no-files-found: error
+          retention-days: 7
+
+  personal-apple-silicon:
+    name: iki-personal for Apple silicon
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --release --locked -p iki-personal
+          mkdir -p "$RUNNER_TEMP/personal" && cp target/release/iki-personal "$RUNNER_TEMP/personal/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: laptop-drill-personal-aarch64-apple-darwin
+          path: ${{ runner.temp }}/personal/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows 11 kernel (Server 2025), WSL ${{ matrix.mode }}
+    needs: inputs
+    strategy:
+      matrix:
+        mode: [nat]
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: laptop-drill-inputs-amd64
+          path: ${{ runner.temp }}/inputs
+      - name: Build iki-personal
+        working-directory: worker
+        run: |
+          rustup show active-toolchain; if ($LASTEXITCODE -ne 0) { rustup toolchain install }
+          cargo build --release --locked -p iki-personal
+          Copy-Item target/release/iki-personal.exe (Join-Path $env:RUNNER_TEMP 'inputs')
+      - name: The drill
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          ./scripts/ci/laptop-drill-windows.ps1 -Inputs (Join-Path $env:RUNNER_TEMP 'inputs') -Mode $env:MODE `
+            -Results (Join-Path $env:RUNNER_TEMP "laptop-drill-windows-$env:MODE.json")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: laptop-drill-results-windows-${{ matrix.mode }}
+          path: ${{ runner.temp }}/laptop-drill-*.json
+          if-no-files-found: ignore
+          retention-days: 14

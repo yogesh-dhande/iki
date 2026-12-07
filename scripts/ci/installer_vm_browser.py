@@ -5,11 +5,15 @@ installer's one-time link, and its virtual authenticator creates the owner's pas
     installer_vm_browser.py enroll LINK STATE
     installer_vm_browser.py samples STATE archive|archived
     installer_vm_browser.py replace LINK STATE
+    installer_vm_browser.py signin STATE
 
 `enroll` signs in and keeps the browser's session in STATE (private), for `samples` to
 check the sample project with: it's there, its registry is offered to no team, and it
 archives (or was archived). `replace` follows owner-reset's link with a new authenticator:
-the new passkey signs in, and the old one no longer does. Runs with the Playwright that
+the new passkey signs in, and the old one no longer does. Both keep the passkey itself
+beside STATE (STATE.passkey, private), as a laptop's authenticator keeps it: `signin`
+starts a browser with no session, holding only that passkey, and signs in with it, as
+the owner does after Iki restarts or upgrades. Runs with the Playwright that
 uv.lock pins, in a virtual environment of its own.
 """
 
@@ -46,6 +50,17 @@ def authenticator(context: BrowserContext, page: Page) -> dict[str, Any]:
         },
     )
     return {"cdp": cdp, "id": found["authenticatorId"]}
+
+
+def keep_passkey(found: dict[str, Any], state: Path) -> None:
+    """The authenticator's one credential, for `signin` to sign in with later."""
+    credentials = found["cdp"].send("WebAuthn.getCredentials", {"authenticatorId": found["id"]})
+    [credential] = credentials["credentials"]
+    path = state.with_name(state.name + ".passkey")
+    path.unlink(missing_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        json.dump(credential, stream)
 
 
 def link_of(path: Path) -> str:
@@ -107,8 +122,9 @@ def enroll(link_file: Path, state: Path) -> None:
         browser = playwright.chromium.launch()
         context = browser.new_context()
         page = context.new_page()
-        authenticator(context, page)
+        found = authenticator(context, page)
         follow(page, link, "Set up your passkey")
+        keep_passkey(found, state)
         page.goto(f"{ORIGIN}/projects/")
         me = ok(api(page, "GET", "/me"), "who signed in")
         if "org_admin" not in me["org_roles"]:
@@ -178,8 +194,9 @@ def replace(link_file: Path, state: Path) -> None:
         browser = playwright.chromium.launch()
         context = browser.new_context()
         page = context.new_page()
-        authenticator(context, page)
+        found = authenticator(context, page)
         follow(page, link, "Replace your passkey")
+        keep_passkey(found, state)
         page.goto(f"{ORIGIN}/projects/")
         ok(api(page, "GET", "/me"), "the owner with their new passkey")
         print("The owner replaced their passkey from owner-reset's link and signed in.")
@@ -195,6 +212,35 @@ def replace(link_file: Path, state: Path) -> None:
         browser.close()
 
 
+def signin(state: Path) -> None:
+    """A browser with no session signs in with the owner's kept passkey alone."""
+    credential = json.loads(state.with_name(state.name + ".passkey").read_text())
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context()
+        page = context.new_page()
+        found = authenticator(context, page)
+        found["cdp"].send(
+            "WebAuthn.addCredential", {"authenticatorId": found["id"], "credential": credential}
+        )
+        page.goto(f"{ORIGIN}/accounts/login/?next=/projects/")
+        expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
+        page.get_by_role("button", name="Sign in with your passkey").click()
+        # The sign-in page is under /accounts/; signed in, the browser goes on to the projects.
+        page.wait_for_function(
+            "() => !location.pathname.startsWith('/accounts/')"
+            " || document.querySelector('[data-passkey-error]')?.textContent.trim()",
+            timeout=60_000,
+        )
+        if "/accounts/" in page.url:
+            error = page.locator("[data-passkey-error]").inner_text()
+            raise SystemExit(f"Signing in with the kept passkey failed: {error}")
+        page.goto(f"{ORIGIN}/projects/")
+        me = ok(api(page, "GET", "/me"), "the owner, signed in with the kept passkey")
+        print(f"{me['name']} signed in with the same passkey, in a new browser session.")
+        browser.close()
+
+
 def main() -> None:
     mode, *args = sys.argv[1:]
     if mode == "enroll":
@@ -203,6 +249,8 @@ def main() -> None:
         samples(Path(args[0]), args[1])
     elif mode == "replace":
         replace(Path(args[0]), Path(args[1]))
+    elif mode == "signin":
+        signin(Path(args[0]))
     else:
         raise SystemExit(__doc__)
 
