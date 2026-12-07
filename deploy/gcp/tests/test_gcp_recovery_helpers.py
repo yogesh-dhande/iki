@@ -1,15 +1,20 @@
 """The live recovery test's inventory of its second project, what it may leave there, the
 source project's grants to the recovery administrators, the teardown's order and the day-8
-follow-up (gcp_recovery_inventory.py), checked offline: no project, no credentials."""
+follow-up (gcp_recovery_inventory.py), and what the run builds from what it finds
+(gcp_recovery.py), checked offline: no project, no credentials."""
 
 import datetime
+import hashlib
 import json
+import re
+import shutil
 import subprocess
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import gcp_recovery
 import gcp_recovery_inventory as rec
 import pytest
 import test_gcp_live as live
@@ -539,3 +544,262 @@ def test_a_fence_already_gone_is_skipped_and_one_left_is_a_leftover(tmp_path: Pa
     assert not [c for c in src.log if "delete" in c]
     after = inventory(firewalls={f"{RUN}-fence\t{RUN}"})
     assert live.leftovers(inventory(), after, SOURCE) == [f"firewalls: {RUN}-fence\t{RUN}"]
+
+
+# --- What the run builds from what it finds (gcp_recovery.py) --------------------------------
+
+GCP = Path(__file__).resolve().parents[1]
+
+
+def declared(root: str) -> dict[str, bool]:
+    """A root's variables, and whether each has a default."""
+    found = {}
+    for path in (GCP / root).glob("*.tf"):
+        for match in re.finditer(r'^variable "(\w+)" \{(.*?)^\}', path.read_text(), re.M | re.S):
+            found[match.group(1)] = "default" in match.group(2)
+    return found
+
+
+def output_keys(root: str, output: str) -> set[str]:
+    for path in (GCP / root).glob("*.tf"):
+        match = re.search(
+            rf'^output "{output}" \{{.*?value = \{{(.*?)^  \}}', path.read_text(), re.M | re.S
+        )
+        if match:
+            return set(re.findall(r"^\s+(\w+)\s+=", match.group(1), re.M))
+    raise AssertionError(f"no output {output} in {root}")
+
+
+def test_the_copies_first_phase_is_what_the_copies_root_takes(tmp_path: Path) -> None:
+    rs = settings(tmp_path)
+    found = gcp_recovery.copies_variables(
+        rs,
+        source_number="123",
+        administrator="serviceAccount:admin@lab-recovery.iam.gserviceaccount.com",
+        source="serviceAccount:deployer@shared-lab.iam.gserviceaccount.com",
+        vault_lock_time=datetime.datetime(2026, 12, 7, 18, 0, tzinfo=datetime.UTC),
+    )
+    variables = declared("recovery-copies")
+    assert set(found) <= set(variables), set(found) - set(variables)
+    assert {v for v, default in variables.items() if not default} <= set(found)
+    assert found["association_enabled"] is False and "replicator_image" not in found
+    assert found["vault_lock_time"] == "2026-12-07T18:00:00Z"
+    # The source's identity only adds; the recovery identity administers.
+    assert (
+        found["escrow_writers"]
+        == found["image_pushers"]
+        == ["serviceAccount:deployer@shared-lab.iam.gserviceaccount.com"]
+    )
+    assert found["administrators"] == ["serviceAccount:admin@lab-recovery.iam.gserviceaccount.com"]
+
+
+def test_the_preflight_predicts_the_copies_configuration_by_its_names(tmp_path: Path) -> None:
+    rs = settings(tmp_path)
+    found = gcp_recovery.predicted_copies(rs, "serviceAccount:admin@x.iam.gserviceaccount.com")
+    assert set(found) == output_keys("recovery-copies", "source_configuration")
+    assert found["vault"] == VAULT and found["plan"] == PLAN
+    assert found["files_bucket"] == f"{RUN}-recovery-{RECOVERY}"
+    # The replicator's account ID, as replication.tf derives it.
+    digest = hashlib.sha256(RUN.encode()).hexdigest()[:8]
+    assert found["file_reader"].startswith(f"serviceAccount:{RUN[:15]}-copy-{digest}@")
+    registry = gcp_recovery.predicted_registry(rs)
+    assert registry["url"] == f"us-central1-docker.pkg.dev/{RECOVERY}/{RUN}-recovery-images"
+
+
+def test_replica_lag_is_read_from_monitorings_points() -> None:
+    series = {
+        "timeSeries": [
+            {"points": [{"value": {"doubleValue": 1.5}}, {"value": {"int64Value": "3"}}]},
+            {"points": [{"value": {}}]},
+        ]
+    }
+    assert gcp_recovery.lag_points(series) == [1.5, 3.0]
+    assert gcp_recovery.lag_points({}) == []
+
+
+SERVER = "us-central1-docker.pkg.dev/shared-lab/ikic-12071530-server"
+WORKER = "us-central1-docker.pkg.dev/shared-lab/ikic-12071530-worker"
+PLUGINS = "us-central1-docker.pkg.dev/shared-lab/ikic-12071530-plugins"
+KEPT = "us-central1-docker.pkg.dev/lab-recovery/ikic-12071530-recovery-images"
+SHA = "sha256:" + "a" * 64
+
+
+def test_images_keep_their_path_under_the_recovery_registry() -> None:
+    aliases = dict.fromkeys((SERVER, WORKER, PLUGINS), KEPT)
+    assert gcp_recovery.aliased(f"{SERVER}/iki-server", aliases) == f"{KEPT}/iki-server"
+    assert (
+        gcp_recovery.aliased(f"{PLUGINS}/acme/live/machine", aliases) == f"{KEPT}/acme/live/machine"
+    )
+    # A registry whose name only starts the same isn't the source's.
+    with pytest.raises(AssertionError):
+        gcp_recovery.aliased(f"{SERVER}-other/iki-server", aliases)
+
+
+def test_the_released_images_are_every_one_a_restore_runs_by_digest() -> None:
+    images = {"server": SERVER, "worker": WORKER, "plugins": PLUGINS}
+    digests = {"server": SHA, "worker": SHA, "worker-base": SHA}
+    release = SimpleNamespace(v2_digest="sha256:" + "b" * 64)
+    found = gcp_recovery.released_images(images, digests, release, [f"{PLUGINS}/machine@{SHA}"])
+    assert found == {
+        "iki-server": f"{SERVER}/iki-server@{SHA}",
+        "iki-worker": f"{WORKER}/iki-worker@{SHA}",
+        "iki-worker-base": f"{WORKER}/iki-worker-base@{SHA}",
+        "iki-server-candidate": f"{SERVER}/iki-server@sha256:{'b' * 64}",
+        "machine": f"{PLUGINS}/machine@{SHA}",
+    }
+    with pytest.raises(AssertionError, match="digest"):
+        gcp_recovery.released_images(images, digests, None, [f"{PLUGINS}/machine:live"])
+
+
+def test_the_newest_complete_backup_is_the_one_waited_for() -> None:
+    assert gcp_recovery.succeeded_backup([{"name": "a", "state": "CREATING"}]) is None
+    found = gcp_recovery.succeeded_backup(
+        [
+            {"name": "old", "state": "ACTIVE", "createTime": "2026-12-07T10:00:00Z"},
+            {"name": "new", "state": "SUCCEEDED", "createTime": "2026-12-07T11:00:00Z"},
+            {"name": "newest", "state": "CREATING", "createTime": "2026-12-07T12:00:00Z"},
+        ]
+    )
+    assert found == "new"
+
+
+def test_the_vaults_data_source_is_the_source_instances_alone() -> None:
+    def source(name: str, instance: str) -> dict[str, Any]:
+        return {
+            "name": name,
+            "dataSourceGcpResource": {
+                "gcpResourcename": f"projects/shared-lab/instances/{instance}"
+            },
+        }
+
+    sources = [source("ds-1", f"{RUN}-r1"), source("ds-2", RUN)]
+    assert gcp_recovery.data_source_for(sources, RUN) == "ds-2"
+    assert gcp_recovery.data_source_for(sources, f"{RUN}-r1") == "ds-1"
+    with pytest.raises(AssertionError):
+        gcp_recovery.data_source_for(sources, f"{RUN}-r2")
+
+
+def test_the_fence_only_denies_and_covers_every_machine_of_the_source() -> None:
+    pools = [
+        {"config": {"serviceAccount": "nodes@shared-lab.iam.gserviceaccount.com"}},
+        {"config": {"serviceAccount": "nodes@shared-lab.iam.gserviceaccount.com"}},
+    ]
+    accounts = gcp_recovery.fence_accounts(
+        pools, {"service_account": "vm@shared-lab.iam.gserviceaccount.com"}
+    )
+    assert accounts == [
+        "nodes@shared-lab.iam.gserviceaccount.com",
+        "vm@shared-lab.iam.gserviceaccount.com",
+    ]
+    assert gcp_recovery.fence_accounts(pools, None) == accounts[:1]
+    args = gcp_recovery.fence_rule_args(rec.fence_rule(settings(Path("/x"))), RUN, accounts)
+    assert args[:4] == ["compute", "firewall-rules", "create", f"{RUN}-fence"]
+    assert {"--direction=EGRESS", "--action=DENY", "--rules=all", "--priority=0"} <= set(args)
+    assert not any(a.startswith(("--allow", "--source-ranges")) for a in args)
+    assert f"--target-service-accounts={','.join(accounts)}" in args
+
+
+def test_the_restored_root_restores_from_the_vault_and_reads_the_kept_copies() -> None:
+    base = {"name": f"{RUN}-r", "database_replica": True, "image_writers": ["x"]}
+    found = gcp_recovery.restored_variables(
+        base,
+        instance=f"{RUN}-r",
+        point_in_time="2026-12-07T18:00:00Z",
+        data_source="projects/lab-recovery/locations/us-central1/backupVaults/v/dataSources/d",
+        source_bucket=f"{RUN}-files",
+        source_registries=[SERVER, WORKER],
+        registry={
+            "repository": "projects/lab-recovery/locations/us-central1/repositories/r",
+            "url": KEPT,
+        },
+    )
+    assert set(found) <= set(declared("production"))
+    assert found["restored_database"]["instance"] == f"{RUN}-r"
+    assert found["restored_images"]["aliases"] == {SERVER: KEPT, WORKER: KEPT}
+    assert found["database_replica"] is False and found["image_writers"] == []
+    assert base["database_replica"] is True, "the standard variables are left as they were"
+
+
+def test_the_restored_chart_runs_the_sources_digests_from_the_recovery_registry() -> None:
+    found = gcp_recovery.restored_chart_values(
+        KEPT, {"server": SHA, "worker": SHA, "worker-base": SHA}
+    )
+    assert found["image"] == {"repository": f"{KEPT}/iki-server", "digest": SHA}
+    assert found["backendWorkers"]["image"]["repository"] == f"{KEPT}/iki-worker"
+    assert found["containerTier"]["workerImage"]["repository"] == f"{KEPT}/iki-worker-base"
+
+
+def test_one_off_jobs_take_the_deployments_template_with_only_their_command() -> None:
+    deployment = {
+        "spec": {
+            "template": {
+                "metadata": {"labels": {"app.kubernetes.io/component": "web"}},
+                "spec": {
+                    "serviceAccountName": "iki",
+                    "initContainers": [{"name": "wait"}],
+                    "containers": [
+                        {"name": "web", "image": "i", "readinessProbe": {}, "ports": [{}]},
+                        {"name": "clamd", "image": "c"},
+                    ],
+                },
+            }
+        }
+    }
+    job = gcp_recovery.one_off_job(
+        deployment, "iki-check-restore", "web", ["check_restore", "--json"]
+    )
+    spec = job["spec"]["template"]["spec"]
+    assert spec["serviceAccountName"] == "iki" and spec["restartPolicy"] == "Never"
+    assert [c["name"] for c in spec["containers"]] == ["web"] and "initContainers" not in spec
+    assert spec["containers"][0]["args"] == ["check_restore", "--json"]
+    assert "readinessProbe" not in spec["containers"][0]
+    assert "readinessProbe" in deployment["spec"]["template"]["spec"]["containers"][0]
+    with pytest.raises(AssertionError):
+        gcp_recovery.one_off_job(deployment, "x", "provisioner", [])
+
+
+def test_the_files_job_runs_only_the_restore_hardened() -> None:
+    job = gcp_recovery.files_job(
+        "img@" + SHA, "srv@x.iam.gserviceaccount.com", ["gcs-restore", "a", "b"]
+    )
+    (container,) = job["spec"]["template"]["spec"]["containers"]
+    assert container["command"][-3:] == ["gcs-restore", "a", "b"]
+    assert container["securityContext"]["capabilities"] == {"drop": ["ALL"]}
+    assert job["spec"]["backoffLimit"] == 0
+
+
+def test_the_markers_query_is_python() -> None:
+    compile(gcp_recovery.newest_markers_code(["r1", "r2"], ["f1"]), "markers", "exec")
+
+
+def test_data_lost_runs_back_to_the_older_of_the_newest_record_and_file() -> None:
+    found = gcp_recovery.measured(
+        incident="2026-12-07T18:00:00+00:00",
+        newest_record_at="2026-12-07T17:59:40+00:00",
+        newest_file_at="2026-12-07T17:59:10+00:00",
+        recovered_at="2026-12-07T20:30:00+00:00",
+        rpo_seconds=300,
+        rto_seconds=14400,
+    )
+    assert found["data_lost_seconds"] == 50.0
+    assert found["time_taken_seconds"] == 9000.0
+    no_file = gcp_recovery.measured(
+        incident="2026-12-07T18:00:00+00:00",
+        newest_record_at="2026-12-07T17:59:40+00:00",
+        newest_file_at=None,
+        recovered_at="2026-12-07T18:30:00+00:00",
+        rpo_seconds=300,
+        rto_seconds=14400,
+    )
+    assert no_file["data_lost_seconds"] == 20.0
+
+
+def test_the_preflight_plans_with_local_state_and_no_encryption(tmp_path: Path) -> None:
+    root = tmp_path / "production"
+    shutil.copytree(GCP / "production", root, ignore=shutil.ignore_patterns(".terraform"))
+    gcp_recovery.local_state(root)
+    text = "".join(p.read_text() for p in root.glob("*.tf"))
+    assert "encryption {" not in text and 'backend "local"' in text
+    assert text.count("{") == text.count("}")
+    original = "".join(p.read_text() for p in (GCP / "production").glob("*.tf"))
+    assert "encryption {" in original, "the real root still encrypts its state"

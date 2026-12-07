@@ -24,7 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import test_gcp_live as live
-from gcp_recovery import RecoverySettings
+from gcp_recovery import RecoverySettings, copies_name
 from test_gcp_live import Gcp, Inventory
 
 # The APIs of the listings only this inventory takes (test_gcp_live.listed reads an API
@@ -36,11 +36,6 @@ live.SERVICES.setdefault("scheduler", "cloudscheduler.googleapis.com")
 LEDGER = Path(
     os.environ.get("IKI_LIVE_LEDGER", Path.home() / ".local" / "share" / "iki-live-clouds")
 )
-
-
-def copies_name(rs: RecoverySettings) -> str:
-    """The recovery-copies root's name for its key ring, vault, plan and association."""
-    return f"{rs.source.name}-recovery"
 
 
 def locked_bucket(rs: RecoverySettings) -> str:

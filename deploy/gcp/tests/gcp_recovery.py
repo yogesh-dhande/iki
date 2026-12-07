@@ -10,8 +10,13 @@ from the environment only, never the repository.
 """
 
 import datetime
+import hashlib
+import json
 import os
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
 
 import iki_live
 from test_gcp_live import Gcp, Settings
@@ -103,3 +108,358 @@ def _source(name: str) -> Settings:
 def recovery_tools(settings: Settings) -> Gcp:
     """Tools for one side: its project, its identity's token, its work directory."""
     return Gcp(settings)
+
+
+# --- What the run builds from what it finds (checked offline: test_gcp_recovery_helpers.py) ---
+
+
+def copies_variables(
+    rs: RecoverySettings,
+    *,
+    source_number: str,
+    administrator: str,
+    source: str,
+    vault_lock_time: datetime.datetime,
+) -> dict[str, Any]:
+    """The recovery-copies root's first phase: unattached, no copy job yet. The recovery
+    identity administers; the source's identity may only add escrowed secret versions and
+    push released images."""
+    return {
+        "project_id": rs.project,
+        "source_project_id": rs.source.project,
+        "source_project_number": source_number,
+        "deployment": rs.source.name,
+        "region": rs.source.region,
+        "window_days": rs.window_days,
+        "vault_lock_time": vault_lock_time.astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "association_enabled": False,
+        "administrators": [administrator],
+        "escrow_writers": [source],
+        "image_pushers": [source],
+    }
+
+
+def lag_points(series: Mapping[str, Any]) -> list[float]:
+    """Cloud Monitoring's points, in seconds, from a timeSeries.list answer."""
+    found = []
+    for one in series.get("timeSeries", []):
+        for point in one.get("points", []):
+            value = point.get("value", {})
+            reading = value.get("doubleValue", value.get("int64Value"))
+            if reading is not None:
+                found.append(float(reading))
+    return found
+
+
+def image_name(ref: str) -> str:
+    """An image's name, without its registry path, tag or digest."""
+    return ref.split("@", 1)[0].rsplit("/", 1)[-1].split(":", 1)[0]
+
+
+def released_images(
+    images: Mapping[str, str], digests: Mapping[str, str], release: Any, plugins: list[str]
+) -> dict[str, str]:
+    """What a restored deployment runs, by digest, from the source's registries: the
+    server the source serves (1.0.0, after the rollback), the 1.1.0 candidate it was
+    released with, the workers, and the plugins' environment images."""
+    found = {
+        "iki-server": f"{images['server']}/iki-server@{digests['server']}",
+        "iki-worker": f"{images['worker']}/iki-worker@{digests['worker']}",
+        "iki-worker-base": f"{images['worker']}/iki-worker-base@{digests['worker-base']}",
+    }
+    if release is not None:
+        found["iki-server-candidate"] = f"{images['server']}/iki-server@{release.v2_digest}"
+    for ref in plugins:
+        assert "@sha256:" in ref, f"{ref} isn't pinned by its digest"
+        found[image_name(ref)] = ref
+    return found
+
+
+def aliased(ref: str, aliases: Mapping[str, str]) -> str:
+    """Where an image pinned in a source registry is kept in the recovery registry: the same
+    path under it, as the chart's images.registryAliases reads it."""
+    for source, target in aliases.items():
+        if ref.startswith(f"{source}/"):
+            return target + ref[len(source) :]
+    raise AssertionError(f"{ref} isn't in any of the source's registries: {sorted(aliases)}")
+
+
+def succeeded_backup(backups: Sequence[Mapping[str, Any]]) -> str | None:
+    """The newest backup in the vault that's complete, or None yet."""
+    done = [b for b in backups if b.get("state") in ("ACTIVE", "SUCCEEDED")]
+    if not done:
+        return None
+    return str(max(done, key=lambda b: str(b.get("createTime", "")))["name"])
+
+
+def data_source_for(sources: Sequence[Mapping[str, Any]], instance: str) -> str:
+    """The vault's data source for the source's instance."""
+    found = [
+        str(s["name"])
+        for s in sources
+        if str(s.get("dataSourceGcpResource", {}).get("gcpResourcename", "")).endswith(
+            f"/instances/{instance}"
+        )
+    ]
+    assert len(found) == 1, f"no single data source in the vault for {instance}: {sources}"
+    return found[0]
+
+
+def fence_accounts(
+    node_pools: Sequence[Mapping[str, Any]], vm_tier: Mapping[str, Any] | None
+) -> list[str]:
+    """The service accounts whose machines the fence cuts off: every node pool's and the
+    VM tier's."""
+    found = {str(p["config"]["serviceAccount"]) for p in node_pools}
+    if vm_tier:
+        found.add(str(vm_tier["service_account"]))
+    assert found and all("@" in a for a in found), found
+    return sorted(found)
+
+
+def fence_rule_args(rule: str, network: str, accounts: list[str]) -> list[str]:
+    """gcloud's arguments for the fence: deny every egress from those machines, ahead of
+    every other rule. It only takes away."""
+    return [
+        "compute",
+        "firewall-rules",
+        "create",
+        rule,
+        f"--network={network}",
+        "--direction=EGRESS",
+        "--action=DENY",
+        "--rules=all",
+        "--destination-ranges=0.0.0.0/0",
+        "--priority=0",
+        f"--target-service-accounts={','.join(accounts)}",
+        "--description=Live recovery test: the source fenced at the declared incident",
+    ]
+
+
+def restored_variables(
+    base: Mapping[str, Any],
+    *,
+    instance: str,
+    point_in_time: str,
+    data_source: str,
+    source_bucket: str,
+    source_registries: list[str],
+    registry: Mapping[str, str],
+) -> dict[str, Any]:
+    """The restored deployment's production root: the standard variables, restoring from
+    the vault, reading the source's records from its own bucket and the source's images
+    from the recovery registry, with no DR replica (the run measures the source's)."""
+    found = dict(base)
+    found.update(
+        restored_database={
+            "instance": instance,
+            "point_in_time": point_in_time,
+            "data_source": data_source,
+        },
+        restored_files=source_bucket,
+        restored_images={
+            "repository": registry["repository"],
+            "aliases": dict.fromkeys(source_registries, registry["url"]),
+        },
+        database_replica=False,
+        image_writers=[],
+    )
+    return found
+
+
+def restored_chart_values(registry: str, digests: Mapping[str, str]) -> dict[str, Any]:
+    """The restored deployment's live values: the standard suite's, on the source's images
+    from the recovery registry, by the digests the source ran."""
+    return {
+        "environment": "gcp-live",
+        "image": {"repository": f"{registry}/iki-server", "digest": digests["server"]},
+        "plugins": {"allowLocal": True},
+        "web": {
+            "replicas": 2,
+            "autoscaling": {"minReplicas": 2},
+            "podDisruptionBudget": {"minAvailable": 1},
+        },
+        "tasks": {"replicas": 1},
+        "egressProxy": {"replicas": 1},
+        "containerTier": {
+            "workerImage": {
+                "repository": f"{registry}/iki-worker-base",
+                "digest": digests["worker-base"],
+            }
+        },
+        "vmTier": {"caSecret": {"name": "iki-test-vm-ca", "key": "ca.crt"}},
+        "backendWorkers": {
+            "enabled": True,
+            "image": {"repository": f"{registry}/iki-worker", "digest": digests["worker"]},
+            "registrationToken": {"existingSecret": "iki-backend-worker-token", "key": "token"},
+            "caSecret": {"name": "iki-test-ca", "key": "ca.crt"},
+            "replicas": 1,
+        },
+    }
+
+
+def files_job(image: str, account: str, args: list[str]) -> dict[str, Any]:
+    """recovery_files in a Job of the restored cluster, as its server's Google identity
+    (through a Kubernetes service account of its own), with nothing else mounted."""
+    del account
+    return {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {"name": "iki-recover-files", "namespace": "iki"},
+        "spec": {
+            "backoffLimit": 0,
+            "template": {
+                "spec": {
+                    "serviceAccountName": "iki-recover-files",
+                    "restartPolicy": "Never",
+                    "securityContext": {
+                        "runAsNonRoot": True,
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
+                    "containers": [
+                        {
+                            "name": "restore",
+                            "image": image,
+                            "command": ["python", "-m", "iki_server.core.recovery_files", *args],
+                            "securityContext": {
+                                "allowPrivilegeEscalation": False,
+                                "readOnlyRootFilesystem": True,
+                                "capabilities": {"drop": ["ALL"]},
+                            },
+                        }
+                    ],
+                }
+            },
+        },
+    }
+
+
+def one_off_job(
+    deployment: Mapping[str, Any], name: str, container: str, args: list[str]
+) -> dict[str, Any]:
+    """The runbook's one-off Job: the Deployment's template (identity, environment, network
+    policy), its one container running only `args`, no probes."""
+    template = json.loads(json.dumps(deployment["spec"]["template"]))
+    spec = template["spec"]
+    spec["restartPolicy"] = "Never"
+    spec.pop("initContainers", None)
+    kept = []
+    for one in spec["containers"]:
+        if one["name"] != container:
+            continue
+        for key in ("startupProbe", "livenessProbe", "readinessProbe", "lifecycle", "ports"):
+            one.pop(key, None)
+        one["args"] = list(args)
+        kept.append(one)
+    assert len(kept) == 1, f"the Deployment has no {container} container"
+    spec["containers"] = kept
+    return {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {"name": name, "namespace": "iki"},
+        "spec": {"backoffLimit": 0, "template": template},
+    }
+
+
+def newest_markers_code(records: list[str], files: list[str]) -> str:
+    """Python for iki-server shell on the restored deployment: the newest of the markers
+    it holds, records and files, by the database's own clock, and those written more than
+    a minute before the newest held that it lacks (a gap the point in time can't explain)."""
+    return f"""
+import json
+from datetime import timedelta
+from iki_server.entities.models import Entity
+from iki_server.files.models import File
+records = {records!r}
+files = {files!r}
+held = dict(Entity.objects.filter(id__in=records).values_list("id", "created_at"))
+held_files = dict(File.objects.filter(id__in=files).values_list("id", "created_at"))
+newest = max(held.values())
+newest_file = max(held_files.values()) if held_files else None
+held_ids = {{str(k): v for k, v in held.items()}}
+last = max((i for i, r in enumerate(records) if r in held_ids), default=-1)
+missing = [r for r in records[:last] if r not in held_ids]
+print(json.dumps({{"record": newest.isoformat(), "file": newest_file and newest_file.isoformat(),
+                  "held": len(held), "missing_before": missing}}))
+"""
+
+
+def measured(
+    *,
+    incident: str,
+    newest_record_at: str,
+    newest_file_at: str | None,
+    recovered_at: str,
+    rpo_seconds: int,
+    rto_seconds: int,
+) -> dict[str, Any]:
+    """What record_restore_drill --measured takes (recovery.Measured): data lost from the
+    incident back to the older of the newest record and file held, time taken from the
+    incident to the first plugin job passing."""
+    at = datetime.datetime.fromisoformat
+    incident_at = at(incident)
+    held = [at(newest_record_at)] + ([at(newest_file_at)] if newest_file_at else [])
+    return {
+        "incident_at": incident_at.isoformat(),
+        "restored_to": incident_at.isoformat(),
+        "newest_record_at": newest_record_at,
+        "newest_file_at": newest_file_at,
+        "recovered_at": recovered_at,
+        "data_lost_seconds": round((incident_at - min(held)).total_seconds(), 3),
+        "time_taken_seconds": round((at(recovered_at) - incident_at).total_seconds(), 3),
+        "rpo_seconds": rpo_seconds,
+        "rto_seconds": rto_seconds,
+    }
+
+
+def local_state(root: Path) -> None:
+    """A copy of a root that plans with local state and no state encryption, for the
+    preflight: its backend overridden, its encryption block taken out."""
+    (root / "preflight_override.tf").write_text('terraform {\n  backend "local" {}\n}\n')
+    for path in root.glob("*.tf"):
+        text = path.read_text()
+        start = text.find("  encryption {")
+        if start < 0:
+            continue
+        depth, end = 0, start
+        while True:
+            if text[end] == "{":
+                depth += 1
+            elif text[end] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        path.write_text(text[:start] + text[end + 1 :])
+
+
+def copies_name(rs: RecoverySettings) -> str:
+    """The recovery-copies root's name for its key ring, vault, plan and association."""
+    return f"{rs.source.name}-recovery"
+
+
+def predicted_copies(rs: RecoverySettings, administrator: str) -> dict[str, Any]:
+    """The copies root's source_configuration before it's applied, by its names, for the
+    preflight's plan of the source root."""
+    s, name = rs.source, copies_name(rs)
+    ring = f"projects/{rs.project}/locations/{s.region}/keyRings/{name}"
+    replicator = f"{s.name[:15]}-copy-{hashlib.sha256(s.name.encode()).hexdigest()[:8]}"
+    return {
+        "project_id": rs.project,
+        "window_days": rs.window_days,
+        "files_bucket": f"{name}-{rs.project}",
+        "file_reader": f"serviceAccount:{replicator}@{rs.project}.iam.gserviceaccount.com",
+        "database_key": f"{ring}/cryptoKeys/database",
+        "vault": f"projects/{rs.project}/locations/{s.region}/backupVaults/{name}",
+        "plan": f"projects/{rs.project}/locations/{s.region}/backupPlans/{name}",
+        "vault_service_account": f"vault-preflight@{rs.project}.iam.gserviceaccount.com",
+        "administrators": [administrator],
+    }
+
+
+def predicted_registry(rs: RecoverySettings) -> dict[str, str]:
+    s, name = rs.source, f"{copies_name(rs)}-images"
+    return {
+        "repository": f"projects/{rs.project}/locations/{s.region}/repositories/{name}",
+        "url": f"{s.region}-docker.pkg.dev/{rs.project}/{name}",
+    }
