@@ -56,7 +56,7 @@ dev = [
   "types-pyyaml>=6.0.12.20261122",
   "playwright>=1.65.2",
   "types-jsonschema>=4.25.1",
-  "types-boto3[s3]>=1.44.9",
+  "types-boto3[s3]>=1.44.13",
   "pandas-stubs>=2.3.2",
   # Its structure actions read mmCIF and PDB files with it, pinned likewise.
   "gemmi==0.7.5",
@@ -70,9 +70,9 @@ dev = [
   "scipy==1.18.1",
   "pytest-xdist>=3.8.0",
   # Inspect text, pages and embedded images from inspection exports in tests.
-  "pypdf>=6,<7",
+  "pypdf>=7.2.0,<8",
 ]
-release-manifest = ["packaging>=26.3", "python-hcl2==7.2.1"]
+release-manifest = ["packaging>=26.4", "python-hcl2==8.2.0"]
 
 [tool.ruff]
 line-length = 100

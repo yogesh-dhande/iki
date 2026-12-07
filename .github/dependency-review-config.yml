@@ -37,6 +37,9 @@ allow-dependencies-licenses:
   # pillow is under MIT-CMU, which RDKit brings in; its reviewed exception is in
   # osv-scanner.toml and covers pillow alone, not MIT-CMU in general.
   - pkg:pypi/pillow
+  # regex (Apache-2.0 AND CNRI-Python) reads OpenTofu modules for the release manifest,
+  # in CI only; its reviewed exception is in osv-scanner.toml.
+  - pkg:pypi/regex
   # The collector's filesystem watcher and its capability-based Windows support.
   # Their license exceptions are in worker/deny.toml.
   - pkg:cargo/notify@9.0.0

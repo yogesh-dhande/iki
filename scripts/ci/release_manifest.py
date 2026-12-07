@@ -12,6 +12,7 @@ import tomllib
 from pathlib import Path, PurePosixPath
 
 from hcl2.api import loads
+from hcl2.utils import SerializationOptions
 from packaging.version import Version
 
 MODULE_ROOTS = ("deploy/aws/modules", "deploy/gcp/modules")
@@ -19,6 +20,9 @@ ANCHOR_TABLE = "spec/src/iki_spec/migration_api.json"
 SERVER_PROJECT = "server/pyproject.toml"
 ANCHOR_APP = "iki_anchors"
 DRY_RUN_DIGEST = "sha256:" + "0" * 64
+# hcl2 8 keeps string literals' quotes and marks blocks unless told otherwise: then
+# literal strings come back bare and expressions wrapped in ${...}, as module_calls reads.
+HCL = SerializationOptions(strip_string_quotes=True, explicit_blocks=False, with_comments=False)
 
 
 def git(root: Path, *args: str) -> bytes:
@@ -74,10 +78,9 @@ def module_calls(path: PurePosixPath, content: bytes) -> list[tuple[str, object]
         calls = blocks if isinstance(blocks, list) else [blocks]
         return [(label, body.get("source")) for block in calls for label, body in block.items()]
 
-    # hcl2 returns literal strings as values and wraps expressions in ${...}.
     return [
         (label, body.get("source"))
-        for block in loads(content.decode("utf-8")).get("module", [])
+        for block in loads(content.decode("utf-8"), serialization_options=HCL).get("module", [])
         for label, body in block.items()
     ]
 
