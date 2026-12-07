@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
@@ -166,3 +167,97 @@ def test_a_verified_drill_appears_for_org_admin_only(
         "pitr_disabled",
         "file_replication_unknown",
     }
+
+
+def measured(incident: datetime, **change: Any) -> dict[str, Any]:
+    """A recovery drill's measurements: a record 40 s and a file 70 s before the incident,
+    restored to it, and the plugin job passing 2 h later, against 5 min and 4 h."""
+    found = {
+        "incident_at": incident,
+        "restored_to": incident,
+        "newest_record_at": incident - timedelta(seconds=40),
+        "newest_file_at": incident - timedelta(seconds=70),
+        "recovered_at": incident + timedelta(hours=2),
+        "data_lost_seconds": 70,
+        "time_taken_seconds": 7200,
+        "rpo_seconds": 300,
+        "rto_seconds": 14400,
+    }
+    found.update(change)
+    return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in found.items()}
+
+
+def test_a_drill_records_data_lost_and_time_taken_against_the_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filename, evidence = evidence_file(tmp_path, monkeypatch)
+    incident = evidence.verified_at
+    measurements = tmp_path / "measured.json"
+    measurements.write_text(json.dumps(measured(incident)))
+    call_command(
+        "record_restore_drill",
+        "--evidence",
+        str(filename),
+        "--operator",
+        "Alice",
+        "--measured",
+        str(measurements),
+    )
+    drill = AuditEvent.objects.get(action=recovery.DRILL)
+    assert drill.data["measured"]["data_lost_seconds"] == 70
+    assert drill.data["measured"]["time_taken_seconds"] == 7200
+    assert drill.data["within_targets"] is True
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        # The newest file, not the newest record, bounds what was lost.
+        ({"data_lost_seconds": 40}, "data_lost_seconds"),
+        ({"time_taken_seconds": 60}, "time_taken_seconds"),
+        # A record after the point restored to can't be in the restore.
+        ({"newest_record_at": "later"}, "Times must run"),
+    ],
+)
+def test_a_drill_refuses_measurements_that_dont_add_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: dict[str, Any], why: str
+) -> None:
+    filename, evidence = evidence_file(tmp_path, monkeypatch)
+    incident = evidence.verified_at
+    if change.get("newest_record_at") == "later":
+        change = {"newest_record_at": incident + timedelta(seconds=10)}
+    measurements = tmp_path / "measured.json"
+    measurements.write_text(json.dumps(measured(incident, **change)))
+    with pytest.raises(CommandError, match=why):
+        call_command(
+            "record_restore_drill",
+            "--evidence",
+            str(filename),
+            "--operator",
+            "Alice",
+            "--measured",
+            str(measurements),
+        )
+    assert not AuditEvent.objects.filter(action=recovery.DRILL).exists()
+
+
+def test_a_drill_over_its_targets_is_recorded_as_such(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filename, evidence = evidence_file(tmp_path, monkeypatch)
+    incident = evidence.verified_at
+    measurements = tmp_path / "measured.json"
+    late = incident + timedelta(hours=5)
+    measurements.write_text(
+        json.dumps(measured(incident, recovered_at=late, time_taken_seconds=18000))
+    )
+    call_command(
+        "record_restore_drill",
+        "--evidence",
+        str(filename),
+        "--operator",
+        "Alice",
+        "--measured",
+        str(measurements),
+    )
+    assert AuditEvent.objects.get(action=recovery.DRILL).data["within_targets"] is False

@@ -16,7 +16,7 @@ from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from iki_server import __version__
 from iki_server.audit import log as audit
@@ -58,6 +58,52 @@ class Evidence(BaseModel):
         return hmac.digest(
             key.encode(), f"iki/recovery-point/v1\0{payload}".encode(), "sha256"
         ).hex()
+
+
+class Measured(BaseModel):
+    """What a drill measured against the recovery targets (ADR 0375): data lost, from the
+    declared incident back to the newest record and file the restore holds, and time
+    taken, from the incident to the first plugin job passing on the restored deployment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    incident_at: datetime
+    restored_to: datetime
+    newest_record_at: datetime
+    newest_file_at: datetime | None = None
+    recovered_at: datetime
+    data_lost_seconds: float = Field(ge=0)
+    time_taken_seconds: float = Field(ge=0)
+    rpo_seconds: int = Field(gt=0)
+    rto_seconds: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "Measured":
+        newest = min(t for t in (self.newest_record_at, self.newest_file_at) if t is not None)
+        if not newest <= self.restored_to <= self.incident_at <= self.recovered_at:
+            raise ValueError(
+                "Times must run newest record and file, restore point, incident, recovery."
+            )
+        if abs((self.incident_at - newest).total_seconds() - self.data_lost_seconds) > 1:
+            raise ValueError("data_lost_seconds isn't the incident less the newest record or file.")
+        taken = (self.recovered_at - self.incident_at).total_seconds()
+        if abs(taken - self.time_taken_seconds) > 1:
+            raise ValueError("time_taken_seconds isn't the recovery less the incident.")
+        return self
+
+    @property
+    def within_targets(self) -> bool:
+        return self.data_lost_seconds <= self.rpo_seconds and (
+            self.time_taken_seconds <= self.rto_seconds
+        )
+
+
+def read_measured(filename: str) -> Measured:
+    try:
+        with Path(filename).open("rb") as stream:
+            return Measured.model_validate_json(stream.read(16384))
+    except (OSError, ValidationError) as error:
+        raise RecoveryError(f"The drill's measurements cannot be read: {error}") from error
 
 
 @contextmanager
