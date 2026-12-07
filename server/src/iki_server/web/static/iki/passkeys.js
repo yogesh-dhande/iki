@@ -21,6 +21,8 @@
   if (linked) {
     code.value = linked;
     codeField.hidden = true;
+    const hint = document.querySelector("[data-code-hint]");
+    if (hint) hint.hidden = true;
     status.textContent = "Your invitation link is ready. Create a passkey to continue.";
   }
 

@@ -23,7 +23,7 @@ from fido2.webauthn import (
     UserVerificationRequirement,
 )
 
-from iki_server.accounts.models import User, UserSession
+from iki_server.accounts.models import Kind, User, UserSession
 from iki_server.audit import log as audit
 from iki_server.org import services
 from iki_server.org.models import OrgRole
@@ -302,7 +302,9 @@ def enroll(
         # same user is already signed in, and that row is gone).
         request.session.cycle_key()
         return owner
-    if User.objects.exists():
+    # The first person: Iki's own service accounts, such as the sample data's, may be here
+    # already (iki-server load_samples runs before the owner enrolls).
+    if User.objects.filter(kind=Kind.PERSON).exists():
         raise PasskeyError
     counter = _assertion(installation, challenge, credential, grant.pk, response)
     user = User.objects.create_user(grant.admin_email, name=grant.admin_name, id=grant.pk)
