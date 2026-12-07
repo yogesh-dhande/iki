@@ -9576,7 +9576,7 @@ class SearchEverythingOut(TypedDict):
 
 class SearchEverythingParams(TypedDict):
     #: Only this kind, with more of it.
-    kind: NotRequired[Literal['entities', 'requests', 'runs', 'files', 'comments', 'projects', 'saved_views', 'people'] | None]
+    kind: NotRequired[Literal['actions', 'entities', 'requests', 'runs', 'files', 'comments', 'projects', 'saved_views', 'people'] | None]
     #: Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list.
     per_kind: NotRequired[int | None]
     #: What to look for.
@@ -9586,7 +9586,7 @@ class SearchEverythingParams(TypedDict):
 class SearchGroupOut(TypedDict):
     #: Their full list, when there is one.
     href: str | None
-    kind: Literal['entities', 'requests', 'runs', 'files', 'comments', 'projects', 'saved_views', 'people']
+    kind: Literal['actions', 'entities', 'requests', 'runs', 'files', 'comments', 'projects', 'saved_views', 'people']
     label: str
     #: There are more than `total`.
     more_than_total: bool
@@ -9623,17 +9623,18 @@ class SearchIn(TypedDict):
 class SearchResultOut(TypedDict):
     #: For a comment: the message found. The rest names its record.
     comment: NotRequired[CommentMatchOut | None]
-    #: What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
+    #: What it is: an action's plugin, a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.
     detail: str
-    #: Where the result opens without a section match.
+    #: Where the result opens without a section match. An action's is its run form when one project would do; with several it's empty, and the project is chosen first: each one's run form is `/projects/<slug>/runs/new/?action=<name>`.
     href: str
     #: Its HRID, for records, requests and runs.
     hrid: str | None
+    #: Its ID. An action's is its qualified name, such as `acme/protein.align_pair`.
     id: str
-    kind: Literal['entity', 'request', 'run', 'file', 'comment', 'project', 'saved_view', 'person']
+    kind: Literal['action', 'entity', 'request', 'run', 'file', 'comment', 'project', 'saved_view', 'person']
     #: Matching blocks in the readable numbered document.
     notebook_matches: NotRequired[list[NotebookSearchMatchOut]]
-    #: The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them.
+    #: The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them. An action's are every project you may run it in, by name.
     projects: list[ProjectRef]
     #: A saved view's search, as `POST /entities/search` takes it.
     query: dict[str, Any] | None

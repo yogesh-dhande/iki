@@ -45953,6 +45953,7 @@
             "anyOf": [
               {
                 "enum": [
+                  "actions",
                   "entities",
                   "requests",
                   "runs",
@@ -46012,6 +46013,7 @@
           },
           "kind": {
             "enum": [
+              "actions",
               "entities",
               "requests",
               "runs",
@@ -46215,12 +46217,12 @@
             "description": "For a comment: the message found. The rest names its record."
           },
           "detail": {
-            "description": "What it is: a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.",
+            "description": "What it is: an action's plugin, a record's type, a run's action and status, a project's team, a person's email address, whose a saved view is.",
             "title": "Detail",
             "type": "string"
           },
           "href": {
-            "description": "Where the result opens without a section match.",
+            "description": "Where the result opens without a section match. An action's is its run form when one project would do; with several it's empty, and the project is chosen first: each one's run form is `/projects/<slug>/runs/new/?action=<name>`.",
             "title": "Href",
             "type": "string"
           },
@@ -46237,12 +46239,21 @@
             "title": "Hrid"
           },
           "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Its ID. An action's is its qualified name, such as `acme/protein.align_pair`.",
+            "title": "Id"
           },
           "kind": {
             "enum": [
+              "action",
               "entity",
               "request",
               "run",
@@ -46264,7 +46275,7 @@
             "type": "array"
           },
           "projects": {
-            "description": "The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them.",
+            "description": "The projects it's in that you can read, its owner first, up to three. A person's are the ones you share with them. An action's are every project you may run it in, by name.",
             "items": {
               "$ref": "#/components/schemas/ProjectRef"
             },
@@ -113819,6 +113830,7 @@
               "anyOf": [
                 {
                   "enum": [
+                    "actions",
                     "entities",
                     "requests",
                     "runs",
