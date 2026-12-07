@@ -1,6 +1,7 @@
 # 0344. Deployment migrations start from a verified recovery point
 
-- Status: Accepted (amended 2026-12-06: Iki's own commands roll back to the recorded point)
+- Status: Accepted (amended 2026-12-06: Iki's own commands roll back to the recorded point;
+  amended 2026-12-07: a migration run that changes nothing needs no recovery point)
 - Date: 2026-12-02
 - Refines: [0034](0034-deployment-lockfile-and-plugin-builds.md),
   [0099](0099-restores-are-checked-and-tested-automatically.md) and
@@ -81,6 +82,54 @@ deliberate defect; then the rollback from the archived stream. It passes only if
 active, the records, files and audit history are as they were at the point, and the
 archived stream still holds the failed upgrade's events. The live harness shares the
 upgrade's shape (`iki_live.upgrade_from_verified_point`) for the cloud runs to come.
+
+## Amendment of 2026-12-07 — a migration run that changes nothing needs no recovery point
+
+The gate stopped every run of the migrate Job that had migrations behind it, including
+the last step of every recovery: the normal Helm upgrade that leaves recovery mode after
+a rollback or a restore. That run deploys the build the database already holds and has
+nothing to migrate, yet it could pass only with an emergency override, and on a restored
+database even fresh evidence fails, because the marker names the source database. So the
+runbook's own recovery ended in an override, and an override invalidates every earlier
+recovery marker.
+
+**Rule.** The migrate Job lets a run without evidence or an override through when it
+proves, under the deploy lock and before anything runs, that the run changes nothing. All
+of these must hold, read from the database and the running build only:
+
+- The candidate's image digest and plugin lockfile digest equal the candidate of the
+  database's latest `deployment.migration_finished` record. A restored database holds the
+  source's record, so a restore running the source's build passes, from any registry that
+  serves the same digest. A database rolled back to its recorded point holds the old
+  release's record, so the chart running that release passes.
+- The applied migrations are the ones that record finished with (its migration revision).
+- The plugin baseline's revision is the lockfile digest, and its manifests are the
+  running build's plugins.
+- Nothing is pending, nothing is applied that the build doesn't have, and the deploy plan
+  has no plugin migration to reverse and no purge due. A plan the deploy would refuse
+  isn't unchanged either.
+
+Such a run records `deployment.unchanged` with its candidate, the finish record it
+matched, each fact it compared, and the key versions; the Job prints its audit record as
+for any run, and `deployment.migration_finished` follows as before, naming it. A finish
+that finds the applied migrations changed after all fails the Job. `deployment.unchanged`
+isn't a migration attempt: it doesn't invalidate a recovery marker, and rollback points
+still come only from `deployment.migration_started`. The preflight gate (ADR 0350) skips
+the same proved run, as it skipped a same-build run before, now with the stricter facts.
+
+**It can't be forced.** There's no option, setting, environment variable or chart value
+that declares a run unchanged. The only input that isn't read from the database or the
+running build is the image digest, which is the one the Job runs: the chart pins the
+Job's image by that digest, and the running build's migrations, lockfile and plugins are
+checked against the database whatever the digest claims. A run with evidence or an
+override takes its own path, exactly as before, so an operator can still choose the
+verified point or the audited override.
+
+**Key versions don't count.** Rotating an encryption or deployment key changes no schema
+and no data the migrate Job writes; re-encryption is its own command. A restored
+deployment after losing its source runs under its own deployment key versions (ADR 0375),
+so counting them would refuse the very run this exists for. They're recorded in the
+event, so a rotation stays visible in the audit history.
 
 ## Consequences
 

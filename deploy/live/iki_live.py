@@ -1493,25 +1493,20 @@ def check_recovery_copies(tools: Tools, provider: str, window_days: int) -> None
 
 
 def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:
-    """Use the real Helm hook, then explicitly override on this disposable deployment."""
-    with pytest.raises(AssertionError, match="pre-upgrade"):
-        tools.helm(*chart, "--timeout", "5m")
-    reason = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
-    assert "No verified recovery point was supplied" in reason, reason
-    tools.helm(
-        *chart,
-        "--set-string",
-        "migrate.recovery.overrideOperator=live-harness",
-        "--set-string",
-        "migrate.recovery.overrideReason=Configure disposable live test workers",
-        "--timeout",
-        "20m",
-    )
+    """Upgrade through the real Helm hook with the installed server build, changing only the
+    workers' configuration: its migrate Job proves nothing changes, so it needs neither a
+    recovery point nor an override (ADR 0344, amended 2026-12-07), and records that."""
+    tools.helm(*chart, "--timeout", "20m")
+    log = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
+    assert "needs no recovery point" in log, log
+    attempts = re.findall(r"^Deployment audit record ([0-9a-f-]{36})\.$", log, re.M)
+    assert len(attempts) == 1, log
     audit = tools.shell(
-        "from iki_server.audit.models import AuditEvent; "
-        "print(AuditEvent.objects.get(action='deployment.recovery_overridden').data['operator'])"
+        "from iki_server.audit.models import AuditEvent; from iki_server.core import recovery; "
+        f"print(AuditEvent.objects.get(pk='{attempts[0]}').action, "
+        "AuditEvent.objects.filter(action=recovery.FINISHED).first().data['started'])"
     )
-    assert audit.strip().splitlines()[-1] == "live-harness", audit
+    assert audit.strip().splitlines()[-1] == f"deployment.unchanged {attempts[0]}", audit
     recorded = tools.shell(
         "from iki_server.audit.models import AuditEvent; "
         "from iki_server.core import recovery; "

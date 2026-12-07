@@ -241,9 +241,16 @@ specific work to resume, settle it as `not_done` after verifying the
 outside system. See [ADR 0347](adr/0347-recovery-reconciles-outside-effects-before-dispatch.md).
 
 Finally, run the normal Helm upgrade with `recoveryMode=false` and
-`recoveryVerificationOnly=false`. Confirm the expected replicas,
-maintenance schedule and traffic before resuming external writers.
-Keep the old deployment fenced after a regional cutover.
+`recoveryVerificationOnly=false`, with the image the restored database
+last finished deploying, pinned by `image.digest`. It needs no recovery
+evidence and no override: its migrate Job proves nothing changes and
+records `deployment.unchanged` instead
+([ADR 0344](adr/0344-deployment-migrations-start-from-a-verified-recovery-point.md#amendment-of-2026-12-07--a-migration-run-that-changes-nothing-needs-no-recovery-point)).
+If the Job asks for evidence, the image, plugin lockfile or migrations
+differ from what the database records: find out why before going on.
+Confirm the expected replicas, maintenance schedule and traffic before
+resuming external writers. Keep the old deployment fenced after a
+regional cutover.
 
 For a planned move to another database endpoint, follow the [verified database cutover](database-cutover.md) runbook.
 
@@ -308,7 +315,11 @@ save its approved JSON for the migration Job.
 Every Helm upgrade or rollback that runs migrations against an initialized
 database requires verified recovery evidence. The migration Job records
 the attempt before changing the database. It consumes one point per
-attempt. Use a fresh point if the Job began migrating and failed.
+attempt. Use a fresh point if the Job began migrating and failed. A Helm
+upgrade that changes nothing, the build the database last finished
+deploying with nothing to migrate, needs neither evidence nor an override:
+the Job proves it from the database and records `deployment.unchanged`.
+Nothing can declare a run unchanged.
 
 1. Retain the current server image by digest, its deployment configuration,
    and the immutable versions of the secrets needed to run it. Set
@@ -453,7 +464,9 @@ with the source configuration and key versions.
    With recovery copies, have their administrators set the recovery-copies
    root's `instance` to the clone and apply, so the vault protects it. Reconcile outside effects as in
    [Verify before resuming writes](#verify-before-resuming-writes), then
-   resume writes.
+   leave recovery mode with the normal Helm upgrade of the source image.
+   The restored database last finished deploying that build, so the
+   upgrade needs no evidence or override. Then resume writes.
 
 Work done after the point under the failed version is not in the restored
 database. The archived stream and the failed deployment's database still hold
