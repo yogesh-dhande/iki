@@ -16,7 +16,7 @@ hex = "0.4.3"
 iki-protocol.workspace = true
 iki-worker-client.workspace = true
 jiff = "=0.2.40"
-notify = { version = "=8.2.0", default-features = false, features = ["macos_fsevent"] }
+notify = { version = "=9.0.0", default-features = false, features = ["macos_fsevent"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
