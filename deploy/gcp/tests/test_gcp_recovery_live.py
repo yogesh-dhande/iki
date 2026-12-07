@@ -180,6 +180,8 @@ class RecoveryDeployment(live.Deployment):
         return self.recovery
 
     def inventory(self) -> Both:  # type: ignore[override]
+        # The recovery side's tools run in their own work directory, inside the run's.
+        self.side.root.mkdir(parents=True, exist_ok=True)
         if self.side.token.refresher is None:
             self.side.token.start()
         return Both(
@@ -253,6 +255,8 @@ class RecoveryDeployment(live.Deployment):
     def production_variables(self, state_key: str, writers: list[str]) -> dict[str, Any]:
         found = super().production_variables(state_key, writers)
         found["recovery_copies"] = make_copies(self)
+        # Point-in-time recovery as long as the copies keep it, as the root requires.
+        found["database_backup_retention_days"] = self.rs.window_days
         # G1+: the DR replica, measured, not promoted.
         found["database_replica"] = True
         return found
@@ -1451,6 +1455,7 @@ def plan_roots(d: RecoveryDeployment) -> None:
     state_key = f"{ring}/cryptoKeys/state"
     source_vars = live.variables(s, d.gcp, state_key, [])
     source_vars["recovery_copies"] = gcp_recovery.predicted_copies(rs, administrator)
+    source_vars["database_backup_retention_days"] = rs.window_days
     source_vars["database_replica"] = True
     restored_vars = gcp_recovery.restored_variables(
         live.variables(
