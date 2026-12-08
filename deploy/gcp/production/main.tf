@@ -254,6 +254,7 @@ module "access" {
   backup_health = true
   name          = var.name
   project_id    = var.project_id
+  workload_pool = module.cluster.workload_pool
   files = {
     bucket = module.storage.bucket
     prefix = var.files_prefix

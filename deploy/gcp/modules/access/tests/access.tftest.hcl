@@ -21,8 +21,9 @@ mock_provider "google" {
 }
 
 variables {
-  name       = "iki-test"
-  project_id = "iki-test-project"
+  name          = "iki-test"
+  project_id    = "iki-test-project"
+  workload_pool = "iki-test-project.svc.id.goog"
   files = {
     bucket = "iki-test-files-iki-test-project"
     prefix = "/prod/"
@@ -41,6 +42,30 @@ run "each_server_pod_uses_the_servers_identity_through_its_own_service_account" 
     condition     = alltrue([for b in google_service_account_iam_member.server : b.role == "roles/iam.workloadIdentityUser"])
     error_message = "Through Workload Identity, and no more."
   }
+}
+
+run "every_binding_is_to_the_pool_the_cluster_made" {
+  # Google makes a project's pool with its first Workload Identity cluster: bindings taken
+  # from the cluster's output wait for it.
+  variables {
+    workload_pool = "made-by-the-cluster.svc.id.goog"
+  }
+  assert {
+    condition     = alltrue([for b in google_service_account_iam_member.server : startswith(b.member, "serviceAccount:made-by-the-cluster.svc.id.goog[")])
+    error_message = "The server pods' bindings should be to the cluster's pool."
+  }
+  assert {
+    condition     = strcontains(output.external_secrets_principal, "/workloadIdentityPools/made-by-the-cluster.svc.id.goog/")
+    error_message = "External Secrets' principal should be in the cluster's pool."
+  }
+}
+
+run "a_pool_that_isnt_one_is_refused" {
+  command = plan
+  variables {
+    workload_pool = "iki-test-project"
+  }
+  expect_failures = [var.workload_pool]
 }
 
 run "server_pods_reach_only_their_prefix_of_the_files_bucket" {
