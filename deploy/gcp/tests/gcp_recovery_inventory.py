@@ -366,7 +366,9 @@ def teardown_copies(copies_gcp: Gcp, rs: RecoverySettings) -> None:
         if out.returncode == 0 and out.stdout.strip().startswith("{"):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(out.stdout)
-    empty_registry(copies_gcp, rs)
+    # The released images' registry goes with the destroy, images and all: its immutable
+    # tags keep a tagged image's package from being deleted on its own (live run
+    # ikic-12080204), but not the registry.
     state = _in_state(copies_gcp, "recovery-copies")
     # Protection off while the state still has what's locked: a target's dependencies
     # forgotten first would be planned anew (the key ring, which exists, then refused).
@@ -390,44 +392,6 @@ def teardown_copies(copies_gcp: Gcp, rs: RecoverySettings) -> None:
     copies_gcp.tofu(
         "recovery-copies", "destroy", "-input=false", "-auto-approve", *overrides, log="copies.log"
     )
-
-
-def registry(rs: RecoverySettings) -> str:
-    """The recovery-copies root's registry of released images: nothing in it is locked."""
-    return f"{copies_name(rs)}-images"
-
-
-def empty_registry(copies_gcp: Gcp, rs: RecoverySettings) -> None:
-    """Every package in the released images' registry deleted, as the recovery identity,
-    before OpenTofu deletes the registry. Nothing to do if it's gone or was never made."""
-    where = ("--repository", registry(rs), f"--location={rs.source.region}")
-    project = ("--project", rs.project)
-    found = copies_gcp.run(
-        "gcloud",
-        "artifacts",
-        "packages",
-        "list",
-        *where,
-        "--format=value(name)",
-        *project,
-        check=False,
-    )
-    if found.returncode != 0:
-        if "NOT_FOUND" in found.stderr or "not found" in found.stderr:
-            return
-        raise AssertionError(f"{registry(rs)}'s images can't be listed: {found.stderr[-2000:]}")
-    for package in found.stdout.split():
-        copies_gcp.run(
-            "gcloud",
-            "artifacts",
-            "packages",
-            "delete",
-            package,
-            *where,
-            *project,
-            "--quiet",
-            timeout=1800,
-        )
 
 
 def fence_rule(rs: RecoverySettings) -> str:

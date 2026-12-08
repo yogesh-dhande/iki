@@ -645,21 +645,18 @@ def test_the_recovery_administrators_keep_the_released_images_add_only(
     assert tagged.returncode == 0, f"tagging once is allowed: {tagged.stderr[-500:]}"
     moved = crane_as(d, d.gcp, tool, "tag", other, "released", check=False)
     assert moved.returncode != 0, "the source's identity moved a tag in the recovery registry"
-    assert refused(moved.stderr), f"moving the tag failed, but not as refused: {moved.stderr}"
+    assert gcp_recovery.refused(moved.stderr), (
+        f"moving the tag failed, but not as refused: {moved.stderr}"
+    )
     deleted = crane_as(d, d.gcp, tool, "delete", server, check=False)
     assert deleted.returncode != 0, (
         "the source's identity deleted an image in the recovery registry"
     )
-    assert refused(deleted.stderr), f"deleting failed, but not as refused: {deleted.stderr}"
+    assert gcp_recovery.refused(deleted.stderr), (
+        f"deleting failed, but not as refused: {deleted.stderr}"
+    )
     d.facts["registry_refusals"] = {"retag": moved.stderr[-500:], "delete": deleted.stderr[-500:]}
     assert crane_as(d, d.gcp, tool, "digest", server).stdout.strip() == server.split("@")[1]
-
-
-def refused(stderr: str) -> bool:
-    """Whether a registry's error is a refusal (no permission, or an immutable tag), not a
-    failure of some other kind that would prove nothing."""
-    text = stderr.lower()
-    return any(word in text for word in ("403", "denied", "forbidden", "immutable"))
 
 
 def push_images(d: RecoveryDeployment, url: str) -> dict[str, str]:

@@ -357,7 +357,6 @@ def test_teardown_deletes_the_association_before_the_source_loses_the_grants(
         tmp_path / "copies",
         {
             ("backup-dr", "backup-plan-associations", "describe"): [exists],
-            ("artifacts", "packages", "list"): [(0, "iki-server\n", "")],
         },
         log,
         [*LOCKED_STATE, *DESTROYED_STATE],
@@ -390,20 +389,6 @@ def test_teardown_deletes_the_association_before_the_source_loses_the_grants(
         (RECOVERY, "tofu", "-chdir=deploy/gcp/recovery-copies", "state", "rm", DESTROYED_STATE[0])
     )
     destroy = next(i for i, c in enumerate(log) if c[1:4] == ("tofu", "recovery-copies", "destroy"))
-    emptied = log.index(
-        (
-            RECOVERY,
-            "artifacts",
-            "packages",
-            "delete",
-            "iki-server",
-            "--repository",
-            f"{RUN}-recovery-images",
-            "--location=us-central1",
-            "--quiet",
-        )
-    )
-    assert emptied < destroy
     fenced = log.index(
         ("shared-lab", "compute", "firewall-rules", "delete", f"{RUN}-fence", "--quiet")
     )
@@ -576,11 +561,33 @@ def test_a_follow_up_is_kept_in_the_local_ledger(
     assert str(tmp_path / "followup-day8.sh") in text
 
 
-def test_a_registry_never_made_has_nothing_to_empty(tmp_path: Path) -> None:
-    gone = (1, "", "ERROR: NOT_FOUND: Repository not found")
-    copies = Fake(RECOVERY, tmp_path, {("artifacts", "packages", "list"): [gone]})
-    rec.empty_registry(copies, settings(tmp_path))  # type: ignore[arg-type]
-    assert not [c for c in copies.log if "delete" in c]
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "Error: PUT https://us-central1-docker.pkg.dev/v2/p/r/iki-server/manifests/released: "
+        "MANIFEST_INVALID: cannot update tag released. The repository has enabled tag immutability",
+        "DENIED: Permission 'artifactregistry.tags.update' denied on resource",
+        'ERROR: (gcloud.artifacts.docker.images.delete) {"code": 403}',
+    ],
+)
+def test_the_registrys_refusals_count_as_refusals(stderr: str) -> None:
+    """Artifact Registry's tag immutability is the refusal the add-only check wants (live run
+    ikic-12080204 failed it for want of the word)."""
+    assert gcp_recovery.refused(stderr)
+
+
+def test_an_error_of_another_kind_isnt_a_refusal() -> None:
+    assert not gcp_recovery.refused("Error: GET https://us-central1-docker.pkg.dev/v2/: 503")
+
+
+def test_the_copies_teardown_leaves_the_registrys_images_to_its_destroy(tmp_path: Path) -> None:
+    """A tagged image's package can't be deleted from an immutable-tag registry, so
+    teardown deletes no package: OpenTofu's destroy deletes the registry, images and all."""
+    (tmp_path / "deploy/gcp/recovery-copies/.terraform").mkdir(parents=True)
+    copies = Fake(RECOVERY, tmp_path, state=[*LOCKED_STATE, *DESTROYED_STATE])
+    rec.teardown_copies(copies, settings(tmp_path))  # type: ignore[arg-type]
+    assert not [c for c in copies.log if "packages" in c]
+    assert any("destroy" in c for c in copies.log)
 
 
 def test_a_fence_already_gone_is_skipped_and_one_left_is_a_leftover(tmp_path: Path) -> None:

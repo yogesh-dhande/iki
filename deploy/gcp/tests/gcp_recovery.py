@@ -184,6 +184,14 @@ def since_caught_up(
     return list(points[:first]), list(points[first:])
 
 
+def refused(stderr: str) -> bool:
+    """Whether a registry's error is a refusal (no permission, or an immutable tag), not a
+    failure of some other kind that would prove nothing. Artifact Registry says "The
+    repository has enabled tag immutability" (live run ikic-12080204)."""
+    text = stderr.lower()
+    return any(word in text for word in ("403", "denied", "forbidden", "immutab"))
+
+
 def image_name(ref: str) -> str:
     """An image's name, without its registry path, tag or digest."""
     return ref.split("@", 1)[0].rsplit("/", 1)[-1].split(":", 1)[0]
