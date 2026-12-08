@@ -5,14 +5,14 @@ A version on the VM tier is a Compute Engine image (ADR 0076, 0107). It can't be
 in a pod, so a small machine reads it: a standard e2-small from the deployment's instance
 template, named and labelled as the provisioner's machines are (``<owner>-check-…``, so the
 provisioner's IAM condition allows it), with its boot disk from the template's image and
-one more disk made from the version's image, attached read-only. Both are encrypted with
-the deployment's key and deleted with the machine. Its boot script signs Docker in to the
-registry with the machine's own token, mounts the disk read-only, runs ``iki-worker
+one more disk, a copy made from the version's image. Both are encrypted with the
+deployment's key and deleted with the machine. Its boot script signs Docker in to the
+registry with the machine's own token, mounts the copy read-only, runs ``iki-worker
 manifest`` from Iki's worker image with no network at all, and writes one line to its
-serial console: the manifest, that nothing was there, or why it couldn't read. Then it
-waits to be deleted.
+serial console: the manifest, that nothing was there, or why it couldn't read. It says it
+again every 10 seconds until it's deleted.
 
-The check reads each machine's console until that line appears or its time is up, and
+The check reads each machine's console until that line appears whole or its time is up, and
 deletes every machine it started, however the read ended. A machine left behind by a
 check that was itself stopped is deleted by Compute Engine once its time is up
 (``maxRunDuration``): it never stops by itself, so it can't sit stopped, costing its disks.
@@ -85,9 +85,16 @@ say() {{
     echo "{marker}-$1 {value} $2" > /dev/console 2>/dev/null || true
     echo "{marker}-$1 {value} $2"
 }}
+# Says it again every 10 seconds until the machine is deleted: a line cut short on the
+# console, by a kernel message written over it, is followed by a whole one.
+finish() {{
+    while :; do
+        say "$1" "$2"
+        sleep 10
+    done
+}}
 fail() {{
-    say ERROR "$2"
-    exec sleep infinity
+    finish ERROR "$2"
 }}
 {prepare}command -v docker >/dev/null 2>&1 || fail unsupported "the machine image has no Docker"
 systemctl start docker >/dev/null 2>&1 || true
@@ -111,12 +118,12 @@ out=$(docker run --rm --network none --read-only --user 0:0 --entrypoint iki-wor
 status=$?
 last=$(printf '%s\\n' "$out" | tail -n 1)
 case $status in
-    0) say MANIFEST "$last" ;;
-    3) say GONE "$last" ;;
-    *) say ERROR "${{last:-iki-worker manifest exited $status}}" ;;
+    0) what=MANIFEST ;;
+    3) what=GONE ;;
+    *) what=ERROR last=${{last:-iki-worker manifest exited $status}} ;;
 esac
 umount {mount} || true
-exec sleep infinity
+finish "$what" "$last"
 """
 
 
@@ -230,8 +237,19 @@ def reader_request(
 
 
 def outcome(console: str, value: str) -> Read | None:
-    """What the reader with `value` said on its console, once it has said it."""
-    for line in console.splitlines():
+    """What the reader with `value` said on its console, once it has said it whole.
+
+    Only finished lines count: the console can be read while a line is still being
+    written. A manifest that doesn't parse is waited past, since the reader says its line
+    again every 10 seconds and a kernel message can cut one short (live run
+    ikic-12081031). Two that don't, and none that does, mean the reader said something
+    else."""
+    from pydantic import ValidationError
+
+    from iki_server.runs.volume_manifests import Manifest
+
+    unread = 0
+    for line in console[: console.rfind("\n") + 1].splitlines():
         found = _LINE.search(line)
         if found is None or found["value"] != value:
             continue
@@ -240,14 +258,12 @@ def outcome(console: str, value: str) -> Read | None:
             return Read(gone=True)
         if found["what"] == "ERROR":
             return Read(error=said.removeprefix("iki-worker: ")[:300] or "its reader failed")
-        from pydantic import ValidationError
-
-        from iki_server.runs.volume_manifests import Manifest
-
         try:
             return Read(manifest=Manifest.model_validate_json(said))
         except (ValueError, ValidationError):
-            return Read(error="its reader said something Iki couldn't read")
+            unread += 1
+    if unread > 1:
+        return Read(error="its reader said something Iki couldn't read")
     return None
 
 
@@ -368,7 +384,7 @@ def read_all(
                 for version, _, _ in pending.values():
                     found[version.volume] = Read(
                         error=f"it couldn't be read within {int(within)} seconds: its reader "
-                        "said nothing on its console"
+                        "said nothing Iki could read on its console"
                     )
                 break
             sleep(every)

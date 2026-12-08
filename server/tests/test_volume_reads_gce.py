@@ -1,10 +1,13 @@
 """Reading Compute Engine versions of a volume back for a restore check (ADR 0373): a small
 machine from the deployment's instance template gets a disk from the version's image,
 mounted read-only, reads it with `iki-worker manifest` and no network, and says what it
-found on its console; the check deletes it however the read ended. Compute Engine is
-:class:`test_vm_tier_gce.FakeGce`, its readers answering as `reads` says."""
+found on its console until it's deleted; the check deletes it however the read ended.
+Compute Engine is :class:`test_vm_tier_gce.FakeGce`, its readers answering as `reads` says."""
 
 import json
+import os
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -17,8 +20,10 @@ from test_vm_volumes_gce import build_version, fleet, keep_connection, world
 from iki_server.core import restore
 from iki_server.runs import gce_volume_reads
 from iki_server.runs.gce import (
+    DEVICES,
     LOCKED_DOWN,
     OWNER_LABEL,
+    ROOT,
     SETUP_LABEL,
     VOLUME_LABEL,
     GceError,
@@ -46,6 +51,9 @@ class Readers(FakeGce):
         super().__init__()
         self.reads: dict[str, tuple[str, str]] = {}
         self.console_fails = False
+        #: How many more reads of a console show its line cut short: still being written,
+        #: then with a kernel message written over it (live run ikic-12081031).
+        self.cut = 0
 
     def read_back(self, build: SetupBuild, held: dict[str, Any] = HELD["af-db"]) -> None:
         self.reads[image_of(build)] = ("MANIFEST", json.dumps(held))
@@ -62,8 +70,15 @@ class Readers(FakeGce):
         if said is None:
             return "Booting Container-Optimized OS\n"
         what, rest = said
+        line = f"{MARKER}-{what} {value} {rest}"
+        if self.cut:
+            self.cut -= 1
+            half = len(line) // 2
+            if self.cut % 2:
+                return f"Booting\n{line[:half]}"
+            return f"Booting\n{line[:half]}[   41.207] audit: kauditd_printk_skb\r\n"
         # The script runner's prefix, and a carriage return, as consoles have them.
-        return f"Booting\nstartup-script: {MARKER}-{what} {value} {rest}\r\nlogin:\n"
+        return f"Booting\nstartup-script: {line}\r\nlogin:\n"
 
     def readers(self) -> list[dict[str, Any]]:
         return [i for i in self.made.values() if CHECK_LABEL in i["labels"]]
@@ -222,6 +237,104 @@ def test_it_waits_for_the_reader_until_its_time_is_up(world: World, gce: Readers
     assert reads[version.volume].error.startswith("it couldn't be read within 60 seconds")
     assert now[0] == 60
     assert all(r["status"] == "DELETED" for r in gce.readers())
+
+
+def test_a_line_cut_short_on_the_console_is_waited_past(world: World, gce: Readers) -> None:
+    # Live run ikic-12081031: the check took a cut line for the reader's answer, and
+    # failed a version whose reader had read it whole.
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    (version,) = [v for v in restore_versions() if v.build.pk == build.pk]
+    gce.read_back(build)
+    gce.cut = 2
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    reads = gce_volume_reads.read_all(
+        machines, [version], within=60, every=10, clock=lambda: now[0], sleep=sleep
+    )
+    assert reads[version.volume].manifest == Manifest.model_validate(HELD["af-db"])
+    assert now[0] == 20
+
+
+def test_a_reader_whose_lines_never_parse_says_so_when_its_time_is_up(
+    world: World, gce: Readers
+) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    (version,) = [v for v in restore_versions() if v.build.pk == build.pk]
+    gce.read_back(build)
+    gce.cut = 1_000
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    reads = gce_volume_reads.read_all(
+        machines, [version], within=60, every=10, clock=lambda: now[0], sleep=sleep
+    )
+    assert reads[version.volume].error == (
+        "it couldn't be read within 60 seconds: its reader said nothing Iki could read on "
+        "its console"
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "said"),
+    [
+        (0, f"MANIFEST {{v}} {json.dumps(HELD['af-db'])}"),
+        (3, "GONE {v} iki-worker: there's nothing at /v"),
+        (1, "ERROR {v} iki-worker: Couldn't read /v/x: Input/output error"),
+    ],
+)
+def test_the_reader_says_its_line_again_until_it_is_deleted(
+    world: World, gce: Readers, tmp_path: Path, status: int, said: str
+) -> None:
+    """The boot script itself, run by sh with Container-Optimized OS's commands faked: a
+    line cut short on the console is followed by a whole one."""
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    gce.read_back(build)
+    checked(machines)
+    (reader,) = gce.readers()
+    value = reader["request"]["instance"]["labels"][CHECK_LABEL]
+    device, console = tmp_path / "device", tmp_path / "console"
+    device.touch()
+    script = (
+        startup_script(reader["request"]["instance"])
+        .replace(DEVICES[0], str(device))
+        .replace(gce_volume_reads.MOUNT, str(tmp_path / "mount"))
+        .replace(ROOT, str(tmp_path / "root"))
+        # A file for the console: appended to, as a device is written on.
+        .replace("> /dev/console", f">> {console}")
+    )
+    fakes = tmp_path / "bin"
+    fakes.mkdir()
+    printed = said.split(" ", 2)[2]
+    commands = {
+        "docker": f"[ \"$1\" = run ] || exit 0\nprintf '%s\\n' {json.dumps(printed)}\n"
+        f"exit {status}",
+        "sleep": f"n=$(($(cat {tmp_path}/slept 2>/dev/null || echo 0) + 1))\n"
+        f"echo $n > {tmp_path}/slept\n"
+        '[ "$n" -lt 3 ] || kill -TERM "$PPID"',
+    }
+    for name in ("mount", "umount", "mountpoint", "systemctl", "curl", *commands):
+        fake = fakes / name
+        fake.write_text("#!/bin/sh\n" + commands.get(name, "exit 0") + "\n")
+        fake.chmod(0o755)
+    ran = subprocess.run(  # noqa: S603 - our own script
+        ["/bin/sh", "-c", script],
+        env={"PATH": f"{fakes}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    line = f"{MARKER}-{said.replace('{v}', value)}"
+    assert ran.stdout.splitlines() == [line] * 3, ran.stderr
+    assert console.read_text().splitlines() == [line] * 3
 
 
 def test_every_reader_is_deleted_even_when_the_check_breaks(world: World, gce: Readers) -> None:
@@ -385,12 +498,20 @@ def restore_versions() -> list[Version]:
             Read(error="Couldn't read /v/x: Input/output error"),
         ),
         (f"{MARKER}-ERROR ab12-0 ", Read(error="its reader failed")),
+        # A manifest cut short is waited past: the reader says it again, whole.
+        (f"{MARKER}-MANIFEST ab12-0 {{not json", None),
         (
-            f"{MARKER}-MANIFEST ab12-0 {{not json",
+            f"{MARKER}-MANIFEST ab12-0 {{not json\n"
+            f"{MARKER}-MANIFEST ab12-0 " + json.dumps(HELD["af-db"]),
+            Read(manifest=Manifest.model_validate(HELD["af-db"])),
+        ),
+        # Said twice, and never a manifest: the reader said something else.
+        (
+            f"{MARKER}-MANIFEST ab12-0 {{not json\n{MARKER}-MANIFEST ab12-0 {{not json",
             Read(error="its reader said something Iki couldn't read"),
         ),
         (
-            f'{MARKER}-MANIFEST ab12-0 {{"files": -1}}',
+            f'{MARKER}-MANIFEST ab12-0 {{"files": -1}}\n{MARKER}-MANIFEST ab12-0 {{"files": -1}}',
             Read(error="its reader said something Iki couldn't read"),
         ),
         # Another reader's line, or none yet.
@@ -400,3 +521,12 @@ def restore_versions() -> list[Version]:
 )
 def test_the_console_says_what_the_reader_found(console: str, read: Read | None) -> None:
     assert outcome(f"Booting\n{console}\nlogin:\n", "ab12-0") == read
+
+
+def test_a_line_still_being_written_isnt_read_yet() -> None:
+    line = f"{MARKER}-MANIFEST ab12-0 " + json.dumps(HELD["af-db"])
+    assert outcome(f"Booting\n{line[:-9]}", "ab12-0") is None
+    assert outcome(f"Booting\n{line}", "ab12-0") is None
+    assert outcome(f"Booting\n{line}\r\n", "ab12-0") == Read(
+        manifest=Manifest.model_validate(HELD["af-db"])
+    )

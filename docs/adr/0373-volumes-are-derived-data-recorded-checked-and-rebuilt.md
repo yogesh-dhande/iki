@@ -143,13 +143,17 @@ starts a reader:
   by its digest, and runs `iki-worker manifest` in it with `--network none` and the
   version mounted read-only. It writes one line to its serial console, carrying the
   check's own value: the manifest, that nothing was there, or why it couldn't read.
-  Then it waits to be deleted.
+  It says it again every 10 seconds until it's deleted.
 
-The check reads each reader's console until that line appears or `--volume-timeout`
-is up, and deletes every reader it started, however the read ended. A reader whose check
+The check reads each reader's console until that line appears whole or
+`--volume-timeout` is up. Only finished lines count, since the console can be read while
+a line is still being written. A manifest that doesn't parse is waited past, because a
+kernel message can be written over a line, and the next copy is whole. Two that don't
+parse, and none that does, fail the version: the reader said something else. The check
+deletes every reader it started, however the read ended. A reader whose check
 was itself stopped is deleted by Compute Engine: its `maxRunDuration` is the timeout and
-ten minutes more. A reader that can't start, says nothing in time or says something that
-isn't a manifest makes the version a problem. The check still fails closed.
+ten minutes more. A reader that can't start, or says nothing Iki can read in time, makes
+the version a problem. The check still fails closed.
 
 The check runs where the provisioner does, from its Deployment's template, as the
 runbook shows: that pod has the VM tier's settings and, by Workload Identity, the
