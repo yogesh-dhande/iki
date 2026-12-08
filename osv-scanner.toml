@@ -37,6 +37,16 @@ enables, so no Iki build has the affected code. The fix, 1.0.157 (2026-12-07), i
 for the three-day rule: take it on or after 2026-12-10 and remove this and deny.toml's."""
 
 [[IgnoredVulns]]
+id = "RUSTSEC-2026-0659"
+ignoreUntil = 2026-12-11T00:00:00Z
+reason = """serde_json: deserializing JSON text straight into a map with bool keys, such as \
+HashMap<bool, _>, can build a non-UTF-8 error message when a key starts with a non-ASCII \
+character. Nothing in worker/Cargo.lock deserializes a bool-keyed map: the only one in its 295 \
+crates is a Serialize-only type in cel's tests. The fix is in 1.0.156 (2026-12-06), and \
+1.0.157 (2026-12-07) also fixes the two advisories above. Both are too new for the three-day \
+rule: take 1.0.157 on or after 2026-12-10 and remove this and deny.toml's."""
+
+[[IgnoredVulns]]
 id = "RUSTSEC-2026-0650"
 ignoreUntil = 2026-12-11T00:00:00Z
 reason = """serde_json: a "$serde_json::private::RawValue" key can nest input past the \
