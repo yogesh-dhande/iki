@@ -1323,6 +1323,11 @@ def restore_job(
     side.kubectl("apply", "-f", "-", input=json.dumps(job))
     ended = wait_job(side, name, 4 * 3600)
     out = side.kubectl("-n", "iki", "logs", f"job/{name}")
+    # Kept whole, since the Job is deleted next: a failed check's own logs (a volume
+    # reader's console, say) are its evidence.
+    logs = d.workdir / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / f"{name}.log").write_text(out)
     side.kubectl("-n", "iki", "delete", "job", name, "--ignore-not-found", check=False)
     assert ended == "Complete", f"the {name} Job: {ended}\n{out[-3000:]}"
     return gcp_release_exercise.json_report(out, "ok")
