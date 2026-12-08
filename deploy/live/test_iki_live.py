@@ -855,7 +855,18 @@ class Recorded:
         self.helm_calls.append(argv)
 
     def server(self, *_: str) -> str:
+        self.kubectl_calls.append((("server",), None))
         return point()
+
+
+def test_the_deploy_record_is_read_once_the_upgrades_rollout_is_done() -> None:
+    """A command in a web pod the rollout is replacing is killed partway (exit 137, live run
+    ikic-12080024), so the record is read after the rollout, not straight after Helm."""
+    tools = Recorded()
+    iki_live.upgrade_from_verified_point(tools, ("upgrade", "iki"), EVIDENCE, APPROVED)  # type: ignore[arg-type]
+    calls = [argv for argv, _ in tools.kubectl_calls]
+    rollout = calls.index(("-n", "iki", "rollout", "status", "deploy/iki-web", "--timeout=600s"))
+    assert rollout < calls.index(("server",))
 
 
 def test_a_production_upgrade_carries_its_preflight_report_and_both_secrets_go_after() -> None:

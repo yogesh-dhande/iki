@@ -1803,6 +1803,10 @@ def upgrade_from_verified_point(
         for name in made:
             tools.kubectl("-n", "iki", "delete", "secret", name, "--ignore-not-found", check=False)
     log = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
+    # The runbook's upgrade doesn't wait for its rollout, and a command run in a web pod the
+    # rollout is replacing is killed partway (exit 137, live run ikic-12080024): read the
+    # record once the new pods serve.
+    tools.kubectl("-n", "iki", "rollout", "status", "deploy/iki-web", "--timeout=600s")
     return recorded_upgrade(evidence, log, tools.server("rollback_point", "--output", "-"))
 
 
