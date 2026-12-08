@@ -988,6 +988,9 @@ exit 0
     "gcloud": r"""#!/usr/bin/env bash
 echo "gcloud $*" >>"$CALLS"
 if [[ "$1 $2 $3" == "sql instances describe" ]]; then [[ " $INSTANCES " == *" $4 "* ]]; exit; fi
+if [[ "$1 $2 $3" == "sql backups list" && $6 == "--filter=instance=$BACKUPS_OF" ]]; then
+  printf 'backups/1\tSUCCESSFUL\nbackups/2\tDELETING\n'
+fi
 exit 0
 """,
     "kubectl": "#!/usr/bin/env bash\nexit 0\n",
@@ -1047,9 +1050,24 @@ def test_teardown_deletes_a_restored_database_no_apply_adopted_before_the_destro
     )
     backups = calls.index(
         "gcloud sql backups list --project shared-lab --filter=instance=iki-test-x-r"
-        " --format=value(name)"
+        " --format=value(name,state)"
     )
     assert patch < delete < destroy < backups
+
+
+def test_teardown_leaves_a_backup_already_being_deleted_to_finish(tmp_path: Path) -> None:
+    """Asked to delete a backup it's already deleting, Cloud SQL refuses, and teardown
+    stopped there (live run ikic-12072111): it deletes the rest and leaves that one."""
+    calls = teardown_calls(
+        tmp_path,
+        STATE="module.network.google_compute_network.this",
+        ADOPTED="",
+        RESTORED="",
+        INSTANCES="",
+        BACKUPS_OF="iki-test-x",
+    )
+    deletes = [c for c in calls if c.startswith("gcloud sql backups delete")]
+    assert deletes == ["gcloud sql backups delete backups/1 --project shared-lab --quiet"]
 
 
 @pytest.mark.parametrize(

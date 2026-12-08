@@ -220,11 +220,13 @@ if [[ -f $root/.teardown-dns-zones ]]; then
 fi
 
 # A deleted Cloud SQL instance keeps its backups (retain_backups_on_delete), and its final
-# one, which are billed until they expire.
+# one, which are billed until they expire. One already being deleted is left to finish:
+# asked again, Cloud SQL refuses, and that can take most of an hour (live run ikic-12072111).
 log "The database's retained backups"
 for instance in "$deployment" "$deployment-dr" ${restored:+"$restored"}; do
-  gcloud sql backups list --project "$project" --filter="instance=$instance" --format='value(name)' 2>/dev/null |
-    while read -r backup; do
+  gcloud sql backups list --project "$project" --filter="instance=$instance" --format='value(name,state)' 2>/dev/null |
+    while read -r backup state; do
+      [[ $state == DELETING ]] && continue
       gcloud sql backups delete "$backup" --project "$project" --quiet
     done
 done
