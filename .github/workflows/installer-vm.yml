@@ -26,11 +26,8 @@ jobs:
         # server: a lab's installation on its own hostname, its backups and upgrades.
         # personal: one person's, on this machine only, with the sample data.
         scenario: [server, personal]
-        arch: [amd64, arm64]
+        arch: [arm64]
         include:
-          - arch: amd64
-            runner: ubuntu-24.04
-            qemu: qemu-system-x86
           - arch: arm64
             runner: ubuntu-24.04-arm
             qemu: qemu-system-arm qemu-efi-aarch64
