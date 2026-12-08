@@ -21,10 +21,13 @@ import json
 import os
 import shlex
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import test_gcp_live as live
 from gcp_recovery import RecoverySettings, copies_name
+from gcp_release_exercise import busy
+from iki_live import until
 from test_gcp_live import Gcp, Inventory
 
 # The APIs of the listings only this inventory takes (test_gcp_live.listed reads an API
@@ -436,6 +439,46 @@ def outside_state_file(rs: RecoverySettings) -> Path:
     return rs.source.workdir / "outside-state.json"
 
 
+#: How long teardown waits between asks while Cloud SQL is busy with an instance.
+BUSY_WAIT = 30
+
+
+def when_idle(source_gcp: Gcp, project: str, name: str, change: tuple[str, ...]) -> bool:
+    """Makes `change` to the instance once it runs no operation; False to ask again. Cloud
+    SQL refuses a change while another runs (409): in live run ikic-12081544, lifting the
+    kept source's deletion protection met its backups' deletion, and teardown stopped."""
+    running = source_gcp.run(
+        "gcloud",
+        "sql",
+        "operations",
+        "list",
+        "--instance",
+        name,
+        "--filter=status!=DONE",
+        "--format=value(name)",
+        "--project",
+        project,
+        check=False,
+    )
+    if running.returncode == 0 and running.stdout.strip():
+        return False
+    done = source_gcp.run(
+        "gcloud",
+        "sql",
+        "instances",
+        *change,
+        "--project",
+        project,
+        "--quiet",
+        check=False,
+        timeout=1800,
+    )
+    if done.returncode == 0:
+        return True
+    assert busy(done.stderr), f"gcloud sql instances {change[0]} {name}: {done.stderr[-2000:]}"
+    return False
+
+
 def delete_kept_instances(source_gcp: Gcp, rs: RecoverySettings) -> None:
     """The release exercise's failed instance and its replica, kept outside OpenTofu's state
     as a rollback keeps them: deletion protection lifted, each deleted (replicas first, as
@@ -460,11 +503,15 @@ def delete_kept_instances(source_gcp: Gcp, rs: RecoverySettings) -> None:
         )
         if described.returncode == 0:
             found[name] = json.loads(described.stdout)
+    project = rs.source.project
     for name in sorted(found, key=lambda n: not found[n].get("masterInstanceName")):
-        sql = ("gcloud", "sql", "instances")
-        project = ("--project", rs.source.project, "--quiet")
-        source_gcp.run(*sql, "patch", name, "--no-deletion-protection", *project, timeout=1800)
-        source_gcp.run(*sql, "delete", name, *project, timeout=1800)
+        for change in (("patch", name, "--no-deletion-protection"), ("delete", name)):
+            until(
+                f"{name}: {change[0]}",
+                partial(when_idle, source_gcp, project, name, change),
+                3600,
+                BUSY_WAIT,
+            )
     for name in names:
         backups = source_gcp.run(
             "gcloud",

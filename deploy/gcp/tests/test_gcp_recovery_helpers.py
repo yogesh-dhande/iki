@@ -483,6 +483,52 @@ def test_the_release_exercises_kept_instances_go_replica_first(tmp_path: Path) -
     assert patched == deletes
 
 
+def test_a_kept_instance_busy_with_another_operation_is_waited_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Live run ikic-12081544: lifting the kept source's deletion protection met its backups'
+    # deletion, Cloud SQL refused it (409), and teardown stopped with the instance left.
+    monkeypatch.setattr(rec, "BUSY_WAIT", 0)
+    rs = settings(tmp_path)
+    rec.outside_state_file(rs).write_text(json.dumps({"sql instances": [RUN]}))
+    refused = (
+        "ERROR: (gcloud.sql.instances.patch) HTTPError 409: Operation failed because another "
+        "operation was already in progress. Try your request after the current operation is "
+        "complete."
+    )
+    src = Fake(
+        "shared-lab",
+        tmp_path,
+        {
+            ("sql", "instances", "describe", RUN): [(0, "{}", "")],
+            ("sql", "operations", "list"): [(0, "op-backup-delete\n", ""), (0, "", "")],
+            ("sql", "instances", "patch", RUN): [(1, "", refused), (0, "", "")],
+        },
+    )
+    rec.delete_kept_instances(src, rs)  # type: ignore[arg-type]
+    changes = [c[3] for c in src.log if c[1:3] == ("sql", "instances") and c[3] != "describe"]
+    assert changes == ["patch", "patch", "delete"]
+
+
+def test_a_kept_instance_change_refused_otherwise_stops_teardown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rec, "BUSY_WAIT", 0)
+    rs = settings(tmp_path)
+    rec.outside_state_file(rs).write_text(json.dumps({"sql instances": [RUN]}))
+    denied = "ERROR: (gcloud.sql.instances.patch) HTTPError 403: Forbidden"
+    src = Fake(
+        "shared-lab",
+        tmp_path,
+        {
+            ("sql", "instances", "describe", RUN): [(0, "{}", "")],
+            ("sql", "instances", "patch", RUN): [(1, "", denied)],
+        },
+    )
+    with pytest.raises(AssertionError, match="403"):
+        rec.delete_kept_instances(src, rs)  # type: ignore[arg-type]
+
+
 def test_a_kept_instance_not_of_this_run_is_refused(tmp_path: Path) -> None:
     rs = settings(tmp_path)
     rec.outside_state_file(rs).write_text(json.dumps({"sql instances": ["lab-production"]}))
