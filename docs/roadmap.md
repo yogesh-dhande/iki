@@ -49,7 +49,7 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 | 15   | Entities: append-only revisions, provenance, edit rules, duplicates; one typed REST API   | done   | `f6c3c97` `dbb77ac`                               |
 | 16   | Files: uploads checked by SHA-256 and stored once, file fields, files registered in place | done   | `1d30741` `3b8c2d0` `91a282c`                     |
 | 17   | Entities in the web app: type browser, grids, entity pages, forms, uploads                | done   | `3b594dd` `679e723` `670abf8`                     |
-| 18   | Search by typed conditions, saved searches, collections                                   | done   | `2bd4b87` `d733af2` `adaad69` `a46c72f` `2adf25b` |
+| 18   | Search by typed conditions, saved searches, collections, and indexed HRID prefix lookup   | done   | `2bd4b87` `d733af2` `adaad69` `a46c72f` `2adf25b` |
 | 19   | The dna plugin, and the template labs start their plugins from                            | done   | `a13ceb9`                                         |
 
 ## Stage 4: Actions and the first vertical slice
