@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from org_world import World
+from structlog.testing import capture_logs
 from test_container_tier import FakeCluster
 from test_vm_tier_gce import KEY, PROJECT, SOURCE, FakeGce
 from test_vm_volumes import ALPHAFOLD, HELD
@@ -52,7 +53,8 @@ class Readers(FakeGce):
         self.reads: dict[str, tuple[str, str]] = {}
         self.console_fails = False
         #: How many more reads of a console show its line cut short: still being written,
-        #: then with a kernel message written over it (live run ikic-12081031).
+        #: then with the kernel's message written into it, as a probe of attempt 12's
+        #: reader caught it (live run ikic-12081031).
         self.cut = 0
 
     def read_back(self, build: SetupBuild, held: dict[str, Any] = HELD["af-db"]) -> None:
@@ -76,12 +78,23 @@ class Readers(FakeGce):
             half = len(line) // 2
             if self.cut % 2:
                 return f"Booting\n{line[:half]}"
-            return f"Booting\n{line[:half]}[   41.207] audit: kauditd_printk_skb\r\n"
+            return (
+                f"Booting\n{line[:half]}{UNMOUNTED}\r\n{line[half:]}\r\n"
+                if self.cut % 4
+                else f"Booting\n{line[:half]}{UNMOUNTED}\r\n"
+            )
         # The script runner's prefix, and a carriage return, as consoles have them.
         return f"Booting\nstartup-script: {line}\r\nlogin:\n"
 
     def readers(self) -> list[dict[str, Any]]:
         return [i for i in self.made.values() if CHECK_LABEL in i["labels"]]
+
+
+#: What the kernel says on the console as a reader unmounts its copy: a probe of attempt
+#: 12's reader caught it written into the reader's line, after "IKI-VOLUME-MANIF".
+UNMOUNTED = (
+    "[   23.755160] EXT4-fs (sdb): unmounting filesystem 86f461bd-e80d-4ffb-ba22-ae50590f2ba5."
+)
 
 
 def image_of(build: SetupBuild) -> str:
@@ -272,13 +285,29 @@ def test_a_reader_whose_lines_never_parse_says_so_when_its_time_is_up(
     def sleep(seconds: float) -> None:
         now[0] += seconds
 
-    reads = gce_volume_reads.read_all(
-        machines, [version], within=60, every=10, clock=lambda: now[0], sleep=sleep
-    )
+    with capture_logs() as logs:
+        reads = gce_volume_reads.read_all(
+            machines, [version], within=60, every=10, clock=lambda: now[0], sleep=sleep
+        )
     assert reads[version.volume].error == (
         "it couldn't be read within 60 seconds: its reader said nothing Iki could read on "
         "its console"
     )
+    # What it did say is logged before the reader goes, so a failure shows its bytes.
+    (logged,) = [e for e in logs if e["event"] == "volume_reader_console"]
+    (reader,) = gce.readers()
+    assert logged["instance"] == reader["request"]["instance"]["name"]
+    assert logged["error"] == reads[version.volume].error
+    assert f"{MARKER}-MANIFEST" in logged["console"]
+
+
+def test_a_reader_that_reads_its_version_logs_nothing(world: World, gce: Readers) -> None:
+    machines = fleet(gce)
+    build = build_version(world, gce, machines)
+    gce.read_back(build)
+    with capture_logs() as logs:
+        assert checked(machines).ok
+    assert not [e for e in logs if e["event"] == "volume_reader_console"]
 
 
 @pytest.mark.parametrize(
@@ -292,8 +321,8 @@ def test_a_reader_whose_lines_never_parse_says_so_when_its_time_is_up(
 def test_the_reader_says_its_line_again_until_it_is_deleted(
     world: World, gce: Readers, tmp_path: Path, status: int, said: str
 ) -> None:
-    """The boot script itself, run by sh with Container-Optimized OS's commands faked: a
-    line cut short on the console is followed by a whole one."""
+    """The boot script itself, run by sh with Container-Optimized OS's commands faked: it
+    unmounts the copy first, then says its line until it's deleted."""
     machines = fleet(gce)
     build = build_version(world, gce, machines)
     gce.read_back(build)
@@ -320,6 +349,7 @@ def test_the_reader_says_its_line_again_until_it_is_deleted(
         f"echo $n > {tmp_path}/slept\n"
         '[ "$n" -lt 3 ] || kill -TERM "$PPID"',
     }
+    commands["umount"] = f"echo '{UNMOUNTED}' >> {console}"
     for name in ("mount", "umount", "mountpoint", "systemctl", "curl", *commands):
         fake = fakes / name
         fake.write_text("#!/bin/sh\n" + commands.get(name, "exit 0") + "\n")
@@ -334,7 +364,8 @@ def test_the_reader_says_its_line_again_until_it_is_deleted(
     )
     line = f"{MARKER}-{said.replace('{v}', value)}"
     assert ran.stdout.splitlines() == [line] * 3, ran.stderr
-    assert console.read_text().splitlines() == [line] * 3
+    # Unmounted before it says anything: the kernel's message can't land in its line.
+    assert console.read_text().splitlines() == [UNMOUNTED, *[line] * 3]
 
 
 def test_every_reader_is_deleted_even_when_the_check_breaks(world: World, gce: Readers) -> None:

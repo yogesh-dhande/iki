@@ -143,12 +143,15 @@ starts a reader:
   by its digest, and runs `iki-worker manifest` in it with `--network none` and the
   version mounted read-only. It writes one line to its serial console, carrying the
   check's own value: the manifest, that nothing was there, or why it couldn't read.
-  It says it again every 10 seconds until it's deleted.
+  It unmounts the version first, then says it again every 10 seconds until it's deleted.
 
 The check reads each reader's console until that line appears whole or
 `--volume-timeout` is up. Only finished lines count, since the console can be read while
 a line is still being written. A manifest that doesn't parse is waited past, because a
-kernel message can be written over a line, and the next copy is whole. Two that don't
+kernel message written to the console can land inside a line, and the next copy is whole.
+In a live run, the kernel's message for the reader's own unmount did, so the reader
+unmounts before it says anything. Each failed reader's console is logged
+(`volume_reader_console`) before the reader is deleted. Two that don't
 parse, and none that does, fail the version: the reader said something else. The check
 deletes every reader it started, however the read ended. A reader whose check
 was itself stopped is deleted by Compute Engine: its `maxRunDuration` is the timeout and

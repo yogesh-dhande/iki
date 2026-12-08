@@ -73,6 +73,8 @@ MACHINE_TYPE = "e2-small"
 MOUNT = "/mnt/disks/iki-volume-check"
 #: How long past the check's time a reader may live before Compute Engine deletes it.
 GRACE = 600
+#: How much of a failed reader's console the check logs: its last characters.
+_KEPT = 8000
 _LINE = re.compile(rf"{MARKER}-(?P<what>MANIFEST|GONE|ERROR) (?P<value>\S+) ?(?P<said>.*)$")
 
 _SCRIPT = """\
@@ -86,7 +88,8 @@ say() {{
     echo "{marker}-$1 {value} $2"
 }}
 # Says it again every 10 seconds until the machine is deleted: a line cut short on the
-# console, by a kernel message written over it, is followed by a whole one.
+# console, by a kernel message written into it, is followed by a whole one. It unmounts
+# first, since the kernel's own message for that cut the line (live run ikic-12081031).
 finish() {{
     while :; do
         say "$1" "$2"
@@ -241,9 +244,9 @@ def outcome(console: str, value: str) -> Read | None:
 
     Only finished lines count: the console can be read while a line is still being
     written. A manifest that doesn't parse is waited past, since the reader says its line
-    again every 10 seconds and a kernel message can cut one short (live run
-    ikic-12081031). Two that don't, and none that does, mean the reader said something
-    else."""
+    again every 10 seconds and a kernel message written to the console can land inside
+    one: in live run ikic-12081031, the unmount's did. Two that don't, and none that does,
+    mean the reader said something else."""
     from pydantic import ValidationError
 
     from iki_server.runs.volume_manifests import Manifest
@@ -369,10 +372,12 @@ def read_all(
             started[value] = (version, *begun)
         deadline = clock() + within
         pending = dict(started)
+        consoles: dict[str, str] = {}
         while pending:
             for value, (version, zone, name) in list(pending.items()):
                 try:
-                    said = outcome(fleet.gce.console(fleet.project, zone, name), value)
+                    consoles[value] = fleet.gce.console(fleet.project, zone, name)
+                    said = outcome(consoles[value], value)
                 except GceError:
                     said = None  # not booted far enough to have a console: ask again
                 if said is not None:
@@ -388,6 +393,17 @@ def read_all(
                     )
                 break
             sleep(every)
+        for value, (version, _, name) in started.items():
+            read = found[version.volume]
+            if read.manifest is None and not read.gone:
+                # What it said, as Compute Engine has it, for whoever looks into why: the
+                # reader and its console are deleted next (live run ikic-12081031).
+                logger.warning(
+                    "volume_reader_console",
+                    instance=name,
+                    error=read.error,
+                    console=consoles.get(value, "")[-_KEPT:],
+                )
     finally:
         for _, zone, name in started.values():
             # If it can't be, Compute Engine deletes it once its time is up.
