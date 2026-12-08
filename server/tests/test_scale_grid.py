@@ -365,6 +365,18 @@ def test_the_grid_stays_responsive(rows: int) -> None:
         assert unindexed.status_code == 200, unindexed.content[:300]
     print(f"by an unindexed field: {took['by an unindexed field'] * 1000:.0f} ms")  # noqa: T201
 
+    hrid = pages["an HRID"]["q"]
+    with CaptureQueriesContext(connection) as ran:
+        answer = client.call("POST", "/entities/search", pages["an HRID"])
+    assert answer.status_code == 200, answer.content[:300]
+    statements = [q["sql"] for q in ran.captured_queries if hrid in q["sql"] and "ORDER BY" in q["sql"]]
+    assert statements
+    for statement in statements:
+        print(f"HRID QUERY: {statement}", flush=True)
+        with search.time_limit(), connection.cursor() as cursor:
+            cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) {statement}")
+            print("\n".join(row[0] for row in cursor.fetchall()), flush=True)
+
     # The lists' default order (ADR 0176): every type the reader can read, last changed
     # first. No type is named, so the index on when records changed reads the page, backwards,
     # and nothing is sorted.

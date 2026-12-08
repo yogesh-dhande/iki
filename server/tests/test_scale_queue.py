@@ -267,6 +267,9 @@ def server(
         # Its processes start one after another, each loading the whole app.
         with serve(env, startup=180) as running:
             yield running
+            for line in running.text.splitlines():
+                if '"level": "error"' in line or "db.connection_dropped" in line or "Traceback" in line:
+                    print(line, flush=True)
 
 
 def _quantile(times: list[float], q: int) -> float:
