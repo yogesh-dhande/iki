@@ -135,8 +135,10 @@ starts a reader:
   provisioner's IAM condition on its own machines allows it, and nothing else is needed.
   It has a Shielded VM, no public address (a template that would give one is refused),
   no GPUs, and the locked-down metadata of every run machine.
-- **One more disk, made from the version's image and attached `READ_ONLY`**, deleted
-  with the machine. Both disks are encrypted with the deployment's key.
+- **One more disk, a copy made from the version's image**, deleted with the machine.
+  It's attached read-write, as run machines' disks are: Compute Engine deletes only such
+  a disk with its machine, and refuses that on a `READ_ONLY` one. The image is never
+  written. Both disks are encrypted with the deployment's key.
 - **Its boot script** mounts the disk read-only (`ro,noload`), pulls Iki's worker image
   by its digest, and runs `iki-worker manifest` in it with `--network none` and the
   version mounted read-only. It writes one line to its serial console, carrying the

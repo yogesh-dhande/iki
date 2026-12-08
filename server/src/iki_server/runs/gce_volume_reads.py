@@ -148,8 +148,9 @@ def reader_request(
     within: float,
 ) -> dict[str, Any]:
     """An ``instances.insert`` for a machine that reads `version` back: from the
-    deployment's instance template, in `zone`, with a disk from the version's image,
-    attached read-only. Its request ID is the read's, so it's started at most once."""
+    deployment's instance template, in `zone`, with a disk of its own made from the
+    version's image, which its boot script mounts read-only. Its request ID is the read's,
+    so it's started at most once."""
     build, volume = version.build, version.volume.name
     name = machine_name(fleet.machines.owner, f"iki-check-{value}")
     labels = {
@@ -190,8 +191,11 @@ def reader_request(
             },
             {
                 "deviceName": DEVICE_NAMES[0],
+                # Attached read-write, as run machines' are: Compute Engine deletes a disk
+                # with its machine only then, and refuses autoDelete on a READ_ONLY one
+                # (live run ikic-12080627). It's a copy made for this read: the image is
+                # never written, and the boot script mounts the copy ro,noload.
                 "autoDelete": True,
-                "mode": "READ_ONLY",
                 "initializeParams": {
                     "diskName": f"{name}-d1"[:63],
                     # As large as the image: it was made from the build's disk.

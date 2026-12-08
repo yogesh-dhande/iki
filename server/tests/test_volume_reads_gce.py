@@ -1,6 +1,6 @@
 """Reading Compute Engine versions of a volume back for a restore check (ADR 0373): a small
 machine from the deployment's instance template gets a disk from the version's image,
-attached read-only, reads it with `iki-worker manifest` and no network, and says what it
+mounted read-only, reads it with `iki-worker manifest` and no network, and says what it
 found on its console; the check deletes it however the read ended. Compute Engine is
 :class:`test_vm_tier_gce.FakeGce`, its readers answering as `reads` says."""
 
@@ -85,7 +85,7 @@ def gce() -> Readers:
 # --- The reader ------------------------------------------------------------------------------
 
 
-def test_a_version_is_read_on_a_small_machine_with_its_image_attached_read_only(
+def test_a_version_is_read_on_a_small_machine_from_a_copy_of_its_image_mounted_read_only(
     world: World, gce: Readers
 ) -> None:
     machines = fleet(gce)
@@ -110,7 +110,9 @@ def test_a_version_is_read_on_a_small_machine_with_its_image_attached_read_only(
     assert boot["boot"] is True and boot["autoDelete"] is True
     assert boot["diskEncryptionKey"] == {"kmsKeyName": KEY}
     volume = ManagedVolume.objects.get(build=build)
-    assert disk["mode"] == "READ_ONLY"
+    # A copy of its own, deleted with the reader: Compute Engine deletes only a disk
+    # attached read-write, and refuses autoDelete on a READ_ONLY one.
+    assert disk.get("mode", "READ_WRITE") == "READ_WRITE"
     assert disk["autoDelete"] is True
     assert disk["deviceName"] == "iki-volume-1"
     assert disk["initializeParams"]["sourceImage"] == volume.handle
