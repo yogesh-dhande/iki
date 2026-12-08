@@ -200,6 +200,12 @@ instance.
 - The recovery project's leftovers after a test are what the copies' retention locks:
   the bucket's objects, the vault's backups and the keys. A follow-up after the window
   removes the rest.
+- Backup and DR takes a vault's lock time 1 to 30 days ahead, so the test can't prove
+  the lock itself: it proves what holds before it, and that Backup Health flags the
+  window as unverified. Its teardown keeps the vault and its backups and notes a day-2
+  follow-up: `make check-gcp-recovery-locks`, once the lock is in effect, has the
+  source's identity and the recovery administrators each try to delete or shorten the
+  vault, its backups and the bucket's retention. Every attempt must be refused.
 
 ## Amendment: how runs pull from the recovery images (2026-12-07)
 

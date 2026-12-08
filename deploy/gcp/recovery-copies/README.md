@@ -6,7 +6,12 @@ Keep source administrators out of recovery project management.
 
 Set the source project's ID and number, deployment name, file prefix, Cloud SQL
 region and common recovery window. Choose the RFC 3339 time at which the vault
-retention locks. List the recovery administrators in `administrators`, and the
+retention locks (`vault_lock_time`): Backup and DR takes 1 to 30 days after the
+apply that makes the vault. Until then the bucket's retention is already locked
+and the vault's backups are already kept for the window, but the vault's minimum
+retention can still be lowered, so Backup Health shows the locked recovery window
+and the newest locked database copy as unverified, a critical alert, rather than
+claiming them. List the recovery administrators in `administrators`, and the
 source's administrators, or their automation, in `escrow_writers`.
 
 Apply first with `association_enabled = false`. Pass `source_configuration`

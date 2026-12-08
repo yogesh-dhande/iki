@@ -89,7 +89,7 @@ variable "escrow_writers" {
   default     = []
 }
 variable "vault_lock_time" {
-  description = "RFC3339 time after which the vault's minimum retention can no longer be lowered."
+  description = "RFC3339 time from which the vault's minimum retention can no longer be lowered: 1 to 30 days after the apply that makes the vault, Backup and DR's limit. Until then Backup Health shows the locked window and the locked backup as unverified."
   type        = string
   validation {
     condition     = can(formatdate("YYYY", var.vault_lock_time))
