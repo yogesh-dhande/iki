@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import re
+import shlex
 import signal
 import stat
 import subprocess
@@ -600,6 +601,70 @@ def test_a_pod_refused_a_network_over_its_policies_fails_the_run(
         iki_live.check_network_policies_hold(netprobe)
     assert "iki/iki-web-x: plugin type=aws-cni failed (add)" in str(failed.value)
     assert "iki-web-y" not in str(failed.value)
+
+
+#: What GKE's control plane said to a helm upgrade in live run ikic-12081915.
+UNAVAILABLE = (
+    'Error: UPGRADE FAILED: create: failed to create: an error on the server ("Internal Server '
+    'Error: \\"/api/v1/namespaces/iki/secrets\\": the server is currently unable to handle the '
+    'request") has prevented the request from succeeding (post secrets)'
+)
+
+
+def helm_answering(tmp_path: Path, *answers: tuple[int, str]) -> Path:
+    """A helm that answers each call in turn (its exit code and what it prints), the last
+    for good, and counts its calls in `calls`."""
+    bin = tmp_path / "bin"
+    bin.mkdir(exist_ok=True)
+    script = ["#!/bin/sh", f"n=$(($(cat {tmp_path}/calls 2>/dev/null || echo 0) + 1))"]
+    script.append(f"echo $n > {tmp_path}/calls")
+    for i, (code, said) in enumerate(answers, 1):
+        test = f'[ "$n" -eq {i} ]' if i < len(answers) else "true"
+        script.append(f"if {test}; then echo {shlex.quote(said)}; exit {code}; fi")
+    (bin / "helm").write_text("\n".join(script) + "\n")
+    (bin / "helm").chmod(0o755)
+    return tmp_path / "calls"
+
+
+def test_a_helm_command_the_api_server_was_briefly_unavailable_for_runs_again(
+    tmp_path: Path,
+    failing_helm: iki_live.Tools,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(iki_live, "HELM_BACKOFF", 0)
+    calls = helm_answering(tmp_path, (1, UNAVAILABLE), (0, "Release upgraded"))
+    failing_helm.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    assert calls.read_text().strip() == "2"
+    assert "the API server was briefly unavailable (try 1 of 3)" in capsys.readouterr().err
+    assert (
+        "# helm upgrade iki: the API server was briefly unavailable"
+        in (tmp_path / "logs" / "helm.log").read_text()
+    )
+
+
+def test_helm_tries_a_briefly_unavailable_api_server_a_bounded_number_of_times(
+    tmp_path: Path, failing_helm: iki_live.Tools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(iki_live, "HELM_BACKOFF", 0)
+    calls = helm_answering(tmp_path, (1, UNAVAILABLE))
+    with pytest.raises(AssertionError, match="unable to handle the request"):
+        failing_helm.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    assert calls.read_text().strip() == str(iki_live.HELM_TRIES)
+
+
+def test_any_other_helm_failure_fails_at_once_even_after_an_earlier_unavailable_one(
+    tmp_path: Path, failing_helm: iki_live.Tools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(iki_live, "HELM_BACKOFF", 0)
+    # An earlier command's 503 is still in the log's tail: only this command's output counts.
+    helm_answering(tmp_path, (1, UNAVAILABLE), (0, "Release upgraded"))
+    failing_helm.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    (tmp_path / "calls").unlink()
+    calls = helm_answering(tmp_path, (1, "Error: UPGRADE FAILED: Progress deadline"))
+    with pytest.raises(AssertionError, match="Progress deadline"):
+        failing_helm.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    assert calls.read_text().strip() == "1"
 
 
 def test_a_helm_command_that_doesnt_wait_fails_with_helms_words_alone(

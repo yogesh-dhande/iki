@@ -213,6 +213,27 @@ def write_private(path: Path, text: str) -> None:
 # --- The tools -----------------------------------------------------------------------------
 
 
+#: What a client says when the cluster's API server is briefly unavailable, rather than
+#: refusing the request: GKE's control plane said the first in live run ikic-12081915, a
+#: helm upgrade's Secret refused with a 503. The same command succeeds once it's back.
+API_UNAVAILABLE = (
+    "the server is currently unable to handle the request",
+    "etcdserver: leader changed",
+    "etcdserver: request timed out",
+    "http2: client connection lost",
+    "net/http: TLS handshake timeout",
+)
+#: How often helm runs a command the API server was briefly unavailable for, and how much
+#: longer it waits before each next try.
+HELM_TRIES = 3
+HELM_BACKOFF = 30.0
+
+
+def api_unavailable(output: str) -> bool:
+    """Whether a client's output says the cluster's API server was briefly unavailable."""
+    return any(said in output for said in API_UNAVAILABLE)
+
+
 class Tools:
     """Runs the command-line tools in the work directory, all as the one identity the token
     is, with the caller's own credentials and settings for each tool taken out of the
@@ -309,14 +330,36 @@ class Tools:
     def helm(self, *args: str, timeout: float = 1800) -> None:
         """helm, its output in logs/helm.log. When an install or upgrade that waits fails,
         the error goes on to say which pods never turned ready and why, and logs/rollout.log
-        keeps what the cluster said: once it's torn down, nothing else tells."""
-        try:
-            self.stream("helm", *args, log="helm.log", timeout=timeout)
-        except AssertionError as error:
-            if "--wait" not in args:
-                raise
-            namespace = args[args.index("--namespace") + 1] if "--namespace" in args else "default"
-            raise AssertionError(f"{error}\n\n{self.rollout(namespace)}") from None
+        keeps what the cluster said: once it's torn down, nothing else tells. A command the
+        cluster's API server refused as briefly unavailable (api_unavailable) runs again,
+        up to HELM_TRIES times with a growing wait, each retry said on stderr and in the log;
+        any other failure fails at once."""
+        log = self.root / "logs" / "helm.log"
+        for tried in range(1, HELM_TRIES + 1):
+            start = log.stat().st_size if log.exists() else 0
+            try:
+                self.stream("helm", *args, log="helm.log", timeout=timeout)
+                return
+            except AssertionError as error:
+                # This command's own output: the log's tail may hold an earlier one's.
+                said = log.read_bytes()[start:].decode(errors="replace")
+                if tried < HELM_TRIES and api_unavailable(said):
+                    wait = HELM_BACKOFF * tried
+                    note = (
+                        f"helm {' '.join(args[:2])}: the API server was briefly unavailable "
+                        f"(try {tried} of {HELM_TRIES}); the same command again in {wait:.0f} s"
+                    )
+                    print(note, file=sys.stderr, flush=True)  # noqa: T201 - the run's own log
+                    with log.open("a") as out:
+                        out.write(f"\n# {note}\n")
+                    time.sleep(wait)
+                    continue
+                if "--wait" not in args:
+                    raise
+                namespace = (
+                    args[args.index("--namespace") + 1] if "--namespace" in args else "default"
+                )
+                raise AssertionError(f"{error}\n\n{self.rollout(namespace)}") from None
 
     def rollout(self, namespace: str) -> str:
         """The namespace's pods that aren't ready: each one's state and the end of its logs,

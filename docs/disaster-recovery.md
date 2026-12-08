@@ -353,6 +353,15 @@ deploying with nothing to migrate, needs neither evidence nor an override:
 the Job proves it from the database and records `deployment.unchanged`.
 Nothing can declare a run unchanged.
 
+If Helm reports that "the server is currently unable to handle the
+request", the cluster's API server was briefly unavailable. Wait a minute
+and run the same command again. If its Job then refuses with "A migration
+began after this recovery marker", run the command once more without the
+evidence reference. If the first Job finished, the database already
+records this build and the Job records `deployment.unchanged`. If the Job
+asks for evidence, the first Job began migrating and failed: use a fresh
+point.
+
 1. Retain the current server image by digest, its deployment configuration,
    and the immutable versions of the secrets needed to run it. Set
    `migrate.recovery.keyVersions` to a map of secret names to provider
