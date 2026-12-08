@@ -107,6 +107,8 @@ jobs:
         working-directory: worker
         run: rustup show active-toolchain || rustup toolchain install
       - name: Lease and complete 5,000 jobs from 100k queued behind 1M finished, then packs within quotas
+        env:
+          IKI_SCALE_QUEUE_LEASES: "50000"
         run: make check-scale-queue
 
   files:
