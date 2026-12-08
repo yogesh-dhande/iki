@@ -24,7 +24,7 @@ from typing import Any
 
 import iki_live
 from PIL import Image
-from test_gcp_live import VM_CA_SECRET, Gcp, Settings
+from test_gcp_live import VM_CA_SECRET, Deployment, Gcp, Settings
 
 #: The recovery window, in days, the copies are kept for: the shortest the root takes,
 #: since everything locked for it is left behind until it passes.
@@ -275,6 +275,26 @@ def fence_rule_args(rule: str, network: str, accounts: list[str]) -> list[str]:
         f"--target-service-accounts={','.join(accounts)}",
         "--description=Live recovery test: the source fenced at the declared incident",
     ]
+
+
+def restored_deployment(
+    rs: RecoverySettings, tools: Gcp, suite_version: str, since: datetime.datetime
+) -> Deployment:
+    """The restored deployment, as the standard suite sees a deployment. It has no stand-up
+    of its own, so its work directory gets the window the standard checks read its cloud
+    activity from (gcp-window.json), from when the restore began. Without it, the VM-tier
+    check failed after its run had passed (live run ikic-12081544)."""
+    r = rs.restored
+    r.workdir.mkdir(parents=True, exist_ok=True)
+    (r.workdir / "gcp-window.json").write_text(json.dumps({"start": since.isoformat()}))
+    return Deployment(
+        cloud="gcp",
+        name=r.name,
+        workdir=r.workdir,
+        tools=tools,
+        suite_version=suite_version,
+        settings=r,
+    )
 
 
 def restored_variables(

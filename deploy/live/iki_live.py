@@ -1332,13 +1332,26 @@ def fail_if_capped(item: pytest.Item) -> None:
         pytest.fail("the run reached its cap: tearing down instead", pytrace=False)
 
 
+def show_failure(item: pytest.Item, report: pytest.TestReport) -> None:
+    """A failed live test's text, now: pytest prints it only once the session ends, after
+    the module fixture has torn the deployment down. Shown as it fails, the failure can be
+    looked into, and probed, while the stack is still up (live run ikic-12081544)."""
+    if report.failed:
+        print(  # noqa: T201 - the run's own log
+            f"\n--- {item.nodeid} ({report.when}) FAILED ---\n{report.longreprtext}\n---",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 #: Each live test's outcome, by its node ID: the module fixture reads them as it ends.
 OUTCOMES = pytest.StashKey[dict[str, str]]()
 
 
 def record_outcome(item: pytest.Item, report: pytest.TestReport) -> None:
     """For a conftest's pytest_runtest_makereport: a test's call outcome, or its setup's
-    if that failed or skipped it."""
+    if that failed or skipped it. A failure's text is shown at once (show_failure)."""
+    show_failure(item, report)
     outcomes = item.session.stash.setdefault(OUTCOMES, {})
     # A setup that failed or skipped, a call, or a teardown that failed after it.
     if (report.when == "call" or report.outcome != "passed") and (

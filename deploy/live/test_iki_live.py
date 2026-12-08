@@ -951,3 +951,20 @@ def test_the_source_revision_is_the_archived_commit() -> None:
         check=True,
     )
     assert revision == head.stdout.strip()
+
+
+def test_a_failed_live_test_is_shown_as_it_fails(capsys: pytest.CaptureFixture[str]) -> None:
+    # Live run ikic-12081544: pytest showed the failure only after teardown.
+    item = SimpleNamespace(nodeid="t.py::test_runs_its_plugins", session=SimpleNamespace())
+    item.session.stash = pytest.Stash()
+    failed = SimpleNamespace(
+        when="call", outcome="failed", failed=True, longreprtext="E   FileNotFoundError: x"
+    )
+    iki_live.record_outcome(item, failed)  # type: ignore[arg-type]
+    shown = capsys.readouterr().err
+    assert "t.py::test_runs_its_plugins (call) FAILED" in shown
+    assert "E   FileNotFoundError: x" in shown
+    assert item.session.stash[iki_live.OUTCOMES] == {"t.py::test_runs_its_plugins": "failed"}
+    passed = SimpleNamespace(when="call", outcome="passed", failed=False, longreprtext="")
+    iki_live.record_outcome(item, passed)  # type: ignore[arg-type]
+    assert capsys.readouterr().err == ""

@@ -985,6 +985,7 @@ def restore_deployment(d: RecoveryDeployment) -> None:
     incident = d.facts["incident_at"]
     clock: dict[str, float] = {}
     started = time.monotonic()
+    begun = datetime.datetime.now(datetime.UTC)
 
     def lap(name: str) -> None:
         clock[name] = round(time.monotonic() - started)
@@ -1175,14 +1176,7 @@ def restore_deployment(d: RecoveryDeployment) -> None:
     lap("serving")
     d.facts["restore"] = {"clock_seconds": clock, "data_source": data_source}
     d.facts["evidence"] = evidence
-    d.restored = live.Deployment(
-        cloud="gcp",
-        name=r.name,
-        workdir=r.workdir,
-        tools=side,
-        suite_version=SUITE_VERSION,
-        settings=r,
-    )
+    d.restored = gcp_recovery.restored_deployment(rs, side, SUITE_VERSION, begun)
 
 
 def restore_files(d: RecoveryDeployment, locked: str, prefix: str) -> None:

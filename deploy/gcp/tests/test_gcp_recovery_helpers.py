@@ -12,7 +12,7 @@ import subprocess
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import gcp_recovery
 import gcp_recovery_inventory as rec
@@ -1301,3 +1301,17 @@ def test_a_restored_database_with_no_name_of_its_own_stops_the_restore(tmp_path:
     )
     assert result.returncode == 1
     assert "no name of its own under Private Services Access" in result.stderr
+
+
+def test_the_restored_deployment_has_the_window_the_standard_checks_read(tmp_path: Path) -> None:
+    # Live run ikic-12081544: the VM-tier check read gcp-window.json from the restored
+    # deployment's work directory, which had none, and failed after its run had passed.
+    since = datetime.datetime(2026, 12, 8, 17, 40, tzinfo=datetime.UTC)
+    rs = settings(tmp_path)
+    tools = cast(live.Gcp, object())
+    restored = gcp_recovery.restored_deployment(rs, tools, "suite", since)
+    assert restored.settings == rs.restored
+    assert restored.workdir == rs.restored.workdir
+    assert restored.tools is tools
+    window = json.loads((rs.restored.workdir / "gcp-window.json").read_text())
+    assert window == {"start": since.isoformat()}
