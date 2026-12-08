@@ -327,9 +327,11 @@ def image_for(job: Job) -> str | None:
 
 def for_payload(job: Job) -> dict[str, Any]:
     """What a cluster's worker needs to submit the job: ``job.slurm`` in its run input."""
-    placed = SlurmJob.objects.filter(job=job).first()
     template = template_of(job)
-    if placed is None or template is None:
+    if template is None:
+        return {}
+    placed = SlurmJob.objects.filter(job=job).first()
+    if placed is None:
         return {}
     found: dict[str, Any] = {
         "cluster": placed.cluster,
