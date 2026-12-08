@@ -49,7 +49,7 @@ from django.db.models import Exists, OuterRef, Q, QuerySet, Subquery
 from django.utils import timezone
 
 from iki_server.entities import registry
-from iki_server.runs import catalog, launches, queue, quotas, setups, slurm, volumes
+from iki_server.runs import catalog, images, launches, queue, quotas, setups, slurm, volumes
 from iki_server.runs.kubernetes import (
     KEEP_FINISHED,
     LABEL,
@@ -1027,8 +1027,8 @@ class KubernetesFleet(Fleet):
     def check(self, launch: Launch, reason: str) -> str:
         if reason == "refused":
             return (
-                f"that the deployment's build approved `{launch.image}` (it signs each image "
-                "`iki deploy build --images` lists), and that the cluster's admission policy "
-                "admits it"
+                f"that the deployment's build approved {images.named(launch.image)} (it signs "
+                "each image `iki deploy build --images` lists), and that the cluster's admission "
+                "policy admits it"
             )
-        return f"that `{launch.image}` exists and that the cluster may pull it"
+        return f"that {images.named(launch.image)} exists and that the cluster may pull it"

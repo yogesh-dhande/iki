@@ -5,6 +5,8 @@ import ast
 import datetime
 import json
 import os
+import re
+import shlex
 import signal
 import stat
 import subprocess
@@ -13,11 +15,13 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import iki_live
 import live_cost
 import pytest
+import requests
 
 
 def command(tmp_path: Path, body: str) -> str:
@@ -182,6 +186,26 @@ def test_the_live_gcp_check_rejects_a_short_soft_delete_window() -> None:
         iki_live.check_gcp_file_recovery_window(
             database, {"softDeletePolicy": {"retentionDurationSeconds": str(34 * 86400)}}
         )
+
+
+def test_the_live_gcp_check_takes_the_deployments_own_window() -> None:
+    """A deployment with recovery copies keeps PITR for their window (7 days in the live
+    recovery run), not the default 35: the check reads the configured window."""
+    database = {
+        "settings": {
+            "backupConfiguration": {
+                "pointInTimeRecoveryEnabled": True,
+                "transactionLogRetentionDays": 7,
+            }
+        }
+    }
+    bucket = {"softDeletePolicy": {"retentionDurationSeconds": str(35 * 86400)}}
+    iki_live.check_gcp_file_recovery_window(database, bucket, 7)
+    with pytest.raises(AssertionError):
+        iki_live.check_gcp_file_recovery_window(database, bucket)
+    short = {"softDeletePolicy": {"retentionDurationSeconds": str(6 * 86400)}}
+    with pytest.raises(AssertionError):
+        iki_live.check_gcp_file_recovery_window(database, short, 7)
 
 
 def test_a_token_is_written_whole_and_private(tmp_path: Path) -> None:
@@ -579,6 +603,70 @@ def test_a_pod_refused_a_network_over_its_policies_fails_the_run(
     assert "iki-web-y" not in str(failed.value)
 
 
+#: What GKE's control plane said to a helm upgrade in live run ikic-12081915.
+UNAVAILABLE = (
+    'Error: UPGRADE FAILED: create: failed to create: an error on the server ("Internal Server '
+    'Error: \\"/api/v1/namespaces/iki/secrets\\": the server is currently unable to handle the '
+    'request") has prevented the request from succeeding (post secrets)'
+)
+
+
+def helm_answering(tmp_path: Path, *answers: tuple[int, str]) -> Path:
+    """A helm that answers each call in turn (its exit code and what it prints), the last
+    for good, and counts its calls in `calls`."""
+    bin = tmp_path / "bin"
+    bin.mkdir(exist_ok=True)
+    script = ["#!/bin/sh", f"n=$(($(cat {tmp_path}/calls 2>/dev/null || echo 0) + 1))"]
+    script.append(f"echo $n > {tmp_path}/calls")
+    for i, (code, said) in enumerate(answers, 1):
+        test = f'[ "$n" -eq {i} ]' if i < len(answers) else "true"
+        script.append(f"if {test}; then echo {shlex.quote(said)}; exit {code}; fi")
+    (bin / "helm").write_text("\n".join(script) + "\n")
+    (bin / "helm").chmod(0o755)
+    return tmp_path / "calls"
+
+
+def test_a_helm_command_the_api_server_was_briefly_unavailable_for_runs_again(
+    tmp_path: Path,
+    failing_helm: iki_live.Tools,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(iki_live, "HELM_BACKOFF", 0)
+    calls = helm_answering(tmp_path, (1, UNAVAILABLE), (0, "Release upgraded"))
+    failing_helm.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    assert calls.read_text().strip() == "2"
+    assert "the API server was briefly unavailable (try 1 of 3)" in capsys.readouterr().err
+    assert (
+        "# helm upgrade iki: the API server was briefly unavailable"
+        in (tmp_path / "logs" / "helm.log").read_text()
+    )
+
+
+def test_helm_tries_a_briefly_unavailable_api_server_a_bounded_number_of_times(
+    tmp_path: Path, failing_helm: iki_live.Tools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(iki_live, "HELM_BACKOFF", 0)
+    calls = helm_answering(tmp_path, (1, UNAVAILABLE))
+    with pytest.raises(AssertionError, match="unable to handle the request"):
+        failing_helm.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    assert calls.read_text().strip() == str(iki_live.HELM_TRIES)
+
+
+def test_any_other_helm_failure_fails_at_once_even_after_an_earlier_unavailable_one(
+    tmp_path: Path, failing_helm: iki_live.Tools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(iki_live, "HELM_BACKOFF", 0)
+    # An earlier command's 503 is still in the log's tail: only this command's output counts.
+    helm_answering(tmp_path, (1, UNAVAILABLE), (0, "Release upgraded"))
+    failing_helm.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    (tmp_path / "calls").unlink()
+    calls = helm_answering(tmp_path, (1, "Error: UPGRADE FAILED: Progress deadline"))
+    with pytest.raises(AssertionError, match="Progress deadline"):
+        failing_helm.helm("upgrade", "iki", "--namespace", "iki", "--wait")
+    assert calls.read_text().strip() == "1"
+
+
 def test_a_helm_command_that_doesnt_wait_fails_with_helms_words_alone(
     tmp_path: Path, failing_helm: iki_live.Tools
 ) -> None:
@@ -622,6 +710,26 @@ def test_an_account_that_cant_be_listed_after_tearing_down_is_never_taken_as_cle
     with pytest.raises(pytest.fail.Exception, match="unknown"):
         next(life, None)
     assert not d.tools.token.dir.exists()
+
+
+class Unstepped(Fake):
+    """Its teardown's steps can't be made (G1's paired inventory lacked what they read)."""
+
+    def teardown_steps(self) -> list[tuple[str, Any]]:
+        raise AttributeError("'Both' object has no attribute 'listings'")
+
+
+def test_teardown_steps_that_cant_be_made_still_list_whats_left(tmp_path: Path) -> None:
+    d = Unstepped(tmp_path, fake_tools(tmp_path))
+    life = iki_live.lifecycle(d, Request)  # type: ignore[arg-type]
+    next(life)
+    problems = d.tear_down()
+    assert problems == [
+        "the teardown's steps: AttributeError(\"'Both' object has no attribute 'listings'\")"
+    ]
+    assert d.done.count("inventory") == 2
+    with pytest.raises(pytest.fail.Exception, match="teardown's steps"):
+        next(life, None)
 
 
 def test_preconditions_that_fail_make_nothing(tmp_path: Path) -> None:
@@ -784,6 +892,72 @@ def test_the_evidence_secret_is_immutable_and_holds_the_verified_evidence() -> N
         iki_live.evidence_secret("iki-recovery-point-1", "not evidence")
 
 
+APPROVED = json.dumps({"verdict": "approved", "approval": "a" * 64})
+
+
+def test_the_preflight_secret_holds_only_an_approved_report_immutably() -> None:
+    secret = iki_live.preflight_secret("iki-preflight-1", APPROVED)
+    assert secret["immutable"] is True
+    assert secret["stringData"] == {"report.json": APPROVED}
+    for refused in ({"verdict": "refused", "approval": None}, {"verdict": "approved"}):
+        with pytest.raises(AssertionError):
+            iki_live.preflight_secret("iki-preflight-1", json.dumps(refused))
+
+
+class Recorded:
+    """Stands in for the tools: records kubectl and helm calls; the migrate log names the
+    attempt and rollback_point prints the verified point."""
+
+    def __init__(self) -> None:
+        self.kubectl_calls: list[tuple[tuple[str, ...], str | None]] = []
+        self.helm_calls: list[tuple[str, ...]] = []
+
+    def kubectl(self, *argv: str, input: str | None = None, check: bool = True) -> str:
+        self.kubectl_calls.append((argv, input))
+        return f"Deployment audit record {ATTEMPT}.\n" if "logs" in argv else ""
+
+    def helm(self, *argv: str) -> None:
+        self.helm_calls.append(argv)
+
+    def server(self, *_: str) -> str:
+        self.kubectl_calls.append((("server",), None))
+        return point()
+
+
+def test_the_deploy_record_is_read_once_the_upgrades_rollout_is_done() -> None:
+    """A command in a web pod the rollout is replacing is killed partway (exit 137, live run
+    ikic-12080024), so the record is read after the rollout, not straight after Helm."""
+    tools = Recorded()
+    iki_live.upgrade_from_verified_point(tools, ("upgrade", "iki"), EVIDENCE, APPROVED)  # type: ignore[arg-type]
+    calls = [argv for argv, _ in tools.kubectl_calls]
+    rollout = calls.index(("-n", "iki", "rollout", "status", "deploy/iki-web", "--timeout=600s"))
+    assert rollout < calls.index(("server",))
+
+
+def test_a_production_upgrade_carries_its_preflight_report_and_both_secrets_go_after() -> None:
+    tools = Recorded()
+    found = iki_live.upgrade_from_verified_point(tools, ("upgrade", "iki"), EVIDENCE, APPROVED)  # type: ignore[arg-type]
+    assert found == ATTEMPT
+    made = [json.loads(body or "") for argv, body in tools.kubectl_calls if argv[:1] == ("create",)]
+    assert [m["stringData"] for m in made] == [
+        {"evidence.json": EVIDENCE},
+        {"report.json": APPROVED},
+    ]
+    names = [m["metadata"]["name"] for m in made]
+    (helm,) = tools.helm_calls
+    assert f"migrate.recovery.evidenceSecret={names[0]}" in helm
+    assert f"migrate.preflightSecret={names[1]}" in helm
+    deleted = [argv[4] for argv, _ in tools.kubectl_calls if "delete" in argv]
+    assert deleted == names
+
+
+def test_an_upgrade_without_a_preflight_report_sets_no_preflight_secret() -> None:
+    tools = Recorded()
+    iki_live.upgrade_from_verified_point(tools, ("upgrade", "iki"), EVIDENCE)  # type: ignore[arg-type]
+    (helm,) = tools.helm_calls
+    assert not any("preflightSecret" in arg for arg in helm)
+
+
 def test_an_upgrade_counts_only_when_its_record_names_the_verified_point() -> None:
     log = f"Migrating...\nDeployment audit record {ATTEMPT}.\n"
     assert iki_live.recorded_upgrade(EVIDENCE, log, point()) == ATTEMPT
@@ -798,3 +972,64 @@ def test_an_upgrade_counts_only_when_its_record_names_the_verified_point() -> No
         iki_live.recorded_upgrade(
             EVIDENCE, log, point(attempt="01a24cc0-0000-7000-8000-00000000000f")
         )
+
+
+def test_a_lost_port_forward_is_made_again_and_the_request_sent_once_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rollout takes the forward's pod away (live run ikic-12070343's lab check lost
+    its forward that way): the client forwards to a ready pod and asks again, once."""
+    ports = iter([2002])
+    client = iki_live.Iki(2001, "iki.example.com", lambda: next(ports))
+    sent: list[str] = []
+
+    def request(method: str, url: str, **_: Any) -> Any:
+        sent.append(url)
+        if ":2001/" in url:
+            raise requests.ConnectionError("Remote end closed connection without response")
+        return SimpleNamespace(status_code=200, cookies=[])
+
+    monkeypatch.setattr(client.http, "request", request)
+    assert client.request("GET", "/projects/").status_code == 200
+    assert sent == ["http://127.0.0.1:2001/projects/", "http://127.0.0.1:2002/projects/"]
+    assert client.port == 2002
+
+
+def test_without_a_way_to_reconnect_a_lost_forward_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = iki_live.Iki(2001, "iki.example.com")
+
+    def request(*_: Any, **__: Any) -> Any:
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr(client.http, "request", request)
+    with pytest.raises(requests.ConnectionError):
+        client.request("GET", "/projects/")
+
+
+def test_the_source_revision_is_the_archived_commit() -> None:
+    revision = iki_live.source_revision()
+    assert re.fullmatch(r"[0-9a-f]{40}", revision)
+    head = subprocess.run(  # noqa: S603 - argv built here
+        [iki_live.tool("git"), "-C", str(iki_live.REPO), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert revision == head.stdout.strip()
+
+
+def test_a_failed_live_test_is_shown_as_it_fails(capsys: pytest.CaptureFixture[str]) -> None:
+    # Live run ikic-12081544: pytest showed the failure only after teardown.
+    item = SimpleNamespace(nodeid="t.py::test_runs_its_plugins", session=SimpleNamespace())
+    item.session.stash = pytest.Stash()
+    failed = SimpleNamespace(
+        when="call", outcome="failed", failed=True, longreprtext="E   FileNotFoundError: x"
+    )
+    iki_live.record_outcome(item, failed)  # type: ignore[arg-type]
+    shown = capsys.readouterr().err
+    assert "t.py::test_runs_its_plugins (call) FAILED" in shown
+    assert "E   FileNotFoundError: x" in shown
+    assert item.session.stash[iki_live.OUTCOMES] == {"t.py::test_runs_its_plugins": "failed"}
+    passed = SimpleNamespace(when="call", outcome="passed", failed=False, longreprtext="")
+    iki_live.record_outcome(item, passed)  # type: ignore[arg-type]
+    assert capsys.readouterr().err == ""

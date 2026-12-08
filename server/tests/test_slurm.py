@@ -301,6 +301,26 @@ def test_slurm_customer_image_is_pinned_and_controls_reuse_and_reproduction(
     assert ActionRun.objects.get(pk=reproduced.json()["id"]).environment_image == alias
 
 
+def test_after_a_restore_a_cluster_pulls_the_pinned_image_from_its_mirror(
+    world: World,
+    compute: dict[str, Any],
+    customer_environment: None,
+    settings: Any,
+) -> None:
+    image = "registry.example.com/lab/analysis@sha256:" + "a" * 64
+    mirror = "registry.recovery.example.com/lab-mirror"
+    settings.IKI_IMAGE_REGISTRY_ALIASES = {"registry.example.com/lab": mirror}
+    bind_customer_image(compute, image)
+    run = queue_run(world)
+    leased = login_node(world).lease()
+    assert leased.status_code == 200, leased.content
+    job = leased.json()
+    # The cluster pulls the mirror's copy, by the same digest; the run keeps its pin.
+    assert job["job"]["slurm"]["image"] == f"{mirror}/analysis@sha256:" + "a" * 64
+    assert ActionRun.objects.get(pk=run["id"]).environment_image == image
+    assert Job.objects.get(pk=job["job"]["id"]).environment_build == "sha256:" + "a" * 64
+
+
 def test_a_pinned_kubernetes_secret_cannot_follow_a_run_to_slurm(
     world: World, compute: dict[str, Any], customer_environment: None
 ) -> None:

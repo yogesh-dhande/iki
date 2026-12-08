@@ -9,7 +9,9 @@
 #   deploy/gcp/scripts/teardown.sh <project> <deployment> [--bootstrap]
 #
 # Run it from the repository's root, with deploy/gcp/production initialized
-# (tofu init -backend-config=backend.hcl) and its terraform.tfvars in place. --bootstrap
+# (tofu init -backend-config=backend.hcl) and its terraform.tfvars in place; with
+# --bootstrap and an install that stopped before production was ever applied (no state
+# of it in the bootstrap's bucket), it needn't be. --bootstrap
 # also destroys deploy/gcp/bootstrap and its state bucket: do that last, once nothing
 # else keeps its state there. It asks before it starts; IKI_TEARDOWN_YES=1 doesn't.
 # Needs gcloud, tofu, kubectl, helm and jq. Safe to run again after a failure: each step
@@ -38,7 +40,27 @@ tofu() {
 # `tofu output -raw` prints a warning, on its standard output, that there are none.
 out() { tofu -chdir="$root" output -json 2>/dev/null | jq -er --arg k "$1" '.[$k].value // empty'; }
 
-[[ -d $root/.terraform ]] || { echo "Initialize $root first: tofu -chdir=$root init -backend-config=backend.hcl" >&2; exit 1; }
+state_bucket="$deployment-tofu-state-$project"
+# Whether the bootstrap's bucket holds no state of deploy/gcp/production: it was never
+# applied (an install stopped before it). Anything else, a listing that fails included,
+# isn't taken as no state.
+no_production_state() {
+  local found
+  if ! found=$(gcloud storage buckets describe "gs://$state_bucket" --project "$project" --format='value(name)' 2>&1); then
+    [[ $found == *"NotFound"* || $found == *"not found"* || $found == *"404"* ]]
+    return
+  fi
+  found=$(gcloud storage ls --all-versions "gs://$state_bucket/iki/production/**" --project "$project" 2>&1) && return 1
+  [[ $found == *"matched no objects"* ]]
+}
+if [[ ! -d $root/.terraform ]]; then
+  if [[ $bootstrap == --bootstrap ]] && no_production_state; then
+    echo "$root was never applied: no state of it in gs://$state_bucket. Tearing down the rest."
+  else
+    echo "Initialize $root first: tofu -chdir=$root init -backend-config=backend.hcl" >&2
+    exit 1
+  fi
+fi
 if [[ $(out project_id || true) != "" && $(out project_id) != "$project" ]]; then
   echo "$root's state is for project $(out project_id), not $project." >&2
   exit 1
@@ -130,7 +152,23 @@ keep_key_rings() { # <root> <address pattern>
 }
 
 state=$(tofu -chdir="$root" state list 2>/dev/null || true)
+restored=""
 if [[ -n $state ]]; then
+  # A database restored for this deployment to adopt (restored_database, ADR 0375) is outside
+  # the state until an apply adopts it. If none did, it goes here, before the destroy: that
+  # takes Cloud SQL's grant on the database key, and an instance that loses it is suspended
+  # and can't be deleted until the grant is back (live run ikic-12072111).
+  log "A restored database no apply adopted"
+  restored=$(tofu -chdir="$root" console <<<'var.restored_database == null ? "" : var.restored_database.instance' 2>/dev/null |
+    tr -d '"' || true)
+  adopted=$(tofu -chdir="$root" state show -no-color module.database.google_sql_database_instance.this 2>/dev/null |
+    sed -nE 's/^ +name += "(.*)"$/\1/p' | head -1 || true)
+  if [[ -n $restored && $restored != "$adopted" ]] &&
+    gcloud sql instances describe "$restored" --project "$project" --format='value(name)' >/dev/null 2>&1; then
+    gcloud sql instances patch "$restored" --project "$project" --no-deletion-protection --quiet
+    gcloud sql instances delete "$restored" --project "$project" --quiet
+  fi
+
   log "Deletion protection off: the cluster, the database and the secrets"
   # Only those that exist: targeting one a failed apply never made would make it now.
   targets=()
@@ -182,11 +220,13 @@ if [[ -f $root/.teardown-dns-zones ]]; then
 fi
 
 # A deleted Cloud SQL instance keeps its backups (retain_backups_on_delete), and its final
-# one, which are billed until they expire.
+# one, which are billed until they expire. One already being deleted is left to finish:
+# asked again, Cloud SQL refuses, and that can take most of an hour (live run ikic-12072111).
 log "The database's retained backups"
-for instance in "$deployment" "$deployment-dr"; do
-  gcloud sql backups list --project "$project" --filter="instance=$instance" --format='value(name)' 2>/dev/null |
-    while read -r backup; do
+for instance in "$deployment" "$deployment-dr" ${restored:+"$restored"}; do
+  gcloud sql backups list --project "$project" --filter="instance=$instance" --format='value(name,state)' 2>/dev/null |
+    while read -r backup state; do
+      [[ $state == DELETING ]] && continue
       gcloud sql backups delete "$backup" --project "$project" --quiet
     done
 done
@@ -201,7 +241,6 @@ fi
 if [[ $bootstrap == --bootstrap ]]; then
   log "deploy/gcp/bootstrap"
   boot=deploy/gcp/bootstrap
-  state_bucket="$deployment-tofu-state-$project"
   # Its state bucket and key are kept from OpenTofu (prevent_destroy): forget them, destroy
   # the rest (the APIs stay on: disable_on_destroy is false), then delete the bucket here.
   if [[ -n $(tofu -chdir="$boot" state list 2>/dev/null) ]]; then

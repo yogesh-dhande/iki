@@ -11,6 +11,28 @@ locals {
     key      = "projects/${var.project_id}/locations/${var.region}/keyRings/${var.recovery.name}-dr/cryptoKeys/database-dr"
     bucket   = "${var.recovery.name}-files-${var.project_id}"
   }
+  # The database's key: the recovery project's when its copies protect this deployment
+  # (they're encrypted with it), and otherwise this deployment's own.
+  database_key = var.recovery_copies == null ? module.kms.keys["database"] : var.recovery_copies.database_key
+  # A database restored outside OpenTofu (ADR 0375), or a lost region's promoted replica,
+  # adopted as this deployment's: by import, with the key it's encrypted with.
+  adopted_database = (
+    var.restored_database != null ? {
+      instance = var.restored_database.instance, kms_key = local.database_key
+      # Its replica is named for it: the instance it replaces may keep its own, and a
+      # deleted one's name can't be reused for a week.
+      replica = var.restored_database.instance == var.name ? null : "${var.restored_database.instance}-dr"
+    } :
+    local.lost != null ? { instance = local.lost.instance, kms_key = local.lost.key, replica = null } : null
+  )
+  # The recovery registry a restored deployment runs the source's images from (ADR 0375).
+  restored_registry = var.restored_images == null ? null : regex(
+    "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/repositories/(?P<name>[^/]+)$",
+    var.restored_images.repository,
+  )
+  restored_image_urls = local.restored_registry == null ? [] : [
+    "${local.restored_registry.location}-docker.pkg.dev/${local.restored_registry.project}/${local.restored_registry.name}"
+  ]
   # The files bucket's two regions. Recovering, the lost deployment's bucket stays where
   # it is: changing its regions would replace it.
   files_regions = local.lost == null ? [var.region, var.dr_region] : [var.recovery.lost_region, var.region]
@@ -99,7 +121,7 @@ module "database" {
   region                = var.region
   network_id            = module.network.network_id
   allocated_ip_range    = module.network.managed_services_range_name
-  kms_key               = var.recovery_copies == null ? module.kms.keys["database"] : var.recovery_copies.database_key
+  kms_key               = local.database_key
   engine_version        = var.database_engine_version
   tier                  = var.database_tier
   backup_retention_days = var.database_backup_retention_days
@@ -109,7 +131,7 @@ module "database" {
   dr_kms_key            = module.kms.keys["database-dr"]
   iam_principals        = var.database_iam_principals
   deletion_protection   = var.deletion_protection
-  adopt                 = local.lost == null ? null : { instance = local.lost.instance, kms_key = local.lost.key }
+  adopt                 = local.adopted_database
   labels                = var.labels
   # Cloud SQL's addresses come from the peering with Google's managed services.
   depends_on = [module.network]
@@ -188,7 +210,10 @@ module "binary_authorization" {
   name         = var.name
   project_id   = var.project_id
   repositories = values(module.registry.repositories)
-  images       = distinct(concat(local.runbook_images, var.plugin_images, var.extra_images, local.config_images))
+  images = distinct(concat(
+    local.runbook_images, var.plugin_images, var.extra_images, local.config_images,
+    [for url in local.restored_image_urls : "${url}/**"],
+  ))
 }
 
 module "vm_tier" {
@@ -229,6 +254,7 @@ module "access" {
   backup_health = true
   name          = var.name
   project_id    = var.project_id
+  workload_pool = module.cluster.workload_pool
   files = {
     bucket = module.storage.bucket
     prefix = var.files_prefix
@@ -248,9 +274,14 @@ module "access" {
 # --- Recovering from a lost region --------------------------------------------------------
 
 # The lost deployment's promoted replica and its files bucket become this deployment's,
-# rather than new ones made: imported on the first apply, then managed as if made here.
+# rather than new ones made: imported on the first apply, then managed as if made here. So
+# does a database restored outside OpenTofu (restored_database, ADR 0375). After a rollback,
+# the instance the deployment served from, and its replica, are still in the state: take
+# them out first, keeping both (tofu state rm module.database.google_sql_database_instance.this
+# 'module.database.google_sql_database_instance.dr[0]'). The restored instance gets a
+# replica of its own.
 import {
-  for_each = local.lost == null ? {} : { database = local.lost.instance }
+  for_each = local.adopted_database == null ? {} : { database = local.adopted_database.instance }
   to       = module.database.google_sql_database_instance.this
   id       = "projects/${var.project_id}/instances/${each.value}"
 }
@@ -259,4 +290,18 @@ import {
   for_each = local.lost == null ? {} : { files = local.lost.bucket }
   to       = module.storage.google_storage_bucket.files
   id       = "${var.project_id}/${each.value}"
+}
+
+# A restored deployment's nodes and VM tier pull the source's released images from the
+# recovery registry, where they were pushed by digest (ADR 0375).
+resource "google_artifact_registry_repository_iam_member" "restored_images" {
+  for_each = local.restored_registry == null ? {} : merge(
+    { nodes = "serviceAccount:${module.cluster.node_service_account}" },
+    local.vm_tier ? { machines = module.vm_tier[0].member } : {},
+  )
+  project    = local.restored_registry.project
+  location   = local.restored_registry.location
+  repository = local.restored_registry.name
+  role       = "roles/artifactregistry.reader"
+  member     = each.value
 }

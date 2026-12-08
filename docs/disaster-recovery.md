@@ -104,28 +104,43 @@ place until the restore passes verification. In a regional outage, isolate
 the old deployment at the cloud level if its Kubernetes API is unreachable.
 Keep it isolated on return until the workloads below are stopped.
 
-Suspend the maintenance CronJob before stopping any running maintenance
-Jobs. Skip the patch only if the release has maintenance disabled. Scale
-the Deployments down and wait for their pods to exit, including the
-provisioner, before deleting run Jobs. Run these commands in Bash from
-the affected context.
+Hold the maintenance and backup-health CronJobs suspended before
+stopping any running maintenance Jobs. The commands skip a CronJob the
+release doesn't have. The fence holds each one under a field manager of
+its own, `iki-fence`, and takes the field from whoever set it before, so
+the hold always lands. A Helm upgrade neither conflicts with the hold nor
+lifts it. A CronJob runs again only once neither the fence nor
+recovery mode holds it: [lift the fence](#lift-the-fence) when the
+recovery or upgrade is done. Run these commands in Bash from the
+affected context.
 
 ```console
 set -euo pipefail
-kubectl -n iki patch cronjob iki-maintenance --type=merge -p '{"spec":{"suspend":true}}'
-if kubectl -n iki get cronjob iki-backup-health -o name --ignore-not-found | grep -q .; then
-  kubectl -n iki patch cronjob iki-backup-health --type=merge -p '{"spec":{"suspend":true}}'
-fi
-kubectl -n iki scale deploy --all --replicas=0
-kubectl -n iki wait --for=delete pod \
-  -l 'app.kubernetes.io/instance=iki,app.kubernetes.io/component notin (maintenance,migrate)' \
-  --timeout=10m
-kubectl -n iki delete job iki-migrate --ignore-not-found --cascade=foreground
+for cronjob in iki-maintenance iki-backup-health; do
+  if kubectl -n iki get cronjob "$cronjob" -o name --ignore-not-found | grep -q .; then
+    printf '{"apiVersion":"batch/v1","kind":"CronJob","metadata":{"name":"%s"},"spec":{"suspend":true}}' "$cronjob" |
+      kubectl -n iki apply --server-side --field-manager=iki-fence --force-conflicts -f -
+  fi
+done
+```
+
+Then delete the CronJobs' Jobs: their finished pods stay until their Jobs
+go, and the wait below would time out on them. Scale the Deployments down
+and wait for their pods to exit, including the provisioner, before
+deleting run Jobs.
+
+```console
+set -euo pipefail
 kubectl -n iki get jobs -o json |
   jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "CronJob" and (.name == "iki-maintenance" or .name == "iki-backup-health"))) | .metadata.name' |
   while IFS= read -r job; do
     kubectl -n iki delete job "$job" --ignore-not-found --cascade=foreground
   done
+kubectl -n iki scale deploy --all --replicas=0
+kubectl -n iki wait --for=delete pod \
+  -l 'app.kubernetes.io/instance=iki,app.kubernetes.io/component notin (maintenance,migrate)' \
+  --timeout=10m
+kubectl -n iki delete job iki-migrate --ignore-not-found --cascade=foreground
 ```
 
 For each run namespace configured by `containerTier.namespace` and
@@ -137,8 +152,25 @@ configuration.
 kubectl -n iki-runs delete jobs -l app.kubernetes.io/managed-by=iki-provisioner --cascade=foreground
 ```
 
-Confirm the CronJob is suspended and no writer pods or run Jobs remain before
+Confirm the CronJobs are suspended and no writer pods or run Jobs remain before
 restoring. Keep reconciliation paused during the checks.
+
+### Lift the fence
+
+Lift the hold once the deployment serves again and nothing the fence
+protects remains at risk: after leaving recovery mode, or once an
+upgrade's rollback retention arrangements are in place. While recovery
+mode is on, the CronJobs stay suspended until it ends.
+
+```console
+set -euo pipefail
+for cronjob in iki-maintenance iki-backup-health; do
+  if kubectl -n iki get cronjob "$cronjob" -o name --ignore-not-found | grep -q .; then
+    printf '{"apiVersion":"batch/v1","kind":"CronJob","metadata":{"name":"%s"},"spec":{}}' "$cronjob" |
+      kubectl -n iki apply --server-side --field-manager=iki-fence -f -
+  fi
+done
+```
 
 ## Recover earlier file versions
 
@@ -241,13 +273,27 @@ specific work to resume, settle it as `not_done` after verifying the
 outside system. See [ADR 0347](adr/0347-recovery-reconciles-outside-effects-before-dispatch.md).
 
 Finally, run the normal Helm upgrade with `recoveryMode=false` and
-`recoveryVerificationOnly=false`. Confirm the expected replicas,
-maintenance schedule and traffic before resuming external writers.
-Keep the old deployment fenced after a regional cutover.
+`recoveryVerificationOnly=false`, with the image the restored database
+last finished deploying, pinned by `image.digest`. It needs no recovery
+evidence and no override: its migrate Job proves nothing changes and
+records `deployment.unchanged` instead
+([ADR 0344](adr/0344-deployment-migrations-start-from-a-verified-recovery-point.md#amendment-of-2026-12-07--a-migration-run-that-changes-nothing-needs-no-recovery-point)).
+If the Job asks for evidence, the image, plugin lockfile or migrations
+differ from what the database records: find out why before going on.
+Confirm the expected replicas and traffic, then [lift the fence](#lift-the-fence)
+so maintenance runs on its schedule, before resuming external writers. Keep the old deployment fenced after a
+regional cutover.
 
 For a planned move to another database endpoint, follow the [verified database cutover](database-cutover.md) runbook.
 
 ## Check environment volumes
+
+After losing the account or project, volumes are rebuilt from their pinned setup and
+checked against what each version recorded. The recovery copies hold the database and
+files, not volume images
+([ADR 0373](adr/0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)). If a
+lab's reference data can't be downloaded again, keep your own copy of the source, for
+example in a bucket under your own retention, and point the setup at it.
 
 Environments' volumes (reference databases that setup builds fill) are derived data
 ([ADR 0373](adr/0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)). Each
@@ -278,11 +324,13 @@ kubectl -n iki delete job iki-check-volumes
 ```
 
 A Job in each run namespace mounts each version read-only, as runs' pods do, and
-`iki-worker manifest` reads it. Reading takes as long as reading the bytes: give large
-volumes `--volume-timeout` in seconds (an hour by default). A version that holds other
-contents than recorded fails the check by name. Retire it under **Compute → Volumes**
-and build the environment again. VM-tier versions can't be read by this check yet, and
-fail it, saying so.
+`iki-worker manifest` reads it. On Google Cloud's VM tier, a small Compute Engine
+machine gets a read-only disk made from each version's image, reads it the same way and
+says what it found on its console. The check deletes it after. Reading takes as long as
+reading the bytes: give large volumes `--volume-timeout` in seconds (an hour by
+default). A version that holds other contents than recorded fails the check by name.
+Retire it under **Compute → Volumes** and build the environment again. Versions on AWS's
+VM tier can't be read by this check yet, and fail it, saying so.
 
 After losing the account that held the snapshots, every version is lost. Under
 **Compute → Volumes**, build each environment again, with the same plugin version, then
@@ -299,7 +347,20 @@ save its approved JSON for the migration Job.
 Every Helm upgrade or rollback that runs migrations against an initialized
 database requires verified recovery evidence. The migration Job records
 the attempt before changing the database. It consumes one point per
-attempt. Use a fresh point if the Job began migrating and failed.
+attempt. Use a fresh point if the Job began migrating and failed. A Helm
+upgrade that changes nothing, the build the database last finished
+deploying with nothing to migrate, needs neither evidence nor an override:
+the Job proves it from the database and records `deployment.unchanged`.
+Nothing can declare a run unchanged.
+
+If Helm reports that "the server is currently unable to handle the
+request", the cluster's API server was briefly unavailable. Wait a minute
+and run the same command again. If its Job then refuses with "A migration
+began after this recovery marker", run the command once more without the
+evidence reference. If the first Job finished, the database already
+records this build and the Job records `deployment.unchanged`. If the Job
+asks for evidence, the first Job began migrating and failed: use a fresh
+point.
 
 1. Retain the current server image by digest, its deployment configuration,
    and the immutable versions of the secrets needed to run it. Set
@@ -353,7 +414,8 @@ attempt. Use a fresh point if the Job began migrating and failed.
    Evidence expires 24 hours after the restore point. Keep the audit ID
    printed by the migrate Job with the archived manifest and deploy
    record. Remove the temporary Secret and its reference after the Job
-   finishes. Resume the suspended jobs when the release and its rollback
+   finishes. The upgrade leaves the fence's hold on the CronJobs:
+   [lift the fence](#lift-the-fence) when the release and its rollback
    retention arrangements are in place.
 
 If the upgrade cannot proceed and an emergency warrants it, supply a
@@ -389,7 +451,17 @@ with the source configuration and key versions.
 2. Fence the failed deployment as described above. Keep its database: it holds
    the failed upgrade's work, and the auditors' copy of what happened.
 3. Restore `recovery.backup` at `recovery.restorable_at` into a new database
-   instance, as when the point was verified.
+   instance, as when the point was verified. On Google Cloud, set the
+   production root's `restored_database` to a new instance cloned from the
+   failed one at that time, and make it with the `restore_database` output
+   ([ADR 0375](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)):
+
+   ```console
+   # restored_database = { instance = "iki-production-r1",
+   #   point_in_time = "<restorable_at>", source_instance = "iki-production" }
+   eval "$(tofu output -raw restore_database)"
+   ```
+
 4. Against the new database, make the manifest's file versions current. Use
    the manifest archived with the point: the command refuses any other.
 
@@ -420,9 +492,24 @@ with the source configuration and key versions.
 
 6. Point the deployment at the new database, and deploy the source image by
    digest with its recorded plugin lockfile and secret versions, with
-   `recoveryMode=true`. Reconcile outside effects as in
+   `recoveryMode=true`. On Google Cloud, take the failed instance and its
+   replica out of OpenTofu's state, keeping both, let the next apply adopt the
+   clone, and point the database secrets at it:
+
+   ```console
+   tofu state rm module.database.google_sql_database_instance.this \
+     'module.database.google_sql_database_instance.dr[0]'
+   tofu apply
+   deploy/gcp/scripts/rehost-database-secrets.sh "$PROJECT" iki-production "$(tofu output -raw database_address)"
+   ```
+
+   With recovery copies, have their administrators set the recovery-copies
+   root's `instance` to the clone and apply, so the vault protects it. Reconcile outside effects as in
    [Verify before resuming writes](#verify-before-resuming-writes), then
-   resume writes.
+   leave recovery mode with the normal Helm upgrade of the source image.
+   The restored database last finished deploying that build, so the
+   upgrade needs no evidence or override. Then [lift the fence](#lift-the-fence)
+   and resume writes.
 
 Work done after the point under the failed version is not in the restored
 database. The archived stream and the failed deployment's database still hold
@@ -826,17 +913,29 @@ Use separate administrators and credentials for the AWS recovery account or
 Google Cloud recovery project. Keep the recovery infrastructure state, release
 image and plugin lock, application decryption-key versions, and the recovery
 bucket and vault identifiers available to those administrators. Copy signing
-and decryption material through the deployment's approved secrets escrow.
+and decryption material through the deployment's approved secrets escrow. On
+Google Cloud, that's the recovery project's escrow: run
+`deploy/gcp/scripts/escrow-secrets.sh` after `put-secrets.sh` and after every
+rotation ([the recovery-copies root](../deploy/gcp/recovery-copies/README.md)).
 Retain each source decryption key version while any retained record or backup
 depends on it.
 
-| Case                                                                  | Database recovery point                                                          | Target and evidence                                                                                                                                                                                                                          |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AWS everyday recovery                                                 | Native RDS PITR                                                                  | Five minutes. Check the latest restorable time in Backup Health.                                                                                                                                                                             |
-| AWS regional recovery                                                 | Replicated RDS PITR in the DR region                                             | Thirty minutes. Check how far the copy in the other region is behind in Backup Health.                                                                                                                                                       |
-| AWS regional recovery with the regional recovery tier                 | The read replica in the DR region, promoted                                      | About five minutes. Check how far the copy in the other region is behind in Backup Health; the replicated backups are the fallback, at thirty.                                                                                               |
-| AWS source credentials lost                                           | Completed snapshot in the independent AWS Backup vault                           | One hour. The hourly schedule has a start window, and completion, copy delays or maintenance can extend actual data loss. Backup Health alerts when the source snapshot is older than one hour.                                              |
-| Google Cloud everyday and project-loss recovery with enhanced backups | Cloud SQL PITR through the independently administered plan and vault data source | Five minutes for PITR. A six-hour snapshot cadence supplies anchors. Backup Health also reports snapshot age and alerts at six hours. If transaction logs are unavailable, recover the selected retained snapshot and report its actual age. |
+| Case                                                                          | Database recovery point                                                          | Target and evidence                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AWS everyday recovery                                                         | Native RDS PITR                                                                  | Five minutes. Check the latest restorable time in Backup Health.                                                                                                                                                                                                                    |
+| AWS regional recovery                                                         | Replicated RDS PITR in the DR region                                             | Thirty minutes. Check how far the copy in the other region is behind in Backup Health.                                                                                                                                                                                              |
+| AWS regional recovery with the regional recovery tier                         | The read replica in the DR region, promoted                                      | About five minutes. Check how far the copy in the other region is behind in Backup Health; the replicated backups are the fallback, at thirty.                                                                                                                                      |
+| AWS source credentials lost                                                   | Completed snapshot in the independent AWS Backup vault                           | One hour. The hourly schedule has a start window, and completion, copy delays or maintenance can extend actual data loss. Backup Health alerts when the source snapshot is older than one hour.                                                                                     |
+| Google Cloud everyday recovery, and project loss with the source's IAM intact | Cloud SQL PITR through the independently administered plan and vault data source | Five minutes. The recovery administrators' conditioned clone role on the serving instance authorizes the cross-project PITR. Backup Health reports the latest restorable time. If transaction logs are unavailable, recover the selected retained backup and report its actual age. |
+
+Google Cloud has no restore from the vault that the recovery administrators can make
+alone once the source project's IAM is lost or tampered with: both a point-in-time
+restore and a whole-backup restore check a permission on the source instance
+([ADR 0375's findings](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md#findings-what-a-restore-from-the-vault-checks-in-the-source-project-2026-12-07)).
+The per-cloud recovery paths are being unified into one architecture on both
+clouds: a standby copy of the database owned by the recovery project or account,
+which its administrators promote alone (roadmap row 62ao). Until it's proven, no
+recovery point is promised for that case.
 
 Allow for the file copy lag when choosing a point. The S3 recovery rule uses
 replication time control. The GCP copy job starts every five minutes and writes
@@ -857,11 +956,31 @@ Replication before claiming coverage.
    RDS snapshot's `SnapshotDatabaseTime`, or its original snapshot creation
    time when the former is unavailable. Record the recovery point ARN, the
    cutoff and the observed lag. On GCP, find the Cloud SQL data source in the
-   recovery vault and perform `pointInTimeRestore` from that data source at
-   the requested RFC 3339 time. Use the recovery administrators' permissions
-   and grant the replacement SQL service identity cryptographic use of the
-   appropriate key. [AWS Backup restore](https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-rds.html)
+   recovery vault:
+
+   ```console
+   gcloud backup-dr data-sources list --project "$RECOVERY_PROJECT" \
+     --location "$REGION" --backup-vault "$VAULT"
+   ```
+
+   As the recovery administrators, apply the production root for the
+   replacement deployment, in the recovery project or a new one, with
+   `restored_database = { instance, point_in_time, data_source }` and
+   `restored_files` naming the lost deployment's files bucket. Apply its
+   network and keys first, make the instance with the `restore_database`
+   output, which restores it under the replacement's own database key, then
+   apply in full
+   ([ADR 0375](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)).
+   Copy the escrowed secrets into it, naming its database host, then let
+   `put-secrets.sh` set Cloud SQL's `postgres` password:
+
+   ````console
+   deploy/gcp/scripts/recover-secrets.sh "$PROJECT" iki-production iki-production \
+     "$(tofu output -raw database_address)" --from "$RECOVERY_PROJECT" "$ESCROW_PREFIX"
+   ``` [AWS Backup restore](https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-rds.html)
    and [Cloud SQL vaulted PITR](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/pitr#perform_a_pitr_using_the_backup_vault).
+   ````
+
 3. With the recovery credentials, materialize the matching durable object
    versions. Run one of these from the released server environment with the
    correct AWS region or Google credentials. Supply the original configured
@@ -886,6 +1005,35 @@ Replication before claiming coverage.
 --external --restored-at "$RECOVERY_TIME" --operator "$OPERATOR"`. Treat a missing or
    mismatched object as a failed recovery point. Finish receipt reconciliation
    and resolve uncertain effects before resuming scheduling and delivery.
+
+### Runs' images after losing the source
+
+Plugins pin each environment's image by its digest, in the registry the source
+deployment's build pushed it to, which goes with the source. Keep each released
+image in the recovery project's `<deployment>-recovery-images` registry as it's
+released, copied with its digest kept:
+
+```console
+crane copy "$SOURCE_REGISTRY/live_check-machine@sha256:…" "$RECOVERY_REGISTRY/live_check-machine:v1.4"
+```
+
+Then set the restored deployment's `images.registryAliases`, one entry per source
+repository, each a whole repository URL:
+
+```yaml
+images:
+  registryAliases:
+    us-central1-docker.pkg.dev/lost-project/iki-production-plugins: us-central1-docker.pkg.dev/recovery-project/iki-production-recovery-images
+```
+
+Run pods, VM-tier machines, setup builds and warm workers then pull each image
+pinned in a source repository from the mirror, by the same digest
+([ADR 0375](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)).
+Only references pinned by a digest are moved. Runs and launches keep the
+plugin's reference; each launch's `worker.launched` audit event names the
+reference pulled. Signatures are checked against the digest, so the approvals
+the source's build made still apply: keep the approvals repository readable,
+or copy it too.
 
 For new instrument registrations, set `files.registrationPolicy` to `warn`,
 `refuse`, or `copy`. With `warn` and a configured window, a pinned version

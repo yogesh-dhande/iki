@@ -92,17 +92,26 @@ class Command(BaseCommand):
                         raise DeployError(
                             "The migration image differs from the configured deployment image."
                         )
+                    # Proved from the database and this build, before anything runs.
+                    same = upgrade_preflight.unchanged(image)
                     upgrade_preflight.guard_apply(
                         options["deployment_preflight"],
                         image,
                         required=require_preflight,
+                        unchanged=same is not None,
                     )
                     attempt = recovery.authorize(
                         filename=options["recovery_evidence"],
                         image=options["deployment_image"],
                         override_reason=options["recovery_override_reason"],
                         operator=options["recovery_override_operator"],
+                        unchanged=same,
                     )
+                    if attempt is not None and attempt.action == recovery.UNCHANGED:
+                        self.stdout.write(
+                            "Nothing to migrate: this is the build the database last finished "
+                            "deploying, so it needs no recovery point."
+                        )
                     if attempt is not None:
                         self.stdout.write(f"Deployment audit record {attempt.pk}.")
                     report = self._migrate(role, analyst, options)

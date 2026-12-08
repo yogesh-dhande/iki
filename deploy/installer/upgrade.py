@@ -1085,8 +1085,9 @@ class Upgrade(install.ClusterTools):
         path = self.directory / "values.json"
         install.write_private(path, json.dumps(values, indent=2, sort_keys=True).encode())
         try:
-            # The paused cron jobs' `suspend` is the installer's patch until Helm applies the
-            # release: after the migration hook, so maintenance never runs during it.
+            # The chart sets the cron jobs' `suspend` only in recovery mode, so the upgrade
+            # leaves the installer's pause in place: they run again when Iki reopens.
+            # --force-conflicts takes back what else the installer changed, such as replicas.
             self.helm(
                 "upgrade", RELEASE, str(self.package / self.release["chart"]),
                 "--namespace", NAMESPACE, "--values", str(path), "--wait", "--timeout", "40m",

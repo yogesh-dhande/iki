@@ -828,6 +828,19 @@ def policy_changed(before: Any, after: Any) -> list[str]:
 @dataclass
 class Deployment(iki_live.Live):
     settings: Settings = None  # type: ignore[assignment]
+    #: What standing up made, for checks that go on from it (test_gcp_recovery_live.py):
+    #: the registries, the chart's Helm arguments, and the images' digests by name.
+    images: dict[str, str] = field(default_factory=dict)
+    chart: tuple[str, ...] = ()
+    digests: dict[str, str] = field(default_factory=dict)
+
+    def production_variables(self, state_key: str, writers: list[str]) -> dict[str, Any]:
+        """The production root's variables; a run that adds to the deployment adds here."""
+        return variables(self.settings, self.gcp, state_key, writers)
+
+    def extra_plugins(self, work: Path) -> dict[str, Path]:
+        """Plugins the server's image holds beyond the standard ones and the live check."""
+        return {}
 
     @property
     def gcp(self) -> Gcp:
@@ -902,9 +915,10 @@ class Deployment(iki_live.Live):
         return steps
 
 
-def run_teardown(gcp: Gcp, s: Settings) -> None:
+def run_teardown(gcp: Gcp, s: Settings, *, bootstrap: bool = True) -> None:
     """teardown.sh, and once more if it fails: it skips what's gone, so a second run
-    finishes what a passing failure (an API's hiccup, a lock) stopped."""
+    finishes what a passing failure (an API's hiccup, a lock) stopped. With bootstrap, the
+    state's bucket and key too."""
     for attempt in (1, 2):
         try:
             gcp.mint()
@@ -912,7 +926,7 @@ def run_teardown(gcp: Gcp, s: Settings) -> None:
                 "deploy/gcp/scripts/teardown.sh",
                 s.project,
                 s.name,
-                "--bootstrap",
+                *(["--bootstrap"] if bootstrap else []),
                 log="teardown.log",
                 timeout=5400,
             )
@@ -1068,7 +1082,8 @@ steps:
   - id: server-base
     name: docker:27.5.1-cli
     entrypoint: docker
-    args: [buildx, build, --builder, iki, -f, server/Dockerfile, -t, "${_SERVER_BASE}", --push, .]
+    args: [buildx, build, --builder, iki, -f, server/Dockerfile,
+           --build-arg, "IKI_BUILD_REVISION=${_REVISION}", -t, "${_SERVER_BASE}", --push, .]
     waitFor: [builder]
   - id: server
     name: docker:27.5.1-cli
@@ -1181,7 +1196,7 @@ def stand_up(d: Deployment) -> None:
     )
     writers = [f"serviceAccount:{builder.strip().split('/')[-1]}"]
     (work / "deploy/gcp/production/terraform.tfvars.json").write_text(
-        json.dumps(variables(s, gcp, state_key, writers), indent=1)
+        json.dumps(d.production_variables(state_key, writers), indent=1)
     )
     gcp.tofu(
         "production", "init", "-input=false", "-lockfile=readonly", "-backend-config=backend.hcl"
@@ -1202,7 +1217,7 @@ def stand_up(d: Deployment) -> None:
     worker_base = f"{images['worker']}/iki-worker-base:live"
     registry = images["server"].split("/", 1)[0]
     live_check, plugin_image = live_check_plugin(work, images["plugins"])
-    iki_live.build_plugins(work, {LIVE_CHECK: live_check}, vm_compute(s))
+    iki_live.build_plugins(work, {LIVE_CHECK: live_check, **d.extra_plugins(work)}, vm_compute(s))
     archive = iki_live.source_archive(work, "build/gcp-live")
     # Tagged, so the cost report finds its builds.
     (work / "cloudbuild.yaml").write_text(f"{CLOUDBUILD}tags: [{s.name}]\n")
@@ -1218,6 +1233,7 @@ def stand_up(d: Deployment) -> None:
             str(work / "cloudbuild.yaml"),
             f"--gcs-source-staging-dir=gs://{s.project}_cloudbuild/{s.name}-live",
             f"--substitutions=_SERVER={server},_WORKER={worker},_REGISTRY={registry},"
+            f"_REVISION={iki_live.source_revision()},"
             f"_SERVER_BASE={images['server']}/iki-server-base:live,"
             f"_WORKER_BASE={worker_base},"
             f"_PLUGIN_SOURCE={plugin_image.source},_PLUGIN_IMAGE={plugin_image.destination}",
@@ -1255,6 +1271,12 @@ def stand_up(d: Deployment) -> None:
     server_digest, worker_digest = digest(gcp, server), digest(gcp, worker)
     # The VM tier's machines copy iki-worker out of it: the plugins aren't needed there.
     worker_base_digest = digest(gcp, worker_base)
+    d.images = images
+    d.digests = {
+        "server": server_digest,
+        "worker": worker_digest,
+        "worker-base": worker_base_digest,
+    }
     assert digest(gcp, plugin_image.destination) == plugin_image.pinned.rpartition("@")[2], (
         f"{plugin_image.destination} isn't the image its plugin names"
     )
@@ -1339,6 +1361,7 @@ def stand_up(d: Deployment) -> None:
         str(values / "values-live.yaml"),
     )
     gcp.helm(*chart, "--wait", "--timeout", "20m")
+    d.chart = chart
     gcp.kubectl("apply", "-f", "-", input=gcp.output("gateway"))
     gcp.kubectl(
         "-n",
@@ -1701,7 +1724,9 @@ def test_file_soft_delete_covers_the_database_recovery_window(deployment: Deploy
     database = gcp.gcloud_json("sql", "instances", "describe", instance)
     bucket = yaml.safe_load(gcp.output("helm_values"))["files"]["bucket"]
     config = gcp.gcloud_json("storage", "buckets", "describe", f"gs://{bucket}", "--raw")
-    iki_live.check_gcp_file_recovery_window(database, config)
+    tfvars = deployment.settings.workdir / "deploy/gcp/production/terraform.tfvars.json"
+    days = json.loads(tfvars.read_text()).get("database_backup_retention_days", 35)
+    iki_live.check_gcp_file_recovery_window(database, config, days)
 
 
 def test_backend_workers_reach_the_server_only_at_its_load_balancers_address(
@@ -1744,9 +1769,9 @@ def test_the_setup_build_fills_its_volume_on_a_compute_engine_machine(
     log = compute_admin.api("GET", f"{ref}/log").json()["text"]
     assert build["state"] == "succeeded", f"{build}\n{log[-3000:]}"
     assert build["template"] == VM_TEMPLATE and build["place"] == s.region, build
-    token = build["data_version"].removeprefix("Live check ")
-    assert re.fullmatch(r"[0-9a-f-]{36}", token), build["data_version"]
-    assert f"Wrote the reference data, {token}." in log, log[-2000:]
+    # The same reference data every time, so a build again records the same contents.
+    assert build["data_version"] == "Live check reference 1", build
+    assert "Wrote the reference data, release 1." in log, log[-2000:]
     (volume,) = build["volumes"]
     assert volume["state"] == "ready", volume
     image = volume["handle"].rsplit("/", 1)[-1]
@@ -1815,8 +1840,8 @@ def test_a_vm_tier_run_reads_the_volume_from_its_image_on_a_machine_of_its_own(
         assert got.status_code == 200, got.text[:300]
         return got.text
 
-    token = build["data_version"].removeprefix("Live check ")
-    assert content("reference.txt") == f"Iki live check reference data {token}\n"
+    # Which version it read is the attempt's record above; this is what that version holds.
+    assert content("reference.txt") == "Iki live check reference data, release 1\n"
     # /proc/mounts: device, where, type, options. Read-only, from a disk of its own.
     (mount,) = content("mount.txt").splitlines()
     fields = mount.split()

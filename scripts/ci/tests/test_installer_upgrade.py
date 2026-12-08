@@ -556,7 +556,7 @@ def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: M
     assert migrate["preflightSecret"].endswith("-preflight")
     assert migrate["recovery"]["evidenceSecret"].endswith("-recovery")
     assert "overrideReason" not in migrate["recovery"] and "acknowledgePreflight" not in migrate
-    # Helm takes the paused cron jobs' `suspend` back from the installer's patch.
+    # Helm takes back what the installer changed; the cron jobs' pause stays until Iki reopens.
     assert "--force-conflicts" in host.ran("helm", "upgrade")[0]
     secrets = [json.loads(s or b"") for c, s in zip(host.calls, host.stdin, strict=True)
                if "create" in c and s and b'"Secret"' in s]  # fmt: skip

@@ -328,14 +328,28 @@ def test_without_kubernetes_it_fails_and_says_how_to_run_it(
         call_command("check_restore", "--volumes", "--json")
 
 
-def test_a_vm_tier_version_cant_be_read_yet_and_fails(
+def test_an_ec2_version_cant_be_read_yet_and_fails(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cluster = Cluster()
     hrid = built(world, cluster)
+    # Neither on Kubernetes nor on Compute Engine: an EBS snapshot, on AWS's VM tier.
     monkeypatch.setattr(volume_checks, "on_kubernetes", lambda build: False)
     (problem,) = checked(cluster).problems
-    assert problem.startswith(hrid) and "VM tier" in problem
+    assert problem == (
+        f"{hrid} {ALPHAFOLD}/af-db (version 1, iki-runs): on AWS's VM tier, whose "
+        "versions this check can't read yet"
+    )
+    assert cluster.checks == []
+
+
+def test_a_version_whose_template_is_gone_fails(world: World) -> None:
+    cluster = Cluster()
+    hrid = built(world, cluster)
+    SetupBuild.objects.filter(hrid=hrid).update(template="retired-gpu")
+    (problem,) = checked(cluster).problems
+    assert problem.startswith(hrid)
+    assert problem.endswith("couldn't be read: its compute template retired-gpu is gone")
     assert cluster.checks == []
 
 

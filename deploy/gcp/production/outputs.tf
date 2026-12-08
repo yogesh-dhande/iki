@@ -37,7 +37,13 @@ output "helm_values" {
       backend = "gcs"
       bucket  = module.storage.bucket
       prefix  = var.files_prefix
+      # Restored from the recovery copies, the records name the source's bucket: they're
+      # read from this one, where the locked copies were restored (ADR 0375).
+      bucketAliases = var.restored_files == null ? {} : { (var.restored_files) = module.storage.bucket }
     }
+    # Plugins' images pinned in the source's registries are pulled from the recovery
+    # registry, by the same digest (ADR 0375).
+    images = { registryAliases = var.restored_images == null ? {} : var.restored_images.aliases }
     backupHealth = {
       provider           = "gcp"
       project            = var.project_id
@@ -214,6 +220,21 @@ output "external_secrets" {
 output "put_secrets" {
   description = "The command that fills the secrets, once."
   value       = "deploy/gcp/scripts/put-secrets.sh ${var.project_id} ${var.name} ${module.database.instance} ${module.database.address}"
+}
+
+output "restore_database" {
+  description = "With restored_database: the command that makes the instance this deployment adopts, into its network and under its key, once the network and keys exist (ADR 0375)."
+  value = var.restored_database == null ? null : join(" ", concat(
+    [
+      "deploy/gcp/scripts/restore-database.sh", var.project_id, var.restored_database.instance,
+      var.region, module.network.network_id, module.network.managed_services_range_name,
+      local.database_key, module.database.machine.edition, module.database.machine.tier,
+      var.restored_database.point_in_time,
+    ],
+    var.restored_database.data_source != null
+    ? ["--data-source", var.restored_database.data_source]
+    : ["--source-instance", var.restored_database.source_instance],
+  ))
 }
 
 output "create_database_roles" {

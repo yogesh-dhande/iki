@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, TextIO
@@ -16,7 +17,7 @@ from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from iki_server import __version__
 from iki_server.audit import log as audit
@@ -35,10 +36,21 @@ DRILL_FAILED = "recovery.drill_failed"
 STARTED = "deployment.migration_started"
 BYPASSED = "deployment.recovery_overridden"
 FINISHED = "deployment.migration_finished"
+UNCHANGED = "deployment.unchanged"
 
 
 class RecoveryError(Exception):
     """An operator can correct the evidence or explicitly override the gate."""
+
+
+@dataclass(frozen=True)
+class Unchanged:
+    """A run that deploys the build this database last finished deploying, with nothing to
+    migrate: proved from the database and the running build, never declared (ADR 0344's
+    2026-12-07 amendment). Only ``upgrade_preflight.unchanged`` makes one."""
+
+    deployed: AuditEvent
+    compared: dict[str, Any]
 
 
 class Evidence(BaseModel):
@@ -58,6 +70,54 @@ class Evidence(BaseModel):
         return hmac.digest(
             key.encode(), f"iki/recovery-point/v1\0{payload}".encode(), "sha256"
         ).hex()
+
+
+class Measured(BaseModel):
+    """What a drill measured against the recovery targets (ADR 0375): data lost, from the
+    declared incident back to the newest record and file the restore holds, and time
+    taken, from the incident to the first plugin job passing on the restored deployment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    incident_at: datetime
+    restored_to: datetime
+    newest_record_at: datetime
+    newest_file_at: datetime | None = None
+    recovered_at: datetime
+    data_lost_seconds: float = Field(ge=0)
+    time_taken_seconds: float = Field(ge=0)
+    rpo_seconds: int = Field(gt=0)
+    rto_seconds: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "Measured":
+        held = [t for t in (self.newest_record_at, self.newest_file_at) if t is not None]
+        # The kind restored least recently bounds what was lost.
+        newest = min(held)
+        if not max(held) <= self.restored_to <= self.incident_at <= self.recovered_at:
+            raise ValueError(
+                "Times must run newest record and file, restore point, incident, recovery."
+            )
+        if abs((self.incident_at - newest).total_seconds() - self.data_lost_seconds) > 1:
+            raise ValueError("data_lost_seconds isn't the incident less the newest record or file.")
+        taken = (self.recovered_at - self.incident_at).total_seconds()
+        if abs(taken - self.time_taken_seconds) > 1:
+            raise ValueError("time_taken_seconds isn't the recovery less the incident.")
+        return self
+
+    @property
+    def within_targets(self) -> bool:
+        return self.data_lost_seconds <= self.rpo_seconds and (
+            self.time_taken_seconds <= self.rto_seconds
+        )
+
+
+def read_measured(filename: str) -> Measured:
+    try:
+        with Path(filename).open("rb") as stream:
+            return Measured.model_validate_json(stream.read(16384))
+    except (OSError, ValidationError) as error:
+        raise RecoveryError(f"The drill's measurements cannot be read: {error}") from error
 
 
 @contextmanager
@@ -303,14 +363,31 @@ def authorize(
     image: str,
     override_reason: str,
     operator: str,
+    unchanged: Unchanged | None = None,
 ) -> AuditEvent | None:
-    """Call under the deploy lock, in autocommit, before even core migrations."""
+    """Call under the deploy lock, in autocommit, before even core migrations.
+
+    A run with neither evidence nor an override that ``unchanged`` proved changes nothing
+    needs no recovery point: there's nothing a point would recover. It records that instead.
+    """
     if not MigrationRecorder(connection).applied_migrations():
         return None
     candidate = build_identity(image) if image else {"image_digest": None}
     if connection.in_atomic_block or not connection.get_autocommit():
         raise RecoveryError("Run deployment migrations outside a transaction.")
     with audit.cli():
+        if unchanged is not None and not (filename or override_reason or operator):
+            if unchanged.compared["image_digest"] != candidate["image_digest"]:
+                raise RecoveryError("The unchanged deployment's proof names another build.")
+            return audit.record(
+                UNCHANGED,
+                data={
+                    "candidate": candidate,
+                    "deployed": str(unchanged.deployed.pk),
+                    "compared": unchanged.compared,
+                    "key_versions": key_versions(),
+                },
+            )
         if override_reason or operator:
             if filename or not 1 <= len(override_reason.strip()) <= 1000:
                 raise RecoveryError(
@@ -351,6 +428,15 @@ def authorize(
 
 
 def finish(start: AuditEvent | None, image: str) -> None:
+    if (
+        start is not None
+        and start.action == UNCHANGED
+        and migration_revision() != start.data["compared"]["migration_revision"]
+    ):
+        raise RecoveryError(
+            "A deployment proved unchanged changed the applied migrations. Check the database "
+            "against its recovery point before serving from it."
+        )
     with audit.cli():
         if start is not None or image:
             audit.record(

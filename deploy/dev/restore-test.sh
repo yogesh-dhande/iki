@@ -222,12 +222,20 @@ db_command "$RESTORED" "${resume[@]}"
 recovery_fixture "$RESTORED" resumed "$fixture"
 pass "reconciled the worker and webhook without repeating them, then resumed the queue"
 
-# The migration Job, as the migrator, must stop before doing any work without evidence.
-migrate_job refused
-[[ "$migrate_state" == Failed ]] || fail "migration without recovery evidence was allowed"
-grep -q 'No verified recovery point was supplied' "$work/refused.log" ||
-  fail "migration refused for the wrong reason: $(tail -30 "$work/refused.log")"
-pass "the migration Job stopped before writing without evidence"
+# The migration Job, as the migrator, must stop before doing any work without evidence,
+# unless the database last finished deploying this very build with nothing to migrate
+# (ADR 0344, 2026-12-07): so on a fresh cluster, not after this test's own earlier run.
+deployed_last() {
+  psql_ -d iki -c "SELECT data->'candidate'->>'image_digest' FROM iki_audit_event
+    WHERE action='deployment.migration_finished' ORDER BY occurred_at DESC, id DESC LIMIT 1"
+}
+if [[ "$(deployed_last)" != "$digest" ]]; then
+  migrate_job refused
+  [[ "$migrate_state" == Failed ]] || fail "migration without recovery evidence was allowed"
+  grep -q 'No verified recovery point was supplied' "$work/refused.log" ||
+    fail "migration refused for the wrong reason: $(tail -30 "$work/refused.log")"
+  pass "the migration Job stopped before writing without evidence"
+fi
 
 # shellcheck disable=SC2016 # expanded by the pod's shell
 kc exec -i "pod/$OPS" -c web -- sh -ceu '
@@ -245,6 +253,15 @@ migrate_job migration "$work/evidence.json"
 [[ "$migrate_state" == Complete ]] || fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
 grep -q 'Deployment audit record' "$work/migration.log" || fail "migration had no audit record"
 pass "the migration Job ran from the verified point and recorded the attempt"
+
+# Run again, it deploys the build the database just finished deploying: nothing to migrate,
+# so no evidence and no override, as when a restored deployment leaves recovery mode.
+migrate_job unchanged
+[[ "$migrate_state" == Complete ]] || fail "the unchanged migration wasn't let through: $(tail -30 "$work/unchanged.log")"
+attempt=$(sed -n 's/^Deployment audit record \([0-9a-f-]*\)\.$/\1/p' "$work/unchanged.log" | head -1)
+[[ -n "$attempt" && "$(psql_ -d iki -c "SELECT action FROM iki_audit_event WHERE id='$attempt'")" == deployment.unchanged ]] ||
+  fail "the unchanged migration wasn't recorded as such: $(tail -30 "$work/unchanged.log")"
+pass "the same build with nothing to migrate needed no recovery point, and recorded that"
 pass "Postgres stayed up throughout the restore drill"
 
 # Preflight through the candidate command with a read-only session while the web still serves.

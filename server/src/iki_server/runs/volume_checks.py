@@ -36,7 +36,7 @@ from iki_server.runs.kubernetes import (
 from iki_server.runs.models import ManagedVolume, SetupBuild, SetupState, VolumeState
 from iki_server.runs.volume_manifests import Manifest
 from iki_server.runs.volumes import SETUP_LABEL, VOLUME_LABEL
-from iki_spec.compute import KUBERNETES
+from iki_spec.compute import KUBERNETES, Template
 
 #: Each read Job carries this label, with a value of its own, so its pod can be found.
 CHECK_LABEL = "iki.ikisci.org/volume-check"
@@ -108,9 +108,19 @@ def _strategy(build: SetupBuild, volume: str) -> str:
     return str(build.spec["volumes"][volume].get("strategy", "clone_from_snapshot"))
 
 
+def template_of(build: SetupBuild) -> Template | None:
+    return catalog.compute().templates.get(build.template)
+
+
 def on_kubernetes(build: SetupBuild) -> bool:
-    template = catalog.compute().templates.get(build.template)
+    template = template_of(build)
     return template is not None and template.provisioner in KUBERNETES
+
+
+def on_compute_engine(build: SetupBuild) -> bool:
+    """Whether the build's versions are Compute Engine images (ADR 0076, 0107)."""
+    template = template_of(build)
+    return template is not None and template.provisioner == "gcp_gce"
 
 
 def _job(version: Version, name: str, value: str, pods: RunPods) -> dict[str, Any]:

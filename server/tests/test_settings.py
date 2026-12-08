@@ -273,6 +273,55 @@ def test_bucket_aliases_name_where_each_buckets_objects_are_now() -> None:
     )
 
 
+def test_image_registry_aliases_name_where_each_repositorys_images_are_now() -> None:
+    src = "us-central1-docker.pkg.dev/lost-project/iki-prod-plugins"
+    mirror = "us-central1-docker.pkg.dev/recovery-project/iki-prod-recovery-images"
+    result = run_manage(
+        "shell",
+        "-c",
+        "from django.conf import settings as s; print(s.IKI_IMAGE_REGISTRY_ALIASES)",
+        env={
+            **PROD_ENV,
+            "IKI_IMAGE_REGISTRY_ALIASES": (
+                f"{src}={mirror}, localhost:5000/lab=registry.lab.example"
+            ),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == str(
+        {src: mirror, "localhost:5000/lab": "registry.lab.example"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("aliases", "message"),
+    [
+        ("ghcr.io/acme", "isn't two repository prefixes"),
+        ("ghcr.io/acme=ghcr.io/acme", "isn't two repository prefixes"),
+        # A whole reference, a tag or a digest, isn't a prefix.
+        ("ghcr.io/acme/tools:1.0=mirror.example/acme", "isn't two repository prefixes"),
+        (f"ghcr.io/acme@sha256:{'a' * 64}=mirror.example/acme", "isn't two repository prefixes"),
+        # Docker reads a first component without a dot as a path on Docker Hub.
+        ("acme/tools=mirror.example/acme", "isn't two repository prefixes"),
+        ("https://ghcr.io/acme=mirror.example/acme", "isn't two repository prefixes"),
+        ("GHCR.io/acme=mirror.example/acme", "isn't two repository prefixes"),
+        (
+            "ghcr.io/acme=mirror.example/a, ghcr.io/acme=mirror.example/b",
+            "names ghcr.io/acme twice",
+        ),
+    ],
+)
+def test_image_registry_aliases_are_checked(aliases: str, message: str) -> None:
+    result = run_manage(
+        "shell",
+        "-c",
+        "from django.conf import settings as s; print(s.IKI_IMAGE_REGISTRY_ALIASES)",
+        env={**PROD_ENV, "IKI_IMAGE_REGISTRY_ALIASES": aliases},
+    )
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
 @pytest.mark.parametrize(
     ("env", "message"),
     [

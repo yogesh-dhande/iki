@@ -225,7 +225,7 @@ resource "google_sql_database_instance" "dr" {
   #checkov:skip=CKV_GCP_79:PostgreSQL 18 by default. Iki supports and tests PostgreSQL 17 and 18.
   count                = var.dr_region == null ? 0 : 1
   project              = var.project_id
-  name                 = "${var.name}-dr"
+  name                 = local.adopted ? coalesce(var.adopt.replica, "${var.name}-dr") : "${var.name}-dr"
   region               = var.dr_region
   database_version     = google_sql_database_instance.this.database_version
   master_instance_name = google_sql_database_instance.this.name

@@ -31,6 +31,7 @@ from iki_server.plugins import deploy, preflight
 from iki_server.plugins.models import PluginBaseline
 from iki_server.plugins.preflight_types import Report as PluginReport
 from iki_spec import migration_api
+from iki_spec.model import plugin_to_dict
 
 SCHEMA: Final = "iki.deployment-preflight/v1"
 CHECK_SECONDS = 60
@@ -522,29 +523,78 @@ def assess(
     return report
 
 
-def guard_apply(filename: str, image: str, *, required: bool) -> None:
-    """Recheck an approved next hop under the session deploy lock, before recovery."""
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def unchanged(image: str) -> recovery.Unchanged | None:
+    """The proof that this run deploys the build the database last finished deploying and has
+    nothing to migrate, or None (ADR 0344's 2026-12-07 amendment).
+
+    Decided only from facts: the database's applied migrations, its last finished deploy
+    record and plugin baseline, and the running build's migrations and plugin lockfile. The
+    digest is the one the Job runs, pinned by Kubernetes. Call under the deploy lock, before
+    anything runs. Every fact must match; anything else, or anything odd, is a change.
+    """
+    applied = set(MigrationRecorder(connection).applied_migrations()) if image else set()
+    last = _last_deployment() if applied else None
+    lock = (registry.installed() or {}).get("lockfile_sha256")
+    if last is None or not lock:
+        return None
+    deployed = last.data.get("candidate", {})
+    digest = recovery.image_digest(image)
+    revision = recovery.migration_revision(applied)
+    stored = (
+        PluginBaseline.objects.filter(pk=1).values_list("revision", "manifests").first()
+        if ("iki_plugins", "0007_preflight_baseline") in applied
+        else None
+    )
+    manifests = {name: plugin_to_dict(p) for name, p in registry.plugins().items()}
+    if (
+        deployed.get("image_digest") != digest
+        or deployed.get("plugin_lockfile_sha256") != lock
+        or last.data.get("migration_revision") != revision
+        or stored is None
+        or stored[0] != lock
+        or _canonical(stored[1]) != _canonical(manifests)
+    ):
+        return None
+    try:
+        executor, _, _, _, purges, reversals = deploy.deployment_plan()
+    except deploy.DeployError:
+        return None  # The deploy refuses it with its reason, after the recovery gate.
+    unknown = applied - set(executor.loader.disk_migrations)
+    pending = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    if unknown or pending or purges or reversals:
+        return None
+    return recovery.Unchanged(
+        deployed=last,
+        compared={
+            "image_digest": digest,
+            "plugin_lockfile_sha256": lock,
+            "plugin_baseline": stored[0],
+            "migration_revision": revision,
+            "applied_migrations": len(applied),
+            "pending_migrations": 0,
+            "unknown_migrations": 0,
+            "purges": 0,
+            "reversals": 0,
+        },
+    )
+
+
+def guard_apply(filename: str, image: str, *, required: bool, unchanged: bool) -> None:
+    """Recheck an approved next hop under the session deploy lock, before recovery.
+
+    ``unchanged``: :func:`unchanged` proved this run changes nothing, so it's no hop.
+    """
     if not MigrationRecorder(connection).applied_migrations():
         return
     if not filename:
-        if not required and not image:
+        if unchanged:
+            return  # The separate recovery gate records it as unchanged.
+        if not required and (not image or _last_deployment() is None):
             return
-        last = _last_deployment()
-        if not required and last is None:
-            return
-        old = last.data.get("candidate", {}) if last is not None else {}
-        lock = (registry.installed() or {}).get("lockfile_sha256")
-        if (
-            image
-            and lock
-            and old.get("image_digest") == recovery.image_digest(image)
-            and (old.get("plugin_lockfile_sha256") == lock)
-        ):
-            executor, _, _, _, purges, reversals = deploy.deployment_plan()
-            if not (
-                purges or reversals or executor.migration_plan(executor.loader.graph.leaf_nodes())
-            ):
-                return  # Same image and lock. The separate recovery gate still runs.
         raise deploy.DeployError(
             "This deployment upgrade needs an approved deployment preflight report."
         )

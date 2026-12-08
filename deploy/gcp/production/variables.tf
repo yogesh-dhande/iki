@@ -276,6 +276,87 @@ variable "recovery" {
   }
 }
 
+variable "restored_database" {
+  description = <<-EOT
+    Set when this deployment's database is an instance restored outside OpenTofu, which it
+    adopts by import (ADR 0375): after losing the source's project or credentials, a
+    point-in-time restore from the recovery copies' vault (data_source); or, after a failed
+    upgrade, a point-in-time clone of this deployment's own database (source_instance).
+    Apply the network and keys first, make the instance with the restore_database output's
+    command, then apply again. Keep it set as long as this deployment runs.
+  EOT
+  type = object({
+    instance        = string
+    point_in_time   = string
+    data_source     = optional(string)
+    source_instance = optional(string)
+  })
+  default = null
+
+  validation {
+    condition = var.restored_database == null || try(
+      (var.restored_database.data_source == null) != (var.restored_database.source_instance == null), false
+    )
+    error_message = "Restore from the vault's data_source or clone a source_instance: one of the two."
+  }
+  validation {
+    condition     = var.restored_database == null || var.recovery == null
+    error_message = "A lost region's recovery adopts its promoted replica: leave restored_database unset."
+  }
+  validation {
+    condition = var.restored_database == null || try(
+      can(regex("^[a-z][a-z0-9-]{0,61}[a-z0-9]$", var.restored_database.instance)) &&
+      startswith(var.restored_database.instance, var.name) &&
+      var.restored_database.instance != coalesce(var.restored_database.source_instance, "-"), false
+    )
+    error_message = "Name the restored instance for this deployment (<name> or <name>-...), and differently from the instance it's cloned from."
+  }
+  validation {
+    condition     = var.restored_database == null || try(can(formatdate("YYYY", var.restored_database.point_in_time)), false)
+    error_message = "Give point_in_time in RFC 3339, in UTC, such as 2026-12-07T09:41:00Z."
+  }
+  validation {
+    condition = var.restored_database == null || try(
+      var.restored_database.data_source == null ||
+      can(regex("^projects/[^/]+/locations/[^/]+/backupVaults/[^/]+/dataSources/[^/]+$", var.restored_database.data_source)), false
+    )
+    error_message = "data_source is the vault's: projects/<p>/locations/<region>/backupVaults/<vault>/dataSources/<id>."
+  }
+}
+
+variable "restored_images" {
+  description = "With restored_database from the vault: the recovery registry the recovery-copies root keeps the source's released images in (its images output's repository), and each source repository it stands in for, by URL. This deployment's nodes and VM tier may pull from it, Binary Authorization allows it, and runs pull plugins' images pinned in a source repository from it, by the same digest (ADR 0375)."
+  type = object({
+    repository = string
+    aliases    = map(string)
+  })
+  default = null
+
+  validation {
+    condition = var.restored_images == null || try(
+      can(regex("^projects/[a-z0-9-]+/locations/[a-z0-9-]+/repositories/[a-z0-9-]+$", var.restored_images.repository)) &&
+      length(var.restored_images.aliases) > 0 &&
+      alltrue([for from, to in var.restored_images.aliases : can(regex("^[a-z0-9.-]+[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9-]+$", from)) && can(regex("^[a-z0-9.-]+[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9-]+$", to))]), false
+    )
+    error_message = "repository is projects/<p>/locations/<l>/repositories/<r>; aliases map each source repository's URL (<l>-docker.pkg.dev/<p>/<r>) to one here."
+  }
+  validation {
+    condition     = var.restored_images == null || try(var.restored_database.data_source != null, false)
+    error_message = "restored_images goes with a restored_database from the recovery copies' vault."
+  }
+}
+
+variable "restored_files" {
+  description = "With restored_database from the vault: the source deployment's files bucket, whose records this deployment reads from its own bucket, where recovery_files gcs-restore put the locked copies (ADR 0375). The chart aliases it to this deployment's bucket."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.restored_files == null || try(var.restored_database.data_source != null, false)
+    error_message = "restored_files goes with a restored_database from the recovery copies' vault."
+  }
+}
+
 variable "data_access_services" {
   description = "Services whose Data Access audit logs are turned on (the logs module's): reads and writes of files, secrets, keys and the database's settings. They're project-wide, for every workload in the project, and each service named is set authoritatively."
   type        = list(string)

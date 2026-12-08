@@ -90,6 +90,18 @@ run "turbo_replication_when_asked" {
   }
 }
 
+run "turbo_replication_on_a_predefined_dual_region_too" {
+  variables {
+    location          = "NAM4"
+    data_locations    = []
+    turbo_replication = true
+  }
+  assert {
+    condition     = google_storage_bucket.files.rpo == "ASYNC_TURBO"
+    error_message = "A predefined dual-region (Iowa and South Carolina are NAM4) should get turbo replication when asked: the live run found it off."
+  }
+}
+
 run "recovering_it_takes_on_the_lost_deployments_bucket" {
   variables {
     name  = "iki-test-r1"
