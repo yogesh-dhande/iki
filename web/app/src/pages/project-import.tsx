@@ -28,6 +28,7 @@ import { useProject } from "../project";
 import {
   importQuery,
   peopleQuery,
+  PlanReplaced,
   planResponse,
   plannedQuery,
   type Action,
@@ -264,8 +265,7 @@ function Entities({ made }: { made: Import }) {
           })),
         ]}
       />
-      {list.isError ? <ProblemAlert problem={problemOf(list.error)} /> : null}
-      {list.isPending ? <Loading label="Loading the plan…" /> : null}
+      <PageState list={list} pending="Loading the plan…" />
       {rows.length ? (
         <table className="table">
           <thead>
@@ -337,7 +337,7 @@ function People({ made }: { made: Import }) {
         anyone else becomes a placeholder who can’t sign in, until someone with their email address
         joins.
       </p>
-      {list.isError ? <ProblemAlert problem={problemOf(list.error)} /> : null}
+      <PageState list={list} />
       {rows.length ? (
         <table className="table">
           <thead>
@@ -382,6 +382,20 @@ function People({ made }: { made: Import }) {
       ) : null}
     </section>
   );
+}
+
+/** A plan list's loading and errors. A page of a plan that has been replaced isn't an
+ * error: the page goes on to show the current plan. */
+function PageState({
+  list,
+  pending,
+}: {
+  list: { isPending: boolean; error: Error | null };
+  pending?: string;
+}) {
+  if (list.error instanceof PlanReplaced) return <Loading label="Loading the current plan…" />;
+  if (list.error) return <ProblemAlert problem={problemOf(list.error)} />;
+  return pending && list.isPending ? <Loading label={pending} /> : null;
 }
 
 function Types({ plan }: { plan: Schemas["ImportPlan"] }) {

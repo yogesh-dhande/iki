@@ -4,7 +4,7 @@
  * (project-import.tsx) shows what Iki found when it checked it, and the plan for each entity
  * and person, before anything changes.
  */
-import { isProblem, unwrap, type Schemas } from "@ikisci/sdk";
+import { ApiError, isProblem, unwrap, type Schemas } from "@ikisci/sdk";
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -86,14 +86,38 @@ export function planResponse<T>(
   return unwrap(result);
 }
 
-// Applying a reviewed plan also fills in the generated HRIDs and placeholder accounts.
+/** A page of a plan that has since been replaced, or of an import since discarded: the
+ * import has been read again, and the page shows it now, reading its plan from the start. */
+export class PlanReplaced extends ApiError {}
+
+/** A page of the plan `made` shows. A page that answers stale_plan belongs to a plan that's
+ * been replaced: the import is read again first, so the page goes on to show the current
+ * plan, or the import's state now, rather than an error. */
+async function planPage<T>(
+  made: Import,
+  result: { data?: T; error?: unknown; response: Response },
+): Promise<T> {
+  if (isProblem(result.error, "stale_plan")) {
+    // Read afresh, even if a read began before the plan was replaced.
+    const { queryKey } = importQuery(made.id);
+    await queryClient.invalidateQueries({ queryKey, exact: true });
+    const now = queryClient.getQueryData(queryKey);
+    if (now && (now.planned_at !== made.planned_at || now.state !== made.state)) {
+      throw new PlanReplaced(result.error);
+    }
+  }
+  return unwrap(result);
+}
+
+// Applying a reviewed plan keeps its rows and their order, and fills in the generated HRIDs
+// and placeholder accounts: the pages are read again once it's applied.
 export function plannedQuery(made: Import, action: Action | undefined) {
   return infiniteQueryOptions({
     queryKey: [IMPORTS, made.id, made.planned_at, made.state, "entities", action ?? "all"],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) =>
-      planResponse(
-        made.id,
+      planPage(
+        made,
         await iki.GET("/api/v1/imports/{import_id}/entities", {
           params: {
             path: { import_id: made.id },
@@ -116,8 +140,8 @@ export function peopleQuery(made: Import) {
     queryKey: [IMPORTS, made.id, made.planned_at, made.state, "people"],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) =>
-      planResponse(
-        made.id,
+      planPage(
+        made,
         await iki.GET("/api/v1/imports/{import_id}/people", {
           params: {
             path: { import_id: made.id },

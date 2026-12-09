@@ -22,7 +22,7 @@ from scan_fixtures import clean_blob
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export
+from iki_server.bundles import export, imports
 from iki_server.bundles.models import BundleImport, ImportEntity
 from iki_server.entities import registry, services
 from iki_server.entities.models import Entity
@@ -821,6 +821,97 @@ def test_what_changed_since_it_was_planned_stops_it(world: World, tmp_path: Path
     # Applying the new plan imports it.
     assert applied(api, done)["state"] == "applied"
     assert Entity.objects.filter(pk=line["id"]).exists()
+
+
+def read_while(
+    api: Api,
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    meanwhile: Callable[[], object],
+    **query: Any,
+) -> Any:
+    """``url``'s page, with ``meanwhile`` happening after the page is read and before the
+    server checks that its plan still stands: what another request or task can do then."""
+    from iki_server.api.pagination import page as real
+
+    def page(*args: Any, **kwargs: Any) -> Any:
+        found = real(*args, **kwargs)
+        meanwhile()
+        return found
+
+    with monkeypatch.context() as patched:
+        patched.setattr("iki_server.api.bundles.page", page)
+        return api.get(url, **query)
+
+
+@pytest.mark.parametrize("section", ["entities", "people"])
+def test_the_plans_pages_read_on_as_it_is_applied(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, section: str
+) -> None:
+    """Applying a plan doesn't replace it: a page read as the apply finishes, and the next
+    pages read after it, are that plan's, each row once, now with what the apply made."""
+    path = bundle_of(
+        world,
+        tmp_path,
+        lambda: [protein(world, s, name=n) for s, n in (("MKAPPLY", "A"), ("MKBPPLY", "B"))],
+    )
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    url = f"/imports/{made['id']}"
+    first = api.get(f"{url}/entities", planned_at=made["planned_at"], limit=1).json()
+    assert first["next_cursor"]
+    started = api.post(
+        f"{url}/apply", {"reason": "Moving the kinase work", "planned_at": made["planned_at"]}
+    )
+    assert started.status_code == 202, started.content
+    # The task applies it between the page's read and its check.
+    during = read_while(
+        api, monkeypatch, f"{url}/{section}", run_tasks, planned_at=made["planned_at"]
+    )
+    assert during.status_code == 200, during.content
+    assert during.json()["items"]
+    assert api.get(url).json()["state"] == "applied"
+    rest = api.get(
+        f"{url}/entities", planned_at=made["planned_at"], limit=1, cursor=first["next_cursor"]
+    )
+    assert rest.status_code == 200, rest.content
+    assert rest.json()["next_cursor"] is None
+    paged = [first["items"][0]["id"], *(r["id"] for r in rest.json()["items"])]
+    whole = api.get(f"{url}/entities", planned_at=made["planned_at"]).json()["items"]
+    assert paged == [r["id"] for r in whole] and len(set(paged)) == 2
+
+
+def test_a_page_read_as_the_plan_is_replaced_or_discarded_is_refused(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = bundle_of(world, tmp_path, lambda: [protein(world, "MKREPLAN")])
+    (line,) = registry_lines(path)
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    url = f"/imports/{made['id']}"
+    started = api.post(
+        f"{url}/apply", {"reason": "Moving the kinase work", "planned_at": made["planned_at"]}
+    )
+    assert started.status_code == 202, started.content
+    # Its HRID is taken here before the task applies it, so the task plans it again.
+    taken = protein(world, "MKTAKENFIRST")
+    Entity.objects.filter(pk__in=[taken.pk, taken.entry_id]).update(hrid=line["hrid"])
+    replanned = read_while(
+        api, monkeypatch, f"{url}/entities", run_tasks, planned_at=made["planned_at"]
+    )
+    problem(replanned, 409, "stale_plan")
+    again = api.get(url).json()
+    assert again["state"] == "planned" and again["planned_at"] != made["planned_at"]
+    for section in ("entities", "people"):
+        assert api.get(f"{url}/{section}", planned_at=again["planned_at"]).status_code == 200
+    discarded = read_while(
+        api,
+        monkeypatch,
+        f"{url}/people",
+        lambda: imports.discard(world.users["admin"], BundleImport.objects.get(pk=made["id"])),
+        planned_at=again["planned_at"],
+    )
+    problem(discarded, 409, "stale_plan")
 
 
 def test_an_empty_projects_registry_change_requires_approval_of_the_new_hrids(
