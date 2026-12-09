@@ -139,8 +139,10 @@ else:
     command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}']"
 if native == "1":
     for filename, source in files.items():
-        if source.resolve() != Path(filename).resolve():
-            shutil.copyfile(source, filename)
+        destination = Path(filename)
+        if source.resolve() != destination.resolve():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
     sys.exit()
 with Path("user-data").open("w") as config:
     config.write("#cloud-config\nusers: [default]\nwrite_files:\n")
@@ -174,7 +176,7 @@ image="ubuntu-24.04-server-cloudimg-$arch.img"
 for file in SHA256SUMS SHA256SUMS.gpg "$image"; do
   curl --fail --silent --show-error --location --retry 3 --max-time 180 --remote-name "$base/$file"
 done
-gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS SHA256SUMS.gpg
+gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
 awk -v image="$image" '$2 == image || $2 == "*" image' SHA256SUMS | sha256sum --strict --check -
 
 if [[ "$arch" == amd64 ]]; then
