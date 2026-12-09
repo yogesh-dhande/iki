@@ -396,13 +396,15 @@ def _member_page[M: Model](
 ) -> dict[str, Any]:
     result = page(members, params)
     # The page is materialized in one query. Fence it with the import read before it and a
-    # fresh check afterward, so a replan or an apply cannot mix versions during pagination.
+    # fresh check afterward, so a replan or a discard cannot mix plans during pagination.
+    # Applying the plan doesn't replace it: each row keeps its place, and only gains what
+    # the apply made (a new HRID, a placeholder), so the plan's pages read on across it.
     if params.planned_at is not None and (
         made.planned_at != params.planned_at
         or made.state == ImportState.DISCARDED
-        or not BundleImport.objects.filter(
-            pk=made.pk, planned_at=params.planned_at, state=made.state
-        ).exists()
+        or not BundleImport.objects.filter(pk=made.pk, planned_at=params.planned_at)
+        .exclude(state=ImportState.DISCARDED)
+        .exists()
     ):
         raise Problem(409, "The plan changed. Review the current plan.", code="stale_plan")
     return result

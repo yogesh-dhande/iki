@@ -234,8 +234,6 @@ def _plan(made: BundleImport) -> str:
                         "(bundles.trusted)."
                     )
                 made.trusted_as = bundle.trusted_as
-                ImportEntity.objects.filter(bundle_import=made).delete()
-                ImportPerson.objects.filter(bundle_import=made).delete()
                 made.plan = _Planner(made, bundle).plan()
                 made.state = ImportState.PLANNED
                 made.planned_at = timezone.now()
@@ -354,9 +352,14 @@ class _Planner:
     members: dict[str, dict[str, dict[str, Any]]] = field(
         default_factory=lambda: {"files": {}, "runs": {}, "outside": {}, "entries": {}}
     )
+    #: The row IDs of the plan this one replaces, by entity and by person. Each keeps its
+    #: row's ID, which orders the plan's pages, so planning again moves nobody's place.
+    kept_entities: dict[uuid.UUID, int] = field(default_factory=dict)
+    kept_people: dict[uuid.UUID, int] = field(default_factory=dict)
 
     def plan(self) -> dict[str, Any]:
         amendments.validate(self.bundle.lines("entities.ndjson"))
+        self._replace_rows()
         types = self._types()
         people = self._people()
         stored = self._files()
@@ -496,6 +499,17 @@ class _Planner:
                     "the values would be read wrong."
                 )
 
+    def _replace_rows(self) -> None:
+        """Clears the plan this one replaces, keeping its row IDs. Applying plans again, so a
+        page of the plan read before it is followed by the next page read after it, with
+        the same cursor; a plan that changes gets a new ``planned_at`` (ADR 0096)."""
+        entities = ImportEntity.objects.filter(bundle_import=self.made)
+        people = ImportPerson.objects.filter(bundle_import=self.made)
+        self.kept_entities = dict(entities.values_list("entity_id", "pk"))
+        self.kept_people = dict(people.values_list("source_id", "pk"))
+        entities.delete()
+        people.delete()
+
     # People -------------------------------------------------------------------------------
 
     def _people(self) -> dict[str, int]:
@@ -509,6 +523,7 @@ class _Planner:
             kind = Kind.SERVICE if p["kind"] == "service" else Kind.PERSON
             rows.append(
                 ImportPerson(
+                    id=self.kept_people.get(uuid.UUID(p["id"])),
                     bundle_import=self.made,
                     source_id=p["id"],
                     kind=p["kind"],
@@ -779,6 +794,7 @@ class _Planner:
         if line.get("entry") and line["entry"] in self.entries:
             values = {**self.entries[line["entry"]]["values"], **values}
         row = ImportEntity(
+            id=self.kept_entities.get(entity_id),
             bundle_import=self.made,
             entity_id=entity_id,
             type=line["type"],

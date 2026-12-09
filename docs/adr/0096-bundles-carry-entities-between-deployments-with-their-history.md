@@ -117,7 +117,11 @@ file store, with `POST /projects/{id}/imports` and the import's own
 what it refers to outside it, and the problems that keep it from being
 applied. `/imports/{id}/entities` and `/people` list each one's fate. Pass
 the plan's `planned_at` on each page to read the decisions from that plan.
-If it has been replaced, fetch the current plan and read its pages again. An
+If it has been replaced, or the import discarded, the page answers 409
+`stale_plan`: fetch the current plan and read its pages again. Applying the
+plan doesn't replace it. Its rows keep their order, so its pages read on
+across the apply, and each row then shows the HRID and person the import
+gave it. An
 untrusted or broken bundle is refused, with why. An import that isn't
 applied can be discarded, and its archive is deleted. Planning, refusals
 and discards are in the audit log (`bundle.import_planned`,
