@@ -26,6 +26,7 @@ from iki_server.entities.models import (
     RuleHold,
     RuleHoldOccurrence,
     RulesChecked,
+    UniqueValue,
 )
 from iki_server.entities.values import shape
 from iki_server.notifications.models import Notification
@@ -775,6 +776,30 @@ def test_the_database_refuses_what_a_unique_rule_names_twice(world: World) -> No
     del first
     with pytest.raises(IntegrityError), transaction.atomic():
         _set_column(second["id"], "well", "A1")
+
+
+def test_bulk_inserts_claim_only_values_counted_by_the_rule(world: World) -> None:
+    records = Entity.objects.bulk_create(
+        [Entity(type=BATCH, hrid=f"BTC-{i:06d}", owner_project=world.project) for i in range(1, 6)]
+    )
+    model = next(part.model for part in shape(BATCH).parts if "plate" in part.fields)
+
+    def row(index: int, well: str | None, *, stored: bool = True) -> Any:
+        return model(
+            entity_id=records[index].pk, name="Batch", plate="P1", well=well, stored=stored
+        )
+
+    model.objects.bulk_create([row(0, "A1"), row(1, None), row(2, "A1", stored=False)])
+    assert list(
+        UniqueValue.objects.filter(entity_id__in=[record.pk for record in records]).values_list(
+            "entity_id", flat=True
+        )
+    ) == [records[0].pk]
+
+    # Two new counted rows in that same statement must still clash, leaving neither saved.
+    with pytest.raises(IntegrityError, match="iki_unique_value_once"), transaction.atomic():
+        model.objects.bulk_create([row(3, "A2"), row(4, "A2")])
+    assert not model.objects.filter(entity_id__in=[r.pk for r in records[3:]]).exists()
 
 
 def test_no_two_records_ranges_overlap(world: World) -> None:

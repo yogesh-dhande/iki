@@ -1110,6 +1110,10 @@ class AddField(_Django, migrations.AddField):
                     ORDER BY t.tgname
                 LOOP
                     EXECUTE format('DROP TRIGGER %%I ON %%s', guard.tgname, guard.relation);
+                    IF starts_with(guard.tgname, 'iki_rule__') THEN
+                        EXECUTE format('DROP TRIGGER IF EXISTS %%I ON %%s',
+                                       'iki_uniq__' || substr(guard.tgname, 11), guard.relation);
+                    END IF;
                 END LOOP;
             END $$;
             """,
