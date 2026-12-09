@@ -820,7 +820,7 @@ def test_bulk_inserts_claim_only_values_counted_by_the_rule(world: World, revers
     # Two new counted rows in that same statement must still clash, leaving neither saved.
     with pytest.raises(IntegrityError, match="iki_unique_value_once"), transaction.atomic():
         insert((3, "A2", True), (4, "A2", True))
-    assert not model.objects.filter(entity_id__in=[r.pk for r in records[3:]]).exists()
+    assert not model._default_manager.filter(entity_id__in=[r.pk for r in records[3:]]).exists()
 
 
 def test_no_two_records_ranges_overlap(world: World) -> None:
