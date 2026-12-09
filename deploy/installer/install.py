@@ -1660,6 +1660,8 @@ class ClusterTools:
         document = {"apiVersion": "v1", "kind": "List", "items": list(objects)}
         self.kubectl(
             "apply",
+            # A newly booted cluster can take longer to serve its OpenAPI schema.
+            "--request-timeout=120s",
             "--server-side",
             "--force-conflicts",
             "--field-manager=iki-installer",
