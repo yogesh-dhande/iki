@@ -46,6 +46,7 @@ from iki_server.runs.models import (
     LaunchState,
     RunStatus,
     SlurmJob,
+    Worker,
 )
 from iki_spec.model import Action, Resources
 
@@ -165,11 +166,14 @@ def _runs(launch: Launch, job: Job, start: datetime, end: datetime) -> None:
         _record(launch, start, end, job=attempt, share=len(attempts))
 
 
-def released(job: Job, at: datetime | None = None) -> None:
+def released(job: Job, at: datetime | None = None, *, worker: Worker | None = None) -> None:
     """The worker let go of the attempt. On a persistent machine, the time it held it is
     its runs'; a Slurm job's cost is recorded now, from what it was given and ran for.
     Call inside the transaction that ends it."""
     if job.packed_into_id is not None or job.started_at is None or job.worker_id is None:
+        return
+    if worker is not None and worker.launch_id is None and not worker.slurm_cluster:
+        # This worker was registered without a machine or Slurm cluster to account for.
         return
     placement = (
         Job.objects.select_related("slurm", "worker__launch")
@@ -180,8 +184,8 @@ def released(job: Job, at: datetime | None = None) -> None:
     if placed is not None:
         _slurm_ended(job, placed, at or timezone.now())
         return
-    worker = placement.worker
-    launch = worker.launch if worker is not None else None
+    holder = placement.worker
+    launch = holder.launch if holder is not None else None
     if launch is None or launch.once:
         return
     _runs(launch, job, job.started_at, at or timezone.now())

@@ -1062,7 +1062,7 @@ def complete(
     with transaction.atomic():
         job = held(worker, job_id, token)
         execution.note(job, span)
-        costs.released(job)
+        costs.released(job, worker=worker)
         members = list(Job.objects.select_for_update().filter(packed_into=job).order_by("run_id"))
         # Only the runs: the projects, teams and launchers they're read with are shared by
         # every run of theirs, and locking those would end them one at a time.

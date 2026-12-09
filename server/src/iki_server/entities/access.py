@@ -129,9 +129,17 @@ def readable_reference_ids(user: Any, ids: Iterable[UUID]) -> set[UUID]:  # noqa
 
 def project_reference_ids(project: Project, ids: set[UUID]) -> set[UUID]:
     """The named records, entries and tombstones readable through this project."""
-    # The project is already known. Use its ID in the link and registry predicates,
-    # which are repeated several times by a lease's permission check.
-    return _reference_ids_in((project.pk,), ids) if ids else set()
+    if not ids:
+        return set()
+    # A direct project link identifies an entity, including its tombstone. Views still
+    # require the check of everything they show. Most run inputs are direct links.
+    direct = ProjectLink.objects.filter(project_id=project.pk, entity_id__in=ids)
+    if VIEW in registry.types():
+        direct = direct.exclude(entity__type__in=subtypes(VIEW))
+    readable = set(direct.values_list("entity_id", flat=True))
+    if remaining := ids - readable:
+        readable.update(_reference_ids_in((project.pk,), remaining))
+    return readable
 
 
 def _reference_ids_in(projects: ProjectIds, named: set[UUID]) -> set[UUID]:
