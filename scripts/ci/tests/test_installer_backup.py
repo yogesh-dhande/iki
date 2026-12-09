@@ -1148,8 +1148,8 @@ def test_a_scheduled_job_uses_the_repository_chosen_while_it_waited(
         assert job.configuration.parsed.location == "/srv/replacement"
         return {"result": "passed"}
 
-    monkeypatch.setattr(backup.time, "sleep", finish_configure)
-    monkeypatch.setattr(backup.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(time, "sleep", finish_configure)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
     monkeypatch.setattr(install, "Paths", lambda: paths)
     monkeypatch.setattr(backup.Backups, "verify_package", lambda self: None)
     monkeypatch.setattr(backup.Backups, "run_backup", read_target)

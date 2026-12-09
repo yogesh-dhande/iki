@@ -243,6 +243,7 @@ test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
   failed /srv/iki-backup
 
+backup_move_started=$(date +%s)
 if [[ -n ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
   # The guest verifies NFS mounts. On the runner, use a fresh local repository for recovery.
   step "Move the backups to a fresh local repository; the next restore test passes"
@@ -294,7 +295,7 @@ restart_drill_failed() {
   echo "Restart drill failed: $*" >&2
   systemctl show -p Id -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus \
     -p ExecMainExitTimestamp -p InvocationID iki-backup.service k3s.service >&2 || true
-  journalctl --no-pager -u iki-backup.service --since "@$restarted" >&2 || true
+  journalctl --no-pager -u iki-backup.service --since "@$backup_move_started" >&2 || true
   exit 1
 }
 systemctl start --no-block iki-backup.service || restart_drill_failed "could not start the backup"
