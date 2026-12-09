@@ -31,10 +31,35 @@ END
 $$;
 """
 
+PREVIOUS = """
+DO $$
+DECLARE
+    guard record;
+BEGIN
+    FOR guard IN
+        SELECT i.tgname AS insert_name, i.tgrelid::regclass AS relation,
+               pg_get_triggerdef(u.oid) AS update_definition
+        FROM pg_trigger i LEFT JOIN pg_trigger u
+            ON u.tgrelid = i.tgrelid AND u.tgname = 'iki_rule__' || substr(i.tgname, 11)
+            AND u.tgfoid = 'iki_unique_keep()'::regprocedure
+        WHERE i.tgfoid = 'iki_unique_keep_inserted()'::regprocedure
+        ORDER BY i.tgrelid, i.tgname
+    LOOP
+        IF guard.update_definition IS NULL THEN
+            RAISE EXCEPTION 'The INSERT guard % on % has no matching UPDATE guard',
+                guard.insert_name, guard.relation;
+        END IF;
+        EXECUTE regexp_replace(guard.update_definition,
+            '^CREATE TRIGGER (.*?) AFTER UPDATE OF ',
+            'CREATE OR REPLACE TRIGGER \\1 AFTER INSERT OR UPDATE OF ');
+        EXECUTE format('DROP TRIGGER %I ON %s', guard.insert_name, guard.relation);
+    END LOOP;
+END $$;
+DROP FUNCTION iki_unique_keep_inserted();
+"""
+
 
 class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0050_hrid_prefix")]
 
-    # Keep the function on reverse so installed INSERT guards still enforce their rules
-    # until sync_plugins replaces them with the older combined guards.
-    operations = [migrations.RunSQL(KEEP, migrations.RunSQL.noop)]
+    operations = [migrations.RunSQL(KEEP, PREVIOUS)]

@@ -11,6 +11,7 @@ from api_client import problem
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
 from org_world import World
+from psycopg import sql
 from test_api_entities import api_as, create, patch
 from test_runs import protein, world
 from test_states import ANALYST, QA, REVIEWER, put, roles, set_
@@ -778,18 +779,38 @@ def test_the_database_refuses_what_a_unique_rule_names_twice(world: World) -> No
         _set_column(second["id"], "well", "A1")
 
 
-def test_bulk_inserts_claim_only_values_counted_by_the_rule(world: World) -> None:
+@pytest.mark.parametrize("reverse", [False, True], ids=["statement-trigger", "after-reversal"])
+def test_bulk_inserts_claim_only_values_counted_by_the_rule(world: World, reverse: bool) -> None:
+    if reverse:
+        migration = import_module("iki_server.entities.migrations.0051_unique_inserts")
+        with connection.cursor() as cursor:
+            cursor.execute(migration.PREVIOUS)
+
     records = Entity.objects.bulk_create(
         [Entity(type=BATCH, hrid=f"BTC-{i:06d}", owner_project=world.project) for i in range(1, 6)]
     )
-    model = next(part.model for part in shape(BATCH).parts if "plate" in part.fields)
+    model = registry.model(BATCH)
 
-    def row(index: int, well: str | None, *, stored: bool = True) -> Any:
-        return model(
-            entity_id=records[index].pk, name="Batch", plate="P1", well=well, stored=stored
-        )
+    def insert(*rows: tuple[int, str | None, bool]) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                sql.SQL(
+                    "INSERT INTO {} (entity_id, name, plate, well, stored, status, custody) "
+                    "VALUES {}"
+                ).format(
+                    sql.Identifier(model._meta.db_table),
+                    sql.SQL(", ").join(
+                        [sql.SQL("(%s, 'Batch', 'P1', %s, %s, 'in_testing', 'in_lab')")] * len(rows)
+                    ),
+                ),
+                [
+                    value
+                    for index, well, stored in rows
+                    for value in (records[index].pk, well, stored)
+                ],
+            )
 
-    model.objects.bulk_create([row(0, "A1"), row(1, None), row(2, "A1", stored=False)])
+    insert((0, "A1", True), (1, None, True), (2, "A1", False))
     assert list(
         UniqueValue.objects.filter(entity_id__in=[record.pk for record in records]).values_list(
             "entity_id", flat=True
@@ -798,7 +819,7 @@ def test_bulk_inserts_claim_only_values_counted_by_the_rule(world: World) -> Non
 
     # Two new counted rows in that same statement must still clash, leaving neither saved.
     with pytest.raises(IntegrityError, match="iki_unique_value_once"), transaction.atomic():
-        model.objects.bulk_create([row(3, "A2"), row(4, "A2")])
+        insert((3, "A2", True), (4, "A2", True))
     assert not model.objects.filter(entity_id__in=[r.pk for r in records[3:]]).exists()
 
 

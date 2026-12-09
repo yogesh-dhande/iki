@@ -4,6 +4,7 @@ where it was when it's interrupted halfway. ``make check-scale`` runs it;
 
 import hashlib
 import os
+import re
 import time
 from pathlib import Path
 from threading import Event, Thread
@@ -11,6 +12,7 @@ from typing import Any
 
 import pytest
 import requests
+from django.db import connection
 from org_world import World
 from test_api_entities import api_as
 from test_run_imports import IMPORT, stored
@@ -32,14 +34,17 @@ RECORDS = int(os.environ.get("IKI_SCALE_RECORDS", "10000000"))
 # takes: bundled clamd scans up to 2 GiB, and 10M of these lines are 1.7 GiB.
 SCANS_UP_TO = 2**31 - 1
 AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY"
+WRITE_TABLE = re.compile(r'^(?:INSERT INTO|UPDATE|CREATE TEMP TABLE|DELETE FROM) ([\w."]+)')
 
 
-def log_progress(phase: str, staged: int, began: float, *, completed: int = 0) -> None:
+def log_progress(
+    phase: str, staged: int, began: float, *, completed: int = 0, write_step: str = ""
+) -> None:
     elapsed = time.monotonic() - began
     print(  # noqa: T201 - the load test's report
         f"import {phase}, {staged:,}/{RECORDS:,} lines staged "
         f"({staged / elapsed:,.0f} staged/s overall), "
-        f"{completed:,} records committed, {elapsed:.0f}s elapsed",
+        f"{completed:,} records committed, {elapsed:.0f}s elapsed{write_step}",
         flush=True,
     )
 
@@ -125,10 +130,12 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
     progress = ("checking", 0)
     stopped = Event()
     began = time.monotonic()
+    write_step = ""
+    last_write = ""
 
     def heartbeat() -> None:
         while not stopped.wait(60):
-            log_progress(*progress, began)
+            log_progress(*progress, began, write_step=write_step)
 
     def check(found: RunImport, *args: Any) -> None:
         nonlocal progress
@@ -137,12 +144,29 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
         real(found, *args)
         progress = (progress[0], found.staged)
 
+    def trace_write(execute: Any, query: str, params: Any, many: bool, context: Any) -> Any:
+        nonlocal last_write, write_step
+        matched = WRITE_TABLE.match(str(query))
+        if matched is None:
+            return execute(query, params, many, context)
+        table = matched.group(1).strip('"')
+        write_step = f", writing {table}{last_write}"
+        start = time.monotonic()
+        result = execute(query, params, many, context)
+        seconds = time.monotonic() - start
+        count = context["cursor"].rowcount
+        if count > 0:
+            last_write = f", last wrote {count:,} rows to {table} ({count / seconds:,.0f} rows/s)"
+        write_step = last_write
+        return result
+
     def finish(found: RunImport, *args: Any) -> None:
         nonlocal progress
         progress = ("writing (one transaction)", found.staged)
         log_progress(*progress, began)
         write_began = time.monotonic()
-        write_import(found, *args)
+        with connection.execute_wrapper(trace_write):
+            write_import(found, *args)
         print(f"import write took {time.monotonic() - write_began:.0f}s", flush=True)  # noqa: T201
 
     monkeypatch.setattr(imports, "STEP_FOR", 10**9)
