@@ -300,6 +300,22 @@ def test_registry_mirrors_name_their_ca(tmp_path: Path) -> None:
     }
 
 
+def test_applying_manifests_allows_for_slow_openapi_discovery(tmp_path: Path) -> None:
+    def runner(
+        *command: str, stdin: bytes, timeout: float, check: bool
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert "--request-timeout=120s" in command
+        assert timeout == 300 and check
+        assert json.loads(stdin)["items"] == [manifest]
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    cluster = install.ClusterTools()
+    cluster.paths = install.Paths(tmp_path)
+    cluster.run = runner
+    manifest = install.namespace("installer-test")
+    cluster.apply(manifest)
+
+
 def test_bundled_data_lives_on_retained_local_volumes(tmp_path: Path) -> None:
     chosen = settings(tmp_path)
     volume = install.local_volume(
