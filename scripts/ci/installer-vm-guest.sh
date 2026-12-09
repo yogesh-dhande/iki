@@ -3,12 +3,16 @@
 #   installer-vm-guest.sh NAME MIRROR_PORT NEXT_NAME
 # NAME is the release installed first; NEXT_NAME the one the upgrade moves it to.
 set -euo pipefail
-exec > /dev/console 2>&1
 started=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
-trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
 
-cd /var/tmp/iki-installer-drill
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  exec > /dev/console 2>&1
+  trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
+fi
+drill_dir=${IKI_INSTALLER_DRILL_DIR:-/var/tmp/iki-installer-drill}
+mirror_host=${IKI_INSTALLER_DRILL_MIRROR_HOST:-10.0.2.2}
+cd "$drill_dir"
 name=$1
 mirror_port=$2
 next_name=$3
@@ -137,7 +141,7 @@ install_command=(python3 -IB install.py install --hostname iki.example.org --add
   --object-hostname files.example.org --tls provided --certificate /root/drill/tls.crt
   --private-key /root/drill/tls.key --ca-file /root/drill/ca.crt
   --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link
-  --registry-mirror "ghcr.io=https://10.0.2.2:$mirror_port" --registry-ca ../mirror-ca.crt)
+  --registry-mirror "ghcr.io=https://$mirror_host:$mirror_port" --registry-ca ../mirror-ca.crt)
 kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
 
 # Interrupt the first run while Helm installs Iki and its migration Job runs.
@@ -300,7 +304,7 @@ python3 -IB install.py backup status
 
 # --- Upgrades -----------------------------------------------------------------------------
 # The next release's archive, verified as the installed one was.
-cd /var/tmp/iki-installer-drill
+cd "$drill_dir"
 mv next.tar.gz "$next_name.tar.gz"
 sha256sum --strict --check next.tar.gz.sha256
 tar --no-same-owner -xzf "$next_name.tar.gz"
@@ -324,7 +328,7 @@ upgrades="SELECT action || ' ' || coalesce(data->>'result', '') || ' ' ||
   FROM iki_audit_event WHERE action LIKE 'deployment.upgrade%' ORDER BY occurred_at"
 
 step "An upgrade that fails after its migration rolls back to its recovery point"
-cp /var/tmp/iki-installer-drill/drill_faults.py "$next/"
+cp "$drill_dir/drill_faults.py" "$next/"
 cd "$next"
 status=0
 IKI_INSTALLER_DRILL_FAULT=health python3 -IB install.py upgrade > ../upgrade-failed.log 2>&1 \
@@ -386,7 +390,7 @@ def restic(*args):
         ["/var/lib/iki-installer/bin/restic", "--no-lock", *args],
         env=os.environ | {"RESTIC_REPOSITORY": "/mnt/iki-backup",
                           "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key",
-                          "RESTIC_CACHE_DIR": "/var/tmp/iki-installer-drill/restic-cache"},
+                          "RESTIC_CACHE_DIR": str(Path.cwd().parent / "restic-cache")},
         capture_output=True, text=True,
     )
     assert ran.returncode == 0, ran.stderr
