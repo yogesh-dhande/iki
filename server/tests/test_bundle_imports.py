@@ -845,21 +845,14 @@ def read_while(
 
 
 @pytest.mark.parametrize("section", ["entities", "people"])
-def test_the_plans_pages_read_on_as_it_is_applied(
+def test_a_page_read_as_the_plan_is_applied_is_that_plans(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, section: str
 ) -> None:
-    """Applying a plan doesn't replace it: a page read as the apply finishes, and the next
-    pages read after it, are that plan's, each row once, now with what the apply made."""
-    path = bundle_of(
-        world,
-        tmp_path,
-        lambda: [protein(world, s, name=n) for s, n in (("MKAPPLY", "A"), ("MKBPPLY", "B"))],
-    )
+    """Applying a plan doesn't replace it: a page read as the apply finishes is the plan's."""
+    path = bundle_of(world, tmp_path, lambda: [protein(world, "MKAPPLY", name="A")])
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
     url = f"/imports/{made['id']}"
-    first = api.get(f"{url}/entities", planned_at=made["planned_at"], limit=1).json()
-    assert first["next_cursor"]
     started = api.post(
         f"{url}/apply", {"reason": "Moving the kinase work", "planned_at": made["planned_at"]}
     )
@@ -869,15 +862,29 @@ def test_the_plans_pages_read_on_as_it_is_applied(
         api, monkeypatch, f"{url}/{section}", run_tasks, planned_at=made["planned_at"]
     )
     assert during.status_code == 200, during.content
-    assert during.json()["items"]
+    assert len(during.json()["items"]) == 1
     assert api.get(url).json()["state"] == "applied"
-    rest = api.get(
-        f"{url}/entities", planned_at=made["planned_at"], limit=1, cursor=first["next_cursor"]
+
+
+def test_the_plans_pages_read_on_across_its_apply(world: World, tmp_path: Path) -> None:
+    """A cursor from a page read before the apply goes on to the next row after it: each
+    row keeps its place, and comes once."""
+    path = bundle_of(
+        world,
+        tmp_path,
+        lambda: [protein(world, s, name=n) for s, n in (("MKAPPLY", "A"), ("MKBPPLY", "B"))],
     )
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    url = f"/imports/{made['id']}/entities"
+    first = api.get(url, planned_at=made["planned_at"], limit=1).json()
+    assert first["next_cursor"]
+    assert applied(api, made)["state"] == "applied"
+    rest = api.get(url, planned_at=made["planned_at"], limit=1, cursor=first["next_cursor"])
     assert rest.status_code == 200, rest.content
     assert rest.json()["next_cursor"] is None
     paged = [first["items"][0]["id"], *(r["id"] for r in rest.json()["items"])]
-    whole = api.get(f"{url}/entities", planned_at=made["planned_at"]).json()["items"]
+    whole = api.get(url, planned_at=made["planned_at"]).json()["items"]
     assert paged == [r["id"] for r in whole] and len(set(paged)) == 2
 
 

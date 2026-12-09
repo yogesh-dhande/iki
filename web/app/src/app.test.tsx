@@ -1365,6 +1365,7 @@ describe("an import", () => {
       ]);
     });
     await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
     const people = card("People");
     // The page answered for the plan that was replaced: while the import is read again,
     // the list waits for it, and says nothing went wrong.
