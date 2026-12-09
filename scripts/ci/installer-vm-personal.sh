@@ -122,7 +122,10 @@ JSON
 install_command=(python3 -IB install.py install "${plan[@]}" --samples
   --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link
   --registry-mirror "ghcr.io=https://10.0.2.2:$mirror_port" --registry-ca ../mirror-ca.crt)
-"${install_command[@]}" 2>&1 | tee ../install.log
+if ! "${install_command[@]}" 2>&1 | tee ../install.log; then
+  bash ../diagnostics.sh
+  exit 1
+fi
 grep -F 'Iki is ready at http://localhost:8460' ../install.log
 grep -F 'Listen on this machine only: done' ../install.log
 grep -F 'Load the sample data: done' ../install.log

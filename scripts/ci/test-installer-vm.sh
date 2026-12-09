@@ -108,6 +108,7 @@ files = {
     "installer.tar.gz.sha256": Path(f"{name}.tar.gz.sha256"),
     "mirror-ca.crt": Path("mirror-ca.crt"),
     "installer_vm_check.py": root_path / "scripts/ci/installer_vm_check.py",
+    "diagnostics.sh": root_path / "scripts/ci/installer-vm-diagnostics.sh",
     "deploy/dev/virtual_passkey.py": root_path / "deploy/dev/virtual_passkey.py",
 }
 if scenario == "server":
@@ -159,17 +160,21 @@ else
 fi
 # Hosted runners may expose KVM without granting access to it.
 accel=(-accel tcg,thread=multi -cpu "$cpu")
+cpus=8
 devices=()
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
   accel=(-accel kvm -cpu host)
   devices=(--device /dev/kvm)
+elif [[ "$arch" == arm64 ]]; then
+  # Keep QEMU's emulated CPU threads within the four CPUs on the ARM runner.
+  cpus=4
 fi
 minutes=${IKI_INSTALLER_DRILL_MINUTES:-240}
 guest=(
   bash -c 'rm -f guest.qcow2 seed.iso && cloud-localds seed.iso user-data meta-data &&
     qemu-img create -f qcow2 -F qcow2 -b "$1" guest.qcow2 64G >/dev/null && shift &&
     exec "$@"' guest "$image"
-  timeout "${minutes}m" "$qemu" "${machine[@]}" "${accel[@]}" -smp 8 -m 12G
+  timeout "${minutes}m" "$qemu" "${machine[@]}" "${accel[@]}" -smp "$cpus" -m 12G
   "${disks[@]}" -object rng-random,filename=/dev/urandom,id=rng -device virtio-rng-pci,rng=rng
   -netdev user,id=guestnet -device virtio-net-pci,netdev=guestnet,romfile=
   -display none -monitor none -no-reboot
@@ -190,7 +195,7 @@ boot() {
   local rc=0 began=$SECONDS console="console-$1.log"
   user_data "$1"
   touch "$console"
-  echo "Booting Ubuntu 24.04 $arch (${accel[1]%%,*}) for the $1 drill, up to $minutes minutes"
+  echo "Booting Ubuntu 24.04 $arch (${accel[1]%%,*}, $cpus guest CPUs on $(nproc) host CPUs) for the $1 drill, up to $minutes minutes"
   # The guest's steps as it reaches them; its whole console follows at the end.
   tail -n +1 -F --pid=$$ "$console" 2>/dev/null | grep -a --line-buffered '^== ' &
   "${guest[@]}" -serial "file:$console" || rc=$?

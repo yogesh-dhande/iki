@@ -140,17 +140,6 @@ install_command=(python3 -IB install.py install --hostname iki.example.org --add
   --registry-mirror "ghcr.io=https://10.0.2.2:$mirror_port" --registry-ca ../mirror-ca.crt)
 kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
 
-show_cluster_failure() {
-  step "Collect cluster status after install failure"
-  local k=(timeout 90 /usr/local/bin/k3s kubectl
-    --kubeconfig /etc/rancher/k3s/k3s.yaml --request-timeout=25s)
-  systemctl show k3s -p ActiveState -p NRestarts || true
-  "${k[@]}" get pods,deployments,jobs -A -o wide || true
-  "${k[@]}" -n iki get cluster.postgresql.cnpg.io -o +    'custom-columns=NAME:.metadata.name,PHASE:.status.phase,DETAIL:.status.phaseReason,READY:.status.readyInstances' || true
-  "${k[@]}" get events -A --sort-by=.metadata.creationTimestamp 2>&1 | tail -n 80 || true
-  journalctl -u k3s --no-pager -n 80 || true
-}
-
 # Interrupt the first run while Helm installs Iki and its migration Job runs.
 setsid "${install_command[@]}" > ../install-1.log 2>&1 &
 first=$!
@@ -158,7 +147,7 @@ until kubectl -n iki get job iki-migrate >/dev/null 2>&1; do
   if ! kill -0 "$first" 2>/dev/null; then
     cat ../install-1.log
     echo "The first install ended before Helm started the migration."
-    show_cluster_failure
+    bash ../diagnostics.sh
     exit 1
   fi
   sleep 5
