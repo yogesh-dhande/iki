@@ -292,7 +292,7 @@ lock_held() {
 restarted=$(date +%s)
 restart_drill_failed() {
   echo "Restart drill failed: $*" >&2
-  systemctl show -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus \
+  systemctl show -p Id -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus \
     -p ExecMainExitTimestamp -p InvocationID iki-backup.service k3s.service >&2 || true
   journalctl --no-pager -u iki-backup.service --since "@$restarted" >&2 || true
   exit 1
@@ -310,9 +310,11 @@ grep -F 'Waiting for the backup that is running to finish' ../restart.log \
 grep -Fx 'Iki is running again.' ../restart.log \
   || restart_drill_failed "the installer did not report a completed restart"
 result=$(systemctl show -P Result iki-backup.service) \
-  || restart_drill_failed "could not read the interrupted-period backup result"
+  || restart_drill_failed "could not read the backup result after the restart"
 [[ "$result" == success ]] || restart_drill_failed "first backup Result=$result"
-if journalctl --no-pager -u iki-backup.service --since "@$restarted" | grep -F 'Failed with result'; then
+journal=$(journalctl --no-pager -u iki-backup.service --since "@$restarted") \
+  || restart_drill_failed "could not read the backup journal"
+if grep -F 'Failed with result' <<< "$journal"; then
   restart_drill_failed "systemd recorded a failed backup around the restart"
 fi
 ready=0
