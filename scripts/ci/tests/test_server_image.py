@@ -33,8 +33,26 @@ def test_amd64_producer_verifies_the_export_before_uploading_it() -> None:
     assert upload["with"]["path"] == "${{ runner.temp }}/server-wasm"
     assert job["outputs"]["artifact-id"] == "${{ steps." + upload["id"] + ".outputs.artifact-id }}"
     events = workflow.get("on", workflow.get(True))
+    assert events["workflow_call"]["inputs"]["artifact-prefix"]["default"] == "server-wasm"
+    assert upload["with"]["name"] == "${{ inputs.artifact-prefix }}-${{ github.run_attempt }}"
     output = events["workflow_call"]["outputs"]["artifact-id"]
     assert output["value"] == "${{ jobs.build.outputs.artifact-id }}"
+
+
+def test_installer_drills_use_the_native_amd64_wasm_export() -> None:
+    workflow = yaml.safe_load((WORKFLOWS / "installer-vm.yml").read_text())
+    jobs = workflow["jobs"]
+    assert jobs["server-wasm"]["uses"] == "./.github/workflows/build-server-wasm.yml"
+    # Nightly also calls the laptop drill, which uses the default artifact prefix.
+    assert jobs["server-wasm"]["with"]["artifact-prefix"] == "installer-server-wasm"
+    job = jobs["test"]
+    assert job["needs"] == "server-wasm"
+    steps = job["steps"]
+    download = next(s for s in steps if s.get("uses", "").startswith("actions/download-artifact@"))
+    drill = next(s for s in steps if s.get("run") == "bash scripts/ci/test-installer-vm.sh")
+    assert steps.index(download) < steps.index(drill)
+    assert download["with"]["artifact-ids"] == "${{ needs.server-wasm.outputs.artifact-id }}"
+    assert drill["env"]["IKI_SERVER_WASM"] == download["with"]["path"]
 
 
 @pytest.mark.parametrize(
