@@ -232,9 +232,10 @@ def test_add_owner_finishes_each_sample_once_for_the_owner(
     world: World, django_capture_on_commit_callbacks: Any
 ) -> None:
     owner = world.users["org_admin"]
+    before = counts()
     with django_capture_on_commit_callbacks(execute=True):
         add_owner(owner)  # nothing loaded yet: nothing to do
-    assert not Project.objects.filter(name__endswith="(sample)").exists()
+    assert counts() == before
 
     project = load().project
     for _ in range(2):
