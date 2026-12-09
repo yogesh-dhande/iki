@@ -527,6 +527,7 @@ def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> No
     ("where", "index"),
     [
         (search.Search(type="acme/protein.Protein", q="kin"), "iki_entity_hrid_trgm"),
+        (search.Search(type="acme/protein.Protein", q="PRT-000123"), "iki_entity_hrid_prefix"),
         (
             search.Search(
                 type="acme/protein.Protein",

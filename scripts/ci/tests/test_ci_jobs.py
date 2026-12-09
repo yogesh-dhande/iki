@@ -116,6 +116,28 @@ def test_post_merge_runs_all_suites() -> None:
     assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
 
 
+def test_nightly_postgres_17_shards_cover_the_full_server_suite() -> None:
+    jobs = workflow("nightly.yml")["jobs"]
+    postgres = jobs["postgres-17"]
+    strategy = postgres["strategy"]
+    assert strategy["fail-fast"] == "false"
+    matrix = strategy["matrix"]["include"]
+    assert Counter((row["kind"], row["shard"], row["shards"]) for row in matrix) == Counter(
+        (kind, str(shard), str(count))
+        for kind, count in (("plain", 3), ("browser", 2), ("worker", 1))
+        for shard in range(1, count + 1)
+    )
+    run = next(step for step in postgres["steps"] if "pytest server/tests" in step.get("run", ""))
+    assert "--ci-suite" not in run["run"]
+    assert '-p pytest_shards --shard "$SHARD"' in run["run"]
+    assert run["env"]["SHARD"] == "${{ matrix.kind }}:${{ matrix.shard }}/${{ matrix.shards }}"
+    upload = postgres["steps"][-1]
+    assert upload["with"]["name"] == (
+        "nightly-${{ github.run_attempt }}-postgres-17-${{ matrix.kind }}-${{ matrix.shard }}"
+    )
+    assert "postgres-17" in jobs["report"]["needs"]
+
+
 @pytest.mark.parametrize(
     ("job", "conclusion", "expected"),
     [

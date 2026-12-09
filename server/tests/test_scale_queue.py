@@ -267,6 +267,9 @@ def server(
         # Its processes start one after another, each loading the whole app.
         with serve(env, startup=180) as running:
             yield running
+            for line in running.output:
+                if '"level": "error"' in line:
+                    print(line, end="")  # noqa: T201 - report real-server exceptions in CI
 
 
 def _quantile(times: list[float], q: int) -> float:

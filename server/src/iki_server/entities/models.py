@@ -136,6 +136,9 @@ class Entity(models.Model):
             # A type's entities by ID, as a page sorted by it reads them (ADR 0103). Records
             # share their entry's, so neither index of IDs below orders them all.
             models.Index(fields=["type", "hrid", "id"], name="iki_entity_hrid_sorted"),
+            models.Index(
+                fields=["hrid"], opclasses=["varchar_pattern_ops"], name="iki_entity_hrid_prefix"
+            ),
             GinIndex(fields=["hrid"], opclasses=["gin_trgm_ops"], name="iki_entity_hrid_trgm"),
             models.Index(
                 fields=["hrid"], name="iki_entity_record_hrid", condition=Q(entry__isnull=False)

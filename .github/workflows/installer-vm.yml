@@ -7,8 +7,15 @@ permissions:
   contents: read
 
 jobs:
+  server-wasm:
+    name: Server Wasm
+    uses: ./.github/workflows/build-server-wasm.yml # zizmor: ignore[self-repository]
+    with:
+      artifact-prefix: installer-server-wasm
+
   test:
     name: Fresh Ubuntu 24.04 (${{ matrix.arch }}, ${{ matrix.scenario }})
+    needs: server-wasm
     runs-on: ${{ matrix.runner }}
     # Builds the server image, then installs Iki in a guest: with KVM where the runner
     # has it, otherwise under QEMU's software virtualization, which takes hours.
@@ -35,6 +42,10 @@ jobs:
         with:
           version: v4.3.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.server-wasm.outputs.artifact-id }}
+          path: ${{ runner.temp }}/server-wasm
       - name: Grant this job the runner's KVM device, if it has one
         run: |
           if [[ -e /dev/kvm ]]; then
@@ -54,6 +65,7 @@ jobs:
             "${qemu[@]}" qemu-utils cloud-image-utils ubuntu-keyring
       - name: Build the installer and install Iki on a fresh guest
         env:
+          IKI_SERVER_WASM: ${{ runner.temp }}/server-wasm
           IKI_INSTALLER_DRILL_MINUTES: "300"
           IKI_INSTALLER_DRILL_SCENARIOS: ${{ matrix.scenario }}
         run: bash scripts/ci/test-installer-vm.sh
