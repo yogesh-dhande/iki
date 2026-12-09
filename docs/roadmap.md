@@ -224,7 +224,7 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 M1 has no date yet; more steps may be added above before it. It is a signed
 release with its own LTS branch. Tagging it needs:
 
-- a passing [Nightly](../.github/workflows/nightly.yml), with its PostgreSQL 17 and 18 jobs passing at the exact commit;
+- a passing [Nightly](../.github/workflows/nightly.yml), with its PostgreSQL 17 and 18 shards passing at the exact commit (`7eaae357c` added testing on both majors);
 - a passing real-cloud run on Google Cloud and AWS, including the recovery
   exercise (62ah), with no relevant change since (48d). Those runs happen only
   then, or when `make live-due` says a cloud's code changed, never per commit;
