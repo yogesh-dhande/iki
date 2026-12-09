@@ -130,12 +130,13 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
     progress = ("checking", 0)
     stopped = Event()
     began = time.monotonic()
+    completed = 0
     write_step = ""
     last_write = ""
 
     def heartbeat() -> None:
         while not stopped.wait(60):
-            log_progress(*progress, began, write_step=write_step)
+            log_progress(*progress, began, completed=completed, write_step=write_step)
 
     def check(found: RunImport, *args: Any) -> None:
         nonlocal progress
@@ -185,18 +186,19 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
         log_progress(*progress, began)
         assert imports._advance(imported.pk) is True
         imported.refresh_from_db()
-        log_progress("finished", imported.staged, began, completed=imported.created)
+        completed = imported.created
+        write_step = ""
+        progress = ("verifying saved records", imported.staged)
+        log_progress(*progress, began, completed=completed)
+        assert (imported.created, imported.reused) == (RECORDS, 0)
+        assert Job.objects.get(pk=imported.job_id).state == JobState.SUCCEEDED
+        records = Entity.objects.filter(type="acme/protein.Protein", owner_project__isnull=False)
+        assert records.count() == RECORDS
+        progress = ("verifying run effects", imported.staged)
+        assert RunEffect.objects.filter(run_id=imported.run_id).count() == RECORDS
+        progress = ("verifying the first HRID", imported.staged)
+        assert records.order_by("hrid").values_list("hrid", flat=True).first() == "PRT-000001"
+        log_progress("finished", imported.staged, began, completed=completed)
     finally:
         stopped.set()
         monitor.join()
-    assert (imported.created, imported.reused) == (RECORDS, 0)
-    assert Job.objects.get(pk=imported.job_id).state == JobState.SUCCEEDED
-    assert (
-        Entity.objects.filter(type="acme/protein.Protein", owner_project__isnull=False).count()
-        == RECORDS
-    )
-    assert RunEffect.objects.filter(run_id=imported.run_id).count() == RECORDS
-    hrids = Entity.objects.filter(
-        type="acme/protein.Protein", owner_project__isnull=False
-    ).order_by("hrid")
-    assert hrids.values_list("hrid", flat=True).first() == "PRT-000001"

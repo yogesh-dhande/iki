@@ -992,7 +992,7 @@ def prepare(
     template = registry.is_a(type_name, notebook_templates.TYPE)
     if template:
         notebook_templates.require_manager(user, project)
-    fields = form.fields()
+    fields = form.current_fields
     kept = _kept(form)
     errors: dict[str, list[str]] = {}
     given: dict[str, Any] = {}

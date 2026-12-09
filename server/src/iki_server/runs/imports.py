@@ -629,11 +629,12 @@ def _stage_rows(
     rows: list[tuple[Any, ...]] = []
     #: Lines checked against their types' fields, for the plugins' rules all at once.
     prepared: list[tuple[_Line, Any, Shape, dict[str, Any]]] = []
+    keys = frozenset(keyed)
     for line in parsed:
         if len(errors) >= MAX_ERRORS:
             break
         check.errors = []
-        create = results.check_line(check, line.item, line.number, frozenset(keyed))
+        create = results.check_line(check, line.item, line.number, keys)
         if create is None or check.errors:
             errors.extend(check.errors)
             continue
@@ -779,7 +780,7 @@ def look_up_refs(refs: Refs, items: list[dict[str, Any]]) -> None:
         type_name = item.get("type")
         if type_name not in registry.types():
             continue
-        fields = shape(type_name).fields()
+        fields = shape(type_name).current_fields
         for name, value in item.get("values", {}).items():
             f = fields.get(name)
             if f is None:
@@ -1427,6 +1428,8 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
         # PostgreSQL can underestimate a freshly staged import and rescan an
         # unindexed CTE for every line. Resolve each identity once and give
         # the next join an indexed lookup with current statistics.
+        # Allocate new entry UUIDs in file order. The writes and their foreign key
+        # checks then visit neighboring pages instead of jumping by identity hash.
         cursor.execute(
             "CREATE TEMP TABLE iki_import_entries ON COMMIT DROP AS "  # noqa: S608 - ours; values are parameters
             "SELECT f.identity_hash, f.line AS first_line, f.type AS first_type,"
@@ -1438,7 +1441,8 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             " ORDER BY identity_hash, line) f"
             " LEFT JOIN iki_entity x ON x.registry_id = %(registry)s"
             "  AND x.identity_hash = f.identity_hash"
-            " LEFT JOIN iki_entity h ON h.owner_project_id = %(project)s AND h.entry_id = x.id",
+            " LEFT JOIN iki_entity h ON h.owner_project_id = %(project)s AND h.entry_id = x.id"
+            " ORDER BY f.line",
             params,
         )
         cursor.execute("CREATE UNIQUE INDEX ON iki_import_entries (identity_hash)")

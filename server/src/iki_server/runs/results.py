@@ -25,6 +25,7 @@ import datetime as dt
 import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 from uuid import UUID
 
@@ -127,16 +128,23 @@ class Check:
     def error(self, pointer: str, detail: str) -> None:
         self.errors.append({"pointer": pointer, "detail": detail})
 
+    @cached_property
+    def param_files(self) -> set[UUID]:
+        return input_files.of_params(self.run)
+
     def may_attach(self, file_id: UUID) -> bool:
         """Results may attach the run's own uploads, the files its file params name (such as
         a structure file it imports), and files its inputs already had: not any file the
         launcher can read, which would share it into the run's project."""
         if self._files is None:
-            self._files = set(
-                RunUpload.objects.filter(run=self.run, upload__file__isnull=False).values_list(
-                    "upload__file_id", flat=True
+            self._files = (
+                set(
+                    RunUpload.objects.filter(run=self.run, upload__file__isnull=False).values_list(
+                        "upload__file_id", flat=True
+                    )
                 )
-            ) | input_files.of_params(self.run)
+                | self.param_files
+            )
         if file_id in self._files or self._inputs_read:
             return file_id in self._files
         self._inputs_read = True
@@ -299,12 +307,7 @@ class _Installed:
     def ref_fields(self, type_name: str) -> frozenset[str]:
         if type_name not in registry.types():
             return frozenset()  # as its create then reports
-        return frozenset(
-            name
-            for name, f in shape(type_name).fields().items()
-            if f.type == "ref"
-            or (f.type == "list" and f.items is not None and f.items.type == "ref")
-        )
+        return shape(type_name).reference_fields
 
     def fillable(self, type_name: str) -> tuple[frozenset[str], frozenset[str]] | None:
         if type_name not in registry.types():
@@ -553,7 +556,7 @@ def _origin(check: Check, at: tuple[object, ...], given: Mapping[str, Any]) -> d
             origin["retrieved_at"] = when
     if "file" in given:
         file_id = UUID(given["file"])
-        if file_id not in input_files.of_params(check.run):
+        if file_id not in check.param_files:
             check.error(
                 _pointer(*at, "origin", "file"),
                 "Name a file the run was given in a file param.",
@@ -677,7 +680,7 @@ def _create(
 def _no_files(check: Check, at: str, type_name: str, values: Mapping[str, Any]) -> None:
     if type_name not in registry.types():
         return  # Writing it says there's no such type.
-    fields = shape(type_name).fields()
+    fields = shape(type_name).current_fields
     for name, value in values.items():
         f = fields.get(name)
         if f is not None and input_files.files_in(f, value):
