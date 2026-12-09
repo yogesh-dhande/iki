@@ -527,6 +527,9 @@ def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> No
     ("where", "index"),
     [
         (search.Search(type="acme/protein.Protein", q="kin"), "iki_entity_hrid_trgm"),
+        # The trigram index can also answer a prefix, and on tables this small the planner may
+        # cost it lower, so it's set aside here: the prefix index must serve the HRID's prefix.
+        # Which one wins at scale is test_scale_grid's to measure.
         (search.Search(type="acme/protein.Protein", q="PRT-000123"), "iki_entity_hrid_prefix"),
         (
             search.Search(
@@ -550,6 +553,9 @@ def test_text_searches_use_their_indexes(world: World, where: search.Search, ind
         # Tables this small would be scanned: leave the planner only index-driven bitmaps.
         for scan in ("seqscan", "indexscan", "indexonlyscan"):
             cursor.execute(f"SET LOCAL enable_{scan} = off")
+        if index == "iki_entity_hrid_prefix":
+            # Rolled back with the test's transaction.
+            cursor.execute("DROP INDEX iki_entity_hrid_trgm")
         sql, params = found.query.sql_with_params()
         cursor.execute(f"EXPLAIN {sql}", params)
         plan = "\n".join(row[0] for row in cursor.fetchall())
