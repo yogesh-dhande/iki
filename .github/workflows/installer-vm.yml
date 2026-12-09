@@ -70,7 +70,6 @@ jobs:
         if: matrix.arch == 'arm64'
         timeout-minutes: 8
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends strace
           df -h /var/lib
