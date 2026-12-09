@@ -253,9 +253,12 @@ exportfs -ra
 python3 -IB install.py backup configure --backup-target nfs://127.0.0.1/srv/nfs-backup \
   --recovery-kit-out /root/drill/kits/nfs.txt 2>&1 | tee ../backup-2.log
 grep -F 'Restore test passed' ../backup-2.log
-# The kernel can report an NFSv4 mount as either nfs or nfs4. Check its negotiated version.
-mount_options=$(findmnt --mountpoint /mnt/iki-backup --types nfs,nfs4 --noheadings --output OPTIONS)
-grep -E '(^|,)vers=4(\.[0-9]+)?(,|$)' <<< "$mount_options"
+# systemd owns this mount. Inspect its namespace and check that restic wrote to the export.
+mount_table=$(findmnt --task 1 --mountpoint /mnt/iki-backup --noheadings --output SOURCE,FSTYPE,OPTIONS)
+printf '%s\n' "$mount_table"
+grep -E '^127\.0\.0\.1:/srv/nfs-backup[[:space:]]+nfs4?[[:space:]]' <<< "$mount_table"
+grep -E '([[:space:],])vers=4(\.[0-9]+)?(,|$)' <<< "$mount_table"
+test -s /srv/nfs-backup/config
 grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
   passed nfs://127.0.0.1/srv/nfs-backup
