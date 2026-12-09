@@ -195,12 +195,9 @@ def _fits(worker: Worker) -> Q:
     fits = Q()
     for key in ("cpu", "memory", "gpu_count", "gpu_memory", "scratch_disk"):
         have = worker.capacity.get(key) or 0
-        needs_nothing = (
-            ~Q(resources__has_key=key)
-            | Q(**{f"resources__{key}": None})
-            | Q(**{f"resources__{key}": 0})
-        )
-        fits &= needs_nothing | Q(**{f"resources__{key}__lte": have})
+        # A missing key is SQL NULL. A JSON null sorts below numeric capacities, so
+        # it and a zero requirement both satisfy the comparison.
+        fits &= Q(**{f"resources__{key}__isnull": True}) | Q(**{f"resources__{key}__lte": have})
     return fits
 
 
@@ -296,10 +293,24 @@ def _shortlist(
         f" WHERE true{scoped}{labelled}"
         " ORDER BY active, head.priority DESC, head.queued_at, head.id"
         f" LIMIT {TRIES}"
+        "), cutoff AS ("
+        " SELECT active, priority, queued_at, id FROM firsts"
+        f" ORDER BY active, priority DESC, queued_at, id OFFSET {TRIES - 1} LIMIT 1"
+        # The second queued job, even before testing if the worker can run it, ranks at
+        # least as high as the second eligible job. It costs one covering index probe.
+        "), expand AS MATERIALIZED ("
+        " SELECT f.project_id, f.labels, f.active FROM firsts f LEFT JOIN cutoff c ON true"
+        " CROSS JOIN LATERAL ("
+        "  SELECT priority, queued_at, id FROM iki_job"
+        "  WHERE state = %s AND tier = %s AND project_id = f.project_id AND labels = f.labels"
+        "  ORDER BY priority DESC, queued_at, id LIMIT 1 OFFSET 1"
+        " ) next"
+        " WHERE c.id IS NULL OR (f.active, -next.priority::bigint, next.queued_at, next.id)"
+        "  < (c.active, -c.priority::bigint, c.queued_at, c.id)"
         ") SELECT id FROM ("
         " SELECT id, priority, queued_at, active FROM firsts"
         " UNION ALL"
-        " SELECT tail.id, tail.priority, tail.queued_at, queued.active FROM firsts queued"
+        " SELECT tail.id, tail.priority, tail.queued_at, queued.active FROM expand queued"
         # If a group's best candidate loses to TRIES other group heads, every other
         # candidate in that group does too. Expand only groups that can contribute.
         f" CROSS JOIN LATERAL ({sql} LIMIT {EACH - 1} OFFSET 1) tail(id, priority, queued_at)"
@@ -314,6 +325,8 @@ def _shortlist(
             *params,
             *([projects] if projects is not None else []),
             *([labels] if labels is not None else []),
+            JobState.QUEUED,
+            tier,
             *params,
         ),
     )

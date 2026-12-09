@@ -560,6 +560,24 @@ def test_the_command_reads_the_revision_the_run_was_launched_on(world: World) ->
     assert entity_in["values"]["host"] is None
 
 
+@pytest.mark.parametrize(
+    ("resources", "eligible"),
+    [
+        ({}, True),
+        ({"gpu_memory": None}, True),
+        ({"gpu_memory": 0}, True),
+        ({"gpu_memory": 1}, False),
+    ],
+)
+def test_absent_and_zero_requirements_fit_without_a_gpu(
+    world: World, resources: dict[str, Any], eligible: bool
+) -> None:
+    registered = Worker.objects.get(pk=worker(world).credential)
+    jobs = Job.objects.filter(run_id=queued(world)["id"])
+    jobs.update(resources=resources)
+    assert queue.worker_candidates(registered).filter(pk__in=jobs).exists() is eligible
+
+
 def test_workers_lease_only_what_fits_on_their_tier(world: World) -> None:
     small = worker(world, {"cpu": 0.25, "memory": 16 * GI}, name="small")
     tight = worker(world, {"cpu": 4, "memory": 256 * 1024**2}, name="tight")

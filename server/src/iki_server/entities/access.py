@@ -56,6 +56,8 @@ from iki_server.org.permissions import Action
 #: The caller and the projects they read, while :func:`projects_read_now` holds them.
 _held: ContextVar[tuple[Any, tuple[UUID, ...]] | None] = ContextVar("iki_read_now", default=None)
 
+type ProjectIds = QuerySet[Any] | tuple[UUID, ...]
+
 
 @contextmanager
 def projects_read_now(user: Any) -> Iterator[None]:  # noqa: ANN401 - User or AnonymousUser
@@ -109,7 +111,7 @@ def readable(user: Any) -> QuerySet[Entity]:  # noqa: ANN401 - User or Anonymous
     )
 
 
-def readable_in(projects: QuerySet[Any]) -> QuerySet[Entity]:
+def readable_in(projects: ProjectIds) -> QuerySet[Entity]:
     """Records and registry entries readable through ``projects``: the one definition of
     it, which the graph's walks use too (:mod:`iki_server.graph.queries`)."""
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
@@ -127,12 +129,12 @@ def readable_reference_ids(user: Any, ids: Iterable[UUID]) -> set[UUID]:  # noqa
 
 def project_reference_ids(project: Project, ids: set[UUID]) -> set[UUID]:
     """The named records, entries and tombstones readable through this project."""
-    return (
-        _reference_ids_in(Project.objects.filter(pk=project.pk).values("pk"), ids) if ids else set()
-    )
+    # The project is already known. Use its ID in the link and registry predicates,
+    # which are repeated several times by a lease's permission check.
+    return _reference_ids_in((project.pk,), ids) if ids else set()
 
 
-def _reference_ids_in(projects: QuerySet[Any], named: set[UUID]) -> set[UUID]:
+def _reference_ids_in(projects: ProjectIds, named: set[UUID]) -> set[UUID]:
     visible = set(readable_in(projects).filter(pk__in=named).values_list("pk", flat=True))
     if remaining := named - visible:
         visible.update(
@@ -147,7 +149,7 @@ def all_references_readable(user: Any, ids: Iterable[UUID]) -> bool:  # noqa: AN
     return not named or readable_reference_ids(user, named) == named
 
 
-def _has_record_in(projects: QuerySet[Any]) -> Q:
+def _has_record_in(projects: ProjectIds) -> Q:
     """Of entries, those with a record in (or shared with) one of ``projects``, and the
     options of the lab lists of their registries (ADR 0270)."""
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
@@ -199,7 +201,7 @@ def visible_of[E: Entity](user: Any, model: type[E]) -> QuerySet[E]:  # noqa: AN
 VIEW = "iki/core.View"
 
 
-def _views_they_read(model: type[Entity], projects: QuerySet[Any]) -> Q:
+def _views_they_read(model: type[Entity], projects: ProjectIds) -> Q:
     """Of ``model``'s entities, the views only if every entity they show is linked into one
     of ``projects``, and everything else. Nothing for models no view can be."""
     if VIEW not in registry.types():
@@ -232,7 +234,7 @@ def tombstones(user: Any) -> QuerySet[Entity]:  # noqa: ANN401 - User or Anonymo
     return _tombstones_in(readable_projects(user).values("pk"))
 
 
-def _tombstones_in(projects: QuerySet[Any]) -> QuerySet[Entity]:
+def _tombstones_in(projects: ProjectIds) -> QuerySet[Entity]:
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     # A purged registry entry (ADR 0115), through a purged record of it they could read.
     record_links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
