@@ -490,14 +490,14 @@ def _claim(
             candidates.filter(pk__in=ids)
             .annotate(active=Coalesce(Subquery(active), 0))
             .order_by("active", "-priority", "queued_at", "id")
+            .select_related("run")
             .select_for_update(skip_locked=True, of=("self",))
             .first()
         )
         if job is None:
             return None
         before = {name: getattr(job, name) for name in _CLAIMED}
-        run = ActionRun.objects.get(pk=job.run_id)
-        job.run = run
+        run = job.run
         job.template = worker.launch.template if worker.launch is not None else ""
         job.environment_build = _build(worker, job.environment)
         if cluster:
@@ -626,7 +626,7 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
         status=RunStatus.RUNNING, started_at=Coalesce("started_at", Value(now)), seed=run.seed
     )
     live.changed_each((each.pk, each.batch_id) for each in runs)
-    return job, payload(job, run, manifests)
+    return job, payload(job, run, manifests, members=None if claim.packed else [])
 
 
 def _unclaim(claim: _Claim) -> None:
@@ -707,12 +707,17 @@ def packed(job: Job) -> list[Job]:
 
 
 def payload(
-    job: Job, run: ActionRun, manifests: dict[uuid.UUID, included.Manifest] | None = None
+    job: Job,
+    run: ActionRun,
+    manifests: dict[uuid.UUID, included.Manifest] | None = None,
+    *,
+    members: list[Job] | None = None,
 ) -> dict[str, Any]:
     """The command's input document assembled from the authorized pins of its runs."""
     from iki_server.runs import input_files
 
-    members = packed(job)
+    if members is None:
+        members = packed(job)
     runs = [run, *(m.run for m in members)]
     if manifests is None:
         manifests = {}
@@ -741,8 +746,10 @@ def payload(
         job.save(update_fields=["secrets"])
         Job.objects.filter(packed_into=job).update(secrets=job.secrets)
     # What the run input lists is what its worker may download: one set, for both.
-    job.input_files = sorted(files)
-    job.save(update_fields=["input_files"])
+    allowed_files = sorted(files)
+    if job.input_files != allowed_files:
+        job.input_files = allowed_files
+        job.save(update_fields=["input_files"])
     return {
         "apiVersion": "iki/v1",
         "kind": "RunInput",

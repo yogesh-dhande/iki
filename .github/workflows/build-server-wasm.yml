@@ -2,6 +2,11 @@ name: Build server Wasm
 
 on:
   workflow_call:
+    inputs:
+      artifact-prefix:
+        description: The artifact name prefix, unique within the calling workflow.
+        default: server-wasm
+        type: string
     outputs:
       artifact-id:
         description: The verified Wasm files for the server images in this run.
@@ -37,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: server-wasm-${{ github.run_attempt }}
+          name: ${{ inputs.artifact-prefix }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/server-wasm
           if-no-files-found: error
           retention-days: 7

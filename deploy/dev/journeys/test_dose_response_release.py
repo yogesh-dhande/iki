@@ -175,7 +175,9 @@ def test_fit_a_plate_readers_dose_response_and_release_it_under_regulated_qc(
         pills = page.locator(".record-pills")
         for badge in ("QA released", "Locked", "Signed"):
             expect(pills.get_by_text(badge, exact=True)).to_be_visible()
-        expect(page.get_by_text("Reviewed under Result review, Regulated QC.")).to_be_visible()
+        states = page.get_by_role("list", name="State fields")
+        pinned_procedure = "Reviewed under Result review, Regulated QC (version 1)."
+        expect(states.get_by_text(pinned_procedure, exact=True)).to_be_visible()
         expect(
             page.get_by_role("list", name="Signatures given").get_by_role("listitem")
         ).to_have_count(3)
