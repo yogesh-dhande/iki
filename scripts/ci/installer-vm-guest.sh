@@ -260,8 +260,43 @@ else
     > /etc/exports.d/iki-drill.exports
   exportfs -ra
 fi
-python3 -IB install.py backup configure --backup-target "$backup_target" \
-  --recovery-kit-out /root/drill/kits/replacement.txt 2>&1 | tee ../backup-2.log
+# Verification branch only: queue the service while configure still holds its lock
+# and the on-disk configuration still names the damaged repository.
+python3 -IB - "$backup_target" <<'PY' 2>&1 | tee ../backup-2.log
+import contextlib
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd()))
+import install
+
+backup = install.backup_module()
+install_restic = backup.Backups.install_restic
+
+def start_scheduled_backup(manager):
+    subprocess.run(["systemctl", "start", "--no-block", "iki-backup.service"], check=True)
+    for _ in range(120):
+        pid = subprocess.check_output(
+            ["systemctl", "show", "-P", "MainPID", "iki-backup.service"], text=True
+        ).strip()
+        if pid != "0":
+            with contextlib.suppress(FileNotFoundError):
+                for fd in Path(f"/proc/{pid}/fd").iterdir():
+                    with contextlib.suppress(FileNotFoundError):
+                        if fd.readlink() == Path("/run/iki-installer.lock"):
+                            print(f"Queued backup PID {pid} reached the configure lock", flush=True)
+                            return install_restic(manager)
+        time.sleep(0.25)
+    raise RuntimeError("The scheduled backup did not reach the configure lock")
+
+backup.Backups.install_restic = start_scheduled_backup
+raise SystemExit(install.main([
+    "backup", "configure", "--backup-target", sys.argv[1],
+    "--recovery-kit-out", "/root/drill/kits/replacement.txt",
+]))
+PY
 grep -F 'Restore test passed' ../backup-2.log
 if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
   findmnt --target "$backup_mount" --types nfs4
