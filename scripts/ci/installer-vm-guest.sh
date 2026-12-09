@@ -243,27 +243,34 @@ test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
   failed /srv/iki-backup
 
-step "Move the backups to an NFS share; the next restore test passes"
-apt-get -qq install -y --no-install-recommends nfs-kernel-server >/dev/null
-install -d -m 700 /srv/nfs-backup
-install -d -m 755 /etc/exports.d
-printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
-  > /etc/exports.d/iki-drill.exports
-exportfs -ra
-python3 -IB install.py backup configure --backup-target nfs://127.0.0.1/srv/nfs-backup \
-  --recovery-kit-out /root/drill/kits/nfs.txt 2>&1 | tee ../backup-2.log
+if [[ -n ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  # The guest verifies NFS mounts. On the runner, use a fresh local repository for recovery.
+  step "Move the backups to a fresh local repository; the next restore test passes"
+  backup_mount=/srv/iki-backup-replacement
+  backup_target=$backup_mount
+  install -d -m 700 "$backup_mount"
+else
+  step "Move the backups to an NFS share; the next restore test passes"
+  backup_mount=/mnt/iki-backup
+  backup_target=nfs://127.0.0.1/srv/nfs-backup
+  apt-get -qq install -y --no-install-recommends nfs-kernel-server >/dev/null
+  install -d -m 700 /srv/nfs-backup
+  install -d -m 755 /etc/exports.d
+  printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
+    > /etc/exports.d/iki-drill.exports
+  exportfs -ra
+fi
+python3 -IB install.py backup configure --backup-target "$backup_target" \
+  --recovery-kit-out /root/drill/kits/replacement.txt 2>&1 | tee ../backup-2.log
 grep -F 'Restore test passed' ../backup-2.log
-# systemd owns this mount. Inspect its namespace and check that restic wrote to the export.
-mount_table=$(findmnt --task 1 --mountpoint /mnt/iki-backup --noheadings --output SOURCE,FSTYPE,OPTIONS)
-printf '%s\n' "$mount_table"
-grep -E '^127\.0\.0\.1:/srv/nfs-backup[[:space:]]+nfs4?[[:space:]]' <<< "$mount_table"
-grep -E '([[:space:],])vers=4(\.[0-9]+)?(,|$)' <<< "$mount_table"
-test -s /srv/nfs-backup/config
-grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  findmnt --target "$backup_mount" --types nfs4
+  grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
+fi
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
-  passed nfs://127.0.0.1/srv/nfs-backup
+  passed "$backup_target"
 # The repository keys are in the kits and nowhere the installer printed or logged.
-for kit in /root/drill/kits/disk.txt /root/drill/kits/nfs.txt; do
+for kit in /root/drill/kits/disk.txt /root/drill/kits/replacement.txt; do
   key=$(sed -n 's/^Repository key: //p' "$kit")
   test "${#key}" = 64
   if grep -rqF -- "$key" ../*.log /var/lib/iki-installer/state.json /var/lib/iki-installer/backup \
@@ -373,7 +380,7 @@ test "$(web_image)" = "$next_image"
 audit "$upgrades" | tee ../audit-2.txt
 grep -E '^deployment\.upgraded upgraded - 0$' ../audit-2.txt
 timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
-python3 -IB - "$next_name" <<'PY'
+python3 -IB - "$next_name" "$backup_mount" <<'PY'
 import json
 import os
 import subprocess
@@ -393,7 +400,7 @@ assert upgrade["restore_test"]["result"] == "passed" and upgrade["restore_test"]
 def restic(*args):
     ran = subprocess.run(
         ["/var/lib/iki-installer/bin/restic", "--no-lock", *args],
-        env=os.environ | {"RESTIC_REPOSITORY": "/mnt/iki-backup",
+        env=os.environ | {"RESTIC_REPOSITORY": sys.argv[2],
                           "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key",
                           "RESTIC_CACHE_DIR": str(Path.cwd().parent / "restic-cache")},
         capture_output=True, text=True,

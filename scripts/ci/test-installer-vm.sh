@@ -165,9 +165,7 @@ if (( native )); then
   chmod 0711 "$work"
   getent passwd ubuntu >/dev/null || sudo useradd --create-home ubuntu
   echo "Installing on the fresh Ubuntu ARM64 runner for the $scenarios drill"
-  # The installer asks systemd to mount the backup export. Check and use that same host mount.
-  sudo nsenter --target 1 --mount env \
-    IKI_INSTALLER_DRILL_DIR="$work" IKI_INSTALLER_DRILL_MIRROR_HOST=127.0.0.1 \
+  sudo env IKI_INSTALLER_DRILL_DIR="$work" IKI_INSTALLER_DRILL_MIRROR_HOST=127.0.0.1 \
     bash "$work/guest.sh" "$name" "$port" "$next_name"
   echo "IKI_INSTALLER_DRILL_SCENARIO $scenarios passed"
   exit
