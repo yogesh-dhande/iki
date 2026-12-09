@@ -1127,6 +1127,44 @@ def test_restart_needs_a_completed_installation(tmp_path: Path) -> None:
         install.Restart(install.Paths(tmp_path / "root"), Host()).restart()
 
 
+@pytest.mark.parametrize("command", ["backup", "restore-test"])
+def test_a_scheduled_job_uses_the_repository_chosen_while_it_waited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    subject = manager(tmp_path, Host())
+    paths = subject.paths
+    configured(subject)
+    subject.state.save(paths.state)
+    fd = hold(paths.lock)
+
+    def finish_configure(_seconds: float) -> None:
+        nonlocal fd
+        configured(subject, "/srv/replacement")
+        subject.state.save(paths.state)
+        os.close(fd)
+        fd = -1
+
+    def read_target(job: backup.Backups) -> dict[str, str]:
+        assert job.configuration.parsed.location == "/srv/replacement"
+        return {"result": "passed"}
+
+    monkeypatch.setattr(time, "sleep", finish_configure)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr(install, "Paths", lambda: paths)
+    monkeypatch.setattr(backup.Backups, "verify_package", lambda self: None)
+    monkeypatch.setattr(backup.Backups, "run_backup", read_target)
+    monkeypatch.setattr(backup.Backups, "restore_test", read_target)
+    try:
+        assert (
+            backup.main(argparse.Namespace(command=command, backup_command="run"), subject.package)
+            == 0
+        )
+        assert fd == -1
+    finally:
+        if fd != -1:
+            os.close(fd)
+
+
 def unattended(subject: backup.Backups, monkeypatch: pytest.MonkeyPatch) -> None:
     """``backup run`` as the timer runs it."""
     monkeypatch.setattr(subject, "verify_package", lambda: None)

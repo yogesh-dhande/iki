@@ -243,6 +243,7 @@ test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
   failed /srv/iki-backup
 
+backup_move_started=$(date +%s)
 if [[ -n ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
   # The guest verifies NFS mounts. On the runner, use a fresh local repository for recovery.
   step "Move the backups to a fresh local repository; the next restore test passes"
@@ -290,29 +291,51 @@ lock_held() {
     /proc/locks
 }
 restarted=$(date +%s)
-systemctl start --no-block iki-backup.service
+restart_drill_failed() {
+  echo "Restart drill failed: $*" >&2
+  systemctl show -p Id -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus \
+    -p ExecMainExitTimestamp -p InvocationID iki-backup.service k3s.service >&2 || true
+  journalctl --no-pager -u iki-backup.service --since "@$backup_move_started" >&2 || true
+  exit 1
+}
+systemctl start --no-block iki-backup.service || restart_drill_failed "could not start the backup"
 for _ in {1..300}; do
   if lock_held /run/iki-backup.lock; then break; fi
   sleep 1
 done
-lock_held /run/iki-backup.lock
-python3 -IB install.py restart 2>&1 | tee ../restart.log
-grep -F 'Waiting for the backup that is running to finish' ../restart.log
-grep -Fx 'Iki is running again.' ../restart.log
-test "$(systemctl show -P Result iki-backup.service)" = success
-if journalctl --no-pager -u iki-backup.service --since "@$restarted" | grep -F 'Failed with result'; then
-  echo "A backup failed around the restart."
-  exit 1
+lock_held /run/iki-backup.lock || restart_drill_failed "the backup did not hold its lock"
+python3 -IB install.py restart 2>&1 | tee ../restart.log \
+  || restart_drill_failed "the installer restart exited unsuccessfully"
+grep -F 'Waiting for the backup that is running to finish' ../restart.log \
+  || restart_drill_failed "the installer did not report waiting for the backup"
+grep -Fx 'Iki is running again.' ../restart.log \
+  || restart_drill_failed "the installer did not report a completed restart"
+result=$(systemctl show -P Result iki-backup.service) \
+  || restart_drill_failed "could not read the backup result after the restart"
+[[ "$result" == success ]] || restart_drill_failed "first backup Result=$result"
+journal=$(journalctl --no-pager -u iki-backup.service --since "@$restarted") \
+  || restart_drill_failed "could not read the backup journal"
+if grep -F 'Failed with result' <<< "$journal"; then
+  restart_drill_failed "systemd recorded a failed backup around the restart"
 fi
+ready=0
 for _ in {1..120}; do
-  if curl -fsS --cacert /root/drill/ca.crt https://iki.example.org/healthz/ready >/dev/null; then break; fi
+  if ready_error=$(curl -fsS --max-time 10 --cacert /root/drill/ca.crt \
+    https://iki.example.org/healthz/ready 2>&1 >/dev/null); then
+    ready=1
+    break
+  fi
   sleep 10
 done
-timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
-python3 -IB install.py status
-systemctl start iki-backup.service
-test "$(systemctl show -P Result iki-backup.service)" = success
-python3 -IB install.py backup status
+[[ "$ready" == 1 ]] || restart_drill_failed "readiness request never succeeded: $ready_error"
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json \
+  || restart_drill_failed "could not read back the record"
+python3 -IB install.py status || restart_drill_failed "could not read installation status"
+systemctl start iki-backup.service || restart_drill_failed "could not take the next backup"
+result=$(systemctl show -P Result iki-backup.service) \
+  || restart_drill_failed "could not read the post-restart backup result"
+[[ "$result" == success ]] || restart_drill_failed "post-restart backup Result=$result"
+python3 -IB install.py backup status || restart_drill_failed "could not read backup status"
 
 # --- Upgrades -----------------------------------------------------------------------------
 # The next release's archive, verified as the installed one was.

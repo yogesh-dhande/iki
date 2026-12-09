@@ -1106,33 +1106,24 @@ class Backups(install.ClusterTools):
     # -- a recovery point --
 
     def take(self) -> int:
-        """`backup run`: one recovery point now, recorded in Iki whatever happens."""
-        with (
-            locked(
-                self.paths.lock,
-                shared=True,
-                busy="An installer command has been running for an hour. Try again after it.",
-                wait=WAIT_FOR_INSTALLER,
-            ),
-            locked(self.at("/run/iki-backup.lock"), busy="A backup is already running."),
-        ):
-            self.verify_package()
+        """Take a point under the scheduled job's locks and record its outcome."""
+        self.verify_package()
 
-            def stop(signum: int, frame: object) -> None:
-                raise StoppedError(
-                    "The backup was stopped before it finished, by the machine shutting down "
-                    "or its service stopping."
-                )
+        def stop(signum: int, frame: object) -> None:
+            raise StoppedError(
+                "The backup was stopped before it finished, by the machine shutting down "
+                "or its service stopping."
+            )
 
-            previous = signal.signal(signal.SIGTERM, stop)
-            try:
-                self.run_backup()
-            except StageError as error:
-                if self.retry_soon():
-                    raise RetrySoonError(f"{error} Trying again in five minutes.") from None
-                raise
-            finally:
-                signal.signal(signal.SIGTERM, previous)
+        previous = signal.signal(signal.SIGTERM, stop)
+        try:
+            self.run_backup()
+        except StageError as error:
+            if self.retry_soon():
+                raise RetrySoonError(f"{error} Trying again in five minutes.") from None
+            raise
+        finally:
+            signal.signal(signal.SIGTERM, previous)
         return 0
 
     def retry_soon(self) -> bool:
@@ -1541,22 +1532,6 @@ class Backups(install.ClusterTools):
         install.write_private(path, json.dumps(entries, indent=1).encode())
 
     # -- the restore test --
-
-    def test(self) -> int:
-        with (
-            locked(
-                self.paths.lock,
-                shared=True,
-                busy="An installer command has been running for an hour. Try again after it.",
-                wait=WAIT_FOR_INSTALLER,
-            ),
-            locked(
-                self.at("/run/iki-restore-test.lock"), busy="A restore test is already running."
-            ),
-        ):
-            self.verify_package()
-            result = self.restore_test()
-        return 0 if result["result"] == "passed" else 1
 
     def restore_test(self) -> dict[str, Any]:
         configuration = self.configuration
@@ -2232,12 +2207,32 @@ def restore_objects(image: str, capacity: str, bucket: str) -> list[dict[str, An
 # --- Commands -----------------------------------------------------------------------------------
 
 
+def scheduled(package: Path, paths: install.Paths, *, restore: bool) -> int:
+    name = "iki-restore-test" if restore else "iki-backup"
+    busy = "A restore test is already running." if restore else "A backup is already running."
+    with (
+        locked(
+            paths.lock,
+            shared=True,
+            busy="An installer command has been running for an hour. Try again after it.",
+            wait=WAIT_FOR_INSTALLER,
+        ),
+        locked(paths.at(f"/run/{name}.lock"), busy=busy),
+    ):
+        # A configure or upgrade may replace the repository or installer while this waits.
+        job = Backups(package=package, paths=paths)
+        if restore:
+            job.verify_package()
+            return 0 if job.restore_test()["result"] == "passed" else 1
+        return job.take()
+
+
 def main(args: argparse.Namespace, package: Path) -> int:
     if os.geteuid() != 0:
         raise InstallError("Run backup commands as root, for example with sudo.")
     paths = install.Paths()
     if args.command == "restore-test":
-        return Backups(package=package).test()
+        return scheduled(package, paths, restore=True)
     if args.backup_command == "configure":
         # A running backup or restore test holds the installer's lock shared until it ends.
         with (
@@ -2247,5 +2242,5 @@ def main(args: argparse.Namespace, package: Path) -> int:
         ):
             return Backups(package=package).configure(args)
     if args.backup_command == "run":
-        return Backups(package=package).take()
+        return scheduled(package, paths, restore=False)
     return Backups(package=package).status(as_json=args.json)
