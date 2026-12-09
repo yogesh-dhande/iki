@@ -17,8 +17,7 @@ jobs:
     name: Fresh Ubuntu 24.04 (${{ matrix.arch }}, ${{ matrix.scenario }})
     needs: server-wasm
     runs-on: ${{ matrix.runner }}
-    # Builds the server image, then installs Iki in a guest: with KVM where the runner
-    # has it, otherwise under QEMU's software virtualization, which takes hours.
+    # ARM64 installs on the runner itself. AMD64 uses a fresh guest with KVM.
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -30,10 +29,8 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-            qemu: qemu-system-x86
           - arch: arm64
             runner: ubuntu-24.04-arm
-            qemu: qemu-system-arm qemu-efi-aarch64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +44,7 @@ jobs:
           artifact-ids: ${{ needs.server-wasm.outputs.artifact-id }}
           path: ${{ runner.temp }}/server-wasm
       - name: Grant this job the runner's KVM device, if it has one
+        if: matrix.arch == 'amd64'
         run: |
           if [[ -e /dev/kvm ]]; then
             echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -55,17 +53,29 @@ jobs:
             sudo udevadm trigger --name-match=kvm
           fi
       - name: Install Ubuntu guest tools
+        if: matrix.arch == 'amd64'
         timeout-minutes: 8
-        env:
-          QEMU_PACKAGES: ${{ matrix.qemu }}
         run: |
-          read -ra qemu <<< "$QEMU_PACKAGES"
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            "${qemu[@]}" qemu-utils cloud-image-utils ubuntu-keyring
+            qemu-system-x86 qemu-utils cloud-image-utils ubuntu-keyring
       - name: Build the installer and install Iki on a fresh guest
+        if: matrix.arch == 'amd64'
         env:
           IKI_SERVER_WASM: ${{ runner.temp }}/server-wasm
           IKI_INSTALLER_DRILL_MINUTES: "300"
           IKI_INSTALLER_DRILL_SCENARIOS: ${{ matrix.scenario }}
         run: bash scripts/ci/test-installer-vm.sh
+      - name: Prepare the fresh ARM64 runner
+        if: matrix.arch == 'arm64'
+        timeout-minutes: 8
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends strace
+          df -h /var/lib
+      - name: Build the installer and install Iki directly on ARM64
+        if: matrix.arch == 'arm64'
+        env:
+          IKI_SERVER_WASM: ${{ runner.temp }}/server-wasm
+          IKI_INSTALLER_DRILL_SCENARIOS: ${{ matrix.scenario }}
+        run: bash scripts/ci/test-installer-vm.sh --native

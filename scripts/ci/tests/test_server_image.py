@@ -49,10 +49,17 @@ def test_installer_drills_use_the_native_amd64_wasm_export() -> None:
     assert job["needs"] == "server-wasm"
     steps = job["steps"]
     download = next(s for s in steps if s.get("uses", "").startswith("actions/download-artifact@"))
-    drill = next(s for s in steps if s.get("run") == "bash scripts/ci/test-installer-vm.sh")
-    assert steps.index(download) < steps.index(drill)
     assert download["with"]["artifact-ids"] == "${{ needs.server-wasm.outputs.artifact-id }}"
-    assert drill["env"]["IKI_SERVER_WASM"] == download["with"]["path"]
+    for arch, flags in (("amd64", ""), ("arm64", " --native")):
+        drill = next(
+            s for s in steps if s.get("run") == f"bash scripts/ci/test-installer-vm.sh{flags}"
+        )
+        assert drill["if"] == f"matrix.arch == '{arch}'"
+        assert steps.index(download) < steps.index(drill)
+        assert drill["env"]["IKI_SERVER_WASM"] == download["with"]["path"]
+    for step in steps:
+        if "/dev/kvm" in step.get("run", "") or "qemu-system-" in step.get("run", ""):
+            assert step["if"] == "matrix.arch == 'amd64'"
 
 
 @pytest.mark.parametrize(

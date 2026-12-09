@@ -3,12 +3,16 @@
 # alone, with the sample data. All names and people are fixtures.
 #   installer-vm-personal.sh NAME MIRROR_PORT
 set -euo pipefail
-exec > /dev/console 2>&1
 started=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
-trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
 
-cd /var/tmp/iki-installer-drill
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  exec > /dev/console 2>&1
+  trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
+fi
+drill_dir=${IKI_INSTALLER_DRILL_DIR:-/var/tmp/iki-installer-drill}
+mirror_host=${IKI_INSTALLER_DRILL_MIRROR_HOST:-10.0.2.2}
+cd "$drill_dir"
 name=$1
 mirror_port=$2
 mv installer.tar.gz "$name.tar.gz"
@@ -121,7 +125,7 @@ JSON
 )
 install_command=(python3 -IB install.py install "${plan[@]}" --samples
   --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link
-  --registry-mirror "ghcr.io=https://10.0.2.2:$mirror_port" --registry-ca ../mirror-ca.crt)
+  --registry-mirror "ghcr.io=https://$mirror_host:$mirror_port" --registry-ca ../mirror-ca.crt)
 "${install_command[@]}" 2>&1 | tee ../install.log
 grep -F 'Iki is ready at http://localhost:8460' ../install.log
 grep -F 'Listen on this machine only: done' ../install.log
@@ -198,13 +202,13 @@ apt-get -qq update
 apt-get -qq install -y --no-install-recommends python3-venv libatomic1 >/dev/null
 python3 -m venv /root/browser
 /root/browser/bin/pip install --quiet --no-deps --require-hashes \
-  -r /var/tmp/iki-installer-drill/browser-requirements.txt
+  -r "$drill_dir/browser-requirements.txt"
 /root/browser/bin/python -m playwright install --with-deps chromium > ../playwright.log 2>&1 \
   || { cat ../playwright.log; exit 1; }
 # browser MODE ARGS...: the owner's browser; on a failure, Iki's own account of it as well.
 browser() {
   local status=0
-  timeout 900 /root/browser/bin/python -IB /var/tmp/iki-installer-drill/installer_vm_browser.py \
+  timeout 900 /root/browser/bin/python -IB "$drill_dir/installer_vm_browser.py" \
     "$@" || status=$?
   if [[ "$status" != 0 ]]; then
     kubectl -n iki logs deploy/iki-web -c web --tail=120 || true

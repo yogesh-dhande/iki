@@ -3,12 +3,16 @@
 #   installer-vm-guest.sh NAME MIRROR_PORT NEXT_NAME
 # NAME is the release installed first; NEXT_NAME the one the upgrade moves it to.
 set -euo pipefail
-exec > /dev/console 2>&1
 started=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
-trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
 
-cd /var/tmp/iki-installer-drill
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  exec > /dev/console 2>&1
+  trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
+fi
+drill_dir=${IKI_INSTALLER_DRILL_DIR:-/var/tmp/iki-installer-drill}
+mirror_host=${IKI_INSTALLER_DRILL_MIRROR_HOST:-10.0.2.2}
+cd "$drill_dir"
 name=$1
 mirror_port=$2
 next_name=$3
@@ -137,7 +141,7 @@ install_command=(python3 -IB install.py install --hostname iki.example.org --add
   --object-hostname files.example.org --tls provided --certificate /root/drill/tls.crt
   --private-key /root/drill/tls.key --ca-file /root/drill/ca.crt
   --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link
-  --registry-mirror "ghcr.io=https://10.0.2.2:$mirror_port" --registry-ca ../mirror-ca.crt)
+  --registry-mirror "ghcr.io=https://$mirror_host:$mirror_port" --registry-ca ../mirror-ca.crt)
 kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
 
 # Interrupt the first run while Helm installs Iki and its migration Job runs.
@@ -239,22 +243,34 @@ test -z "$(kubectl get namespace iki-restore-test --ignore-not-found -o name)"
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
   failed /srv/iki-backup
 
-step "Move the backups to an NFS share; the next restore test passes"
-apt-get -qq install -y --no-install-recommends nfs-kernel-server >/dev/null
-install -d -m 700 /srv/nfs-backup
-install -d -m 755 /etc/exports.d
-printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
-  > /etc/exports.d/iki-drill.exports
-exportfs -ra
-python3 -IB install.py backup configure --backup-target nfs://127.0.0.1/srv/nfs-backup \
-  --recovery-kit-out /root/drill/kits/nfs.txt 2>&1 | tee ../backup-2.log
+if [[ -n ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  # The guest verifies NFS mounts. On the runner, use a fresh local repository for recovery.
+  step "Move the backups to a fresh local repository; the next restore test passes"
+  backup_mount=/srv/iki-backup-replacement
+  backup_target=$backup_mount
+  install -d -m 700 "$backup_mount"
+else
+  step "Move the backups to an NFS share; the next restore test passes"
+  backup_mount=/mnt/iki-backup
+  backup_target=nfs://127.0.0.1/srv/nfs-backup
+  apt-get -qq install -y --no-install-recommends nfs-kernel-server >/dev/null
+  install -d -m 700 /srv/nfs-backup
+  install -d -m 755 /etc/exports.d
+  printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
+    > /etc/exports.d/iki-drill.exports
+  exportfs -ra
+fi
+python3 -IB install.py backup configure --backup-target "$backup_target" \
+  --recovery-kit-out /root/drill/kits/replacement.txt 2>&1 | tee ../backup-2.log
 grep -F 'Restore test passed' ../backup-2.log
-findmnt --target /mnt/iki-backup --types nfs4
-grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  findmnt --target "$backup_mount" --types nfs4
+  grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
+fi
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
-  passed nfs://127.0.0.1/srv/nfs-backup
+  passed "$backup_target"
 # The repository keys are in the kits and nowhere the installer printed or logged.
-for kit in /root/drill/kits/disk.txt /root/drill/kits/nfs.txt; do
+for kit in /root/drill/kits/disk.txt /root/drill/kits/replacement.txt; do
   key=$(sed -n 's/^Repository key: //p' "$kit")
   test "${#key}" = 64
   if grep -rqF -- "$key" ../*.log /var/lib/iki-installer/state.json /var/lib/iki-installer/backup \
@@ -300,7 +316,7 @@ python3 -IB install.py backup status
 
 # --- Upgrades -----------------------------------------------------------------------------
 # The next release's archive, verified as the installed one was.
-cd /var/tmp/iki-installer-drill
+cd "$drill_dir"
 mv next.tar.gz "$next_name.tar.gz"
 sha256sum --strict --check next.tar.gz.sha256
 tar --no-same-owner -xzf "$next_name.tar.gz"
@@ -324,7 +340,7 @@ upgrades="SELECT action || ' ' || coalesce(data->>'result', '') || ' ' ||
   FROM iki_audit_event WHERE action LIKE 'deployment.upgrade%' ORDER BY occurred_at"
 
 step "An upgrade that fails after its migration rolls back to its recovery point"
-cp /var/tmp/iki-installer-drill/drill_faults.py "$next/"
+cp "$drill_dir/drill_faults.py" "$next/"
 cd "$next"
 status=0
 IKI_INSTALLER_DRILL_FAULT=health python3 -IB install.py upgrade > ../upgrade-failed.log 2>&1 \
@@ -364,7 +380,7 @@ test "$(web_image)" = "$next_image"
 audit "$upgrades" | tee ../audit-2.txt
 grep -E '^deployment\.upgraded upgraded - 0$' ../audit-2.txt
 timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
-python3 -IB - "$next_name" <<'PY'
+python3 -IB - "$next_name" "$backup_mount" <<'PY'
 import json
 import os
 import subprocess
@@ -384,9 +400,9 @@ assert upgrade["restore_test"]["result"] == "passed" and upgrade["restore_test"]
 def restic(*args):
     ran = subprocess.run(
         ["/var/lib/iki-installer/bin/restic", "--no-lock", *args],
-        env=os.environ | {"RESTIC_REPOSITORY": "/mnt/iki-backup",
+        env=os.environ | {"RESTIC_REPOSITORY": sys.argv[2],
                           "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key",
-                          "RESTIC_CACHE_DIR": "/var/tmp/iki-installer-drill/restic-cache"},
+                          "RESTIC_CACHE_DIR": str(Path.cwd().parent / "restic-cache")},
         capture_output=True, text=True,
     )
     assert ran.returncode == 0, ran.stderr

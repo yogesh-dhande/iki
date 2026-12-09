@@ -23,14 +23,33 @@
 # QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
 #   IKI_INSTALLER_DRILL_MINUTES    each guest's time limit (default 240)
 #   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot: server, personal or both (the default)
+#   --native                       one scenario directly on a disposable ARM64 Actions runner
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
+native=0
+scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal}
+if [[ ${1:-} == --native && $# == 1 ]]; then
+  if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
+        ${RUNNER_ARCH:-} != ARM64 || $(uname -m) != aarch64 ||
+        ( "$scenarios" != server && "$scenarios" != personal ) ]]; then
+    echo "Native installation requires a disposable hosted ARM64 runner and one scenario." >&2
+    exit 2
+  fi
+  native=1
+elif [[ $# != 0 ]]; then
+  echo "Usage: $0 [--native]" >&2
+  exit 2
+fi
 work=$(mktemp -d)
 mirror_pid=""
 cleanup() {
   if [[ -n "$mirror_pid" ]]; then kill "$mirror_pid" 2>/dev/null || true; fi
-  rm -rf -- "$work"
+  if (( native )); then
+    sudo rm -rf -- "$work"
+  else
+    rm -rf -- "$work"
+  fi
 }
 trap cleanup EXIT
 
@@ -72,15 +91,6 @@ for served in "$previous_digest" "$digest"; do
     "https://127.0.0.1:$port/v2/$owner/iki-server/manifests/$served"
 done
 
-base=https://cloud-images.ubuntu.com/releases/noble/release-20261017
-image="ubuntu-24.04-server-cloudimg-$arch.img"
-for file in SHA256SUMS SHA256SUMS.gpg "$image"; do
-  curl --fail --silent --show-error --location --retry 3 --max-time 180 --remote-name "$base/$file"
-done
-gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
-awk -v image="$image" '$2 == image || $2 == "*" image' SHA256SUMS \
-  | sha256sum --strict --check -
-
 # The browser the personal guest drives, pinned by the hashes in uv.lock.
 python3 -IB - "$root/uv.lock" > browser-requirements.txt <<'PY'
 import sys
@@ -94,14 +104,15 @@ for name in wanted:
     print(f"{name}=={package['version']} {hashes}")
 PY
 
-# user_data SCENARIO: the guest's cloud-init for that scenario, in user-data.
+# Stage the scenario's fixtures on the runner or encode them in the guest's cloud-init.
 user_data() {
-  python3 -IB - "$1" "$name" "$port" "$root" "$next_name" <<'PY'
+  python3 -IB - "$1" "$name" "$port" "$root" "$next_name" "$native" <<'PY'
 import base64
+import shutil
 import sys
 from pathlib import Path
 
-scenario, name, port, root, next_name = sys.argv[1:]
+scenario, name, port, root, next_name, native = sys.argv[1:]
 root_path = Path(root)
 files = {
     "installer.tar.gz": Path(f"{name}.tar.gz"),
@@ -126,6 +137,13 @@ else:
         "browser-requirements.txt": Path("browser-requirements.txt"),
     }
     command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}']"
+if native == "1":
+    for filename, source in files.items():
+        destination = Path(filename)
+        if source.resolve() != destination.resolve():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+    sys.exit()
 with Path("user-data").open("w") as config:
     config.write("#cloud-config\nusers: [default]\nwrite_files:\n")
     for filename, source in files.items():
@@ -140,6 +158,26 @@ Path("meta-data").write_text(
 )
 PY
 }
+
+if (( native )); then
+  user_data "$scenarios"
+  # The runner account owns the fixtures; ubuntu runs the read-only preflight.
+  chmod 0711 "$work"
+  getent passwd ubuntu >/dev/null || sudo useradd --create-home ubuntu
+  echo "Installing on the fresh Ubuntu ARM64 runner for the $scenarios drill"
+  sudo env IKI_INSTALLER_DRILL_DIR="$work" IKI_INSTALLER_DRILL_MIRROR_HOST=127.0.0.1 \
+    bash "$work/guest.sh" "$name" "$port" "$next_name"
+  echo "IKI_INSTALLER_DRILL_SCENARIO $scenarios passed"
+  exit
+fi
+
+base=https://cloud-images.ubuntu.com/releases/noble/release-20261017
+image="ubuntu-24.04-server-cloudimg-$arch.img"
+for file in SHA256SUMS SHA256SUMS.gpg "$image"; do
+  curl --fail --silent --show-error --location --retry 3 --max-time 180 --remote-name "$base/$file"
+done
+gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
+awk -v image="$image" '$2 == image || $2 == "*" image' SHA256SUMS | sha256sum --strict --check -
 
 if [[ "$arch" == amd64 ]]; then
   qemu=qemu-system-x86_64
@@ -200,7 +238,7 @@ boot() {
 }
 
 status=0
-for scenario in ${IKI_INSTALLER_DRILL_SCENARIOS:-server personal}; do
+for scenario in $scenarios; do
   case "$scenario" in
     server | personal) ;;
     *) echo "Unknown drill scenario: $scenario" >&2; exit 2 ;;
