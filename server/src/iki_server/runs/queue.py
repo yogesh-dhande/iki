@@ -263,7 +263,7 @@ def _shortlist(
             project_id=RawSQL("queued.project_id", ()), labels=RawSQL("queued.labels", ())
         )
         .order_by("-priority", "queued_at", "id")
-        .values_list("id", "priority", "queued_at")[:EACH]
+        .values_list("id", "priority", "queued_at")
     )
     try:
         sql, params = heads.query.sql_with_params()
@@ -288,11 +288,22 @@ def _shortlist(
         "), running AS ("
         f" SELECT project_id, count(*) AS n FROM iki_job WHERE state IN ({held})"
         "  AND packed_into_id IS NULL GROUP BY project_id"
-        ") "
-        f"SELECT head.id FROM queued CROSS JOIN LATERAL ({sql}) head(id, priority, queued_at)"
+        "), firsts AS MATERIALIZED ("
+        " SELECT queued.project_id, queued.labels, head.id, head.priority, head.queued_at,"
+        "  coalesce(running.n, 0) AS active"
+        f" FROM queued CROSS JOIN LATERAL ({sql} LIMIT 1) head(id, priority, queued_at)"
         " LEFT JOIN running ON running.project_id = queued.project_id"
         f" WHERE true{scoped}{labelled}"
-        " ORDER BY coalesce(running.n, 0), head.priority DESC, head.queued_at, head.id"
+        " ORDER BY active, head.priority DESC, head.queued_at, head.id"
+        f" LIMIT {TRIES}"
+        ") SELECT id FROM ("
+        " SELECT id, priority, queued_at, active FROM firsts"
+        " UNION ALL"
+        " SELECT tail.id, tail.priority, tail.queued_at, queued.active FROM firsts queued"
+        # If a group's best candidate loses to TRIES other group heads, every other
+        # candidate in that group does too. Expand only groups that can contribute.
+        f" CROSS JOIN LATERAL ({sql} LIMIT {EACH - 1} OFFSET 1) tail(id, priority, queued_at)"
+        ") shortlisted ORDER BY active, priority DESC, queued_at, id"
         f" LIMIT {TRIES}",
         (
             JobState.QUEUED,
@@ -303,6 +314,7 @@ def _shortlist(
             *params,
             *([projects] if projects is not None else []),
             *([labels] if labels is not None else []),
+            *params,
         ),
     )
 

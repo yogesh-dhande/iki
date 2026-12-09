@@ -519,6 +519,31 @@ def test_a_single_file_free_lease_skips_unused_database_work(world: World) -> No
     assert not any('UPDATE "iki_job" SET "input_files"' in sql for sql in statements)
 
 
+def test_the_shortlist_expands_a_projects_head_when_its_next_job_also_ranks(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(queue, "TRIES", 2)
+    registered = Worker.objects.get(pk=worker(world).credential)
+    projects = [world.project, world.project]
+    for name in ("Second", "Third"):
+        other = Project.objects.create(team=world.team, name=name)
+        ProjectMembership.objects.create(
+            project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+        )
+        projects.append(other)
+    job_ids = []
+    for priority, project in zip((10, 9, 8, 7), projects, strict=True):
+        job = Job.objects.get(run_id=queued(world, project)["id"])
+        Job.objects.filter(pk=job.pk).update(priority=priority)
+        job_ids.append(job.pk)
+
+    shortlist = queue._shortlist(queue.worker_candidates(registered), registered.tier)
+    assert shortlist is not None
+    with connection.cursor() as cursor:
+        cursor.execute(shortlist.sql, shortlist.params)
+        assert cursor.fetchall() == [(pk,) for pk in job_ids[:2]]
+
+
 def test_the_command_reads_the_revision_the_run_was_launched_on(world: World) -> None:
     pod = worker(world)
     run = queued(world)

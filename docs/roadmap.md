@@ -57,7 +57,7 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 | Step | What                                                                                                | Status | Commits                                                     |
 | ---- | --------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------- |
 | 20   | Actions and the environments they run in; machines described in `compute.yaml`                      | done   | `18e5865` `4e36afd`                                         |
-| 21   | Runs and jobs: fenced leases, retries, all-or-nothing results, quotas                               | done   | `21f0aa2` `1d9ae95` `ac9eb66` `30f4ba9` `61470c5`           |
+| 21   | Runs and jobs: fenced leases with fair shortlists, retries, all-or-nothing results, quotas          | done   | `21f0aa2` `1d9ae95` `ac9eb66` `30f4ba9` `61470c5`           |
 | 22   | `iki-worker`: leases at scale, stage, run, upload, report; `run --local`; protocol types generated  | done   | `e0eb66d` `656721a` `2fd859a` `960e372`                     |
 | 23   | Backend tier: workers in the cluster with each deployment's plugins; the first end-to-end run       | done   | `5a24a07` `eed98aa` `cffaf81` `1bc3ef5` `71e1d9a` `6d67627` |
 | 24   | Runs in the web app: launch, live logs, cancel, batches from the grid, lineage graph                | done   | `c1576c2` `c11617a` `86454f6` `fb798b6` `49b9331` `aee5e38` |

@@ -16,7 +16,7 @@ Its OpenAPI document is at ``/worker/v1/openapi.json``.
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -40,7 +40,7 @@ from pydantic import field_validator
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem, from_validation, response
 from iki_server.api.security import ANONYMOUS_LIMIT, _limit
-from iki_server.core import read_only, recovery_mode
+from iki_server.core import recovery_mode
 from iki_server.entities import registry
 from iki_server.files import instrument_collection as collection
 from iki_server.files import scan_state, storage
@@ -1259,7 +1259,7 @@ def _authenticate(request: HttpRequest) -> Worker:
 
 
 def _lease(worker: Worker) -> dict[str, Any] | None:
-    with recovery_mode.window() as paused, read_only.background_window() as why:
+    with recovery_mode.background_writes() as (paused, why):
         if why:
             raise read_only_problem(why)
         if paused:
@@ -1270,6 +1270,16 @@ def _lease(worker: Worker) -> dict[str, Any] | None:
             return setup[1] if setup is not None else None
         found = queue.lease(worker)
         return found[1] if found is not None else None
+
+
+def _first_lease(
+    request: HttpRequest, clock: Callable[[], float]
+) -> tuple[Worker, float, dict[str, Any] | None]:
+    """Authenticate and make the first attempt on the same database connection."""
+    worker = _authenticate(request)
+    _current(worker)
+    began = clock()
+    return worker, began, _lease(worker)
 
 
 def _wait(request: HttpRequest) -> float:
@@ -1417,33 +1427,23 @@ async def lease(request: HttpRequest) -> HttpResponseBase:
     """
     if request.method != "POST":
         return response(Problem(405, headers={"Allow": "POST"}))
-    try:
-        wait = _wait(request)
-        worker = await db(_authenticate, request)
-        _current(worker)
-    except Problem as problem:
-        return response(problem)
     waker = wakeup.waker()
     loop_time = asyncio.get_running_loop().time
-    deadline = loop_time() + wait
-    while True:
-        try:
+    try:
+        wait = _wait(request)
+        worker, began, found = await db(_first_lease, request, loop_time)
+        deadline = began + wait
+        while found is None:
+            left = deadline - loop_time()
+            if left <= 0 or waker.closing.is_set():
+                return _no_store(HttpResponse(status=204))
+            await waker.wait(worker.tier, min(left, RECHECK))
             found = await db(_lease, worker)
-        except Problem as problem:
-            return response(problem)
-        if found is not None:
-            reply = HttpResponse(
-                json.dumps(found, separators=(",", ":")), content_type="application/json"
-            )
-            reply["Cache-Control"] = "no-store"
-            return reply
-        left = deadline - loop_time()
-        if left <= 0 or waker.closing.is_set():
-            break
-        await waker.wait(worker.tier, min(left, RECHECK))
-    reply = HttpResponse(status=204)
-    reply["Cache-Control"] = "no-store"
-    return reply
+    except Problem as problem:
+        return response(problem)
+    return _no_store(
+        HttpResponse(json.dumps(found, separators=(",", ":")), content_type="application/json")
+    )
 
 
 # --- Instrument file collection ----------------------------------------------------------------
