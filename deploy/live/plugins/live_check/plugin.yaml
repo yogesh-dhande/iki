@@ -8,7 +8,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: acme/live_check
-version: 0.1.0
+version: 0.2.0
 title: Live check
 description: A VM-tier action and the reference data its setup makes, for Iki's live cloud tests.
 license: Apache-2.0

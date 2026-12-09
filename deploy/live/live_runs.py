@@ -110,6 +110,8 @@ SHARED = (
     "server/src/iki_server/core/recovery_reconcile.py",
     "server/src/iki_server/core/recovery_receipts.py",
     "server/src/iki_server/core/recovery_files.py",
+    # Where a restored deployment's machines pull the images pinned in a lost registry.
+    "server/src/iki_server/runs/images.py",
     "server/src/iki_server/core/fence.py",
     "server/src/iki_server/core/management/commands/recovery_mode.py",
     "server/src/iki_server/core/migrations/0006_recovery_session.py",
@@ -185,6 +187,8 @@ RELEVANT: dict[str, tuple[str, ...]] = {
         "server/src/iki_server/runs/gce.py",
         "server/src/iki_server/runs/gce_fleet.py",
         "server/src/iki_server/runs/gce_volumes.py",
+        # Restores read Compute Engine's volume versions back (check_restore --volumes).
+        "server/src/iki_server/runs/gce_volume_reads.py",
         # Its VM-tier run (48h): the live check plugin it installs and runs on Compute
         # Engine, EC2's boot script and host config its machines share, what every
         # machine's worker is given (its settings, the CA's certificates), the provisioner

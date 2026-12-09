@@ -39,7 +39,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.runs import catalog, ec2_volumes, launches, setups
+from iki_server.runs import catalog, ec2_volumes, images, launches, setups
 from iki_server.runs.ec2 import (
     LAUNCH_TAG,
     REMOVAL_TAG,
@@ -421,8 +421,9 @@ class Ec2Fleet(Fleet):
                 "Docker"
             )
         return (
-            f"that `{launch.image}` and Iki's worker image exist, and that the template's "
-            "instances may pull them (from ECR, their instance profile needs to read them)"
+            f"that {images.named(launch.image)} and Iki's worker image exist, and that the "
+            "template's instances may pull them (from ECR, their instance profile needs to "
+            "read them)"
         )
 
 

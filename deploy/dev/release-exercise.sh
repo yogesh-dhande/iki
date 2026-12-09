@@ -301,11 +301,21 @@ cmp -s <(jq -S 'del(.attempted_at)' "$work/point.json") <(jq -S 'del(.attempted_
 restorable_at=$(jq -r .recovery.restorable_at "$work/point.json")
 pass "the archived audit stream names the point to recover: $backup at $restorable_at"
 
+# The runbook's hold on a CronJob (docs/disaster-recovery.md#fence-the-deployment), or its lift:
+# a server-side apply under the fence's own field manager, which Helm upgrades neither conflict
+# with nor lift.
+hold() {
+  local spec='{}' force=()
+  [[ "$2" == on ]] && spec='{"suspend":true}' force=(--force-conflicts)
+  printf '{"apiVersion":"batch/v1","kind":"CronJob","metadata":{"name":"%s"},"spec":%s}' "$1" "$spec" |
+    kc apply --server-side --field-manager=iki-fence "${force[@]}" -f - >/dev/null
+}
+
 # Fence: maintenance suspended, Iki's workloads stopped (ADR 0347).
 replicas=$(jq -c '[.items[] | select(.kind == "Deployment") | {(.metadata.name): .spec.replicas}] | add' "$work/workloads.json")
 for name in $moved; do
   case "$name" in
-    cronjob/*) kc patch "$name" --type=merge -p '{"spec":{"suspend":true}}' >/dev/null ;;
+    cronjob/*) hold "${name#cronjob/}" on ;;
     deployment/*) kc scale "$name" --replicas=0 >/dev/null ;;
   esac
 done
@@ -391,7 +401,7 @@ done
 retag "$v2_ref" "$v1_ref"
 for name in $moved; do
   case "$name" in
-    cronjob/*) kc patch "$name" --type=merge -p '{"spec":{"suspend":false}}' >/dev/null ;;
+    cronjob/*) hold "${name#cronjob/}" off ;;
     deployment/*)
       kc scale "$name" --replicas="$(jq -r --arg n "${name#deployment/}" '.[$n] // 1' <<<"$replicas")" >/dev/null
       ;;

@@ -45,7 +45,13 @@ metadata:
     app.kubernetes.io/component: backup-health
 spec:
   schedule: {{ $backup.schedule | quote }}
-  suspend: {{ .Values.recoveryMode }}
+  # Only recovery mode sets suspend, so the field is Helm's only while it holds the
+  # CronJob. The runbook's fence holds it under a field manager of its own
+  # (docs/disaster-recovery.md#fence-the-deployment): no upgrade conflicts with that
+  # hold or lifts it, and the CronJob runs once neither holds it.
+  {{- if .Values.recoveryMode }}
+  suspend: true
+  {{- end }}
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 120

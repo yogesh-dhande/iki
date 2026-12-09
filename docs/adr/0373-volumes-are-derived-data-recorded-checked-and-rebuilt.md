@@ -1,6 +1,7 @@
 # 0373. Volumes are derived data: recorded manifests, checked restores and rebuilds
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-07: Compute Engine versions are read back by a small
+  machine; EBS versions still fail the check)
 - Date: 2026-12-06
 - Refines: [0075](0075-environment-setup-builds-and-managed-volumes.md) and
   [0099](0099-restores-are-checked-and-tested-automatically.md); builds on
@@ -94,7 +95,8 @@ recovery reconciliation (ADR 0347); run again, it pins the newest ready build.
 rolled back (ADR 0344) stays in the same account. There `check_restore --volumes` reads
 the versions the restored database names from their original snapshots and directories.
 
-**The VM tier is not read yet.** Versions on EBS snapshots or Compute Engine images
+**The VM tier is not read yet** (amended 2026-12-07: Compute Engine's now is, see below).
+Versions on EBS snapshots or Compute Engine images
 (ADRs 0076 and 0107) record manifests like any other, so a rebuild after losing the
 account is compared the same way. Reading the original back needs a machine of the
 template's image with a disk made from the snapshot. With `--volumes`, such a version is a
@@ -117,3 +119,49 @@ runs `iki-worker manifest` and reports on its console.
 - Reading every version back takes as long as reading its bytes. A deployment with
   terabytes of volumes gives `--volume-timeout` the hours that takes.
 - Each manifest adds a few hundred bytes per volume to the build record.
+
+## Amendment of 2026-12-07 — Compute Engine versions are read back by a small machine
+
+The live recovery slice reads a Compute Engine version back the way this ADR planned.
+For each ready version whose template's provisioner is `gcp_gce`, the check lists the
+deployment's images. An image that's gone makes the version lost, and the rebuild rules
+above apply. So does an image in a project other than the deployment's, without asking
+Compute Engine: a deployment restored into a new project has a database naming the old
+project's images, lost with it. An image that isn't `READY` is a problem naming it. Otherwise the check
+starts a reader:
+
+- **A standard `e2-small` from the deployment's instance template**, named
+  `<owner>-check-…` and labelled with the deployment, its build, volume and check, so the
+  provisioner's IAM condition on its own machines allows it, and nothing else is needed.
+  It has a Shielded VM, no public address (a template that would give one is refused),
+  no GPUs, and the locked-down metadata of every run machine.
+- **One more disk, a copy made from the version's image**, deleted with the machine.
+  It's attached read-write, as run machines' disks are: Compute Engine deletes only such
+  a disk with its machine, and refuses that on a `READ_ONLY` one. The image is never
+  written. Both disks are encrypted with the deployment's key.
+- **Its boot script** mounts the disk read-only (`ro,noload`), pulls Iki's worker image
+  by its digest, and runs `iki-worker manifest` in it with `--network none` and the
+  version mounted read-only. It writes one line to its serial console, carrying the
+  check's own value: the manifest, that nothing was there, or why it couldn't read.
+  It unmounts the version first, then says it again every 10 seconds until it's deleted.
+
+The check reads each reader's console until that line appears whole or
+`--volume-timeout` is up. Only finished lines count, since the console can be read while
+a line is still being written. A manifest that doesn't parse is waited past, because a
+kernel message written to the console can land inside a line, and the next copy is whole.
+In a live run, the kernel's message for the reader's own unmount did, so the reader
+unmounts before it says anything. Each failed reader's console is logged
+(`volume_reader_console`) before the reader is deleted. Two that don't
+parse, and none that does, fail the version: the reader said something else. The check
+deletes every reader it started, however the read ended. A reader whose check
+was itself stopped is deleted by Compute Engine: its `maxRunDuration` is the timeout and
+ten minutes more. A reader that can't start, or says nothing Iki can read in time, makes
+the version a problem. The check still fails closed.
+
+The check runs where the provisioner does, from its Deployment's template, as the
+runbook shows: that pod has the VM tier's settings and, by Workload Identity, the
+provisioner's Google account. Without them, each Compute Engine version is a problem
+saying so.
+
+EBS versions on AWS's VM tier still fail the check, saying so. The AWS slice reads them
+the same way, with an EC2 instance and a volume made from the snapshot.

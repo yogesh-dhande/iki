@@ -40,6 +40,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from iki_server.runs import images
 from iki_server.runs.machines import BIN, SCRATCH, UID, worker_settings
 from iki_spec.compute import ROOT_DEFAULT, Template
 from iki_spec.model import parse_quantity
@@ -491,6 +492,8 @@ def user_data(
     data: list[Disk | Shared] | None = None,
     host: Host | None = None,
 ) -> str:
+    # From its mirror after a restore, by the same digest (ADR 0375).
+    image = images.pulled(image)
     config = host_config(
         name=name,
         template=template,

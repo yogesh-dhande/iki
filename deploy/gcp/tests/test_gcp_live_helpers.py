@@ -6,6 +6,7 @@ nothing that was there before."""
 
 import inspect
 import json
+import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -16,6 +17,7 @@ from typing import Any
 import pytest
 import requests
 import test_gcp_live as live
+import yaml
 
 SETTINGS = live.Settings(
     project="shared-lab",
@@ -592,6 +594,38 @@ def test_the_live_check_runs_its_image_from_the_deployments_registry(tmp_path: P
     assert copy.pinned == f"{REPOSITORY}/python@{DIGEST}"
 
 
+def test_the_live_checks_setup_writes_the_same_reference_data_every_time(
+    tmp_path: Path,
+) -> None:
+    """A build again after its version was lost records the same contents (ADR 0373), as
+    the recovery run checks: the setup writes nothing of its own build."""
+    import subprocess
+
+    made = []
+    for n in (1, 2):
+        volume, output = tmp_path / f"volume-{n}", tmp_path / f"output-{n}.json"
+        volume.mkdir()
+        done = subprocess.run(  # noqa: S603 - the repository's own script
+            ["/bin/sh", str(live.LIVE_CHECK_DIR / "setup" / "fill.sh")],
+            env={"IKI_VOLUME_REFERENCE": str(volume), "IKI_OUTPUT": str(output)},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        made.append(
+            (
+                {p.name: p.read_bytes() for p in volume.iterdir()},
+                json.loads(output.read_text()),
+                done.stdout,
+            )
+        )
+    assert made[0] == made[1]
+    files, said, log = made[0]
+    assert files == {"reference.txt": b"Iki live check reference data, release 1\n"}
+    assert said == {"data_version": "Live check reference 1"}
+    assert "Wrote the reference data, release 1." in log
+
+
 def test_bootstrap_applies_both_live_run_labels(tmp_path: Path) -> None:
     class Bootstrap:
         def tofu(self, root: str, command: str, *args: str, log: str) -> None:
@@ -845,3 +879,225 @@ def test_listing_errors_cannot_establish_that_the_vm_is_gone(
     with pytest.raises(AssertionError, match="ReadTimeout"):
         live.vm_listing(TimedOut())  # type: ignore[arg-type]
     assert delays == [1, 2]
+
+
+# --- teardown.sh's start --------------------------------------------------------------------
+
+TEARDOWN = Path(__file__).resolve().parents[1] / "scripts" / "teardown.sh"
+
+#: gcloud as the bootstrap's state bucket answers: BUCKET (there, gone or denied) and
+#: STATE (production's state objects listed, none, or a listing that fails).
+FAKE_GCLOUD = """#!/usr/bin/env bash
+case "$1 $2 $3" in
+  "storage buckets describe")
+    case $BUCKET in
+      there) echo bucket ;;
+      gone) echo "ERROR: (gcloud.storage.buckets.describe) NotFoundError: 404 bucket" >&2; exit 1 ;;
+      *) echo "ERROR: (gcloud.storage.buckets.describe) HTTPError 403: denied" >&2; exit 1 ;;
+    esac ;;
+  "storage ls --all-versions")
+    case $STATE in
+      some) echo "gs://b/iki/production/default.tfstate#1" ;;
+      none) echo "ERROR: (gcloud.storage.ls) One or more URLs matched no objects." >&2; exit 1 ;;
+      *) echo "ERROR: (gcloud.storage.ls) HTTPError 403: denied" >&2; exit 1 ;;
+    esac ;;
+esac
+"""
+
+
+def teardown(
+    tmp_path: Path, *args: str, initialized: bool = False, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """teardown.sh up to its question, with a fake gcloud and tofu: it is answered no."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "gcloud").write_text(FAKE_GCLOUD)
+    (tools / "tofu").write_text("#!/usr/bin/env bash\nexit 1\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    root = tmp_path / "deploy" / "gcp" / "production"
+    root.mkdir(parents=True)
+    if initialized:
+        (root / ".terraform").mkdir()
+    return subprocess.run(  # noqa: S603 - the script under test
+        [str(TEARDOWN), "shared-lab", "iki-test-x", *args],
+        input="no\n",
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env={"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path), **env},
+    )
+
+
+def test_teardown_of_an_install_that_never_applied_production_goes_on(tmp_path: Path) -> None:
+    """An install that stopped after the bootstrap (live run ikic-12070235 did) leaves no
+    production state: --bootstrap tears down the rest without initializing it."""
+    result = teardown(tmp_path, "--bootstrap", env={"BUCKET": "there", "STATE": "none"})
+    assert "was never applied" in result.stdout
+    assert result.stdout.endswith("Nothing deleted.\n"), result.stderr
+
+
+def test_teardown_with_the_state_bucket_gone_goes_on(tmp_path: Path) -> None:
+    result = teardown(tmp_path, "--bootstrap", env={"BUCKET": "gone"})
+    assert result.stdout.endswith("Nothing deleted.\n"), result.stderr
+
+
+@pytest.mark.parametrize(
+    ("args", "env"),
+    [
+        ((), {"BUCKET": "there", "STATE": "none"}),
+        (("--bootstrap",), {"BUCKET": "there", "STATE": "some"}),
+        (("--bootstrap",), {"BUCKET": "there", "STATE": "denied"}),
+        (("--bootstrap",), {"BUCKET": "denied"}),
+    ],
+    ids=["without-bootstrap", "production-state", "listing-denied", "bucket-denied"],
+)
+def test_teardown_needs_production_initialized_unless_it_surely_has_no_state(
+    tmp_path: Path, args: tuple[str, ...], env: dict[str, str]
+) -> None:
+    """Deleting the bootstrap's bucket under a production state nobody initialized would
+    orphan every resource in it: anything short of "no such state" stops first."""
+    result = teardown(tmp_path, *args, env=env)
+    assert result.returncode == 1
+    assert "Initialize deploy/gcp/production first" in result.stderr
+    assert "Nothing deleted" not in result.stdout
+
+
+def test_teardown_of_an_initialized_production_reads_no_bucket(tmp_path: Path) -> None:
+    result = teardown(tmp_path, "--bootstrap", initialized=True, env={"BUCKET": "denied"})
+    assert result.stdout.endswith("Nothing deleted.\n"), result.stderr
+
+
+#: The tools as a torn-down deployment's state answers, each call logged: tofu's state
+#: lists STATE's addresses, names ADOPTED as the database instance and RESTORED as
+#: restored_database's; gcloud finds the Cloud SQL instances in INSTANCES and nothing else.
+FAKE_TOOLS = {
+    "tofu": r"""#!/usr/bin/env bash
+echo "tofu $*" >>"$CALLS"
+case "$2 $3" in
+  "output -json") echo '{}' ;;
+  "state list") printf '%s\n' $STATE ;;
+  "state show")
+    [[ $5 == module.database.google_sql_database_instance.this && -n $ADOPTED ]] &&
+      echo "    name = \"$ADOPTED\"" ;;
+  console*) echo "\"$RESTORED\"" ;;
+esac
+exit 0
+""",
+    "gcloud": r"""#!/usr/bin/env bash
+echo "gcloud $*" >>"$CALLS"
+if [[ "$1 $2 $3" == "sql instances describe" ]]; then [[ " $INSTANCES " == *" $4 "* ]]; exit; fi
+if [[ "$1 $2 $3" == "sql backups list" && $6 == "--filter=instance=$BACKUPS_OF" ]]; then
+  printf 'backups/1\tSUCCESSFUL\nbackups/2\tDELETING\n'
+fi
+exit 0
+""",
+    "kubectl": "#!/usr/bin/env bash\nexit 0\n",
+    "helm": "#!/usr/bin/env bash\nexit 0\n",
+}
+
+
+def teardown_calls(tmp_path: Path, **env: str) -> list[str]:
+    """teardown.sh of an initialized production root, answered yes, with FAKE_TOOLS: what it
+    ran, in order."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, script in FAKE_TOOLS.items():
+        (tools / name).write_text(script)
+        (tools / name).chmod(0o755)
+    (tmp_path / "deploy" / "gcp" / "production" / ".terraform").mkdir(parents=True)
+    calls = tmp_path / "calls"
+    calls.touch()
+    result = subprocess.run(  # noqa: S603 - the script under test
+        [str(TEARDOWN), "shared-lab", "iki-test-x"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tools}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "IKI_TEARDOWN_YES": "1",
+            "CALLS": str(calls),
+            **env,
+        },
+    )
+    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
+    return calls.read_text().splitlines()
+
+
+def test_teardown_deletes_a_restored_database_no_apply_adopted_before_the_destroy(
+    tmp_path: Path,
+) -> None:
+    """A database restore_database made, whose adopting apply failed, is outside the state.
+    Live run ikic-12072111 left one: the destroy took Cloud SQL's grant on its key, and the
+    instance, suspended, couldn't be deleted. It goes first, its backups after."""
+    calls = teardown_calls(
+        tmp_path,
+        STATE="module.network.google_compute_network.this",
+        ADOPTED="",
+        RESTORED="iki-test-x-r",
+        INSTANCES="iki-test-x-r",
+    )
+    patch = calls.index(
+        "gcloud sql instances patch iki-test-x-r --project shared-lab"
+        " --no-deletion-protection --quiet"
+    )
+    delete = calls.index("gcloud sql instances delete iki-test-x-r --project shared-lab --quiet")
+    destroy = next(
+        i for i, c in enumerate(calls) if c.startswith("tofu -chdir=deploy/gcp/production destroy")
+    )
+    backups = calls.index(
+        "gcloud sql backups list --project shared-lab --filter=instance=iki-test-x-r"
+        " --format=value(name,state)"
+    )
+    assert patch < delete < destroy < backups
+
+
+def test_teardown_leaves_a_backup_already_being_deleted_to_finish(tmp_path: Path) -> None:
+    """Asked to delete a backup it's already deleting, Cloud SQL refuses, and teardown
+    stopped there (live run ikic-12072111): it deletes the rest and leaves that one."""
+    calls = teardown_calls(
+        tmp_path,
+        STATE="module.network.google_compute_network.this",
+        ADOPTED="",
+        RESTORED="",
+        INSTANCES="",
+        BACKUPS_OF="iki-test-x",
+    )
+    deletes = [c for c in calls if c.startswith("gcloud sql backups delete")]
+    assert deletes == ["gcloud sql backups delete backups/1 --project shared-lab --quiet"]
+
+
+@pytest.mark.parametrize(
+    ("adopted", "restored", "instances"),
+    [
+        ("iki-test-x", "iki-test-x", "iki-test-x"),  # adopted: the destroy deletes it
+        ("iki-test-x", "", "iki-test-x"),  # nothing restored
+        ("iki-test-x", "iki-test-x-rb", ""),  # named, but never made
+    ],
+)
+def test_teardown_leaves_an_adopted_or_absent_restored_database_to_the_destroy(
+    tmp_path: Path, adopted: str, restored: str, instances: str
+) -> None:
+    calls = teardown_calls(
+        tmp_path,
+        STATE="module.database.google_sql_database_instance.this",
+        ADOPTED=adopted,
+        RESTORED=restored,
+        INSTANCES=instances,
+    )
+    assert not [
+        c
+        for c in calls
+        if c.startswith(("gcloud sql instances patch", "gcloud sql instances delete"))
+    ]
+
+
+def test_the_server_image_carries_the_commit_it_was_built_from() -> None:
+    """An upgrade's deployment preflight names the serving build by its revision, a
+    40-character commit: live run ikic-12071550's images had none, and its request failed."""
+    config = yaml.safe_load(live.CLOUDBUILD)
+    (base,) = [step for step in config["steps"] if step["id"] == "server-base"]
+    assert "IKI_BUILD_REVISION=${_REVISION}" in base["args"]

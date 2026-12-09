@@ -213,6 +213,27 @@ def write_private(path: Path, text: str) -> None:
 # --- The tools -----------------------------------------------------------------------------
 
 
+#: What a client says when the cluster's API server is briefly unavailable, rather than
+#: refusing the request: GKE's control plane said the first in live run ikic-12081915, a
+#: helm upgrade's Secret refused with a 503. The same command succeeds once it's back.
+API_UNAVAILABLE = (
+    "the server is currently unable to handle the request",
+    "etcdserver: leader changed",
+    "etcdserver: request timed out",
+    "http2: client connection lost",
+    "net/http: TLS handshake timeout",
+)
+#: How often helm runs a command the API server was briefly unavailable for, and how much
+#: longer it waits before each next try.
+HELM_TRIES = 3
+HELM_BACKOFF = 30.0
+
+
+def api_unavailable(output: str) -> bool:
+    """Whether a client's output says the cluster's API server was briefly unavailable."""
+    return any(said in output for said in API_UNAVAILABLE)
+
+
 class Tools:
     """Runs the command-line tools in the work directory, all as the one identity the token
     is, with the caller's own credentials and settings for each tool taken out of the
@@ -309,14 +330,36 @@ class Tools:
     def helm(self, *args: str, timeout: float = 1800) -> None:
         """helm, its output in logs/helm.log. When an install or upgrade that waits fails,
         the error goes on to say which pods never turned ready and why, and logs/rollout.log
-        keeps what the cluster said: once it's torn down, nothing else tells."""
-        try:
-            self.stream("helm", *args, log="helm.log", timeout=timeout)
-        except AssertionError as error:
-            if "--wait" not in args:
-                raise
-            namespace = args[args.index("--namespace") + 1] if "--namespace" in args else "default"
-            raise AssertionError(f"{error}\n\n{self.rollout(namespace)}") from None
+        keeps what the cluster said: once it's torn down, nothing else tells. A command the
+        cluster's API server refused as briefly unavailable (api_unavailable) runs again,
+        up to HELM_TRIES times with a growing wait, each retry said on stderr and in the log;
+        any other failure fails at once."""
+        log = self.root / "logs" / "helm.log"
+        for tried in range(1, HELM_TRIES + 1):
+            start = log.stat().st_size if log.exists() else 0
+            try:
+                self.stream("helm", *args, log="helm.log", timeout=timeout)
+                return
+            except AssertionError as error:
+                # This command's own output: the log's tail may hold an earlier one's.
+                said = log.read_bytes()[start:].decode(errors="replace")
+                if tried < HELM_TRIES and api_unavailable(said):
+                    wait = HELM_BACKOFF * tried
+                    note = (
+                        f"helm {' '.join(args[:2])}: the API server was briefly unavailable "
+                        f"(try {tried} of {HELM_TRIES}); the same command again in {wait:.0f} s"
+                    )
+                    print(note, file=sys.stderr, flush=True)  # noqa: T201 - the run's own log
+                    with log.open("a") as out:
+                        out.write(f"\n# {note}\n")
+                    time.sleep(wait)
+                    continue
+                if "--wait" not in args:
+                    raise
+                namespace = (
+                    args[args.index("--namespace") + 1] if "--namespace" in args else "default"
+                )
+                raise AssertionError(f"{error}\n\n{self.rollout(namespace)}") from None
 
     def rollout(self, namespace: str) -> str:
         """The namespace's pods that aren't ready: each one's state and the end of its logs,
@@ -622,6 +665,20 @@ def build_plugins(
     return out
 
 
+def source_revision() -> str:
+    """The commit source_archive archives (HEAD): the server image's build revision, which
+    an upgrade's deployment preflight names the serving build by, as release builds set it."""
+    revision = subprocess.run(  # noqa: S603 - argv built here
+        [tool("git"), "-C", str(REPO), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout.strip()
+    assert re.fullmatch(r"[0-9a-f]{40}", revision), f"HEAD is {revision!r}"
+    return revision
+
+
 def source_archive(root: Path, plugins_at: str) -> Path:
     """The repository at HEAD, and the plugins built for this deployment at plugins_at
     (build/<cloud>-live), gzipped: what the images are built from."""
@@ -694,9 +751,12 @@ class Iki:
     send it: the Host it names, HTTPS as the load balancer forwards it. Iki's cookies are
     __Host- (Secure), so they're kept here and sent by hand over the forward's plain HTTP."""
 
-    def __init__(self, port: int, host: str) -> None:
+    def __init__(self, port: int, host: str, reconnect: Callable[[], int] | None = None) -> None:
         self.port = port
         self.base = f"http://127.0.0.1:{port}"
+        #: A fresh port-forward to a ready web pod, its local port: for when a rollout took
+        #: the forward's pod away (the session is in the database, so any pod serves it).
+        self.reconnect = reconnect
         self.public = f"https://{host}"
         self.host = host
         self.cookies: dict[str, str] = {}
@@ -715,14 +775,27 @@ class Iki:
         }
         if self.cookies:
             headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
-        response = self.http.request(
-            method,
-            f"{self.base}{path}",
-            headers=headers,
-            allow_redirects=False,
-            timeout=60,
-            **kwargs,
-        )
+
+        def send() -> requests.Response:
+            return self.http.request(
+                method,
+                f"{self.base}{path}",
+                headers=headers,
+                allow_redirects=False,
+                timeout=60,
+                **kwargs,
+            )
+
+        try:
+            response = send()
+        except requests.ConnectionError:
+            # The forward lost its pod: the request never reached Iki, so it's sent again,
+            # once, through a forward to a pod that's ready.
+            if self.reconnect is None:
+                raise
+            self.port = self.reconnect()
+            self.base = f"http://127.0.0.1:{self.port}"
+            response = send()
         for cookie in response.cookies:
             if cookie.value:
                 self.cookies[cookie.name] = cookie.value
@@ -788,7 +861,12 @@ def wait_for_secrets(tools: Tools, names: tuple[str, ...], within: float = 300) 
 
 
 def forward_to_web(tools: Tools, forwards: list[subprocess.Popen[bytes]], host: str) -> Iki:
-    """A port-forward to a ready web pod, with no one signed in."""
+    """A port-forward to a ready web pod, with no one signed in; made again if it's lost."""
+    return Iki(forward_web_port(tools, forwards), host, lambda: forward_web_port(tools, forwards))
+
+
+def forward_web_port(tools: Tools, forwards: list[subprocess.Popen[bytes]]) -> int:
+    """A new port-forward to a ready web pod: its local port, once it listens."""
     pods = json.loads(
         tools.kubectl(
             "-n", "iki", "get", "pods", "-l", "app.kubernetes.io/component=web", "-o", "json"
@@ -819,7 +897,7 @@ def forward_to_web(tools: Tools, forwards: list[subprocess.Popen[bytes]], host: 
             return probe.connect_ex(("127.0.0.1", port)) == 0
 
     until("the port-forward", listening, 30, every=0.5)
-    return Iki(port, host)
+    return port
 
 
 def sign_in_admin(tools: Tools, iki: Iki, label: str) -> tuple[Iki, str]:
@@ -849,7 +927,7 @@ name = settings.SESSION_COOKIE_NAME
 print(json.dumps({{"name": name, "value": client.cookies[name].value, "team": str(team.id)}}))
 """)
     session = json.loads(made.strip().splitlines()[-1])
-    signed_in = Iki(iki.port, iki.host)
+    signed_in = Iki(iki.port, iki.host, iki.reconnect)
     signed_in.cookies[session["name"]] = session["value"]
     return signed_in, str(session["team"])
 
@@ -1150,10 +1228,15 @@ def check_aws_external_keys(expected: Mapping[str, str], observed: Mapping[str, 
         assert observed.get(role) == arn, f"{role}: expected {arn}, got {observed.get(role)}"
 
 
-def check_gcp_file_recovery_window(database: Mapping[str, Any], bucket: Mapping[str, Any]) -> None:
-    """The dual-region bucket must keep deleted file generations through Cloud SQL PITR."""
+def check_gcp_file_recovery_window(
+    database: Mapping[str, Any], bucket: Mapping[str, Any], retention_days: int = 35
+) -> None:
+    """The dual-region bucket must keep deleted file generations through Cloud SQL PITR,
+    whose window is the deployment's database_backup_retention_days (35 by default; a
+    deployment with recovery copies sets it to their window)."""
     config = database["settings"]["backupConfiguration"]
-    assert config["pointInTimeRecoveryEnabled"] and int(config["transactionLogRetentionDays"]) == 35
+    assert config["pointInTimeRecoveryEnabled"]
+    assert int(config["transactionLogRetentionDays"]) == retention_days, config
     policy = bucket["softDeletePolicy"]
     assert (
         int(policy["retentionDurationSeconds"])
@@ -1230,7 +1313,13 @@ class Live:
         _stop_cap()  # tearing down is never cut short
         for forward in self.forwards:
             stop(forward)
-        for what, step in [("a fresh token", self.tools.mint), *self.teardown_steps()]:
+        steps: list[tuple[str, Callable[[], object]]] = [("a fresh token", self.tools.mint)]
+        try:
+            steps += self.teardown_steps()
+        except Exception as error:
+            # Still listed after, so what it left is reported rather than taken as gone.
+            self.teardown_errors.append(f"the teardown's steps: {error!r}")
+        for what, step in steps:
             try:
                 step()
             except Exception as error:
@@ -1286,13 +1375,26 @@ def fail_if_capped(item: pytest.Item) -> None:
         pytest.fail("the run reached its cap: tearing down instead", pytrace=False)
 
 
+def show_failure(item: pytest.Item, report: pytest.TestReport) -> None:
+    """A failed live test's text, now: pytest prints it only once the session ends, after
+    the module fixture has torn the deployment down. Shown as it fails, the failure can be
+    looked into, and probed, while the stack is still up (live run ikic-12081544)."""
+    if report.failed:
+        print(  # noqa: T201 - the run's own log
+            f"\n--- {item.nodeid} ({report.when}) FAILED ---\n{report.longreprtext}\n---",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 #: Each live test's outcome, by its node ID: the module fixture reads them as it ends.
 OUTCOMES = pytest.StashKey[dict[str, str]]()
 
 
 def record_outcome(item: pytest.Item, report: pytest.TestReport) -> None:
     """For a conftest's pytest_runtest_makereport: a test's call outcome, or its setup's
-    if that failed or skipped it."""
+    if that failed or skipped it. A failure's text is shown at once (show_failure)."""
+    show_failure(item, report)
     outcomes = item.session.stash.setdefault(OUTCOMES, {})
     # A setup that failed or skipped, a call, or a teardown that failed after it.
     if (report.when == "call" or report.outcome != "passed") and (
@@ -1493,25 +1595,20 @@ def check_recovery_copies(tools: Tools, provider: str, window_days: int) -> None
 
 
 def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:
-    """Use the real Helm hook, then explicitly override on this disposable deployment."""
-    with pytest.raises(AssertionError, match="pre-upgrade"):
-        tools.helm(*chart, "--timeout", "5m")
-    reason = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
-    assert "No verified recovery point was supplied" in reason, reason
-    tools.helm(
-        *chart,
-        "--set-string",
-        "migrate.recovery.overrideOperator=live-harness",
-        "--set-string",
-        "migrate.recovery.overrideReason=Configure disposable live test workers",
-        "--timeout",
-        "20m",
-    )
+    """Upgrade through the real Helm hook with the installed server build, changing only the
+    workers' configuration: its migrate Job proves nothing changes, so it needs neither a
+    recovery point nor an override (ADR 0344, amended 2026-12-07), and records that."""
+    tools.helm(*chart, "--timeout", "20m")
+    log = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
+    assert "needs no recovery point" in log, log
+    attempts = re.findall(r"^Deployment audit record ([0-9a-f-]{36})\.$", log, re.M)
+    assert len(attempts) == 1, log
     audit = tools.shell(
-        "from iki_server.audit.models import AuditEvent; "
-        "print(AuditEvent.objects.get(action='deployment.recovery_overridden').data['operator'])"
+        "from iki_server.audit.models import AuditEvent; from iki_server.core import recovery; "
+        f"print(AuditEvent.objects.get(pk='{attempts[0]}').action, "
+        "AuditEvent.objects.filter(action=recovery.FINISHED).first().data['started'])"
     )
-    assert audit.strip().splitlines()[-1] == "live-harness", audit
+    assert audit.strip().splitlines()[-1] == f"deployment.unchanged {attempts[0]}", audit
     recorded = tools.shell(
         "from iki_server.audit.models import AuditEvent; "
         "from iki_server.core import recovery; "
@@ -1715,18 +1812,41 @@ def recorded_upgrade(evidence: str, migrate_log: str, point: str) -> str:
     return str(attempts[0])
 
 
-def upgrade_from_verified_point(tools: Tools, chart: tuple[str, ...], evidence: str) -> str:
+def preflight_secret(name: str, report: str) -> dict[str, Any]:
+    """The one-use Secret for an approved deployment preflight report
+    (docs/upgrade-preflight.md), immutable like the evidence's: its report.json."""
+    found = json.loads(report)
+    assert found.get("verdict") == "approved" and found.get("approval"), found
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "type": "Opaque",
+        "immutable": True,
+        "metadata": {"name": name, "namespace": "iki"},
+        "stringData": {"report.json": report},
+    }
+
+
+def upgrade_from_verified_point(
+    tools: Tools, chart: tuple[str, ...], evidence: str, preflight: str | None = None
+) -> str:
     """Run a Helm upgrade as the runbook does: with a verified recovery point's evidence in a
-    one-use immutable Secret, and no override. Returns the deploy record's audit ID, which a
-    rollback starts from. The evidence comes from verify_recovery_point on an isolated
-    restore made from the provider's backup within the last 24 hours."""
-    name = f"iki-recovery-point-{secrets.token_hex(4)}"
-    tools.kubectl("create", "-f", "-", input=json.dumps(evidence_secret(name, evidence)))
+    one-use immutable Secret, and no override; and, for a production deployment, the hop's
+    approved deployment preflight report in another. Returns the deploy record's audit ID,
+    which a rollback starts from. The evidence comes from verify_recovery_point on an
+    isolated restore made from the provider's backup within the last 24 hours."""
+    token = secrets.token_hex(4)
+    made = {f"iki-recovery-point-{token}": evidence_secret(f"iki-recovery-point-{token}", evidence)}
+    values = ["--set-string", f"migrate.recovery.evidenceSecret=iki-recovery-point-{token}"]
+    if preflight is not None:
+        made[f"iki-preflight-{token}"] = preflight_secret(f"iki-preflight-{token}", preflight)
+        values += ["--set-string", f"migrate.preflightSecret=iki-preflight-{token}"]
     try:
+        for secret in made.values():
+            tools.kubectl("create", "-f", "-", input=json.dumps(secret))
         tools.helm(
             *chart,
-            "--set-string",
-            f"migrate.recovery.evidenceSecret={name}",
+            *values,
             "--set-string",
             "migrate.recovery.overrideOperator=",
             "--set-string",
@@ -1736,8 +1856,13 @@ def upgrade_from_verified_point(tools: Tools, chart: tuple[str, ...], evidence: 
         )
     finally:
         # One use: the record keeps what it was.
-        tools.kubectl("-n", "iki", "delete", "secret", name, "--ignore-not-found", check=False)
+        for name in made:
+            tools.kubectl("-n", "iki", "delete", "secret", name, "--ignore-not-found", check=False)
     log = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
+    # The runbook's upgrade doesn't wait for its rollout, and a command run in a web pod the
+    # rollout is replacing is killed partway (exit 137, live run ikic-12080024): read the
+    # record once the new pods serve.
+    tools.kubectl("-n", "iki", "rollout", "status", "deploy/iki-web", "--timeout=600s")
     return recorded_upgrade(evidence, log, tools.server("rollback_point", "--output", "-"))
 
 

@@ -2432,6 +2432,38 @@ def test_bucket_aliases_reach_the_pods_as_old_equals_new() -> None:
     assert "invalid propertyName 'S3://old'" in str(message)
 
 
+def test_image_registry_aliases_reach_every_server_pod_as_old_equals_new() -> None:
+    source = "us-central1-docker.pkg.dev/lost-project/iki-prod-plugins"
+    mirror = "us-central1-docker.pkg.dev/recovery-project/iki-prod-recovery-images"
+    docs = manifests({**CONTAINERS, "images": {"registryAliases": {source: mirror}}})
+    for name in ("iki-web", "iki-tasks", "iki-provisioner"):
+        (server,) = [
+            c
+            for c in named(docs, "Deployment", name)["spec"]["template"]["spec"]["containers"]
+            if any(e["name"] == "IKI_DATABASE_URL" for e in c.get("env", []))
+        ]
+        env = {e["name"]: e.get("value") for e in server["env"]}
+        assert env["IKI_IMAGE_REGISTRY_ALIASES"] == f"{source}={mirror}", name
+    # None by default.
+    default = named(manifests(), "Deployment", "iki-web")["spec"]["template"]["spec"]
+    assert all(e["name"] != "IKI_IMAGE_REGISTRY_ALIASES" for e in default["containers"][0]["env"])
+
+
+@pytest.mark.parametrize(
+    ("aliases", "invalid"),
+    [
+        ({"ghcr.io/acme/tools:1.0": "mirror.example/acme"}, "invalid propertyName"),
+        ({"acme/tools": "mirror.example/acme"}, "invalid propertyName"),
+        ({"ghcr.io/acme": "https://mirror.example/acme"}, "does not match pattern"),
+    ],
+)
+def test_image_registry_aliases_are_repository_prefixes(
+    aliases: dict[str, str], invalid: str
+) -> None:
+    message = render({"images": {"registryAliases": aliases}}, ok=False)
+    assert invalid in str(message)
+
+
 # --- The export sandbox (ADR 0230) ---------------------------------------------------------
 
 SANDBOX: dict[str, Any] = {"sandbox": {"enabled": True}}
@@ -2777,7 +2809,10 @@ def test_recovery_mode_keeps_writers_stopped_until_the_operator_resumes() -> Non
     expected_writers = {"iki-web", "iki-tasks", "iki-worker", "iki-provisioner"}
     running = manifests(values)
     assert by_kind(running, "HorizontalPodAutoscaler")
-    assert named(running, "CronJob", "iki-maintenance")["spec"]["suspend"] is False
+    # Outside recovery mode the chart leaves suspend unset, so the field isn't Helm's and the
+    # runbook's fence can hold it with no upgrade conflicting or lifting it
+    # (deploy/dev/fence-upgrade-test.sh).
+    assert "suspend" not in named(running, "CronJob", "iki-maintenance")["spec"]
     assert named(running, "Job", "iki-migrate")
 
     recovering = manifests({**values, "recoveryMode": True})
@@ -3002,7 +3037,7 @@ def test_external_http_activation_owns_web_replicas_and_routing() -> None:
     stable = named(manifests(), "Deployment", "iki-web")["spec"]["template"]["spec"]
     assert web_pod == stable
     assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
-    assert named(docs, "CronJob", "iki-maintenance")["spec"]["suspend"] is False
+    assert "suspend" not in named(docs, "CronJob", "iki-maintenance")["spec"]
 
 
 @pytest.mark.parametrize(
@@ -3097,7 +3132,7 @@ def test_idle_activation_keeps_backup_observation_and_alerts_running() -> None:
     assert named(docs, "Deployment", "iki-worker")["spec"]["replicas"] == 0
     assert named(docs, "Deployment", "iki-tasks")["spec"]["replicas"] == 1
     health = named(docs, "CronJob", "iki-backup-health")
-    assert health["spec"]["suspend"] is False
+    assert "suspend" not in health["spec"]
     pod = health["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     assert pod["serviceAccountName"] == "iki-backup-health"
     assert named(docs, "PrometheusRule", "iki-alerts")["spec"]["groups"]
@@ -3157,3 +3192,49 @@ def test_cutover_approval_cannot_mount_while_writers_are_enabled() -> None:
     assert "databaseCutover.reportSecret requires" in render(
         {"databaseCutover": {"reportSecret": "cutover-approved"}}, ok=False
     )
+
+
+def test_every_iki_container_keeps_its_pool_minimum_within_its_maximum() -> None:
+    """psycopg_pool refuses a pool whose minimum is above its maximum, so a container given
+    a small pool, as recovery mode's one-connection enter-recovery is, must get a minimum to
+    match: live run ikic-12071819's rollback left every web and tasks pod crash-looping on
+    "max_size must be greater or equal than min_size". Every workload the chart renders
+    with a database pool is checked, on Google Cloud's and AWS's production values and
+    with every optional workload on, in normal and recovery mode."""
+    optional = merged(
+        EGRESS,
+        CONTAINERS,
+        {"operatorBootstrap": {"existingSecret": "bootstrap-tmp"}},
+        {"tasks": {"concurrency": 1}},
+    )
+    bases = [
+        optional,
+        _merged(GCP / "values-production.yaml", GCP / "tests" / "helm-values.yaml"),
+        _merged(AWS / "values-production.yaml", AWS / "tests" / "helm-values.yaml"),
+    ]
+    seen: set[str] = set()
+    for base in bases:
+        for values in (base, {**base, "recoveryMode": True}):
+            for name, spec in pod_specs(manifests(values)):
+                for container in [*spec.get("initContainers", []), *spec["containers"]]:
+                    env = {e["name"]: e.get("value") for e in container.get("env", [])}
+                    if "IKI_DB_POOL_MAX_SIZE" not in env:
+                        continue
+                    seen.add(f"{name}/{container['name']}")
+                    low = int(env["IKI_DB_POOL_MIN_SIZE"])
+                    high = int(env["IKI_DB_POOL_MAX_SIZE"])
+                    assert 0 <= low <= high, f"{name}/{container['name']}: pool {low}..{high}"
+    # Each template that gives its containers a pool rendered at least once.
+    for workload in (
+        "Deployment/iki-web/web",
+        "Deployment/iki-web/enter-recovery",
+        "Deployment/iki-tasks/tasks",
+        "Deployment/iki-tasks/enter-recovery",
+        "Deployment/iki-provisioner/provisioner",
+        "Deployment/iki-egress-proxy/egress-proxy",
+        "CronJob/iki-maintenance/maintenance",
+        "CronJob/iki-backup-health/collect",
+        "Job/iki-operator-bootstrap/bootstrap",
+    ):
+        assert any(w.startswith(workload.rsplit("/", 1)[0]) for w in seen), (workload, seen)
+    assert "Deployment/iki-web/enter-recovery" in seen

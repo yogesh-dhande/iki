@@ -147,10 +147,11 @@ variable "iam_principals" {
 }
 
 variable "adopt" {
-  description = "Recovering from a lost region (docs/disaster-recovery.md): the lost deployment's replica, promoted, and the key it's encrypted with, taken on as this deployment's database. Import it first (the production root does). Null: a new database."
+  description = "An instance made outside OpenTofu taken on as this deployment's database, with the key it's encrypted with: recovering from a lost region (docs/disaster-recovery.md), the lost deployment's replica, promoted; or a point-in-time restore (ADR 0375). Import it first (the production root does). replica names its DR replica, when not <name>-dr: Cloud SQL holds a deleted instance's name for a week, so a restored instance's replica can't reuse the name of the one it replaces. Null: a new database."
   type = object({
     instance = string
     kms_key  = string
+    replica  = optional(string)
   })
   default = null
 }

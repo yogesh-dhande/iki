@@ -21,6 +21,7 @@ from django.core.management import CommandError, call_command
 from django.db import connection
 from django.db.models.functions import Now
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from org_world import World, build_world
 from structlog.testing import capture_logs
@@ -499,6 +500,23 @@ def test_a_worker_leases_a_queued_job_with_what_it_needs(world: World) -> None:
     assert body["started_at"] is not None
     # Nothing else is queued.
     assert pod.lease().status_code == 204
+
+
+def test_a_single_file_free_lease_skips_unused_database_work(world: World) -> None:
+    pod = worker(world)
+    queued(world)
+    registered = Worker.objects.get(pk=pod.credential)
+
+    with CaptureQueriesContext(connection) as captured:
+        leased = queue.lease(registered)
+
+    assert leased is not None
+    _, document = leased
+    assert "pack" not in document and not document["files"]
+    statements = [query["sql"] for query in captured]
+    assert not any('FROM "iki_slurm_job"' in sql for sql in statements)
+    assert not any('WHERE "iki_job"."packed_into_id" =' in sql for sql in statements)
+    assert not any('UPDATE "iki_job" SET "input_files"' in sql for sql in statements)
 
 
 def test_the_command_reads_the_revision_the_run_was_launched_on(world: World) -> None:

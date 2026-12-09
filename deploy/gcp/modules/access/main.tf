@@ -7,7 +7,10 @@ data "google_project" "this" {
 }
 
 locals {
-  pool = "${var.project_id}.svc.id.goog"
+  # From the cluster, not its name made here: Google makes a project's pool with its first
+  # Workload Identity cluster, and refuses bindings to a pool that doesn't exist yet. So
+  # every binding below waits for the cluster (live run ikic-12080204, a new project).
+  pool = var.workload_pool
   # A Kubernetes service account as an IAM principal, without a Google service account.
   principal = "principal://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${local.pool}/subject"
   # Iki's own server pods: web, task runners and the hourly maintenance job. They share a

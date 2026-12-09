@@ -115,6 +115,14 @@ class FakeGce:
         code = self.no.get((model, zone)) or self.no.get(model) or self.no.get("all")
         if code:
             raise GceError(code, f"No {model} capacity in {zone}.")
+        for i, disk in enumerate(request["instance"]["disks"]):
+            # As Compute Engine refuses it (live run ikic-12080627).
+            if disk.get("autoDelete") and disk.get("mode") == "READ_ONLY":
+                raise GceError(
+                    "invalid",
+                    f"Invalid value for field 'resource.disks[{i}].autoDelete': 'true'. "
+                    "autoDelete can only be set on disk attached in read-write mode.",
+                )
         name = request["instance"]["name"]
         assert name.startswith("iki-test-")
         self.made[name] = {

@@ -9,8 +9,18 @@ variable "name" {
 }
 
 variable "project_id" {
-  description = "The project everything is in, and whose Workload Identity pool the cluster uses."
+  description = "The project everything is in."
   type        = string
+}
+
+variable "workload_pool" {
+  description = "The cluster's Workload Identity pool, from the cluster module's workload_pool output, so that bindings to it wait for the cluster that makes it."
+  type        = string
+
+  validation {
+    condition     = endswith(var.workload_pool, ".svc.id.goog")
+    error_message = "Use the cluster module's workload_pool output, such as my-project.svc.id.goog."
+  }
 }
 
 variable "namespace" {

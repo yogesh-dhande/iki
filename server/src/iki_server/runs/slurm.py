@@ -37,7 +37,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
-from iki_server.runs import catalog, live
+from iki_server.runs import catalog, images, live
 from iki_server.runs.models import HELD, Job, SlurmAccount, SlurmJob, Worker, WorkerAdmission
 from iki_spec.compute import Template
 from iki_spec.model import Resources
@@ -327,9 +327,11 @@ def image_for(job: Job) -> str | None:
 
 def for_payload(job: Job) -> dict[str, Any]:
     """What a cluster's worker needs to submit the job: ``job.slurm`` in its run input."""
-    placed = SlurmJob.objects.filter(job=job).first()
     template = template_of(job)
-    if placed is None or template is None:
+    if template is None:
+        return {}
+    placed = SlurmJob.objects.filter(job=job).first()
+    if placed is None:
         return {}
     found: dict[str, Any] = {
         "cluster": placed.cluster,
@@ -337,7 +339,8 @@ def for_payload(job: Job) -> dict[str, Any]:
         "partition": placed.partition,
         "account": placed.account,
         **placed.requested,
-        "image": image_for(job),
+        # From its mirror after a restore, by the same digest (ADR 0375).
+        "image": images.pulled(image) if (image := image_for(job)) else image,
     }
     for key in ("constraint", "gpu_type"):
         if template.slurm.get(key):

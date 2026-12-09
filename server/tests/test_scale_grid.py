@@ -236,21 +236,22 @@ def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
     return statistics.median(took), answer.json()
 
 
-def _plan_of(client: Api, body: dict[str, Any], order: str) -> dict[str, Any]:
-    """How Postgres plans the page ``body`` asks for, as the search runs it: the statement
-    that reads its rows (ordered by ``order``), explained in the search's own settings
-    (ADR 0103)."""
+def _plans_of(client: Api, body: dict[str, Any], fragment: str) -> list[dict[str, Any]]:
+    """Explain the page's queries containing ``fragment`` in the search's own settings."""
     with CaptureQueriesContext(connection) as ran:
         answer = client.call("POST", "/entities/search", body)
     assert answer.status_code == 200, answer.content[:300]
-    (statement,) = [q["sql"] for q in ran.captured_queries if f"ORDER BY {order}" in q["sql"]]
+    statements = [q["sql"] for q in ran.captured_queries if fragment in q["sql"]]
+    assert statements, fragment
+    plans = []
     with search.time_limit(), connection.cursor() as cursor:
-        cursor.execute(f"EXPLAIN (FORMAT JSON) {statement}")
-        plan: dict[str, Any] = cursor.fetchone()[0][0]["Plan"]
-        # And as it ran, for the load test's report.
-        cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) {statement}")
-        print("\n".join(row[0] for row in cursor.fetchall()))  # noqa: T201 - the report
-    return plan
+        for statement in statements:
+            cursor.execute(f"EXPLAIN (FORMAT JSON) {statement}")
+            plans.append(cursor.fetchone()[0][0]["Plan"])
+            # And as it ran, for the load test's report.
+            cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) {statement}")
+            print("\n".join(row[0] for row in cursor.fetchall()))  # noqa: T201 - the report
+    return plans
 
 
 def _nodes(plan: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -344,6 +345,11 @@ def test_the_grid_stays_responsive(rows: int) -> None:
             assert after["items"], name
     for name, seconds in took.items():
         print(f"{name}: {seconds * 1000:.0f} ms")  # noqa: T201 - the load test's report
+    if rows > SMALL:
+        hrid_request = pages["an HRID"]
+        hrid_plans = _plans_of(client, hrid_request, f"'{hrid_request['q']}%'")
+        used = {n.get("Index Name") for plan in hrid_plans for n in _nodes(plan)}
+        assert "iki_entity_hrid_prefix" in used, hrid_plans
     # A field without an index: sorting this many by it would take too long, which the
     # grid hears at once, not when its time is up.
     # Timed as the pages are, the median of a few tries after one to warm up; it answers
@@ -375,7 +381,7 @@ def test_the_grid_stays_responsive(rows: int) -> None:
         client, newest | {"cursor": answer["next_cursor"]}
     )
     assert len(after["items"]) == LIMIT
-    plan = _plan_of(client, newest, '"iki_entity"."updated_at" DESC')
+    (plan,) = _plans_of(client, newest, 'ORDER BY "iki_entity"."updated_at" DESC')
     used = {n.get("Index Name") for n in _nodes(plan)}
     # Records sorted, that is: a reader's role in each project, picked from its few
     # memberships, is sorted too, and costs nothing.

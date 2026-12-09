@@ -105,11 +105,22 @@ jobs:
           retention-days: 7
 
   postgres-17:
-    name: Nightly PostgreSQL 17 server suite
+    name: Nightly PostgreSQL 17 ${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.shards }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 75
     permissions:
       contents: read
+    # The unsharded suite repeatedly lost its runner before reporting a result.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: plain, shard: 1, shards: 3 }
+          - { kind: plain, shard: 2, shards: 3 }
+          - { kind: plain, shard: 3, shards: 3 }
+          - { kind: browser, shard: 1, shards: 2 }
+          - { kind: browser, shard: 2, shards: 2 }
+          - { kind: worker, shard: 1, shards: 1 }
     services:
       postgres:
         image: postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
@@ -131,27 +142,30 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/python-test-setup # zizmor: ignore[self-repository]
         with:
-          kind: browser
+          kind: ${{ matrix.kind }}
           uv-version: ${{ env.UV_VERSION }}
           helm-version: ${{ env.HELM_VERSION }}
       - name: Install browsers (Chromium, Firefox, WebKit)
+        if: matrix.kind == 'browser'
         timeout-minutes: 30
         env:
           UV_NO_SYNC: "1"
         run: scripts/ci/install-browsers.sh chromium firefox webkit
       - name: Build iki-worker
+        if: matrix.kind == 'worker'
         working-directory: worker
         run: cargo build --locked -p iki-worker
       - name: Run the full server suite against PostgreSQL 17
         env:
-          IKI_WORKER: ${{ github.workspace }}/worker/target/debug/iki-worker
+          SHARD: ${{ matrix.kind }}:${{ matrix.shard }}/${{ matrix.shards }}
+          IKI_WORKER_BIN: ${{ matrix.kind == 'worker' && format('{0}/worker/target/debug/iki-worker', github.workspace) || '' }}
         run: |
-          uv run --no-sync pytest server/tests -n auto --dist worksteal \
+          uv run --no-sync pytest server/tests -p pytest_shards --shard "$SHARD" -n 2 --dist worksteal \
             --junitxml="$RUNNER_TEMP/nightly/junit.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: "!cancelled()"
         with:
-          name: nightly-${{ github.run_attempt }}-postgres-17
+          name: nightly-${{ github.run_attempt }}-postgres-17-${{ matrix.kind }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/nightly/
           if-no-files-found: ignore
           retention-days: 7
