@@ -302,8 +302,6 @@ def _apply(made: BundleImport, bundle: reading.Bundle, tmp: Path) -> str:
             if entity_type is not None and not entity_type.abstract:
                 identity_lock(entity_type, registry_of(locked.project), shared=False)
         confirmed = ReviewedPlan.read(locked)
-        ImportEntity.objects.filter(bundle_import=locked).delete()
-        ImportPerson.objects.filter(bundle_import=locked).delete()
         locked.plan = _Planner(locked, bundle, prepared_blobs=prepared).plan()
         difference = confirmed.difference(ReviewedPlan.read(locked))
         if difference or not locked.plan["applicable"]:

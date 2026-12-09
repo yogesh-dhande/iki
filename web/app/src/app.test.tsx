@@ -1331,6 +1331,56 @@ describe("an import", () => {
     );
   });
 
+  it("reads the import again, with no error, when a page answers for a replaced plan", async () => {
+    const made = onImport();
+    const replacement = planned({ planned_at: "2026-11-15T10:01:00Z" });
+    const path = `/api/v1/imports/${made.id}`;
+    let current = made;
+    let rereading = false;
+    let release: (() => void) | undefined;
+    const reread = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answer(`GET ${path}`, async () => {
+      if (current === replacement) {
+        rereading = true;
+        await reread;
+      }
+      return current;
+    });
+    answer(`GET ${path}/people`, ({ query }: { query: URLSearchParams }) => {
+      if (query.get("planned_at") === made.planned_at) {
+        current = replacement;
+        return problem(409, "stale_plan", "The plan changed. Review the current plan.");
+      }
+      return page([
+        {
+          id: "00000000-0000-7000-8000-0000000000b3",
+          kind: "person" as const,
+          name: "Rosalind Franklin",
+          email: "rosalind@example.com",
+          user: null,
+          placeholder: true,
+        },
+      ]);
+    });
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const people = card("People");
+    // The page answered for the plan that was replaced: while the import is read again,
+    // the list waits for it, and says nothing went wrong.
+    await waitFor(() => {
+      expect(rereading).toBe(true);
+    });
+    await expect(within(people).findByRole("alert", {}, { timeout: 300 })).rejects.toThrow();
+    release?.();
+    expect(await within(card("People")).findByText("Rosalind Franklin")).toBeVisible();
+    expect(within(card("People")).queryByRole("alert")).toBeNull();
+    expect(calls("GET", `${path}/people`).at(-1)?.query.get("planned_at")).toBe(
+      replacement.planned_at,
+    );
+  });
+
   it("asks before discarding it", async () => {
     const made = onImport();
     answer(`DELETE /api/v1/imports/${made.id}`, respond(204));
