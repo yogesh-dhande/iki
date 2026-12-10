@@ -104,6 +104,27 @@ function date(iso) {
 	element.dateTime = day;
 	return element;
 }
+function zoneLabel(zone, day) {
+	if (zone === "UTC") return zone;
+	try {
+		const name = new Intl.DateTimeFormat("en-GB", {
+			timeZone: zone,
+			timeZoneName: "shortOffset"
+		}).formatToParts(/* @__PURE__ */ new Date(`${day}T12:00:00Z`)).find((part) => part.type === "timeZoneName")?.value;
+		return name ? `${zone} (UTC${name.replace(/^(GMT|UTC)/, "") || "+0"})` : zone;
+	} catch {
+		return zone;
+	}
+}
+function onCalendar(calendar) {
+	return [date(calendar.today), ` in ${zoneLabel(calendar.time_zone, calendar.today)}`];
+}
+function todayOf(item) {
+	if (item.calendar?.today) return item.calendar.today;
+	const now = /* @__PURE__ */ new Date();
+	const pad = (n) => String(n).padStart(2, "0");
+	return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 function statusOf(values, today) {
 	if (values.status === "missed") return "missed";
 	if (values.status === "pulled") {
@@ -123,6 +144,11 @@ function options(select, choices) {
 		return option;
 	}));
 	if (choices.some(([value]) => value === previous)) select.value = previous;
+}
+function muted(text) {
+	const element = node("span", text);
+	element.className = "muted";
+	return element;
 }
 function button(label, onClick) {
 	const element = node("button", label);
@@ -201,14 +227,15 @@ var PullSchedule = class extends HTMLElement {
 			"overdue"
 		].includes(status)) state.className = "warning";
 		if (status === "pulled") state.className = "done";
-		const detail = node("dl", node("dt", "Due"), node("dd", date(values.due_on)), node("dt", "Window"), node("dd", date(values.opens_on), " – ", date(values.closes_on)), node("dt", "Tube"), node("dd", tube));
+		const detail = node("dl", node("dt", "Due"), node("dd", date(values.due_on)), node("dt", "Window"), node("dd", date(values.opens_on), " – ", date(values.closes_on), ...item.calendar ? [" ", muted(`in ${zoneLabel(item.calendar.time_zone, item.calendar.today)}`)] : []), node("dt", "Tube"), node("dd", tube));
 		if (values.amount != null) {
 			const unit = UNITS[values.amount_unit] ?? values.amount_unit;
 			detail.append(node("dt", values.status === "pulled" ? "Drawn" : "Planned amount"), node("dd", `${values.amount} ${unit}`));
 		}
 		if (values.tests?.length) detail.append(node("dt", "Tests"), node("dd", values.tests.join(", ")));
 		if (values.status === "pulled") {
-			detail.append(node("dt", "Actual pull"), node("dd", date(values.pulled_on)));
+			const drawn = item.draws?.[0];
+			detail.append(node("dt", "Actual pull"), node("dd", ...drawn ? ["Draw recorded on ", ...onCalendar(drawn)] : [date(values.pulled_on)]));
 			if (values.window_note) detail.append(node("dt", "Deviation"), node("dd", values.window_note));
 		}
 		const open$1 = button(item.hrid, () => {
@@ -219,11 +246,10 @@ var PullSchedule = class extends HTMLElement {
 	}
 	#draw() {
 		const { items, loading, more, limited, error } = this.#data;
-		const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
 		const condition = this.#condition.value;
 		const status = this.#status.value;
 		const rows = items.flatMap((item) => {
-			const found = statusOf(item.values, today);
+			const found = statusOf(item.values, todayOf(item));
 			if (condition && condition !== item.values.condition || status && status !== found) return [];
 			return [this.#row(item, found)];
 		});

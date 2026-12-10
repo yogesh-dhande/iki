@@ -42,6 +42,8 @@ def test_wizard_configures_sso_and_makes_the_first_person_to_sign_in_admin(
     installation = Installation.get()
     assert installation.is_set_up
     assert installation.organization_name == "Example Bio"
+    assert installation.time_zone == "Asia/Tokyo"
+    assert AuditEvent.objects.get(action="setup.completed").data["time_zone"] == "Asia/Tokyo"
     provider = IdentityProvider.objects.get()
     assert provider.is_enabled
     assert provider.client_secret == fake_idp.client_secret
@@ -122,6 +124,45 @@ def test_setup_grant_expires(client: Browser) -> None:
     assert path_of(client.get("/setup/organization/")) == "/setup/"
 
 
+@pytest.mark.parametrize("zone", ["", "Mars/Olympus", "+09:00"])
+def test_wizard_requires_an_iana_time_zone(client: Browser, zone: str) -> None:
+    client.submit("/setup/", {"token": setup_link_token()})
+    bad = client.submit(
+        "/setup/organization/", {"organization_name": "Example Bio", "time_zone": zone}
+    )
+    assert bad.status_code == 400
+    assert "time_zone" in bad.context["form"].errors
+    assert Installation.get().organization_name == ""
+
+
+def test_wizard_suggests_the_browsers_time_zone_and_keeps_the_choice(client: Browser) -> None:
+    """The first visit offers the zone iki.js read from the administrator's browser, each zone
+    named with its offset; a rejected submission keeps the zone chosen."""
+    client.submit("/setup/", {"token": setup_link_token()})
+    client.cookies["iki_time_zone"] = "Asia/Kolkata"
+    page = client.get("/setup/organization/").content.decode()
+    assert '<label for="id_time_zone">Deployment time zone</label>' in page
+    assert "New projects start in this time zone." in page
+    assert '<option value="Asia/Kolkata" selected>Asia/Kolkata (UTC+5:30)</option>' in page
+    assert '<option value="UTC">UTC</option>' in page
+    assert 'value="US/Pacific"' not in page
+    rejected = client.submit(
+        "/setup/organization/", {"organization_name": " ", "time_zone": "Europe/Berlin"}
+    )
+    assert rejected.status_code == 400
+    assert '<option value="Europe/Berlin" selected>' in rejected.content.decode()
+
+
+def test_wizard_suggests_the_hosts_time_zone_without_a_browsers(
+    client: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    client.submit("/setup/", {"token": setup_link_token()})
+    client.cookies["iki_time_zone"] = "Mars/Olympus"
+    page = client.get("/setup/organization/").content.decode()
+    assert '<option value="America/Los_Angeles" selected>' in page
+
+
 def test_wizard_pages_need_a_grant(client: Browser) -> None:
     for page in ("organization", "identity-provider", "verify", "complete"):
         assert path_of(client.get(f"/setup/{page}/")) == "/setup/"
@@ -131,7 +172,9 @@ def test_unfinished_provider_is_only_usable_by_the_wizard(
     client: Browser, fake_idp: FakeIdP
 ) -> None:
     client.submit("/setup/", {"token": setup_link_token()})
-    client.submit("/setup/organization/", {"organization_name": "Example Bio"})
+    client.submit(
+        "/setup/organization/", {"organization_name": "Example Bio", "time_zone": "Asia/Tokyo"}
+    )
     client.submit(
         "/setup/identity-provider/",
         {
@@ -152,7 +195,9 @@ def test_finishing_needs_sign_in_through_the_new_provider(
     client: Browser, fake_idp: FakeIdP
 ) -> None:
     client.submit("/setup/", {"token": setup_link_token()})
-    client.submit("/setup/organization/", {"organization_name": "Example Bio"})
+    client.submit(
+        "/setup/organization/", {"organization_name": "Example Bio", "time_zone": "Asia/Tokyo"}
+    )
     client.submit(
         "/setup/identity-provider/",
         {
@@ -167,7 +212,9 @@ def test_finishing_needs_sign_in_through_the_new_provider(
 
 def test_bad_issuer_is_reported_without_saving(client: Browser, fake_idp: FakeIdP) -> None:
     client.submit("/setup/", {"token": setup_link_token()})
-    client.submit("/setup/organization/", {"organization_name": "Example Bio"})
+    client.submit(
+        "/setup/organization/", {"organization_name": "Example Bio", "time_zone": "Asia/Tokyo"}
+    )
     response = client.submit(
         "/setup/identity-provider/",
         {

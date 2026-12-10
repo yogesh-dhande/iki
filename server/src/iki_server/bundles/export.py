@@ -701,6 +701,7 @@ def _entity(
                 "client": r.client,
                 "agent": _json(r.agent_id),
                 "reason": r.reason,
+                **({"date_rules": r.date_rules} if r.date_rules else {}),
                 "created_at": r.created_at.isoformat(),
                 **(
                     {"state": {"field": r.state_field, "from": r.state_from, "to": r.state_to}}
@@ -1012,6 +1013,7 @@ def _run(run: ActionRun, **parts: list[dict[str, Any]]) -> dict[str, Any]:
         "environment": run.environment,
         "params": run.params,
         "plugin_settings": run.plugin_settings,
+        **({"calendar": run.calendar} if run.calendar is not None else {}),
         "seed": run.seed,
         "status": run.status,
         "created_at": run.created_at.isoformat(),

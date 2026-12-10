@@ -130,6 +130,9 @@ class Movement(models.Model):
     reason = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(db_default=Now())
 
+    draw_calendar = models.JSONField(null=True, blank=True)
+    date_rules = models.JSONField(default=list, db_default=[], blank=True)
+
     class Meta:
         db_table = "iki_amount_movement"
         db_table_comment = "Every change to a record's amount (ADR 0139). Append-only."

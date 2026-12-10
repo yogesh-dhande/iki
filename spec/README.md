@@ -676,7 +676,12 @@ rules:
 - A `check` is a [CEL](https://cel.dev) expression, true of a record that
   keeps the rule. It reads `record` (its fields, with `id` and `hrid`, and
   one step into what each reference refers to: `record.instrument.status`),
-  `now` and `today` (midnight UTC). Dates are timestamps at midnight UTC, and
+  `now`, the current instant, and `today`, the owning project's calendar date.
+  A project starts with the deployment's chosen IANA time zone. Project admins
+  can change it for future decisions. Registry-only checks use the deployment
+  zone. Referrer and signature evidence filters read the calendar of the record
+  whose evidence is being collected. Dates are encoded as timestamps ending in
+  `T00:00:00Z` so the calendar labels compare as dates, and
   quantities numbers in their field's unit. CEL is pure, typed and bounded: it
   can't loop, call out or change anything, and an expression that runs too
   long is stopped. `when` limits it to records it's true of.
@@ -1611,7 +1616,7 @@ draws:
   record's own project, as well as permission to draw. A subtype inherits
   each purpose's roles and may narrow them.
 - A draw guard is like a state's guard: a `check`, a `message` and an
-  optional `when`. It reads the `record`, `now`, `today` (midnight UTC), the
+  optional `when`. It reads the `record`, `now`, the owning project’s calendar date `today`, the
   `operation` (`draw`, `transfer` or `split`) and the `purpose`. A transfer
   or split counts as routine use. The record's references are their IDs.
   A guard that's false, or can't be worked out, refuses the draw before
@@ -2369,9 +2374,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0018_notebookentry_history_amendment_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0011_backup_copy_health`, iki_entities `0051_unique_inserts`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0009_team_membership_role`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0003_review_compositions`, iki_runs `0068_setup_manifests`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0010_passkey_ceremonies`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0018_notebookentry_history_amendment_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0011_backup_copy_health`, iki_entities `0052_project_calendar`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0003_review_compositions`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -4010,6 +4015,13 @@ When a worker leases a job, it gets the run input and writes it to
 
 The worker keeps the lease and its control credentials outside the command’s input.
 
+Actions that compare a date to the calendar at launch declare
+`project_calendar: true`. Their command gets `run.calendar.time_zone` and
+`run.calendar.today` (a date string) in its input. Iki keeps that calendar in the
+run and its audit event and uses the same calendar for retries and exact
+reproduction. The calendar is part of deterministic reuse. An action test for
+such an action supplies its calendar in `calendar`.
+
 Each entity, an input's or one it includes, says what it is (ADR 0284).
 `types` is its type, then each type that extends, nearest first, ending with
 `iki/core.Entity`: an input takes its type's subtypes too, so a lab's
@@ -4439,7 +4451,7 @@ the revisions it reads. Its runs can then be reused: launching one identical
 to a run that succeeded, which the launcher can read, ends at once with that
 run's results (`reused_from`), and runs nothing. Launch with `reuse: false`
 to run it anyway. Don't declare it for an action that fetches what may
-change, or whose results depend on the time or the machine.
+change, or whose results depend on an unpinned clock or the machine.
 
 `POST /runs/{ref}/reproduce` runs any run again exactly: the same commit,
 params, settings, seed and input revisions. It writes nothing: its

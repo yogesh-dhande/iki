@@ -599,6 +599,7 @@ class Revision(models.Model):
     #: values as given, where they're spelled other than the entry's (a plasmid from
     #: another origin, a protein with its stop), so what was submitted is kept.
     submitted = models.JSONField(null=True, blank=True)
+    date_rules = models.JSONField(default=list, db_default=[], blank=True)
     #: For a state change (ADR 0125): the state field set, and the states it went from
     #: and to. A plugin's migration moving records out of a state it removed makes one by no
     #: one, ``via`` the system.
@@ -857,6 +858,8 @@ class RuleHoldOccurrence(models.Model):
     held_at = models.DateTimeField(null=True, db_default=Now())
     #: Only old aggregated failures had a gap in their evidence. This is when it closed.
     legacy_gap_ended_at = models.DateTimeField(null=True)
+
+    date_rule = models.JSONField(null=True, blank=True)
 
     class Meta:
         db_table = "iki_rule_hold_occurrence"

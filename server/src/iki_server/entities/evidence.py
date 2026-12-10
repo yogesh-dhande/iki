@@ -19,8 +19,9 @@ from uuid import UUID
 
 import structlog
 
-from iki_server.entities import access, checking, notebooks, referrers
+from iki_server.entities import access, notebooks, referrers
 from iki_server.entities.models import Entity, NotebookCaptureRow
+from iki_server.org.calendar import CalendarDate, Evaluation
 from iki_spec import rules as spec_rules
 from iki_spec.model import Evidence, State
 
@@ -43,12 +44,16 @@ class Found:
     revisions: Mapping[UUID, tuple[int, int | None]] = field(default_factory=dict)
 
 
-def find(user: User, entity: Entity, state: State) -> list[Found]:
+def find(
+    user: User, entity: Entity, state: State, *, evaluation: Evaluation | None = None
+) -> list[Found]:
     """``state``'s evidence for ``entity``, as ``user`` may see it."""
-    return find_each(user, [(entity, state)])[0]
+    return find_each(user, [(entity, state)], evaluation=evaluation)[0]
 
 
-def find_each(user: User, asks: Sequence[tuple[Entity, State]]) -> list[list[Found]]:
+def find_each(
+    user: User, asks: Sequence[tuple[Entity, State]], *, evaluation: Evaluation | None = None
+) -> list[list[Found]]:
     """:func:`find` for each of ``asks``, a page of records' at once: their sets are read
     together, whoever asks' access checked once, and each ``where`` evaluated once for
     every member it's asked of."""
@@ -63,7 +68,9 @@ def find_each(user: User, asks: Sequence[tuple[Entity, State]]) -> list[list[Fou
         return out
     records = list({e.pk: e for _, e, _ in wanted}.values())
     names = {ev.referrers for _, _, st in wanted for ev in st.evidence.values()}
-    members = referrers.read(records, names).members
+    batch = evaluation or Evaluation()
+    calendars = {record.pk: batch.date_for(record.owner_project) for record in records}
+    members = referrers.read(records, names, calendars=calendars).members
     every = {m.entity.pk for by in members.values() for ms in by.values() for m in ms}
     readable = (
         set(access.visible(user).filter(pk__in=every).values_list("pk", flat=True))
@@ -75,11 +82,15 @@ def find_each(user: User, asks: Sequence[tuple[Entity, State]]) -> list[list[Fou
     asked: dict[tuple[str, str, str], dict[tuple[UUID, UUID], referrers.Member]] = defaultdict(dict)
     for _, entity, state in wanted:
         for ev in state.evidence.values():
+            if evaluation is not None:
+                declared = referrers.sets_of(entity.type)[ev.referrers]
+                evaluation.record(calendars[entity.pk], f"referrers.{ev.referrers}", declared.where)
+                evaluation.record(calendars[entity.pk], f"evidence.{ev.name}", ev.where)
             if ev.where is not None:
                 key = (entity.type, ev.referrers, ev.where)
                 for m in members.get(entity.pk, {}).get(ev.referrers, []):
                     asked[key][entity.pk, m.entity.pk] = m
-    kept = {key: _where(*key, found) for key, found in asked.items()}
+    kept = {key: _where(*key, found, calendars) for key, found in asked.items()}
     for i, entity, state in wanted:
         for ev in state.evidence.values():
             found = members.get(entity.pk, {}).get(ev.referrers, [])
@@ -175,6 +186,7 @@ def _where(
     name: str,
     where: str,
     members: dict[tuple[UUID, UUID], referrers.Member],
+    calendars: Mapping[UUID, CalendarDate],
 ) -> set[tuple[UUID, UUID]]:
     """Those of a set's members, by the record they're in the set of and their ID, that
     ``where`` is true of. One it can't be worked out for isn't evidence: a signature names
@@ -184,8 +196,7 @@ def _where(
     keys = list(members)
     schema = referrers.schema(type_name)["fields"][name]["items"]
     variables = {"member": schema, "now": {"type": "timestamp"}, "today": {"type": "timestamp"}}
-    now = checking.now_values()
-    contexts = [{"member": members[k].data, **now} for k in keys]
+    contexts = [{"member": members[k].data, **calendars[k[0]].variables} for k in keys]
     results = spec_rules.evaluate(variables, [(where, spec_rules.CONDITION)], contexts)
     kept = set()
     for key, (outcome,) in zip(keys, results, strict=True):

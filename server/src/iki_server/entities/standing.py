@@ -44,6 +44,7 @@ from iki_server.entities.models import (
     StandingChecked,
 )
 from iki_server.notifications import kinds
+from iki_server.org.calendar import DateRule, Evaluation
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
@@ -348,6 +349,7 @@ def recheck(ids: Iterable[UUID], *, because: Mapping[str, str] | None = None) ->
         return
     values = current_values_of(records)
     asks: list[guards.Ask] = []
+    at = Evaluation().instant
     standing: dict[tuple[UUID, str], str] = {}
     for record in records:
         for name, f in state_fields_of(record).items():
@@ -359,13 +361,23 @@ def recheck(ids: Iterable[UUID], *, because: Mapping[str, str] | None = None) ->
             # Each on its own: a state's guards stop at the first that refuses, and each
             # that doesn't hold is its own flag.
             asks.extend(
-                guards.Ask(record, name, [replace(state, guards={n: g})], values[record.pk])
+                guards.Ask(
+                    record,
+                    name,
+                    [replace(state, guards={n: g})],
+                    values[record.pk],
+                    evaluation=Evaluation(at),
+                )
                 for n, g in state.guards.items()
                 if g.standing
             )
     found = guards.refusals_of(None, asks)
     failing: dict[tuple[UUID, str, str], guards.Refusal] = {}
+    date_rules: dict[tuple[UUID, str, str], list[DateRule]] = {}
     for ask, refused in zip(asks, found, strict=True):
+        if ask.evaluation is not None and ask.evaluation.date_rules:
+            name = next(iter(ask.states[0].guards))
+            date_rules[ask.entity.pk, ask.field, name] = ask.evaluation.date_rules
         for refusal in refused.values():
             failing[ask.entity.pk, ask.field, refusal.guard.name] = refusal
     by_id = {r.pk: r for r in records}
@@ -379,11 +391,17 @@ def recheck(ids: Iterable[UUID], *, because: Mapping[str, str] | None = None) ->
             continue
         lapse.delete()
         left = standing.get((entity_id, name)) != lapse.state
-        _held(by_id[entity_id], lapse, left=left)
+        _held(by_id[entity_id], lapse, left=left, date_rules=date_rules.get(key, ()))
     for key, refusal in failing.items():
         entity_id, name, _ = key
         _lapsed(
-            by_id[entity_id], name, standing[entity_id, name], refusal, existing.get(key), because
+            by_id[entity_id],
+            name,
+            standing[entity_id, name],
+            refusal,
+            existing.get(key),
+            because,
+            date_rules=date_rules.get(key, ()),
         )
 
 
@@ -394,6 +412,8 @@ def _lapsed(
     refusal: Any,  # noqa: ANN401 - a guards.Refusal
     lapse: GuardLapse | None,
     because: Mapping[str, str] | None,
+    *,
+    date_rules: Sequence[DateRule] = (),
 ) -> None:
     from iki_server.audit import log as audit
 
@@ -432,6 +452,7 @@ def _lapsed(
             "added_by": guard.added_by,
             "revision": record.revision,
             "since": [s["id"] for s in since],
+            **({"date_rules": date_rules} if date_rules else {}),
         },
     )
     log.info(
@@ -444,7 +465,9 @@ def _lapsed(
     _tell(record, field, state, guard)
 
 
-def _held(record: Entity, lapse: GuardLapse, *, left: bool) -> None:
+def _held(
+    record: Entity, lapse: GuardLapse, *, left: bool, date_rules: Sequence[DateRule] = ()
+) -> None:
     from iki_server.audit import log as audit
 
     audit.record(
@@ -458,6 +481,7 @@ def _held(record: Entity, lapse: GuardLapse, *, left: bool) -> None:
             "added_by": lapse.added_by or None,
             "revision": record.revision,
             "left_the_state": left,
+            **({"date_rules": date_rules} if date_rules else {}),
         },
     )
 

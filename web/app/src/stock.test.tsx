@@ -37,6 +37,8 @@ function item(
     available: "3",
     low: true,
     outstanding_packs: 2,
+    time_zone: "America/Los_Angeles",
+    today: "2026-12-10",
     actions,
   };
 }

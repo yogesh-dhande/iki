@@ -1113,6 +1113,8 @@ def prepare(
         project=project,
         hold_reason=hold_reason,
     )
+    if _protocol_run is not None:
+        plan.evaluation = _protocol_run.evaluation
     return form, given, pipeline.evaluate(plan, checks=checks)
 
 

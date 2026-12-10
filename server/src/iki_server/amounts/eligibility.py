@@ -12,6 +12,7 @@ from iki_server.entities import checking, guards, registry
 from iki_server.entities.models import Entity
 from iki_server.entities.values import shape
 from iki_server.org import lab_roles, permissions
+from iki_server.org.calendar import Evaluation
 from iki_server.org.models import Project
 from iki_spec import rules
 from iki_spec.model import Guard
@@ -113,6 +114,7 @@ def refusals(
     *,
     operation: str = "draw",
     depth: int = 0,
+    evaluation: Evaluation | None = None,
 ) -> dict[str, str]:
     """The reason each purpose is refused, using the same checks for display and withdrawal:
     its own draw guards, then those of what its material came from (ADR 0180), which also
@@ -125,7 +127,8 @@ def refusals(
         from iki_server.entities.services import current_values_of
 
         values = current_values_of([entity])[entity.pk]
-    own = _own_refusals(entity, purposes, values, operation) if conditions else {}
+    evaluation = evaluation or Evaluation()
+    own = _own_refusals(entity, purposes, values, operation, evaluation) if conditions else {}
     if not names:
         return own
     from iki_server.amounts.services import held_why
@@ -141,14 +144,18 @@ def refusals(
                 own.setdefault(p, why)
             continue
         for p, message in refusals(
-            source, purposes, theirs, operation=operation, depth=depth + 1
+            source, purposes, theirs, operation=operation, depth=depth + 1, evaluation=evaluation
         ).items():
             own.setdefault(p, f"Its {name}, {source.hrid}: {message}")
     return own
 
 
 def _own_refusals(
-    entity: Entity, purposes: Sequence[str], values: Mapping[str, Any], operation: str
+    entity: Entity,
+    purposes: Sequence[str],
+    values: Mapping[str, Any],
+    operation: str,
+    evaluation: Evaluation,
 ) -> dict[str, str]:
     conditions = draw_guards(entity.type)
     fields = shape(entity.type).fields()
@@ -158,12 +165,14 @@ def _own_refusals(
         "hrid": entity.hrid,
         **{n: checking.cel_value(fields[n], values.get(n)) for n in reads},
     }
-    base = {"record": record, "operation": operation, **checking.now_values()}
+    calendar = evaluation.date_for(entity.owner_project)
+    base = {"record": record, "operation": operation, **calendar.variables}
     found = guards.evaluate(
         entity.type,
         _variables(entity.type),
         dict.fromkeys(purposes, conditions),
         {p: {**base, "purpose": p} for p in purposes},
         {},
+        evaluations=dict.fromkeys(purposes, (evaluation, calendar)),
     )
     return {p: refused.message for p, refused in found.items()}

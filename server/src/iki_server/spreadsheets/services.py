@@ -1347,7 +1347,7 @@ def check_rows(
             prepared.append((index, given))
         problems[index] = found
     held: dict[int, list[dict[str, str]]] = {}
-    for at, broken in imports.breaking([(type_name, g) for _, g in prepared]).items():
+    for at, broken in imports.breaking([(type_name, g) for _, g in prepared], project).items():
         index = prepared[at][0]
         for b in broken:
             if b.held:

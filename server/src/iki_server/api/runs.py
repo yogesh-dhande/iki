@@ -24,6 +24,7 @@ from iki_server.api.pagination import PageParams, cursor_after, page, page_by, p
 from iki_server.api.problems import Problem, downloads
 from iki_server.api.schemas import (
     AgentOut,
+    CalendarDateOut,
     FileScanOut,
     NotebookAmendmentChain,
     Page,
@@ -803,6 +804,7 @@ class RunOut(Schema):
         alias="plugin_settings",
         description="The plugin's settings, as the deployment set them when it was launched.",
     )
+    calendar: CalendarDateOut | None = None
     network: list[str] = Field(
         description="The hosts it may reach, as its action declared them when it was launched."
     )
@@ -1466,6 +1468,7 @@ _RUN_FIELDS = (
     "labels",
     "params",
     "plugin_settings",
+    "calendar",
     "status",
     "created_at",
     "started_at",

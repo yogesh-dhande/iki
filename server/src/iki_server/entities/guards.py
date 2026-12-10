@@ -42,6 +42,7 @@ from iki_server.entities import checking, notebooks, referrers, registry, reques
 from iki_server.entities.history import FieldNames
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind, RuleHold
 from iki_server.entities.values import shape
+from iki_server.org.calendar import CalendarDate, DateRule, Evaluation, project_date
 from iki_spec import rules as spec_rules
 from iki_spec.model import Field, Guard, State
 
@@ -212,17 +213,19 @@ def _actor(user: User, roles: frozenset[str], plugin: str) -> dict[str, Any]:
     }
 
 
-def _draws(ids: Iterable[UUID]) -> dict[UUID, list[dict[str, str]]]:
+def draws_of(ids: Iterable[UUID], batch: Evaluation) -> dict[UUID, list[dict[str, str]]]:
     """When each of the records was drawn from, in order: one query for a page."""
     from iki_server.amounts.models import Movement, MovementKind
 
     found: dict[UUID, list[dict[str, str]]] = defaultdict(list)
-    for used_in, at in (
+    for used_in, at, calendar, zone in (
         Movement.objects.filter(used_in_id__in=set(ids), kind=MovementKind.DRAWN)
         .order_by("created_at", "id")
-        .values_list("used_in_id", "created_at")
+        .values_list(
+            "used_in_id", "created_at", "draw_calendar", "used_in__owner_project__time_zone"
+        )
     ):
-        found[used_in].append({"on": checking.now_values(at)["today"]})
+        found[used_in].append(calendar or project_date(zone or batch.default_zone, at).evidence())
     return found
 
 
@@ -237,6 +240,7 @@ class Ask:
     states: Sequence[State]
     values: Mapping[str, Any]
     signatures: Sequence[Mapping[str, Any]] = ()
+    evaluation: Evaluation | None = None
 
 
 def refusals(
@@ -303,11 +307,18 @@ def refusals_of(
     revisions = _revisions(ids, with_edits=any(r.edits for *_, r in work))
     notebook_authors = notebooks.authors_at(a.entity for _, a, _, r in work if r.edits)
     names = {t: FieldNames.for_type(t) for t in {ask.entity.type for _, ask, _, _ in work}}
-    drawn = _draws({ask.entity.pk for _, ask, _, r in work if r.draws})
+    batch = Evaluation()
+    drawn = draws_of({ask.entity.pk for _, ask, _, r in work if r.draws}, batch)
     # The records referring to them (ADR 0320), from every project, and which of them each
     # message can name.
     named = list({ask.entity.pk: ask.entity for _, ask, _, r in work if r.referrers}.values())
-    sets_read = referrers.read(named, {n for *_, r in work for n in r.referrers})
+    calendars = {
+        ask.entity.pk: (ask.evaluation or batch).date_for(ask.entity.owner_project)
+        for _, ask, _, _ in work
+    }
+    sets_read = referrers.read(
+        named, {n for *_, r in work for n in r.referrers}, calendars=calendars
+    )
     referring = sets_read.members
     hidden = _hidden(user, named, referring)
     # What their references refer to, one read per type for all of its records.
@@ -319,7 +330,6 @@ def refusals_of(
             sorted({n for _, r in of_type for n in r.reads}),
             [ask.values.get for ask, _ in of_type],
         )
-    now = checking.now_values()
     # Evaluated together, a call for each type, field and pinned flow (ADR 0301): their
     # guards read the same.
     groups: dict[tuple[str, str, Pin | None], _Group] = defaultdict(_Group)
@@ -365,13 +375,13 @@ def refusals_of(
             continue
         base = {
             "record": record,
-            **now,
+            **calendars[entity.pk].variables,
             "actor": actor,
             "history": history,
             "last": last,
             "edits": edits,
             "holds": [h.rule for h in held.get(entity.pk, ())],
-            "draws": drawn.get(entity.pk, []),
+            "draws": [{"on": f"{draw['today']}T00:00:00Z"} for draw in drawn.get(entity.pk, [])],
             "covered_subjects": requests.covered_subjects(entity, values)
             if reading.covered
             else [],
@@ -402,6 +412,24 @@ def refusals_of(
         for state in guarded:
             key = (i, state.name)
             group.guards[key] = tuple(state.guards.values())
+            if ask.evaluation is not None:
+                group.evaluations[key] = (ask.evaluation, calendars[entity.pk])
+                if any(
+                    "draws" in g.check or "draws" in (g.when or "") for g in state.guards.values()
+                ):
+                    for draw in drawn.get(entity.pk, []):
+                        evidence: DateRule = {
+                            "rule": "draws.on",
+                            "time_zone": draw["time_zone"],
+                            "today": draw["today"],
+                        }
+                        if evidence not in ask.evaluation.date_rules:
+                            ask.evaluation.date_rules.append(evidence)
+                declared = referrers.sets_of(entity.type)
+                for name in {n for g in state.guards.values() for n in g.referrers}:
+                    ask.evaluation.record(
+                        calendars[entity.pk], f"referrers.{name}", declared[name].where
+                    )
             change = {"field": ask.field, "from": current, "to": state.name}
             group.contexts[key] = {**base, "state": change}
             group.missing[key] = lost
@@ -425,6 +453,7 @@ def refusals_of(
             group.missing,
             shown=group.shown,
             unseen=group.unseen,
+            evaluations=group.evaluations,
         )
         for (i, to), refusal in found.items():
             if user is not None and refusal.unseen:
@@ -517,6 +546,9 @@ def _reading(
 class _Group:
     """The guards of one type's state field, for each record and state: one evaluation."""
 
+    evaluations: dict[tuple[int, str], tuple[Evaluation, CalendarDate]] = field(
+        default_factory=dict
+    )
     guards: dict[tuple[int, str], Sequence[Guard]] = field(default_factory=dict)
     contexts: dict[tuple[int, str], Mapping[str, Any]] = field(default_factory=dict)
     missing: dict[tuple[int, str], Mapping[str, int]] = field(default_factory=dict)
@@ -540,6 +572,7 @@ def evaluate[K: Hashable](
     *,
     shown: Mapping[K, Mapping[str, Any]] | None = None,
     unseen: Mapping[K, Mapping[str, frozenset[UUID]]] | None = None,
+    evaluations: Mapping[K, tuple[Evaluation, CalendarDate]] | None = None,
 ) -> dict[K, Refusal]:
     """Evaluate the guards for each proposed operation and return its first refusal.
     ``missing``: by operation, the fields its record refers to records it couldn't read
@@ -575,6 +608,7 @@ def evaluate[K: Hashable](
         unread = missing.get(key, {})
         named = texts.get(key, outcomes)
         sets = (unseen or {}).get(key, {})
+        evaluation = (evaluations or {}).get(key)
         for guard in guards[key]:
             check, when, message = at[guard]
             text = named[message].text or guard.message
@@ -590,12 +624,20 @@ def evaluate[K: Hashable](
                 )
                 break
             result = outcomes[check]
+            if evaluation is not None:
+                recorder, calendar = evaluation
+                recorder.record(calendar, f"{guard.added_by or type_name}.{guard.name}", guard.when)
             if when is not None:
                 w = outcomes[when]
                 if w.empty or (w.error is None and not w.value):
                     continue
                 if w.error is not None:
                     result = w
+            if evaluation is not None:
+                recorder, calendar = evaluation
+                recorder.record(
+                    calendar, f"{guard.added_by or type_name}.{guard.name}", guard.check
+                )
             if result.error is None and result.value:
                 continue
             if result.error is not None and not result.empty:

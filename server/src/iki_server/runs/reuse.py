@@ -76,6 +76,7 @@ def key(
     reference_mask: list[str],
     volumes: dict[str, Any] | None,
     image_digest: str = "",
+    calendar: dict[str, str] | None = None,
 ) -> str:
     """The run's reuse key, or ``""`` when its results can't be reused: its action isn't
     deterministic, or its plugin is local code, which may have changed since. What its
@@ -114,6 +115,7 @@ def key(
         "plugin_sha": sha,
         "params": {name: counted(name, value) for name, value in sorted(params.items())},
         "settings": dict(settings),
+        **({"calendar": calendar} if calendar is not None else {}),
         "inputs": {
             name: [
                 [
@@ -223,6 +225,7 @@ def reuse(
         environment_image_pull_secret=original.environment_image_pull_secret,
         params=params,
         plugin_settings=settings,
+        calendar=original.calendar,
         volumes=original.volumes,
         seed=original.seed,
         reuse_key=original.reuse_key,
@@ -277,6 +280,7 @@ def reuse(
             "tier": run.tier,
             "inputs": sum(len(e) for e in entities.values()),
             "reused_from": original.hrid,
+            **({"calendar": run.calendar} if run.calendar is not None else {}),
             **({"batch": batch.hrid} if batch else {}),
             **({"workflow": step[0].hrid, "step": step[1]} if step else {}),
         },

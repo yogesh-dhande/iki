@@ -129,6 +129,7 @@ def hold(
             held_by=user,
             held_agent=agent,
             reason=reason,
+            date_rule=b.date_rule,
         )
         out.append(made)
         log.record(
@@ -146,6 +147,7 @@ def hold(
                 "reason": reason,
                 "entry": str(entity.entry_id) if entity.entry_id is not None else None,
                 "entry_revision": entry_revision,
+                **({"date_rule": b.date_rule} if b.date_rule is not None else {}),
             },
         )
         _emit("entity.held", entity, made, user, occurrence=occurrence)
@@ -477,7 +479,10 @@ def hold_imported(run: Any) -> int:  # noqa: ANN401 - an ActionRun
             chunk = list(entities.filter(pk__in=ids[start : start + IMPORT_CHUNK]))
             values = services.current_values_of(chunk)
             savings = [
-                checking.Saving(values.get(e.pk, {}).get, id=e.pk, hrid=e.hrid) for e in chunk
+                checking.Saving(
+                    values.get(e.pk, {}).get, id=e.pk, hrid=e.hrid, project=e.owner_project
+                )
+                for e in chunk
             ]
             for entity, found in zip(chunk, checking.broken(type_name, savings), strict=True):
                 held = [b for b in found if b.held]

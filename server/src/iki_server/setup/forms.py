@@ -1,11 +1,12 @@
 import re
-from typing import Any
+from typing import Any, cast
 
 from django import forms
 from django.core.exceptions import ValidationError
 from django.core.validators import DomainNameValidator
 
 from iki_server.accounts.google_workspace import is_google
+from iki_server.org.calendar import ZONE_LENGTH, validate_zone, zone_label, zone_names
 
 
 class TokenForm(forms.Form):
@@ -28,6 +29,32 @@ class OrganizationForm(forms.Form):
         widget=forms.TextInput(attrs={"autocomplete": "organization", "autofocus": True}),
         help_text="Shown on the sign-in page and in page titles.",
     )
+
+
+class SetupOrganizationForm(OrganizationForm):
+    time_zone = forms.CharField(
+        label="Deployment time zone",
+        max_length=ZONE_LENGTH,
+        validators=[validate_zone],
+        widget=forms.Select(attrs={"autocomplete": "off"}),
+        help_text="New projects start in this time zone.",
+    )
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+        super().__init__(*args, **kwargs)
+        # Each zone with its offset now, as the web app's picker shows them. A zone that's
+        # chosen but not offered (a host's US/Pacific) is offered too, so it stays chosen.
+        names = list(zone_names())
+        chosen = self["time_zone"].value()
+        if isinstance(chosen, str) and chosen not in names:
+            try:
+                validate_zone(chosen)
+            except ValidationError:
+                pass
+            else:
+                names.insert(0, chosen)
+        widget = cast("forms.Select", self.fields["time_zone"].widget)
+        widget.choices = [(name, zone_label(name)) for name in names]
 
 
 class IdentityProviderForm(forms.Form):

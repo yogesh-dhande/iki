@@ -703,6 +703,19 @@
         "created_at": {
           "$ref": "#/$defs/time"
         },
+        "date_rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rule", "time_zone", "today"],
+            "additionalProperties": false,
+            "properties": {
+              "rule": { "type": "string" },
+              "time_zone": { "type": "string", "maxLength": 100 },
+              "today": { "type": "string", "format": "date" }
+            }
+          }
+        },
         "state": {
           "description": "For a state change (ADR 0125): the state field set, and the states it went from and to.",
           "type": "object",
@@ -919,6 +932,9 @@
         "plugin_settings": {
           "description": "The plugin's settings at launch (never secrets).",
           "type": "object"
+        },
+        "calendar": {
+          "$ref": "https://ikisci.org/schemas/run-input/v1#/properties/run/properties/calendar"
         },
         "seed": {
           "anyOf": [

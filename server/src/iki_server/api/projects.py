@@ -3,10 +3,11 @@
 from typing import Any, Literal
 from uuid import UUID
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import BooleanField, Count, Exists, ExpressionWrapper, OuterRef, Q, QuerySet
 from django.http import HttpRequest
-from ninja import Field, Query, Router, Status
+from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller, person, project, require, team
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
@@ -24,8 +25,10 @@ from iki_server.api.schemas import (
     TeamRef,
     parse_role,
 )
+from iki_server.audit import log as audit
 from iki_server.entities.models import Entity
 from iki_server.org import lab_roles, permissions, registries, services
+from iki_server.org.calendar import ZONE_ERROR, validate_zone, zone_names
 from iki_server.org.models import (
     PROJECT_ROLE_DESCRIPTIONS,
     Project,
@@ -35,8 +38,61 @@ from iki_server.org.models import (
     Team,
 )
 from iki_server.org.permissions import Action
+from iki_server.setup.models import Installation
 
 router = Router(tags=["projects"])
+
+
+class DeploymentCalendar(Schema):
+    time_zone: str = Field(description="The IANA time zone assigned to new projects by default.")
+
+
+class TimeZones(Schema):
+    zones: list[str] = Field(description="IANA time zone names: UTC, then each region's by name.")
+
+
+def _valid_zone(value: str) -> str:
+    try:
+        validate_zone(value)
+    except ValidationError:
+        raise Problem(
+            422,
+            ZONE_ERROR,
+            code="validation_failed",
+            errors=[{"pointer": "#/time_zone", "detail": ZONE_ERROR}],
+        ) from None
+    return value
+
+
+@router.get("/time-zones", response=TimeZones, summary="Time zones a project can use")
+def time_zones(request: HttpRequest) -> dict[str, list[str]]:
+    """The IANA time zones pickers offer, in order: UTC, then each region's by name. Any
+    IANA name is accepted where a time zone is set; these are the ones people choose from."""
+    caller(request)
+    return {"zones": list(zone_names())}
+
+
+@router.get("/deployment/calendar", response=DeploymentCalendar)
+def deployment_calendar(request: HttpRequest) -> dict[str, str]:
+    caller(request)
+    return {"time_zone": Installation.get().time_zone}
+
+
+@router.patch("/deployment/calendar", response=DeploymentCalendar)
+def change_deployment_calendar(request: HttpRequest, payload: DeploymentCalendar) -> dict[str, str]:
+    me = caller(request)
+    require(me, Action.ORG_MANAGE)
+    zone = _valid_zone(payload.time_zone)
+    with transaction.atomic():
+        installation = Installation.locked()
+        previous = installation.time_zone
+        if previous != zone:
+            installation.time_zone = zone
+            installation.save(update_fields=["time_zone", "updated_at"])
+            audit.record(
+                "deployment.time_zone_changed", actor=me, data={"from": previous, "to": zone}
+            )
+    return {"time_zone": zone}
 
 
 class ProjectFilters(PageParams):
@@ -152,7 +208,12 @@ def create_project(request: HttpRequest, payload: ProjectIn) -> Status[Project]:
                 errors=[{"pointer": "#/registry", "detail": "isn't one the team may use."}],
             )
     created = services.create_project(
-        owner, payload.name.strip(), payload.description, by=me, registry=chosen
+        owner,
+        payload.name.strip(),
+        payload.description,
+        by=me,
+        registry=chosen,
+        time_zone=_valid_zone(payload.time_zone) if payload.time_zone is not None else None,
     )
     return Status(201, _reload(me, created))
 
@@ -201,6 +262,8 @@ def patch_project(request: HttpRequest, project_id: UUID, payload: ProjectPatch)
                 payload.description if payload.description is not None else found.description,
                 by=me,
             )
+        if payload.time_zone is not None:
+            services.set_project_time_zone(found, _valid_zone(payload.time_zone), by=me)
         if payload.allow_sharing is not None:
             services.set_project_sharing(found, payload.allow_sharing, by=me)
         if payload.archived is True and not found.is_archived:

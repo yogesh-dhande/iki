@@ -26,6 +26,9 @@ USE = "iki-instrument-uses"
 ENGINEER, INSTRUMENT, FAILURE, RESULT, EVIDENCE, REPORT, PASSING = (
     f"00000000-0000-0000-0000-00000000000{i}" for i in range(7)
 )
+#: The instrument's project is in Auckland: at noon UTC on 1 May, it's midnight there, and 2 May
+#: (DA-S-5). Service due on 2 May is due today, though it's still 1 May in UTC.
+AUCKLAND = {"time_zone": "Pacific/Auckland", "today": "2026-05-02"}
 SCHEDULED: dict[str, Any] = {
     "hrid": "EQS-000001",
     "values": {
@@ -34,6 +37,17 @@ SCHEDULED: dict[str, Any] = {
         "procedure": "Inspect and clean optics (example procedure)",
         "review": "scheduled",
     },
+    "calendar": AUCKLAND,
+}
+DUE_TODAY: dict[str, Any] = {
+    "hrid": "EQS-000004",
+    "values": {
+        "kind": "calibration",
+        "due_on": "2026-05-02",
+        "procedure": "Optical check (example procedure)",
+        "review": "scheduled",
+    },
+    "calendar": AUCKLAND,
 }
 CALIBRATION: dict[str, Any] = {
     "hrid": "EQS-000002",
@@ -149,11 +163,12 @@ def test_equipment_evidence_fits_a_phone_and_opens_the_record(
     assert page.get_by_role("status").inner_text() == "Loading records…"
 
     if element == SERVICE:
-        give(page, element, [SCHEDULED, CALIBRATION, MAINTENANCE])
+        give(page, element, [SCHEDULED, DUE_TODAY, CALIBRATION, MAINTENANCE])
         assert page.get_by_text("In service", exact=True).is_visible()
         assert page.get_by_text("On hold: not bookable", exact=True).is_visible()
         assert page.get_by_text("Failed", exact=True).is_visible()
         assert page.get_by_text("Overdue", exact=True).is_visible()
+        assert page.get_by_text("Due today", exact=True).is_visible()
         assert page.get_by_text("Maintenance due", exact=True).is_visible()
         assert page.get_by_text("Out of tolerance", exact=True).count() == 2
         assert page.get_by_text("Example engineer").is_visible()

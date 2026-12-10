@@ -5,6 +5,7 @@ import { useState, type SubmitEvent } from "react";
 
 import { iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
 import { APP_TYPE, dashboardChoicesQuery, dashboardQuery } from "../apps";
+import { TimeZonePicker, zoneLabel } from "../calendar";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import { registriesQuery, REGISTRY_SETTINGS } from "../registries";
@@ -33,6 +34,7 @@ function usePatchProject(project: Project) {
       archived?: boolean;
       allow_sharing?: boolean;
       registry?: string;
+      time_zone?: string;
     }) =>
       unwrap(
         await iki.PATCH("/api/v1/projects/{project_id}", {
@@ -56,6 +58,7 @@ export function ProjectSettings() {
           </p>
         </section>
         {project.can.change_registry ? <RegistrySetting project={project} /> : null}
+        <TimeZone project={project} />
         {project.can.read ? <Intake project={project} /> : null}
         {project.can.read ? <Starters project={project} /> : null}
       </div>
@@ -65,6 +68,7 @@ export function ProjectSettings() {
     <div className="columns">
       <Details project={project} />
       <RegistrySetting project={project} />
+      <TimeZone project={project} />
       <Dashboard project={project} />
       <Sharing project={project} />
       <Intake project={project} />
@@ -130,6 +134,73 @@ function Details({ project }: { project: Project }) {
           </form>
         </>
       )}
+    </section>
+  );
+}
+
+const TIME_ZONE_USE =
+  "Iki uses this time zone for expiry, retest, and other date checks in this project.";
+
+/** The project's time zone (DA-S-5): a date such as a lot's expiry turns at midnight there.
+ * Its Admins change it; everyone else sees it. */
+function TimeZone({ project }: { project: Project }) {
+  const { say } = useMessages();
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const zone = picked === undefined ? project.time_zone : picked;
+  const save = usePatchProject(project);
+  const form = useForm(save.error, save.isPending);
+  if (!project.can.manage || project.archived) {
+    return (
+      <section className="card">
+        <h2 className="section-title">Time zone</h2>
+        <p>
+          {project.name} is in <strong>{zoneLabel(project.time_zone)}</strong>. {TIME_ZONE_USE}
+        </p>
+        <p className="muted">
+          {project.archived
+            ? "Restore the project to change its time zone."
+            : "Only the project’s Admins can change it."}
+        </p>
+      </section>
+    );
+  }
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form.validate({ time_zone: zone ? undefined : "Choose a time zone." }) || !zone) return;
+    save.mutate(
+      { time_zone: zone },
+      {
+        onSuccess: (changed) => {
+          setPicked(undefined);
+          say(`${changed.name} judges dates in ${zoneLabel(changed.time_zone)} now.`);
+        },
+      },
+    );
+  }
+
+  return (
+    <section className="card">
+      <h2 className="section-title">Time zone</h2>
+      {form.alert}
+      <form {...form.props} onSubmit={submit}>
+        <TimeZonePicker
+          label="Project time zone"
+          help={`${TIME_ZONE_USE} A change applies to checks from now on; past decisions keep the date they used.`}
+          value={zone}
+          onChange={setPicked}
+          error={form.errors["time_zone"]}
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          busy={save.isPending}
+          busyText="Saving…"
+          disabled={zone === project.time_zone}
+        >
+          Save
+        </Button>
+      </form>
     </section>
   );
 }

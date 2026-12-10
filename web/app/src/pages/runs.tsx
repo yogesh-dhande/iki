@@ -17,6 +17,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AgentRows, Through } from "../agent";
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
+import { calendarText } from "../calendar";
 import { capacityText, slurmRequestText, type AttemptSlurm } from "../compute";
 import { machineTime, money } from "../costs";
 import { formatSize, typeLabel, typesQuery, valueText } from "../entities";
@@ -2107,6 +2108,15 @@ function RunDetails({
                     <code>{name}</code>: {paramText(value)}
                   </span>
                 ))}
+              </dd>
+            </>
+          ) : null}
+          {run.calendar ? (
+            <>
+              <dt>Calendar at launch</dt>
+              <dd>
+                <time dateTime={run.calendar.today}>{calendarText(run.calendar)}</time>{" "}
+                <span className="muted">· its date checks use this date, on retries too</span>
               </dd>
             </>
           ) : null}

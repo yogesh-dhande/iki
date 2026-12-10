@@ -7,6 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
+import { DateUsed } from "../calendar";
 import { apiRef, personName, recordSearch, type Entity, type Revision } from "../entities";
 import { authenticationSummary } from "../signature-authentication";
 import { RelativeTime } from "../ui";
@@ -150,6 +151,12 @@ export function RevisionFacts({
       {revision.reason ? (
         <p className="row-reason" id={reasonId}>
           “{revision.reason}”
+        </p>
+      ) : null}
+      {/* The project date its date rules used, and the zone (DA-S-5). */}
+      {revision.date_rules?.length ? (
+        <p className="trail-meta">
+          <DateUsed rules={revision.date_rules} withRules />
         </p>
       ) : null}
       {/* Its identity as it was given, spelled other than its registry entry (ADR 0138). */}

@@ -62,7 +62,9 @@ def digest(token: str) -> str:
     return salted_hmac("iki.personal-bootstrap", token, algorithm="sha256").hexdigest()
 
 
-def stage(organization: str, name: str, email: str) -> tuple[PasskeyInvitation, str]:
+def stage(
+    organization: str, name: str, email: str, *, time_zone: str
+) -> tuple[PasskeyInvitation, str]:
     expected_origin = origin()
     with transaction.atomic():
         installation = Installation.locked()
@@ -79,8 +81,15 @@ def stage(organization: str, name: str, email: str) -> tuple[PasskeyInvitation, 
         installation.setup_profile = SetupProfile.PERSONAL
         installation.passkey_origin = expected_origin
         installation.organization_name = organization
+        installation.time_zone = time_zone
         installation.save(
-            update_fields=["setup_profile", "passkey_origin", "organization_name", "updated_at"]
+            update_fields=[
+                "setup_profile",
+                "passkey_origin",
+                "organization_name",
+                "time_zone",
+                "updated_at",
+            ]
         )
         PasskeyInvitation.objects.filter(installation=installation).delete()
         PasskeyChallenge.objects.filter(purpose__in=("register", "enroll")).delete()

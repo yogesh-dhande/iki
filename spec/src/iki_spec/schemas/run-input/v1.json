@@ -46,6 +46,16 @@
           }
         },
         "project": { "type": "string", "format": "uuid" },
+        "calendar": {
+          "type": "object",
+          "description": "The launch project's calendar, pinned for actions declaring project_calendar.",
+          "required": ["time_zone", "today"],
+          "additionalProperties": false,
+          "properties": {
+            "time_zone": { "type": "string", "maxLength": 100 },
+            "today": { "type": "string", "format": "date" }
+          }
+        },
         "trigger": {
           "type": "object",
           "description": "For a run a scheduled trigger launched (ADR 0080): which, the time it was for, and the time the last run of it that succeeded was for, to carry on from. An import fetches what changed since `since`; null on its first run.",

@@ -37,6 +37,7 @@ def oidc_config(tmp_path: Path, fake_idp: FakeIdP) -> Path:
             {
                 "protocol": "oidc",
                 "organization_name": "Example Bio",
+                "time_zone": "Asia/Tokyo",
                 "admin_subject": ADMIN["sub"],
                 "display_name": "Test SSO",
                 "issuer": fake_idp.issuer,
@@ -132,6 +133,7 @@ def test_saml_verifies_the_assertion_before_enabling_the_provider(
             {
                 "protocol": "saml",
                 "organization_name": "Example Bio",
+                "time_zone": "Asia/Tokyo",
                 "display_name": "Test SSO",
                 "admin_subject": "immutable-saml-admin",
                 "metadata_xml": saml_idp.metadata(),
@@ -184,6 +186,7 @@ def personal_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             {
                 "profile": "personal",
                 "organization_name": "Notebook",
+                "time_zone": "Asia/Tokyo",
                 "admin_name": "First Admin",
                 "admin_email": "admin@example.test",
             }

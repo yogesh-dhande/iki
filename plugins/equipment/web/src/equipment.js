@@ -100,8 +100,10 @@ function reference(item, field, revision) {
   return revision == null ? title : `${title} · revision ${revision}`;
 }
 
-function scheduledStatus(dueOn, now) {
-  const today = now.toISOString().slice(0, 10);
+// Due or overdue by the project's date today (DA-S-5), in its time zone, as Iki judges it:
+// not by UTC's. A record Iki gave no calendar is only scheduled.
+function scheduledStatus(dueOn, today) {
+  if (!today) return "Scheduled";
   if (dueOn < today) return marked("Overdue", "danger");
   if (dueOn === today) return marked("Due today", "warning");
   return "Scheduled";
@@ -250,11 +252,13 @@ class EquipmentService extends EquipmentRecords {
     return entries.length ? [details(entries)] : [];
   }
 
-  buildRow(item, now) {
+  buildRow(item) {
     const v = item.values;
     let review = LABELS[v.review] ?? "Unrecorded";
     if (v.review === "scheduled") {
-      review = v.performed_at ? "Awaiting sign-off" : scheduledStatus(v.due_on, now);
+      review = v.performed_at
+        ? "Awaiting sign-off"
+        : scheduledStatus(v.due_on, item.calendar?.today);
     }
     const entries = [
       ["Scheduled date", date(v.due_on)],

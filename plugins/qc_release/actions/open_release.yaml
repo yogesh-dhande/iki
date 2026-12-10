@@ -1,6 +1,7 @@
 apiVersion: iki/v1
 kind: Action
 name: open_release
+project_calendar: true
 label: Open lot release testing
 description: >-
   Select and pin the approved specification in force for the lot on its testing date. To

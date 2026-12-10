@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
 import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
+import { CalendarNote, judgesDates, RefusedOn } from "../calendar";
 import {
   ENTITIES,
   editReturns,
@@ -261,6 +262,7 @@ export function EntityState({
           );
         })}
       </ul>
+      {judgesDates(type) ? <CalendarNote calendar={entity.calendar} /> : null}
       {chosen ? (
         <SetStateDialog
           entity={entity}
@@ -384,6 +386,8 @@ function SetStateDialog({
         });
       }}
     >
+      {/* Under the refusal: the date and zone a date rule refused it on. */}
+      {rev.changed ? null : <RefusedOn problem={problem} />}
       <p>
         It’s {from} now. The change is a revision of its own, with your name
         {target?.reason ? " and your reason" : ""}.

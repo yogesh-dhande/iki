@@ -147,6 +147,10 @@ ERROR_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": "For a sheet's `sheet_problems`: what kind of problem it is.",
         },
+        "date_rule": {
+            "$ref": "#/components/schemas/DateRuleOut",
+            "description": "For a rule that read `today`: the project date and time zone it used.",
+        },
     },
 }
 

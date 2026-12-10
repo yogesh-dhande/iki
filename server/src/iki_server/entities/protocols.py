@@ -4,13 +4,27 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models import (
+    Case,
+    DateField,
+    Exists,
+    Func,
+    JSONField,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast, Coalesce, TruncDate
 from django.http import Http404
 from django.utils import timezone
 
@@ -25,6 +39,8 @@ from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid, RowProblems, to_json
 from iki_server.files.models import File
 from iki_server.org import permissions
+from iki_server.org.calendar import CalendarDate, Evaluation
+from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
 from iki_server.reviews import pins
@@ -33,7 +49,6 @@ from iki_server.signatures.models import Signature
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.entities import pipeline, services
-    from iki_server.org.models import Project
     from iki_spec.model import Field, State
 
 PROTOCOL = "iki/core.NotebookProtocol"
@@ -70,6 +85,7 @@ class RunStart:
     revision: int
     steps: list[dict[str, Any]]
     files: frozenset[UUID]
+    evaluation: Evaluation = field(default_factory=Evaluation)
 
 
 @dataclass
@@ -109,23 +125,49 @@ def versions(protocol: UUID, project: UUID | None) -> QuerySet[NotebookProtocolV
 def _schedule(candidates: QuerySet[NotebookProtocolVersion]) -> QuerySet[NotebookProtocolVersion]:
     # A withdrawal before the effective date cancels the scheduled change. A withdrawal
     # on or after that date does not put an older version back in force.
-    canceled = Revision.objects.filter(
-        entity_id=OuterRef("pk"),
-        state_field=PUBLICATION,
-        state_to="withdrawn",
-        created_at__date__lt=OuterRef("effective_from"),
+    canceled = (
+        Revision.objects.filter(
+            entity_id=OuterRef("pk"),
+            state_field=PUBLICATION,
+            state_to="withdrawn",
+        )
+        .annotate(
+            withdrawn_on=Coalesce(
+                Cast(
+                    KeyTextTransform(
+                        "today",
+                        Func(
+                            "date_rules",
+                            Value('$[*] ? (@.rule == "notebook_protocol.withdrawn")'),
+                            template="jsonb_path_query_first(%(expressions)s::jsonpath)",
+                            output_field=JSONField(),
+                        ),
+                    ),
+                    DateField(),
+                ),
+                TruncDate("created_at", tzinfo=UTC),
+            )
+        )
+        .filter(
+            withdrawn_on__lt=OuterRef("effective_from"),
+        )
     )
     return candidates.filter(publication__in=["published", "withdrawn"]).exclude(Exists(canceled))
 
 
-def _today() -> date:
-    return datetime.now(UTC).date()
-
-
-def current_version(protocol: UUID, project: UUID | None) -> UUID | None:
+def current_version(
+    protocol: UUID, project: UUID | None, *, calendar: CalendarDate | None = None
+) -> UUID | None:
+    if calendar is None:
+        zone = (
+            Project.objects.filter(pk=project).values_list("time_zone", flat=True).first()
+            if project is not None
+            else None
+        )
+        calendar = Evaluation().date_in(zone)
     return (
         _schedule(versions(protocol, project))
-        .filter(effective_from__lte=_today())
+        .filter(effective_from__lte=calendar.today)
         .order_by("-effective_from", "-pk")
         .values_list("pk", flat=True)
         .first()
@@ -181,6 +223,15 @@ def shared_versions(projects: QuerySet[Project]) -> QuerySet[NotebookProtocolVer
     families = NotebookProtocol.objects.filter(
         notebook_library.shared_to(project_ids), purged_at__isnull=True
     )
+    batch = Evaluation()
+    zones = families.order_by().values_list("owner_project__time_zone", flat=True).distinct()
+    today = Case(
+        *(
+            When(owner_project__time_zone=zone, then=Value(batch.date_in(zone).today))
+            for zone in zones
+        ),
+        output_field=DateField(),
+    )
     current = (
         _schedule(
             NotebookProtocolVersion.objects.filter(
@@ -189,7 +240,7 @@ def shared_versions(projects: QuerySet[Project]) -> QuerySet[NotebookProtocolVer
                 purged_at__isnull=True,
             )
         )
-        .filter(effective_from__lte=_today())
+        .filter(effective_from__lte=today)
         .order_by("-effective_from", "-pk")
         .values("pk")[:1]
     )
@@ -392,6 +443,12 @@ def validate_plan(plan: pipeline.Plan) -> None:
         }
         if why := _publication_problem(plan.entity, state, values, plan.user, lock=True):
             raise Refused(why)
+        if state == "withdrawn":
+            plan.evaluation.record(
+                plan.evaluation.date_for(plan.entity.owner_project),
+                "notebook_protocol.withdrawn",
+                "today",
+            )
 
 
 def current_for(target: Project, protocol_id: UUID) -> NotebookProtocolVersion:
@@ -436,11 +493,14 @@ def start_run(
     revision = approval_revision(locked, values)
     if revision is None:
         raise Refused("Choose a protocol version approved by signature.")
-    if values["effective_from"] > _today():
+    evaluation = Evaluation()
+    calendar = evaluation.date_for(locked.owner_project)
+    if values["effective_from"] > calendar.today:
         raise Refused("This protocol version has not reached its effective date.")
-    if current_version(family.pk, family.owner_project_id) != locked.pk:
+    if current_version(family.pk, family.owner_project_id, calendar=calendar) != locked.pk:
         raise Refused("Choose the current effective version of this protocol.")
 
+    evaluation.record(calendar, "notebook_protocol.effective_version", "today")
     body = services.values_at(locked, revision)[notebooks.BODY]
     steps = [
         {
@@ -478,6 +538,7 @@ def start_run(
             frozenset(
                 UUID(block[key]) for block in copied for key in ("image", "file") if block.get(key)
             ),
+            evaluation,
         ),
     )
 

@@ -45,6 +45,9 @@ ITEM: dict[str, Any] = {
     "low": True,
     "outstanding_packs": 7,
     "actions": ACTIONS,
+    # The project's date the server checked stock for (DA-S-5), in its time zone.
+    "time_zone": "Asia/Tokyo",
+    "today": "2026-12-10",
 }
 OTHER = {
     **ITEM,
@@ -98,6 +101,8 @@ def synthetic_lot(
         "container_hrid": None if checked_out else "SLC-000001",
         "row": None if checked_out else 1,
         "column": None if checked_out else index,
+        "time_zone": "Asia/Tokyo",
+        "today": "2026-12-10",
     }
 
 
@@ -198,6 +203,9 @@ def test_project_stock_and_outstanding_deliveries(
         "link", name="Stock", exact=True
     ).click()
     expect(page.get_by_role("heading", level=2, name="Stock", exact=True)).to_be_visible()
+    expect(
+        page.get_by_text("Stock checked for 10 Dec 2026, today in Asia/Tokyo (UTC+9).")
+    ).to_be_visible()
     catalogue = page.get_by_role("table", name="Catalogue stock")
     item = (
         catalogue.get_by_role("row")

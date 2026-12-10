@@ -80,6 +80,14 @@ def pull(number: int, *, condition: int = 0, **changes: Any) -> dict[str, Any]:
             **changes,
         },
         "refs": {"a-tube-id": {"hrid": "TUB-000001"}},
+        # The project's date, by which the window is judged (DA-S-5): not this browser's.
+        "calendar": {"time_zone": "Asia/Tokyo", "today": "2020-03-06"},
+        # The ledger's date and zone for a pulled one's draw.
+        "draws": (
+            [{"time_zone": "Asia/Tokyo", "today": changes["pulled_on"]}]
+            if changes.get("status") == "pulled" and "pulled_on" in changes
+            else []
+        ),
     }
 
 
@@ -157,6 +165,8 @@ def test_pull_schedule_distinguishes_overdue_missed_and_late_pulls(
     expect(by_mass.get_by_text("50 µg", exact=True)).to_be_visible()
     late = page.get_by_role("listitem").filter(has_text="Pulled late")
     expect(late.get_by_text("Mar 8, 2020", exact=True)).to_have_attribute("datetime", "2020-03-08")
+    expect(late).to_contain_text("Draw recorded on Mar 8, 2020 in Asia/Tokyo (UTC+9)")
+    expect(late).to_contain_text("Mar 1, 2020 – Mar 5, 2020 in Asia/Tokyo (UTC+9)")
     expect(late.get_by_text("10 µL", exact=True)).to_be_visible()
     expect(late.get_by_text("TUB-000001", exact=True)).to_be_visible()
     expect(late.get_by_text("Tube held", exact=True)).to_be_visible()

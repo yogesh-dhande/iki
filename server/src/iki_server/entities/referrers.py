@@ -29,6 +29,7 @@ from django.db.models import Exists, OuterRef
 from iki_server.entities import checking, registry
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import shape
+from iki_server.org.calendar import CalendarDate, Evaluation
 from iki_spec import rules as spec_rules
 from iki_spec.model import ReferredBy
 
@@ -141,13 +142,19 @@ class Sets:
     partial: dict[UUID, dict[str, int]]
 
 
-def read(records: Sequence[Entity], names: Iterable[str] | None = None) -> Sets:
+def read(
+    records: Sequence[Entity],
+    names: Iterable[str] | None = None,
+    *,
+    calendars: Mapping[UUID, CalendarDate] | None = None,
+) -> Sets:
     """Each record's sets, by name, those of ``names`` (all of its type's when None): a
     few queries a set."""
     out: dict[UUID, dict[str, list[Member]]] = {r.pk: {} for r in records}
     partial: dict[UUID, dict[str, int]] = defaultdict(dict)
     wanted_names = set(names) if names is not None else None
     found: dict[tuple[UUID, str], list[UUID]] = {}
+    batch = Evaluation()
     by_type: dict[str, list[Entity]] = defaultdict(list)
     for record in records:
         if record.registry_id is None and record.type in registry.types():
@@ -159,6 +166,9 @@ def read(records: Sequence[Entity], names: Iterable[str] | None = None) -> Sets:
             for record in of_type:
                 out[record.pk][name] = []
             referring, overflowing = _referring(wanted, of_type)
+            if wanted.where is not None and any(referring.values()):
+                dates = calendars or {r.pk: batch.date_for(r.owner_project) for r in of_type}
+                referring = _where(wanted, referring, dates)
             for target, ids in referring.items():
                 found[target, name] = ids
             for target, read_ in overflowing.items():
@@ -252,12 +262,12 @@ def _referring(
             )
             overflowing[record.pk] = len(ids)
         out[record.pk] = ids
-    if wanted.where is not None:
-        out = _where(wanted, out)
     return out, overflowing
 
 
-def _where(wanted: ReferredBy, found: dict[UUID, list[UUID]]) -> dict[UUID, list[UUID]]:
+def _where(
+    wanted: ReferredBy, found: dict[UUID, list[UUID]], calendars: Mapping[UUID, CalendarDate]
+) -> dict[UUID, list[UUID]]:
     """Of each record's referring records, those its set's ``where`` is true of. One that
     can't be worked out is kept: a guard reading the set then counts it, as a guard fails
     closed."""
@@ -272,18 +282,26 @@ def _where(wanted: ReferredBy, found: dict[UUID, list[UUID]]) -> dict[UUID, list
     variables = spec_rules.rule_variables(
         spec_rules.record_schema(registry.types()[wanted.type].label, fields, None)
     )
-    now = checking.now_values()
-    order = [e.pk for e in entities]
+    records = {e.pk: e for e in entities}
+    dates = {d.time_zone: d for d in calendars.values()}
+    order = list(
+        dict.fromkeys(
+            (calendars[target].time_zone, pk)
+            for target, ids in found.items()
+            for pk in ids
+            if pk in records
+        )
+    )
     contexts = [
         {
             "record": {
-                "id": str(e.pk),
-                "hrid": e.hrid,
-                **{n: checking.cel_value(f, values[e.pk].get(n)) for n, f in fields.items()},
+                "id": str(pk),
+                "hrid": records[pk].hrid,
+                **{n: checking.cel_value(f, values[pk].get(n)) for n, f in fields.items()},
             },
-            **now,
+            **dates[zone].variables,
         }
-        for e in entities
+        for zone, pk in order
     ]
     results = spec_rules.evaluate(variables, [(wanted.where or "", spec_rules.CONDITION)], contexts)
     keep = set()
@@ -293,7 +311,10 @@ def _where(wanted: ReferredBy, found: dict[UUID, list[UUID]]) -> dict[UUID, list
             keep.add(pk)
         elif outcome.value:
             keep.add(pk)
-    return {target: [i for i in ids if i in keep] for target, ids in found.items()}
+    return {
+        target: [i for i in ids if (calendars[target].time_zone, i) in keep]
+        for target, ids in found.items()
+    }
 
 
 def _changes(records: Iterable[Entity]) -> dict[UUID, list[tuple[int, list[str]]]]:

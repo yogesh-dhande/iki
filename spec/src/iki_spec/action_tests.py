@@ -26,6 +26,7 @@ import math
 import uuid
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,7 @@ class ActionTest:
     #: The fixture file, relative to the plugin's directory.
     file: str
     action: Action
+    calendar: dict[str, str] = field(default_factory=dict)
     params: dict[str, Any] = field(default_factory=dict)
     settings: dict[str, Any] = field(default_factory=dict)
     #: Each input's entities: their ``values``, and ``hrid`` and ``type`` if given.
@@ -232,6 +234,21 @@ class _Check:
                     ("settings", setting),
                     hint=_known("Its settings", self.plugin.settings),
                 )
+        calendar = data.get("calendar") or {}
+        if action.project_calendar and not calendar:
+            self.add(
+                "missing-calendar", "Give the project calendar for this action.", ("calendar",)
+            )
+        elif calendar:
+            try:
+                if date.fromisoformat(calendar["today"]).isoformat() != calendar["today"]:
+                    raise ValueError
+            except ValueError:
+                self.add(
+                    "invalid-calendar-date",
+                    "Give the project calendar date in YYYY-MM-DD form.",
+                    ("calendar", "today"),
+                )
         if self.problems:
             return None
         expect = data.get("expect") or {}
@@ -239,6 +256,7 @@ class _Check:
             name=name,
             file=self.name,
             action=action,
+            calendar=calendar,
             params=params,
             settings=settings,
             inputs=inputs,
@@ -549,6 +567,7 @@ def run_input(
             "action": action.qualified_name,
             "plugin": {"name": plugin.name, "version": plugin.version, "sha": None},
             "project": _id(2, 1),
+            **({"calendar": test.calendar} if action.project_calendar else {}),
         },
         "command": list(action.command),
         "environment": f"{plugin.name}.{action.environment}",

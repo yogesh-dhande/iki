@@ -30,7 +30,7 @@ schedule's revision, as before.
 
 **The deployment chooses how soon a successor may start** (`successor_effective_dates`):
 
-- `future`, the default and the procedure until now: after today.
+- `future`, the default: after today in the project calendar pinned at launch (ADR 0127).
 - `same_day`: today, if no case has already tested under its predecessor today.
 - `backdated`: an earlier date. The publication run must state why, in
   `backdated_because`. The run keeps the reason with its inputs and requester. A reason is

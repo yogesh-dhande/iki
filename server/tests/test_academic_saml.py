@@ -133,6 +133,7 @@ def test_operator_bootstrap_uses_the_scoped_subject_from_verified_metadata(
             {
                 "protocol": "saml",
                 "organization_name": "Example Lab",
+                "time_zone": "Asia/Tokyo",
                 "display_name": "Campus SSO",
                 "admin_subject": f"subject-id:person-1@{SCOPE}",
                 "metadata_xml": aggregate,

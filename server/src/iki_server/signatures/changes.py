@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from iki_server.entities import registry, states
+from iki_server.org.calendar import Evaluation
 from iki_server.org.services import Refused
 from iki_server.signatures.entries import Reversal
 from iki_spec.model import Field, State
@@ -126,7 +127,13 @@ def _change(f: Field, current: str, target: State) -> Change:
 
 
 def make(
-    locked: Entity, change: Change, user: User, reason: str, signatures: tuple[Any, ...]
+    locked: Entity,
+    change: Change,
+    user: User,
+    reason: str,
+    signatures: tuple[Any, ...],
+    *,
+    evaluation: Evaluation | None = None,
 ) -> Revision:
     """Sets the state, once its last signature is given, on a record whose row this
     transaction has locked: the revision carries the signatures. Checked as any save is
@@ -135,6 +142,8 @@ def make(
 
     assert change.how is not None  # noqa: S101 - find made it
     made = states.plan(locked, change.how, change.to, user, reason, signatures=signatures)
+    if evaluation is not None:
+        made.evaluation = evaluation
     return states.write(made, pipeline.evaluate(made))
 
 

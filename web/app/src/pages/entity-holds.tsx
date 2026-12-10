@@ -13,6 +13,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { fieldErrors, iki, labRolesQuery, problemOf, useApiMutation, type LabRole } from "../api";
+import { DateUsed } from "../calendar";
 import { ENTITIES, entityQuery, personName, type Entity } from "../entities";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import { Button, ConfirmDialog, RelativeTime, TextField, useMessages } from "../ui";
@@ -82,6 +83,12 @@ function Observations({ hold }: { hold: Hold }) {
           (revision {o.revision}
           {o.entry_revision == null ? "" : `, registry entry revision ${String(o.entry_revision)}`}
           ): {o.reason === null ? "Reason unavailable." : <>“{o.reason}”</>}
+          {o.date_rule ? (
+            <>
+              {" "}
+              <DateUsed rules={[o.date_rule]} />.
+            </>
+          ) : null}
         </li>
       ))}
       {!latest || latest.revision < hold.last_revision ? (

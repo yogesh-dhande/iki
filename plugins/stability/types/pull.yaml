@@ -81,7 +81,7 @@ fields:
     required: true
   pulled_on:
     type: date
-    description: Record the UTC date of the scan-confirmed draw in the assigned tube's ledger.
+    description: Record the project calendar date of the scan-confirmed draw in the amount ledger.
   window_note:
     type: text
     max_length: 2000
@@ -102,7 +102,7 @@ fields:
             message: Record the scan-confirmed draw from the assigned tube before closing the pull.
           actual_date:
             check: record.pulled_on == draws[0].on
-            message: The pull date must match the UTC date of its draw in the amount ledger.
+            message: The pull date must match the project calendar date recorded for its draw in the amount ledger.
           explain_deviation:
             check: (record.opens_on <= record.pulled_on && record.pulled_on <= record.closes_on) || (record.window_note != null && size(record.window_note) > 0)
             message: Explain the deviation before closing an early or late pull.

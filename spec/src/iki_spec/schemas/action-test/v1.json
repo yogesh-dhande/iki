@@ -26,6 +26,9 @@
       "type": "string",
       "maxLength": 2000
     },
+    "calendar": {
+      "$ref": "https://ikisci.org/schemas/run-input/v1#/properties/run/properties/calendar"
+    },
     "action": {
       "description": "The plugin's action, by name, such as `compute_properties`.",
       "type": "string",

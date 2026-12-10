@@ -389,6 +389,7 @@ def check_passkey(namespace: str) -> None:
     config = {
         "profile": "personal",
         "organization_name": "Idle notebook",
+        "time_zone": "UTC",
         "admin_name": "Notebook owner",
         "admin_email": "owner@iki.test",
     }

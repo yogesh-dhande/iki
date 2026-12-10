@@ -81,6 +81,7 @@ from iki_server.files import services as file_services
 from iki_server.files.models import Blob, File
 from iki_server.files.scan_state import require_usable
 from iki_server.files.scanner import ScannerError
+from iki_server.org.calendar import deployment_zone, project_date
 from iki_server.org.models import registry_of
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
@@ -822,6 +823,7 @@ class _Writer:
                 client=r["client"],
                 agent=self._agent(r["agent"]),
                 reason=r["reason"],
+                date_rules=r.get("date_rules", []),
                 created_at=r["created_at"],
                 signatures=r.get("signatures") or [],
                 **(
@@ -1129,6 +1131,7 @@ class _Writer:
             volumes=_attempt_volumes(line["attempts"]),
             params=line["params"],
             plugin_settings=line["plugin_settings"],
+            calendar=line.get("calendar"),
             seed=line["seed"],
             status=line["status"],
             created_at=line["created_at"],
@@ -1349,7 +1352,7 @@ class _Ids:
             {
                 "kind": "ids",
                 "here": self.here,
-                "at": timezone.now().date().isoformat(),
+                "at": project_date(deployment_zone()).today.isoformat(),
                 "fields": self.fields,
                 "cells": self.cells,
             }

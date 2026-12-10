@@ -11,6 +11,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { iki, problemOf } from "../api";
+import { DatesUsed } from "../calendar";
 import { recordSearch, type Entity, type EntityType } from "../entities";
 import { usePageTitle } from "../layout";
 import { TopBar } from "../page-top";
@@ -187,6 +188,14 @@ function SignatureBody({ entity, signature }: { entity: Entity; signature: Signa
           {signature.evidence.map((each) => (
             <SignedOn key={each.name} each={each} />
           ))}
+          {signature.date_rules?.length ? (
+            <>
+              <dt>Date used for this decision</dt>
+              <dd>
+                <DatesUsed rules={signature.date_rules} withRules />
+              </dd>
+            </>
+          ) : null}
           <dt>Where it stands</dt>
           <dd>
             <Badge muted={signature.status !== "carried"}>

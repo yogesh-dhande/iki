@@ -3448,6 +3448,25 @@
         "title": "CalculationOut",
         "type": "object"
       },
+      "CalendarDateOut": {
+        "properties": {
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_zone",
+          "today"
+        ],
+        "title": "CalendarDateOut",
+        "type": "object"
+      },
       "CancelIn": {
         "properties": {
           "reason": {
@@ -6999,6 +7018,25 @@
       },
       "ComponentEntityOut": {
         "properties": {
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarDateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The owning project’s date for current rule checks."
+          },
+          "draws": {
+            "description": "Each draw recorded as used in it, oldest first: the project date it was recorded on, and the time zone.",
+            "items": {
+              "$ref": "#/components/schemas/CalendarDateOut"
+            },
+            "title": "Draws",
+            "type": "array"
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -8680,6 +8718,17 @@
             "title": "Breaches",
             "type": "array"
           },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarDateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The owning project’s date for current rule checks."
+          },
           "can": {
             "$ref": "#/components/schemas/EntityCan"
           },
@@ -9032,6 +9081,30 @@
         "title": "DashboardOut",
         "type": "object"
       },
+      "DateRuleOut": {
+        "properties": {
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "time_zone",
+          "today"
+        ],
+        "title": "DateRuleOut",
+        "type": "object"
+      },
       "DecisionOut": {
         "properties": {
           "approved": {
@@ -9282,6 +9355,20 @@
           "finished_at"
         ],
         "title": "DeliverySummary",
+        "type": "object"
+      },
+      "DeploymentCalendar": {
+        "properties": {
+          "time_zone": {
+            "description": "The IANA time zone assigned to new projects by default.",
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_zone"
+        ],
+        "title": "DeploymentCalendar",
         "type": "object"
       },
       "DeploymentPreflightReport": {
@@ -10298,6 +10385,17 @@
             "title": "Breaches",
             "type": "array"
           },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarDateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The owning project’s date for current rule checks."
+          },
           "can": {
             "$ref": "#/components/schemas/EntityCan"
           },
@@ -10644,6 +10742,17 @@
             },
             "title": "Breaches",
             "type": "array"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarDateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The owning project’s date for current rule checks."
           },
           "can": {
             "$ref": "#/components/schemas/EntityCan"
@@ -15826,6 +15935,13 @@
             ],
             "type": "string"
           },
+          "date_rules": {
+            "description": "Each rule that read `today`, with the project date and time zone it used.",
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "type": "array"
+          },
           "detail": {
             "description": "What went wrong, for people.",
             "type": "string"
@@ -16666,6 +16782,16 @@
             ],
             "description": "The app or agent that saved it for them.",
             "title": "Agent"
+          },
+          "date_rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateRuleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "entry_id": {
             "anyOf": [
@@ -21285,6 +21411,17 @@
             "title": "Breaches",
             "type": "array"
           },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarDateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The owning project’s date for current rule checks."
+          },
           "can": {
             "$ref": "#/components/schemas/EntityCan"
           },
@@ -21564,6 +21701,23 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "date_rules": {
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "title": "Date Rules",
+            "type": "array"
+          },
+          "draw_calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarDateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "given": {
             "anyOf": [
@@ -24825,6 +24979,17 @@
             },
             "title": "Breaches",
             "type": "array"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarDateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The owning project’s date for current rule checks."
           },
           "can": {
             "$ref": "#/components/schemas/EntityCan"
@@ -34701,6 +34866,10 @@
       "ProblemError": {
         "description": "One thing wrong with the request: a body field, by its JSON Pointer, or a query or path parameter, by its name. Each has one of the two.",
         "properties": {
+          "date_rule": {
+            "$ref": "#/components/schemas/DateRuleOut",
+            "description": "For a rule that read `today`: the project date and time zone it used."
+          },
           "detail": {
             "description": "What's wrong there, for people.",
             "type": "string"
@@ -35379,6 +35548,13 @@
             ],
             "title": "Created At"
           },
+          "date_rules": {
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "title": "Date Rules",
+            "type": "array"
+          },
           "entity": {
             "$ref": "#/components/schemas/ChangedOut",
             "description": "The record it changed."
@@ -35730,6 +35906,18 @@
             "format": "uuid",
             "title": "Team",
             "type": "string"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the deployment time zone.",
+            "title": "Time Zone"
           }
         },
         "required": [
@@ -35883,9 +36071,15 @@
           },
           "team": {
             "$ref": "#/components/schemas/TeamRef"
+          },
+          "time_zone": {
+            "description": "The IANA time zone used to judge dates in this project.",
+            "title": "Time Zone",
+            "type": "string"
           }
         },
         "required": [
+          "time_zone",
           "id",
           "name",
           "slug",
@@ -36133,6 +36327,18 @@
             ],
             "description": "Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).",
             "title": "Registry"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The IANA time zone for future date decisions.",
+            "title": "Time Zone"
           }
         },
         "title": "ProjectPatch",
@@ -42401,6 +42607,13 @@
             ],
             "title": "Created At"
           },
+          "date_rules": {
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "title": "Date Rules",
+            "type": "array"
+          },
           "entry": {
             "default": false,
             "description": "It's a revision of the record's registry entry (ADR 0115), not of the record. Who made it, how and when are told only to the project it was made through, and for a registrar's change, to every holder: for others they're empty.",
@@ -42598,6 +42811,13 @@
               }
             ],
             "title": "Created At"
+          },
+          "date_rules": {
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "title": "Date Rules",
+            "type": "array"
           },
           "entry": {
             "default": false,
@@ -44210,6 +44430,16 @@
               }
             ],
             "description": "The batch it was launched in, if any."
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarDateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "can": {
             "$ref": "#/components/schemas/RunCan"
@@ -48847,6 +49077,13 @@
           "change": {
             "$ref": "#/components/schemas/SignedChangeOut"
           },
+          "date_rules": {
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "title": "Date Rules",
+            "type": "array"
+          },
           "deployment": {
             "description": "The deployment it was signed on.",
             "title": "Deployment",
@@ -52130,6 +52367,15 @@
             ],
             "title": "Row"
           },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
           "unit": {
             "title": "Unit",
             "type": "string"
@@ -52150,7 +52396,9 @@
           "row",
           "column",
           "checked_out",
-          "placed"
+          "placed",
+          "time_zone",
+          "today"
         ],
         "title": "StockLot",
         "type": "object"
@@ -52211,6 +52459,15 @@
             ],
             "title": "Threshold"
           },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
           "unit": {
             "title": "Unit",
             "type": "string"
@@ -52227,6 +52484,8 @@
           "available",
           "low",
           "outstanding_packs",
+          "time_zone",
+          "today",
           "actions"
         ],
         "title": "StockSummary",
@@ -53121,6 +53380,23 @@
           "lab_roles_lost"
         ],
         "title": "TeamRosterProjectImpact",
+        "type": "object"
+      },
+      "TimeZones": {
+        "properties": {
+          "zones": {
+            "description": "IANA time zone names: UTC, then each region's by name.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "zones"
+        ],
+        "title": "TimeZones",
         "type": "object"
       },
       "TrackOut": {
@@ -54998,6 +55274,13 @@
               "validation_failed"
             ],
             "type": "string"
+          },
+          "date_rules": {
+            "description": "Each rule that read `today`, with the project date and time zone it used.",
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "type": "array"
           },
           "detail": {
             "description": "What went wrong, for people.",
@@ -67112,6 +67395,201 @@
         "summary": "Revoke a worker",
         "tags": [
           "compute"
+        ]
+      }
+    },
+    "/api/v1/deployment/calendar": {
+      "get": {
+        "operationId": "iki_server_api_projects_deployment_calendar",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentCalendar"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Deployment Calendar",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "operationId": "iki_server_api_projects_change_deployment_calendar",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentCalendar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentCalendar"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Change Deployment Calendar",
+        "tags": [
+          "projects"
         ]
       }
     },
@@ -120672,6 +121150,86 @@
         "summary": "Appoint or remove a Team Admin",
         "tags": [
           "teams"
+        ]
+      }
+    },
+    "/api/v1/time-zones": {
+      "get": {
+        "description": "The IANA time zones pickers offer, in order: UTC, then each region's by name. Any\nIANA name is accepted where a time zone is set; these are the ones people choose from.",
+        "operationId": "iki_server_api_projects_time_zones",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeZones"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Time zones a project can use",
+        "tags": [
+          "projects"
         ]
       }
     },

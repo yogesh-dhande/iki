@@ -19,7 +19,6 @@ one that can't be worked out otherwise breaks, saying so.
 
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import json
 import uuid
@@ -34,6 +33,8 @@ import structlog
 from iki_server.entities import computing, registry
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid, shape, to_json
+from iki_server.org.calendar import CalendarDate, DateRule, Evaluation
+from iki_server.org.models import Project
 from iki_spec import rules as spec_rules
 from iki_spec.model import Field, Rule
 
@@ -68,6 +69,7 @@ class Broken:
     message: str
     #: The fields it points at, in a form and the API's errors.
     fields: tuple[str, ...]
+    date_rule: DateRule | None = None
 
     @property
     def held(self) -> bool:
@@ -89,6 +91,8 @@ class Saving:
     changed: frozenset[str] | None = None
     id: uuid.UUID | None = None
     hrid: str = ""
+    project: Project | None = None
+    evaluation: Evaluation | None = None
 
 
 # --- What applies -------------------------------------------------------------------------------
@@ -365,16 +369,6 @@ def unread_text(fields: Mapping[str, int]) -> str:
     return f"{said}, so it isn’t worked out on the rest."
 
 
-def now_values(now: dt.datetime | None = None) -> dict[str, str]:
-    """``now`` and ``today`` (midnight UTC), as expressions read them."""
-    moment = (now or dt.datetime.now(dt.UTC)).astimezone(dt.UTC)
-    day = moment.replace(hour=0, minute=0, second=0, microsecond=0)
-    return {
-        "now": moment.isoformat().replace("+00:00", "Z"),
-        "today": day.isoformat().replace("+00:00", "Z"),
-    }
-
-
 # --- Checking -----------------------------------------------------------------------------------
 
 
@@ -444,7 +438,8 @@ def _evaluate_checks(
         message = len(expressions)
         expressions.append((rule.message, spec_rules.MESSAGE))
         at[rule.key] = (check, when, message)
-    times = now_values()
+    batch = Evaluation()
+    calendars: list[CalendarDate] = []
     contexts: list[dict[str, Any]] = []
     missing: list[dict[str, int]] = []
     invalid_pins: list[list[str]] = []
@@ -464,12 +459,14 @@ def _evaluate_checks(
                 if record[ref] is None:
                     invalid.append(number)
             invalid_pins.append(invalid)
-            contexts.append({"record": record, **times})
+            calendar = (s.evaluation or batch).date_for(s.project)
+            calendars.append(calendar)
+            contexts.append({"record": record, **calendar.variables})
             missing.append(unread(form, s.values, reads, referenced))
     results = evaluate_pinned(record_variables(type_name), expressions, contexts, pins)
     out: list[list[Broken]] = []
-    for outcomes, rules_here, gone, invalid in zip(
-        results, applying, missing, invalid_pins, strict=True
+    for saving, calendar, outcomes, rules_here, gone, invalid in zip(
+        savings, calendars, results, applying, missing, invalid_pins, strict=True
     ):
         found = []
         for rule in rules_here:
@@ -486,7 +483,13 @@ def _evaluate_checks(
                 found.append(Broken(rule, text, rule.fields or rule.reads))
                 continue
             check, when, message = at[rule.key]
-            why = check_failure(outcomes[check], outcomes[when] if when is not None else None)
+            condition = outcomes[when] if when is not None else None
+            evaluation = saving.evaluation or batch
+            applies = condition is None or (condition.error is None and condition.value)
+            date_rule = evaluation.record(
+                calendar, rule.key, rule.when, rule.check if applies else None
+            )
+            why = check_failure(outcomes[check], condition)
             if why is None:
                 continue
             if why == "":
@@ -494,7 +497,7 @@ def _evaluate_checks(
             else:
                 log.warning("entities.rule_unworkable", rule=rule.key, type=type_name, error=why)
                 text = f"“{rule.label}” couldn’t be checked: {why}"
-            found.append(Broken(rule, text, rule.fields or rule.reads))
+            found.append(Broken(rule, text, rule.fields or rule.reads, date_rule=date_rule))
         out.append(found)
     return out
 
@@ -587,7 +590,7 @@ def render(type_name: str, rules: Sequence[Rule], saving: Saving) -> list[str]:
         "record": record_json(
             form, saving.values, reads, referenced, entity_id=saving.id, hrid=saving.hrid
         ),
-        **now_values(),
+        **(saving.evaluation or Evaluation()).date_for(saving.project).variables,
     }
     results = spec_rules.evaluate(
         record_variables(type_name), [(r.message, spec_rules.MESSAGE) for r in rules], [context]
@@ -596,7 +599,7 @@ def render(type_name: str, rules: Sequence[Rule], saving: Saving) -> list[str]:
 
 
 def apart(
-    project_id: Any,  # noqa: ANN401 - a UUID
+    project: Project,
     form: Shape,
     values: Mapping[str, Any],
     *,
@@ -608,11 +611,13 @@ def apart(
     the other: so a person is told, before the database refuses it."""
     from iki_server.entities import constraints
 
-    found = constraints.taken(project_id, form, values, entity=entity, changed=changed)
+    found = constraints.taken(project.pk, form, values, entity=entity, changed=changed)
     if not found:
         return []
     type_name = form.entity_type.qualified_name
-    texts = render(type_name, [c.rule for c, _, _ in found], Saving(values.get, id=entity))
+    texts = render(
+        type_name, [c.rule for c, _, _ in found], Saving(values.get, id=entity, project=project)
+    )
     out = []
     for (c, hrid, _), text in zip(found, texts, strict=True):
         if c.rule.kind == "no_overlap":

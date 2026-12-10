@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import IdentityProvider, User
 from iki_server.core.ids import uuid7
+from iki_server.org.calendar import DEFAULT_ZONE, ZONE_LENGTH, validate_zone
 
 #: How long a setup link can be opened after it is created.
 LINK_LIFETIME = timedelta(minutes=60)
@@ -28,6 +29,9 @@ class Installation(models.Model):
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     organization_name = models.CharField(max_length=100, blank=True)
+    time_zone = models.CharField(
+        max_length=ZONE_LENGTH, default=DEFAULT_ZONE, validators=[validate_zone]
+    )
     setup_completed_at = models.DateTimeField(null=True, blank=True)
     setup_profile = models.CharField(
         max_length=16, choices=SetupProfile.choices, blank=True, db_default=""

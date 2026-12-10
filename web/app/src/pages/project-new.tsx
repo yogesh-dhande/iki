@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 
 import { creatableTeamsQuery, iki, meQuery, useApiMutation } from "../api";
+import { deploymentCalendarQuery, TimeZonePicker, zoneLabel } from "../calendar";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import { TopBar } from "../page-top";
@@ -37,10 +38,21 @@ export function ProjectNew() {
       ? picked.registry
       : preferred(registries);
 
+  // Its time zone (DA-S-5): the deployment's, unless another is chosen here.
+  const deployment = useQuery(deploymentCalendarQuery).data?.time_zone;
+  const [zonePicked, setZonePicked] = useState<string | null | undefined>(undefined);
+  const zone = zonePicked === undefined ? deployment : zonePicked;
+
   const create = useApiMutation(async () =>
     unwrap(
       await iki.POST("/api/v1/projects", {
-        body: { team, name: name.trim(), description, ...(registry ? { registry } : {}) },
+        body: {
+          team,
+          name: name.trim(),
+          description,
+          ...(registry ? { registry } : {}),
+          ...(zone && zone !== deployment ? { time_zone: zone } : {}),
+        },
       }),
     ),
   );
@@ -49,7 +61,13 @@ export function ProjectNew() {
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form.validate({ name: required(name, "Enter a name for the project.") })) return;
+    if (
+      !form.validate({
+        name: required(name, "Enter a name for the project."),
+        time_zone: zone === null ? "Choose a time zone." : undefined,
+      })
+    )
+      return;
     create.mutate(undefined, {
       onSuccess: (project) => {
         void navigate({ to: "/projects/$slug/", params: { slug: project.slug } }).then(() => {
@@ -110,6 +128,15 @@ export function ProjectNew() {
                 ]
                   .filter(Boolean)
                   .join(" ")}
+              />
+            ) : null}
+            {deployment ? (
+              <TimeZonePicker
+                label="Time zone"
+                value={zone ?? null}
+                onChange={setZonePicked}
+                error={errors["time_zone"]}
+                help={`Iki uses this time zone for expiry, retest, and other date checks in this project. New projects start in the deployment’s, ${zoneLabel(deployment)}.`}
               />
             ) : null}
 

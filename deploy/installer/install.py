@@ -1962,6 +1962,11 @@ class Installer(ClusterTools):
             raise InstallError("The bootstrap configuration must be a JSON object.") from None
         if not isinstance(config, dict) or not all(isinstance(v, str) for v in config.values()):
             raise InstallError("The bootstrap configuration must be a JSON object of strings.")
+        # Pin the installer's host zone when the bootstrap document gives no override.
+        localtime = str(Path("/etc/localtime").resolve())
+        config.setdefault(
+            "time_zone", os.environ.get("TZ") or localtime.partition("/zoneinfo/")[2] or "UTC"
+        )
         return config
 
     def object_credentials(self) -> dict[str, str]:

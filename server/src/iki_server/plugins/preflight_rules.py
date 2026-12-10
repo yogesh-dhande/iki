@@ -6,6 +6,8 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from iki_server.entities import checking
+from iki_server.org.calendar import DEFAULT_ZONE, Evaluation, reads_today
+from iki_server.org.models import Project
 from iki_server.plugins.preflight_projection import fill_default
 from iki_server.plugins.preflight_types import Finding, Record
 from iki_spec import rules as cel
@@ -143,7 +145,19 @@ def row_findings(
         cel.record_schema("Record", fields, ref_fields or checking.ref_fields)
     )
     targets = referenced or {}
-    times = checking.now_values()
+    batch = Evaluation()
+    date_rules = {rule.key for rule in rules.values() if reads_today(rule.check, rule.when)}
+    zones = (
+        {
+            str(pk): zone
+            for pk, zone in Project.objects.filter(
+                pk__in={row.project for row in rows if row.project is not None}
+            ).values_list("pk", "time_zone")
+        }
+        if date_rules
+        else {}
+    )
+    clock = batch.date_in(DEFAULT_ZONE).variables
     for rule in rules.values():
         assert rule.check is not None  # noqa: S101 - checked_cel_rules selected these
         expressions = [(rule.check, cel.CONDITION)]
@@ -173,7 +187,16 @@ def row_findings(
                     unknown.append(row)
                 else:
                     checking_rows.append(row)
-                    contexts.append({"record": record, **times})
+                    contexts.append(
+                        {
+                            "record": record,
+                            **(
+                                batch.date_in(zones.get(row.project or "")).variables
+                                if rule.key in date_rules
+                                else clock
+                            ),
+                        }
+                    )
             try:
                 results = checking.evaluate_pinned(
                     variables, expressions, contexts, rule.reference_revisions

@@ -2,11 +2,12 @@
 {% block title %}Organization · Setup{% endblock %}
 {% block wizard %}
 <h1>Name your organization</h1>
-<p>This Iki installation serves one organization.</p>
+<p>This Iki installation serves one organization. Iki judges dates such as a lot’s expiry by each project’s time zone.</p>
 {% include "web/_errors.html" %}
 <form method="post" data-busy-form novalidate>
   {% csrf_token %}
   {% include "web/_field.html" with field=form.organization_name %}
+  {% include "web/_field.html" with field=form.time_zone %}
   <button class="button button-primary" type="submit" data-busy-text="Saving…">Continue</button>
 </form>
 {% endblock %}

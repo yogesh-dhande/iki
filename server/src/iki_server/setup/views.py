@@ -22,6 +22,7 @@ from typing import Any
 
 import structlog
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -45,16 +46,17 @@ from iki_server.accounts.signing import SigningPolicy, active_provider
 from iki_server.accounts.signing_forms import SigningAssuranceForm
 from iki_server.audit import log as audit
 from iki_server.org import services
+from iki_server.org.calendar import host_zone, validate_zone
 from iki_server.org.models import OrgRole
 from iki_server.setup import grants
 from iki_server.setup.forms import (
     IdentityProviderForm,
-    OrganizationForm,
     SamlProviderForm,
+    SetupOrganizationForm,
     TokenForm,
 )
 from iki_server.setup.models import Installation
-from iki_server.web import csp
+from iki_server.web import csp, timezones
 from iki_server.web.ratelimit import RateLimiter, client_key
 
 logger = structlog.get_logger("iki.setup")
@@ -152,15 +154,35 @@ def start(request: HttpRequest) -> HttpResponse:
     )
 
 
+def _suggested_zone(request: HttpRequest) -> str:
+    """The zone a first setup suggests: the administrator's browser's, which iki.js names
+    in a cookie on the page before, else the host's."""
+    browser = request.COOKIES.get(timezones.COOKIE, "")
+    try:
+        validate_zone(browser)
+    except ValidationError:
+        return host_zone()
+    return browser
+
+
 @requires_grant
 def organization(request: HttpRequest) -> HttpResponse:
     installation = Installation.get()
-    form = OrganizationForm(
-        request.POST or None, initial={"organization_name": installation.organization_name}
+    if installation.is_set_up:
+        return redirect("setup:identity_provider")
+    form = SetupOrganizationForm(
+        request.POST if request.method == "POST" else None,
+        initial={
+            "organization_name": installation.organization_name,
+            "time_zone": installation.time_zone
+            if installation.organization_name
+            else _suggested_zone(request),
+        },
     )
     if request.method == "POST" and form.is_valid():
         installation.organization_name = form.cleaned_data["organization_name"]
-        installation.save(update_fields=["organization_name", "updated_at"])
+        installation.time_zone = form.cleaned_data["time_zone"]
+        installation.save(update_fields=["organization_name", "time_zone", "updated_at"])
         return redirect("setup:identity_provider")
     return _render(
         request, "setup/organization.html", 1, {"form": form}, status=400 if form.errors else 200
@@ -438,7 +460,12 @@ def complete(request: HttpRequest) -> HttpResponse:
                     "signing_contexts": list(policy.contexts),
                 },
             )
-            audit.record("setup.completed", actor=user, target=user, data={"recovery": recovery})
+            audit.record(
+                "setup.completed",
+                actor=user,
+                target=user,
+                data={"recovery": recovery, "time_zone": installation.time_zone},
+            )
         csp.clear_cache()
         return redirect("setup:done")
     return _render(request, "setup/complete.html", 4, {"provider": provider})

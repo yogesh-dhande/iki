@@ -1,6 +1,6 @@
 """What the API sends and accepts."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -404,7 +404,19 @@ class ProjectCan(Schema):
     )
 
 
+class DateRuleOut(Schema):
+    rule: str
+    time_zone: str
+    today: date
+
+
+class CalendarDateOut(Schema):
+    time_zone: str
+    today: date
+
+
 class ProjectOut(Schema):
+    time_zone: str = Field(description="The IANA time zone used to judge dates in this project.")
     id: UUID
     name: str
     slug: str
@@ -479,6 +491,7 @@ def _has_entities(project: Project) -> bool:
 
 
 class ProjectIn(Schema):
+    time_zone: str | None = Field(None, description="Defaults to the deployment time zone.")
     team: UUID
     name: str = Field(min_length=1, max_length=100)
     description: str = Field("", max_length=2000)
@@ -490,6 +503,7 @@ class ProjectIn(Schema):
 
 
 class ProjectPatch(Schema):
+    time_zone: str | None = Field(None, description="The IANA time zone for future date decisions.")
     name: str | None = Field(None, min_length=1, max_length=100)
     description: str | None = Field(None, max_length=2000)
     archived: bool | None = None

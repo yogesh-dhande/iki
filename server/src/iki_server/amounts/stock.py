@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import Decimal, localcontext
 from functools import cache
 from typing import Any
@@ -18,6 +18,7 @@ from iki_server.amounts import services as amounts
 from iki_server.amounts.models import DIGITS, DrawPurpose
 from iki_server.entities import access, registry, services
 from iki_server.entities.models import Entity
+from iki_server.org.calendar import CalendarDate, Evaluation
 from iki_server.org.models import Project
 from iki_server.storage.models import Place
 from iki_spec.model import StockActions, StockCatalogue
@@ -95,7 +96,7 @@ def _rows(name: str, project: Project) -> QuerySet[Model]:
 
 def lots(project: Project, cfg: StockCatalogue, item_ids: Sequence[UUID]) -> QuerySet[Entity]:
     rows = _rows(cfg.lots.type, project).filter(**{f"{cfg.lots.item}_id__in": item_ids})
-    return Entity.objects.filter(pk__in=rows.values("pk"))
+    return Entity.objects.filter(pk__in=rows.values("pk")).select_related("owner_project")
 
 
 def _open_orders(project: Project, cfg: StockCatalogue) -> QuerySet[Model]:
@@ -131,6 +132,8 @@ class StockSummary:
     available: str
     low: bool
     outstanding_packs: int
+    time_zone: str
+    today: date
     actions: StockActions | None
 
 
@@ -151,6 +154,8 @@ class StockLot:
     column: int | None
     checked_out: bool
     placed: bool
+    time_zone: str
+    today: date
 
 
 @dataclass
@@ -180,13 +185,13 @@ class _Balance:
     stored: Decimal
     available: Decimal
     place: Place | None
+    calendar: CalendarDate
 
 
-def _balances(cfg: StockCatalogue, records: list[Entity]) -> list[_Balance]:
+def _balances(cfg: StockCatalogue, records: list[Entity], evaluation: Evaluation) -> list[_Balance]:
     amounts_by_id = amounts.amounts_of(records)
     values = services.current_values_of(records)
     places = {p.entity_id: p for p in Place.objects.filter(entity_id__in=[r.pk for r in records])}
-    today = datetime.now(UTC).date()
     result = []
     for lot in records:
         fields = values[lot.pk]
@@ -197,7 +202,8 @@ def _balances(cfg: StockCatalogue, records: list[Entity]) -> list[_Balance]:
         stored = value if place and place.container_id and not place.custodian_id else ZERO
         raw_expiry = fields[cfg.lots.expiry]
         expiry = date.fromisoformat(str(raw_expiry)) if raw_expiry else None
-        expired = expiry is not None and expiry <= today
+        calendar = evaluation.date_for(lot.owner_project)
+        expired = expiry is not None and expiry <= calendar.today
         hold = amounts.held(lot, fields, operation="draw")
         reason = (
             "The lot is on hold."
@@ -209,9 +215,9 @@ def _balances(cfg: StockCatalogue, records: list[Entity]) -> list[_Balance]:
         if lot.archived_at is not None:
             reason = "The lot is archived."
         if reason is None:
-            reason = eligibility.refusals(lot, [DrawPurpose.ROUTINE], fields).get(
-                DrawPurpose.ROUTINE
-            )
+            reason = eligibility.refusals(
+                lot, [DrawPurpose.ROUTINE], fields, evaluation=Evaluation(evaluation.instant)
+            ).get(DrawPurpose.ROUTINE)
             # Followed records may live in another project. Their identifiers stay private.
             if reason and eligibility.follows(lot.type):
                 reason = "The lot or its source is ineligible for routine use."
@@ -230,6 +236,7 @@ def _balances(cfg: StockCatalogue, records: list[Entity]) -> list[_Balance]:
                 stored,
                 ZERO if reason else stored,
                 place,
+                calendar,
             )
         )
     return result
@@ -238,7 +245,7 @@ def _balances(cfg: StockCatalogue, records: list[Entity]) -> list[_Balance]:
 def lot_details(user: User, item: Entity, records: list[Entity]) -> list[StockLot]:
     cfg = catalogues()[item.type]
     unit = services.current_values_of([item])[item.pk][cfg.unit]
-    balances = _balances(cfg, records)
+    balances = _balances(cfg, records, Evaluation())
     containers = access.visible(user).in_bulk(
         {b.place.container_id for b in balances if b.place and b.place.container_id}
     )
@@ -266,6 +273,8 @@ def lot_details(user: User, item: Entity, records: list[Entity]) -> list[StockLo
                 place.column if place and container else None,
                 bool(place and place.custodian_id),
                 bool(place and place.container_id),
+                b.calendar.time_zone,
+                b.calendar.today,
             )
         )
     return result
@@ -275,6 +284,8 @@ def summaries(project: Project, records: list[Entity]) -> list[StockSummary]:
     """Stream a catalogue page's lots in keyset windows, including items with no lots."""
     if any(item.owner_project_id != project.pk for item in records):
         raise ValueError("Stock items must belong to the requested project.")
+    evaluation = Evaluation()
+    calendar = evaluation.date_for(project)
     by_config: dict[StockCatalogue, list[UUID]] = defaultdict(list)
     values = services.current_values_of(records)
     totals = {r.pk: [ZERO, ZERO, ZERO] for r in records}
@@ -287,7 +298,7 @@ def summaries(project: Project, records: list[Entity]) -> list[StockSummary]:
             selected = lots(project, cfg, ids).order_by("pk")
             after = None
             while batch := list((selected.filter(pk__gt=after) if after else selected)[:BATCH]):
-                for b in _balances(cfg, batch):
+                for b in _balances(cfg, batch, evaluation):
                     if b.unit != values[b.item_id][cfg.unit]:
                         continue
                     total = totals[b.item_id]
@@ -322,6 +333,8 @@ def summaries(project: Project, records: list[Entity]) -> list[StockSummary]:
                 amounts.shown(available),
                 threshold is not None and available <= threshold,
                 pending.get(item.pk, 0),
+                calendar.time_zone,
+                calendar.today,
                 cfg.actions,
             )
         )

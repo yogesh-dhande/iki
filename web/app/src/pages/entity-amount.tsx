@@ -19,6 +19,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
+import { CalendarNote, DateUsed, judgesDates, RefusedOn } from "../calendar";
 import {
   amountText,
   ENTITIES,
@@ -172,6 +173,7 @@ export function EntityAmount({
       {routineRefusal ? (
         <div className="alert alert-warning" role="note">
           <p>{routineRefusal}</p>
+          {judgesDates(type) ? <CalendarNote calendar={entity.calendar} muted={false} /> : null}
         </div>
       ) : null}
       {held ? (
@@ -217,6 +219,7 @@ export function EntityAmount({
           kept={kept}
           types={types}
           confirmDraw={!!type.storage?.confirm.includes("draw")}
+          datesJudged={judgesDates(type)}
           aliquotType={types.find((t) => t.name === (kept.aliquots ?? type.name))}
           doing={doing}
           onClose={() => {
@@ -248,6 +251,7 @@ function AmountDialog({
   kept,
   types,
   confirmDraw,
+  datesJudged,
   aliquotType,
   doing,
   onClose,
@@ -257,6 +261,8 @@ function AmountDialog({
   types: EntityType[];
   /** Its type asks for its label to be scanned before it's drawn from. */
   confirmDraw: boolean;
+  /** Its type has dates its rules judge, such as an expiry: the draw says by which date. */
+  datesJudged: boolean;
   aliquotType: EntityType | undefined;
   doing: Doing;
   onClose: () => void;
@@ -485,6 +491,7 @@ function AmountDialog({
           {...(refusal ? { help: refusal } : {})}
         />
       ) : null}
+      {doing === "draw" && datesJudged ? <CalendarNote calendar={entity.calendar} /> : null}
       {doing === "draw" ? (
         <RecordPicker
           label="Used in"
@@ -563,6 +570,8 @@ function AmountDialog({
         />
         <TextField label="Unit" value={unit} onChange={setUnit} maxLength={50} />
       </div>
+      {/* A draw a date rule refused: the date and zone it was refused on. */}
+      {stale ? null : <RefusedOn problem={problem} />}
       {doing === "split"
         ? own.map((f) => (
             <TextField
@@ -719,7 +728,14 @@ function Ledger({ entity, label }: { entity: Entity; label: string }) {
                     </td>
                     <td className="numeric">{amountText(m.balance, m)}</td>
                     <td>{personName(m.user)}</td>
-                    <td>{m.reason}</td>
+                    <td>
+                      {m.reason}
+                      {m.date_rules?.length ? (
+                        <span className="cell-meta">
+                          <DateUsed rules={m.date_rules} />
+                        </span>
+                      ) : null}
+                    </td>
                   </tr>
                 );
               })}

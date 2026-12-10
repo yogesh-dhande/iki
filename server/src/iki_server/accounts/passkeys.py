@@ -323,7 +323,12 @@ def enroll(
         "setup.completed",
         actor=user,
         target=user,
-        data={"method": "passkey", "invitation_id": str(grant.pk), "recovery": False},
+        data={
+            "method": "passkey",
+            "invitation_id": str(grant.pk),
+            "recovery": False,
+            "time_zone": installation.time_zone,
+        },
     )
     grant.delete()
     PasskeyChallenge.objects.filter(purpose__in=("register", "enroll")).delete()

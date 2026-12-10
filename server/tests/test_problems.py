@@ -239,7 +239,7 @@ def test_the_document_describes_each_problem_by_its_code() -> None:
     for ref in {part.split('"')[0] for part in text.split('"$ref": "')[1:]}:
         _resolve(document, ref)
     error = schemas["ProblemError"]["properties"]
-    assert {"pointer", "parameter", "detail", "rule", "hold", "kind"} == set(error)
+    assert {"pointer", "parameter", "detail", "rule", "hold", "kind", "date_rule"} == set(error)
 
 
 def test_each_operation_names_the_problems_its_shape_implies() -> None:

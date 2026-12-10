@@ -194,6 +194,10 @@ const OrgWebhook = lazyRouteComponent(webhookPages, "OrgWebhook");
 const quarantinePages = () => import("./pages/quarantine");
 const QuarantinePage = lazyRouteComponent(quarantinePages, "QuarantinePage");
 const QuarantinedPage = lazyRouteComponent(quarantinePages, "QuarantinedPage");
+const DeploymentCalendarPage = lazyRouteComponent(
+  () => import("./pages/deployment-calendar"),
+  "DeploymentCalendarPage",
+);
 const BackupHealthPage = lazyRouteComponent(
   () => import("./pages/backup-health"),
   "BackupHealthPage",
@@ -1090,6 +1094,18 @@ const backupHealthRoute = createRoute({
   component: BackupHealthPage,
 });
 
+// Admin → Time zone (DA-S-5): the zone new projects start in, for Org Admins.
+const deploymentCalendarRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "time-zone",
+  // Loaded with its page, so the app doesn't start with it.
+  loader: async ({ context }) => {
+    const { deploymentCalendarQuery } = await import("./calendar");
+    return context.queryClient.query(deploymentCalendarQuery);
+  },
+  component: DeploymentCalendarPage,
+});
+
 // Admin → Quarantine (ADR 0217): the files the malware scan holds, and one's finding.
 const quarantineRoute = createRoute({ getParentRoute: () => adminRoute, path: "quarantine" });
 
@@ -1208,6 +1224,7 @@ const routeTree = rootRoute.addChildren([
     reviewDefaultStagesRoute,
     quarantineRoute.addChildren([quarantineListRoute, quarantinedRoute]),
     backupHealthRoute,
+    deploymentCalendarRoute,
   ]),
 ]);
 
