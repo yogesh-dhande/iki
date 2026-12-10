@@ -8,6 +8,7 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { iki } from "./api";
+import { formatSize } from "./entities";
 import { FILE_SCAN_STATE } from "./status-words";
 
 export type Quarantined = Schemas["QuarantineOut"];
@@ -99,11 +100,27 @@ export function reviewHref(decisionId: string): string {
 export interface HeldBecause {
   label: string;
   detail: string;
+  /** What can be done about it, for whoever's held up by it. */
+  next?: string;
   /** The scanner's own name for what it found, to show as code: a signature's, say. */
   finding?: string;
 }
 
-export function heldBecause(scan: { state: string; reason: string }): HeldBecause {
+/** The deployment's policy for files larger than it scans (ADR 0216), as a decision recorded
+ * it and the limits API gives it now. */
+export const OVERSIZE_POLICY: Record<string, string> = {
+  refuse: "Larger files are refused",
+  allow: "Larger files are allowed without a scan",
+};
+
+export function heldBecause(scan: {
+  state: string;
+  reason: string;
+  /** For a file's scan: whether its bytes can be used. A decision in quarantine can't. */
+  usable?: boolean;
+  /** The scan limit when it was decided, where the decision recorded it. */
+  max_bytes?: number | null;
+}): HeldBecause {
   const reason = scan.reason;
   if (scan.state === "infected") {
     return {
@@ -113,10 +130,19 @@ export function heldBecause(scan: { state: string; reason: string }): HeldBecaus
     };
   }
   if (reason === "too_large") {
+    const limit = scan.max_bytes
+      ? `the ${formatSize(scan.max_bytes)} scan limit`
+      : "the deployment’s scan limit";
+    if (scan.usable) {
+      return {
+        label: "Too large to scan",
+        detail: `It’s larger than ${limit}. This deployment allowed it under its recorded size exception.`,
+      };
+    }
     return {
       label: "Too large to scan",
-      detail:
-        "It’s larger than the deployment’s maximum scan size, and the deployment holds such files rather than let them be used unscanned.",
+      detail: `It’s larger than ${limit}.`,
+      next: "Ask your deployment administrator to review the scan limit. Iki rechecks the file automatically when the limit rises or the policy changes.",
     };
   }
   if (reason === "clamd_stream_limit") {
@@ -158,8 +184,10 @@ export function heldBecause(scan: { state: string; reason: string }): HeldBecaus
  * file that can be used as it is. */
 export function scanFlag(scan: Scan): { text: string; tone: string } | undefined {
   if (scan.state === "pending") return { text: FILE_SCAN_STATE.pending, tone: "badge-busy" };
-  if (scan.usable) return undefined;
-  return { text: FILE_SCAN_STATE[scan.state], tone: "badge-bad" };
+  const tooLarge = scan.state === "not_scanned" && scan.reason === "too_large";
+  // Used without a scan, under the deployment's size exception: said, but not as a fault.
+  if (scan.usable) return tooLarge ? { text: "Not scanned", tone: "badge-muted" } : undefined;
+  return { text: tooLarge ? "Held: too large" : FILE_SCAN_STATE[scan.state], tone: "badge-bad" };
 }
 
 export const COPY_KINDS: Record<HeldCopy["kind"], string> = {

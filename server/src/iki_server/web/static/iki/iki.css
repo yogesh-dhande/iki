@@ -10768,6 +10768,14 @@ a.amendment-pill {
   font-size: var(--text-xs);
 }
 
+/* What a calculated cell waits for: the row isn't filled in yet, which isn't a fault. */
+.nb-cell-waiting {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
 .nb-row-done td {
   background: var(--success-bg);
 }
@@ -11020,6 +11028,10 @@ a.amendment-pill {
   margin: 0.15rem 0 0;
   color: var(--error);
   font-size: var(--text-xs);
+}
+
+.nb-formula-note.nb-formula-waiting {
+  color: var(--muted);
 }
 
 .nb-working-grid {

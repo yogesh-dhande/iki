@@ -129,8 +129,7 @@ class Runner:
         """Leases the best ready task, or returns None if there is none."""
         now = timezone.now()
         with (
-            recovery_mode.window() as paused,
-            read_only.background_window() as why,
+            recovery_mode.background_writes() as (paused, why),
             transaction.atomic(),
         ):
             ready = TaskRecord.objects.select_for_update(skip_locked=True).filter(
@@ -407,7 +406,7 @@ class Runner:
     def _sweep(done: str, sweep: Callable[[], int]) -> None:
         """Runs one sweep, and logs how many it ended as `done`, or why it failed."""
         try:
-            with recovery_mode.window() as paused, read_only.background_window() as why:
+            with recovery_mode.background_writes() as (paused, why):
                 if paused or why:
                     return
                 count = sweep()

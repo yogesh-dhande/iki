@@ -37,7 +37,7 @@ projects in the selected team.
 | Research     | Research plate assays | Research plate assay requester |
 | Regulated QC | QC plate assays       | QC plate assay requester       |
 
-The command applies the **Dose-response plate assay** and **Service deliverables** starters
+The command applies **Dose-response plate assay** (version 1.1.0) and **Service deliverables**
 (version 1.0.0) to the training service with the chosen flow, so its fits and what it returns
 are reviewed under it. It grants the coordinator role and configures intake from its training
 requester. It registers the two compound lots

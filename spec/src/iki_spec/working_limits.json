@@ -1,0 +1,9 @@
+{
+  "columns": 50,
+  "rows": 100,
+  "values": 50,
+  "formula": 240,
+  "name": 64,
+  "name_start": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_",
+  "name_digits": "0123456789"
+}

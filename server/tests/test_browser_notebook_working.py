@@ -89,6 +89,44 @@ def made_by(world: World, title: str, record: Entity) -> Any:
     return making
 
 
+def test_an_empty_referenced_field_is_shown_as_a_calculation_fault(
+    open_as: Any, world: World
+) -> None:
+    """A chosen record without the value a formula reads can't be calculated: nothing in the
+    table can fill it, so it isn't shown as waiting, as a row still to fill in is."""
+    notebook(world)
+    made = entities.create(
+        world.users["admin"], SAMPLE, world.project, {"label": "Unmeasured lysate"}
+    )
+    table = mix(rows=2)
+    table["working_table"]["rows"][0]["cells"] = {
+        "sample": {"record_id": str(made.entity.pk)},
+        "volume": 100,
+    }
+    written = entry(world, "Lysate without concentration", [REACTIONS, table])
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    doc.get_by_role("button", name="Recalculate from the records as they are now").click()
+
+    expect(
+        doc.get_by_role("status").filter(
+            has_text="1 value can’t be calculated. 1 row needs values to calculate."
+        )
+    ).to_be_visible()
+    grid = doc.get_by_role("grid", name="Working table")
+    missing = "The referenced record has no value for concentration."
+    expect(cell(grid, 1, 3)).to_have_attribute("aria-invalid", "true")
+    expect(cell(grid, 1, 3)).to_have_accessible_description(missing)
+    # The row still to fill in waits, and says for what.
+    expect(cell(grid, 2, 3)).not_to_have_attribute("aria-invalid", "true")
+    expect(cell(grid, 2, 3)).to_have_accessible_description("Choose a record for Sample.")
+    cell(grid, 1, 3).click()
+    expect(doc.get_by_role("combobox", name="Formula for Total")).to_have_accessible_description(
+        f"{missing} Fill it in on the record, or choose a different record."
+    )
+    assert_clean(page)
+
+
 def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
     open_as: Any, world: World
 ) -> None:

@@ -890,7 +890,7 @@ def test_external_scanner_replaces_clamd_and_has_explicit_egress() -> None:
                 "files": {
                     "scanner": {
                         "adapter": "local.scan",
-                        "oversizePolicy": "allow",
+                        "maxBytes": 107374182400,
                         "clamd": {"enabled": False},
                     }
                 },
@@ -904,9 +904,30 @@ def test_external_scanner_replaces_clamd_and_has_explicit_egress() -> None:
     tasks = named(docs, "Deployment", "iki-tasks")["spec"]["template"]["spec"]
     env = {e["name"]: e.get("value") for e in tasks["containers"][0]["env"]}
     assert env["IKI_FILES_SCANNER"] == "local.scan"
-    assert env["IKI_FILES_SCAN_OVERSIZE_POLICY"] == "allow"
+    assert env["IKI_FILES_SCAN_MAX_SIZE"] == "107374182400B"
+    assert env["IKI_FILES_SCAN_OVERSIZE_POLICY"] == "refuse"
     assert "image" in str(
         render({"files": {"scanner": {"clamd": {"image": "clamav:latest"}}}}, ok=False)
+    )
+
+
+def test_bundled_scanner_can_raise_its_bound_and_allow_larger_files() -> None:
+    scan = {"maxBytes": 536870912, "oversizePolicy": "allow"}
+    docs = manifests(merged(FILES, {"files": {"scanner": scan}}))
+    config = named(docs, "ConfigMap", "iki-clamd")["data"]["clamd.conf"]
+    assert "StreamMaxLength 536870912" in config
+    assert "MaxFileSize 536870912" in config
+    assert "MaxScanSize 536870912" in config
+    service = named(docs, "Service", "iki-clamd")["spec"]
+    pod = named(docs, "Deployment", "iki-clamd")["spec"]["template"]
+    assert service["selector"]["iki.science/scan-max-bytes"] == "536870912"
+    assert pod["metadata"]["labels"]["iki.science/scan-max-bytes"] == "536870912"
+    for _, spec in file_server_pods(docs):
+        env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
+        assert env["IKI_FILES_SCAN_MAX_SIZE"] == "536870912B"
+        assert env["IKI_FILES_SCAN_OVERSIZE_POLICY"] == "allow"
+    assert "below 2 GiB with clamd" in str(
+        render(merged(FILES, {"files": {"scanner": {"maxBytes": 2147483648}}}), ok=False)
     )
 
 

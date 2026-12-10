@@ -299,6 +299,40 @@ def test_a_release_test_counts_a_fit_by_the_method_its_specification_names(
     assert measurement["values"]["evidence"] == "assay1"
 
 
+@pytest.mark.parametrize("case_flow", ["research", "regulated_qc"])
+def test_an_accepted_fit_cannot_be_release_evidence(qc_actions: ModuleType, case_flow: str) -> None:
+    run = inputs()
+    case = run["inputs"]["case"][0]
+    case["values"]["review_flow"] = case_flow
+    criterion = case["included"]["specification"][0]["values"]["criteria"][0]
+    criterion.update(
+        test="IC50", method="4PL-OLS/1", unit="nM", procedure="SOP-A", procedure_revision="2"
+    )
+    run["params"] = {"test": "IC50", "method": "4PL-OLS/1", "unit": "nM"}
+    fit = record(
+        "assay1",
+        4,
+        review="released",
+        review_procedure=CORE,
+        review_flow="regulated_qc",
+        sample="lot1",
+        fit_status="fitted",
+        qualifier="within_range",
+        endpoint_kind="IC50",
+        endpoint_value=95e-9,
+        endpoint_value_unit="nmol/L",
+        fit_version="4PL-OLS/1",
+        procedure="SOP-A",
+        procedure_revision="2",
+    )
+    run["inputs"]["assay"] = [fit]
+    (measurement,) = qc_actions.record_test(run)["creates"]
+    assert measurement["values"]["evidence"] == fit["id"]
+    fit["values"].update(review="accepted", review_flow="accepted")
+    with pytest.raises(ValueError, match="Choose a finally signed plate assay"):
+        qc_actions.record_test(run)
+
+
 @pytest.mark.parametrize(
     ("molar", "lower", "upper", "reported", "outcome"),
     [

@@ -32,7 +32,7 @@ import { problemOf, useApiMutation, type Project } from "../api";
 import { useRefreshWhenDone } from "../refreshed-when";
 import { formatSize, inSentence, typesQuery, type EntityType } from "../entities";
 import { FilePicker } from "../file-picker";
-import { UploadStatus } from "../file-upload";
+import { UploadLimit, UploadStatus } from "../file-upload";
 import { usePageTitle } from "../layout";
 import { useMedia } from "../media";
 import {
@@ -320,7 +320,8 @@ export function ChooseWorkbook({
             ) : (
               <p className="field-help" id={`${id}-help`}>
                 Up to 100 MiB, with up to a million rows a sheet. A workbook with a password, or an
-                Excel 97–2003 one (.xls), needs saving as .xlsx first.
+                Excel 97–2003 one (.xls), needs saving as .xlsx first.{" "}
+                <UploadLimit fieldMax={WORKBOOK_MAX_SIZE} />
               </p>
             )}
           </div>

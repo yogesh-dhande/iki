@@ -136,6 +136,23 @@ server, and the page removes it from the address bar at once. For
 organization access, the designated administrator signs in through the
 identity provider within 30 minutes. Delete the bootstrap file afterwards.
 
+### Choose file scanning for your data
+
+The bundled ClamAV scanner defaults to 100 MiB per file. Iki refuses a new
+upload or registration above that ceiling. Use the same options for preflight
+and install. Both report the planned threshold and what happens above it.
+
+- Set `--scan-max-bytes` to a ceiling in bytes below 2 GiB that your machine
+  can scan. For example, `--scan-max-bytes 536870912` sets a 512 MiB ceiling.
+- Set `--scan-oversize-policy allow` if your lab permits larger files to be
+  used without a malware scan. Iki verifies the bytes and audits the exception.
+- Use the Helm deployment for an adapter that can scan larger objects.
+  [Helm file scanning setup](../deploy/config-template/README.md#setting-it-up)
+
+Compare the ceiling with your lab's FASTQ, BAM and imaging files before you
+install. Other incomplete scans, including encrypted archives and archives
+that exceed ClamAV's inspection limits, remain held.
+
 ### Use services you already run
 
 For external PostgreSQL in Iki's supported versions, provide the

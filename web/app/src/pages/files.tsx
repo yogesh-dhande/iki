@@ -177,12 +177,20 @@ function ScanFacts({ scan }: { scan: FileDetail["scan"] }) {
       </>
     );
   }
-  if (scan.usable) return <>Not scanned: too large. The deployment allows such files unscanned.</>;
+  if (scan.usable) return <>Not scanned. {why.detail}</>;
   if (scan.state === "infected") {
     return (
       <>
         <strong>Quarantined</strong>: the scanner found{finding}. It can’t be downloaded or used
         unless a Quarantine Admin finds it a false positive.
+        {link}
+      </>
+    );
+  }
+  if (why.next) {
+    return (
+      <>
+        <strong>Held</strong>: {why.label}. It can’t be downloaded or used. {why.detail} {why.next}
         {link}
       </>
     );

@@ -12,7 +12,7 @@ from test_signatures import provider, second_factor_provider
 from test_states import ANALYST, QA, REVIEWER
 
 from iki_server.entities.models import Entity
-from iki_server.org.models import ProjectMembership
+from iki_server.org.models import ProjectMembership, ProjectRole
 from iki_server.reviews import pins
 from iki_server.reviews.models import Choice
 
@@ -82,6 +82,30 @@ def test_applying_it_is_the_projects_choice_for_its_type(world: World) -> None:
     assert pin == pins.Pin("iki/core.result_review@1", "research")
 
 
+def test_an_independent_reviewer_needs_someone_else_to_record_the_work(world: World) -> None:
+    api = api_as(world, "admin")
+    path = f"/starters/{STARTER}"
+    body = setup(world, "research", **{REVIEWER: ("admin",)})
+    plan = api.post(f"{path}/preview", body)
+    assert plan.status_code == 200, plan.content
+
+    # The project now has just one eligible author, who is also its only chosen reviewer.
+    world.project.memberships.exclude(user=world.users["admin"]).update(role=ProjectRole.VIEWER)
+    separately = problem(api.post(f"{path}/preview", body), 409, "refused")
+    assert separately["errors"][0]["pointer"] == "#/role_assignments"
+    assert separately["detail"] == (
+        "In Research, whoever signs as Reviewer must be someone other than the person who "
+        "records the work. Choose someone else for Reviewer, or add another project member "
+        "with Editor access to record the work."
+    )
+    stale = api.post(f"{path}/apply", {**body, "plan": plan.json()["plan"]})
+    assert problem(stale, 409, "refused")["detail"] == separately["detail"]
+    assert not Choice.objects.exists()
+
+    # A viewer can review work recorded by the project's sole editor.
+    assert applied(world, "research", **{REVIEWER: ("viewer",)})["changed"]
+
+
 def test_regulated_qc_requires_signing_with_a_second_factor(world: World) -> None:
     provider()
     api = api_as(world, "admin")
@@ -127,7 +151,9 @@ def test_regulated_qc_needs_three_people_who_can_each_be_someone_else(world: Wor
         world, "regulated_qc", **{ANALYST: ("editor",), REVIEWER: ("editor",), QA: ("admin",)}
     )
     body = problem(api.post(f"/starters/{STARTER}/preview", same), 409, "refused")
-    assert "each sign independently of the others" in body["detail"]
+    assert body["detail"].startswith(
+        "The people you chose can’t sign every step of Regulated QC independently."
+    )
     enough = setup(
         world,
         "regulated_qc",

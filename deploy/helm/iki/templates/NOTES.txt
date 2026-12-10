@@ -1,4 +1,14 @@
 Iki {{ .Chart.AppVersion }} is deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+{{- if .Values.files.bucket }}
+
+File scanning ceiling is {{ int64 .Values.files.scanner.maxBytes }} bytes.
+{{- if eq .Values.files.scanner.oversizePolicy "refuse" }}
+Uploads and registrations over that ceiling are refused. Review files.scanner
+if your lab uses larger files.
+{{- else }}
+Files over that ceiling may be used without a malware scan. Iki records the exception.
+{{- end }}
+{{- end }}
 
 Check the rollout:
   kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "iki.fullname" . }}-web

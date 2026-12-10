@@ -908,6 +908,10 @@ except ValueError as _error:
     raise environ.ImproperlyConfigured(
         f"IKI_FILES_SCAN_MAX_SIZE must be a size such as 100MiB: {_error}"
     ) from None
+if IKI_FILES_SCAN_MAX_BYTES >= 2**63:
+    raise environ.ImproperlyConfigured("IKI_FILES_SCAN_MAX_SIZE is too large.")
+if IKI_FILES_SCANNER == "iki_server.files.scanner.clamd" and IKI_FILES_SCAN_MAX_BYTES >= 2**31:
+    raise environ.ImproperlyConfigured("IKI_FILES_SCAN_MAX_SIZE must be below 2 GiB with clamd.")
 IKI_FILES_SCAN_OVERSIZE_POLICY: str = env.str("IKI_FILES_SCAN_OVERSIZE_POLICY", default="refuse")
 if IKI_FILES_SCAN_OVERSIZE_POLICY not in ("refuse", "allow"):
     raise environ.ImproperlyConfigured("IKI_FILES_SCAN_OVERSIZE_POLICY must be refuse or allow.")

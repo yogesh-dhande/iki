@@ -5583,6 +5583,42 @@ def test_a_starter_whose_plan_changed_is_reviewed_again_before_it_applies(
     page.context.close()
 
 
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_flow_the_project_cant_staff_is_refused_in_iki_s_words(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
+    """A project whose Admin is its only member who can record the work: Research's
+    reviewer must be someone else, which the screen can't tell from the people chosen, and
+    Iki can. Previewing says so in Iki's words, not "check the highlighted fields" with
+    nothing highlighted, and applies nothing. At 390px, in both schemes."""
+    from iki_server.org.models import ProjectRole
+    from iki_server.reviews import pins
+
+    world.project.memberships.exclude(user=world.users["admin"]).update(role=ProjectRole.VIEWER)
+    page: Page = open_as("admin", "/projects/kinase-atlas/settings/starters/", color_scheme)
+    page.set_viewport_size({"width": 390, "height": 844})
+    card = page.get_by_role("region", name="Purity checks")
+    card.get_by_text("Not applied here").wait_for()
+    card.get_by_role("radio", name=re.compile("^Research")).check()
+    card.get_by_role("list", name="Review’s states", exact=True).wait_for()
+    reviewers = card.get_by_role("group", name="Reviewer", exact=True)
+    reviewers.get_by_role("checkbox", name=re.compile("^Admin")).check()
+    card.get_by_role("button", name="Preview").click()
+    expect(card.get_by_role("alert")).to_have_text(
+        "In Research, whoever signs as Reviewer must be someone other than the person who "
+        "records the work. Choose someone else for Reviewer, or add another project member "
+        "with Editor access to record the work."
+    )
+    assert card.get_by_text("Check the highlighted fields.").count() == 0
+    assert card.get_by_role("status", name="What applying will do").count() == 0
+    assert pins.chosen(world.project, PURITY) is None
+    # Chromium and WebKit log the refusal, which the test expects, as a failed load.
+    PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 409 (Conflict)" not in e]
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    assert_clean(page)
+    page.context.close()
+
+
 def test_a_member_reads_a_project_s_starters(open_as: Any, world: World) -> None:
     """A project's members read its starters and their flows, drawn, with what's applied,
     and no controls to change them."""

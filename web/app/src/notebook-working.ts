@@ -14,6 +14,9 @@
 
 import type { Schemas } from "@ikisci/sdk";
 
+import limits from "../../../spec/src/iki_spec/working_limits.json";
+import { expressionRenderer } from "./apps";
+
 export type WorkingTable = Schemas["WorkingTable"];
 export type WorkingColumn = Schemas["WorkingColumn"];
 export type WorkingRow = Schemas["WorkingRow"];
@@ -22,10 +25,9 @@ export type UnitKind = Schemas["WorkingUnitKindOut"];
 export type WorkingRecordPin = Schemas["NotebookRecordPin"];
 
 /** As many columns, rows and named values as Iki keeps in one table or block. */
-export const MAX_COLUMNS = 50;
-export const MAX_ROWS = 100;
-export const MAX_VALUES = 50;
-export const MAX_FORMULA = 240;
+export const MAX_COLUMNS = limits.columns;
+export const MAX_ROWS = limits.rows;
+export const MAX_VALUES = limits.values;
 
 /** A named value as the editor holds it: its name and number as typed. */
 export interface NamedValue {
@@ -48,60 +50,18 @@ export function newRowId(): string {
 
 // --- Names ---------------------------------------------------------------------------------
 
-const NAME = /^[A-Za-z_][A-Za-z_0-9]{0,63}$/;
-/** Python's keywords, which a formula can't name (Iki reads formulas as its expressions). */
-const KEYWORDS = new Set([
-  "False",
-  "None",
-  "True",
-  "and",
-  "as",
-  "assert",
-  "async",
-  "await",
-  "break",
-  "class",
-  "continue",
-  "def",
-  "del",
-  "elif",
-  "else",
-  "except",
-  "finally",
-  "for",
-  "from",
-  "global",
-  "if",
-  "import",
-  "in",
-  "is",
-  "lambda",
-  "nonlocal",
-  "not",
-  "or",
-  "pass",
-  "raise",
-  "return",
-  "try",
-  "while",
-  "with",
-  "yield",
-]);
-
-/** Why a name can't be a column's or a named value's in a formula, or null. */
-export function nameProblem(name: string): string | null {
-  if (!name) return "Give it a name.";
-  if (!NAME.test(name)) {
-    return name.length > 64
-      ? "Shorten the name to 64 characters."
-      : "Use letters, digits and underscores in the name, starting with a letter.";
-  }
-  if (KEYWORDS.has(name)) return `“${name}” is a word formulas keep: choose another name.`;
-  return null;
+/** Why a name can't be used in a formula, or null. */
+export async function nameProblem(name: string, signal?: AbortSignal): Promise<string | null> {
+  const answer = await checkGrammar([name], [], signal);
+  return answer.names[0] ?? null;
 }
 
 /** A name a formula can use, made from a label: “Final volume (µL)” → final_volume. */
-export function nameFrom(label: string, taken: ReadonlySet<string> = new Set()): string {
+export async function nameFrom(
+  label: string,
+  taken: ReadonlySet<string> = new Set(),
+  signal?: AbortSignal,
+): Promise<string> {
   const words = label
     .normalize("NFKD")
     .replace(/[^\x20-\x7e]/g, "")
@@ -111,7 +71,7 @@ export function nameFrom(label: string, taken: ReadonlySet<string> = new Set()):
     .filter(Boolean);
   let base = words.join("_").slice(0, 56) || "column";
   if (/^\d/.test(base)) base = `c_${base}`;
-  if (KEYWORDS.has(base)) base = `${base}_`;
+  if (await nameProblem(base, signal)) base = `${base}_`;
   let name = base;
   for (let n = 2; taken.has(name); n++) name = `${base}_${String(n)}`;
   return name;
@@ -299,20 +259,12 @@ export function sameKind(
 // --- Formulas -------------------------------------------------------------------------------
 
 /** The functions a formula can call. */
-export const FUNCTIONS: readonly { name: string; detail: string; min: number; max: number }[] = [
-  { name: "sum", detail: "Adds its values", min: 1, max: Infinity },
-  { name: "mean", detail: "The mean of its values", min: 1, max: Infinity },
-  { name: "sd", detail: "Sample standard deviation of two or more values", min: 2, max: Infinity },
-  { name: "round", detail: "Rounds half to even, to a number of places", min: 1, max: 2 },
+export const FUNCTIONS: readonly { name: string; detail: string }[] = [
+  { name: "sum", detail: "Adds its values" },
+  { name: "mean", detail: "The mean of its values" },
+  { name: "sd", detail: "Sample standard deviation of two or more values" },
+  { name: "round", detail: "Rounds half to even, to a number of places" },
 ];
-const CALLS = new Map(FUNCTIONS.map((f) => [f.name, f]));
-
-type Token =
-  | { kind: "number"; text: string; at: number }
-  | { kind: "name"; text: string; at: number }
-  | { kind: "op"; text: string; at: number }
-  | { kind: "end"; text: ""; at: number };
-
 export type Formula =
   | { kind: "number"; value: string }
   | { kind: "name"; name: string }
@@ -321,187 +273,38 @@ export type Formula =
   | { kind: "binary"; op: "+" | "-" | "*" | "/"; left: Formula; right: Formula }
   | { kind: "call"; name: string; args: Formula[] };
 
-export class FormulaError extends Error {
-  constructor(
-    message: string,
-    /** Where in the formula, from 0. */
-    readonly at: number,
-  ) {
-    super(message);
-  }
+interface FormulaProblem {
+  message: string;
+  at: number;
+}
+type FormulaReading = { formula: Formula } | { problem: FormulaProblem };
+interface GrammarAnswer {
+  names: (string | null)[];
+  formulas: FormulaReading[];
 }
 
-const UNSUPPORTED = "Use numbers, names, record fields, + − × ÷, sum, mean, sd or round.";
-
-function tokens(text: string): Token[] {
-  const out: Token[] = [];
-  let i = 0;
-  while (i < text.length) {
-    const c = text.charAt(i);
-    if (c === " " || c === "\t") {
-      i++;
-      continue;
-    }
-    const number = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(text.slice(i));
-    if (number) {
-      const after = text.charAt(i + number[0].length);
-      if (/[A-Za-z0-9_.]/.test(after)) throw new FormulaError("Use a decimal number.", i);
-      const exponent = /[eE]([+-]?\d+)$/.exec(number[0]);
-      if (exponent && Math.abs(Number(exponent[1])) > 308) {
-        throw new FormulaError("The number is too large.", i);
-      }
-      out.push({ kind: "number", text: number[0], at: i });
-      i += number[0].length;
-      continue;
-    }
-    const name = /^[A-Za-z_][A-Za-z_0-9]*/.exec(text.slice(i));
-    if (name) {
-      const word = name[0];
-      if (word === "True" || word === "False" || word === "None") {
-        throw new FormulaError("Use a decimal number.", i);
-      }
-      if (KEYWORDS.has(word)) throw new FormulaError(`“${word}” can’t be used in a formula.`, i);
-      if (word.length > 64) throw new FormulaError("A name is at most 64 characters.", i);
-      out.push({ kind: "name", text: word, at: i });
-      i += word.length;
-      continue;
-    }
-    if ("+-*/(),.".includes(c)) {
-      const two = text.slice(i, i + 2);
-      if (two === "**" || two === "//") throw new FormulaError(UNSUPPORTED, i);
-      out.push({ kind: "op", text: c, at: i });
-      i++;
-      continue;
-    }
-    throw new FormulaError(UNSUPPORTED, i);
-  }
-  out.push({ kind: "end", text: "", at: text.length });
-  return out;
+/** Checks names and formulas in one request to the shared Wasm parser. */
+export async function checkGrammar(
+  names: readonly string[],
+  formulas: readonly string[],
+  signal?: AbortSignal,
+): Promise<GrammarAnswer> {
+  signal?.throwIfAborted();
+  if (!names.length && !formulas.length) return { names: [], formulas: [] };
+  const answer = (await expressionRenderer().working(
+    JSON.stringify({ names, formulas }),
+  )) as GrammarAnswer;
+  signal?.throwIfAborted();
+  if (answer.names.length !== names.length || answer.formulas.length !== formulas.length)
+    throw new Error("Incomplete working-table grammar response.");
+  return answer;
 }
 
-/** A formula read as Iki reads it, or why it can't be. */
-export function parseFormula(text: string): Formula {
-  const trimmed = text.trim();
-  if (!trimmed) throw new FormulaError("Write a formula.", 0);
-  if (trimmed.length > MAX_FORMULA) {
-    throw new FormulaError("Shorten the formula to 240 characters.", MAX_FORMULA);
-  }
-  // eslint-disable-next-line no-control-regex -- what Iki refuses, named
-  const bad = /[^\x00-\x7f]|[\n\r#\\]/.exec(text);
-  if (bad) {
-    const c = bad[0];
-    throw new FormulaError(
-      c === "×" || c === "÷" || c === "−"
-        ? `Type ${c === "×" ? "*" : c === "÷" ? "/" : "-"} for ${c}.`
-        : "Use one line of plain arithmetic.",
-      bad.index,
-    );
-  }
-  const list = tokens(text);
-  const last: Token = { kind: "end", text: "", at: text.length };
-  let i = 0;
-  const peek = () => list[i] ?? last;
-  const next = () => list[i++] ?? last;
-  const is = (op: string) => peek().kind === "op" && peek().text === op;
-
-  const expression = (): Formula => {
-    let left = term();
-    while (is("+") || is("-")) {
-      const op = next().text as "+" | "-";
-      left = { kind: "binary", op, left, right: term() };
-    }
-    return left;
-  };
-  const term = (): Formula => {
-    let left = unary();
-    while (is("*") || is("/")) {
-      const op = next().text as "*" | "/";
-      left = { kind: "binary", op, left, right: unary() };
-    }
-    return left;
-  };
-  const unary = (): Formula => {
-    if (is("+") || is("-")) {
-      const op = next().text as "+" | "-";
-      return { kind: "unary", op, of: unary() };
-    }
-    return primary();
-  };
-  const primary = (): Formula => {
-    const token = next();
-    if (token.kind === "number") return { kind: "number", value: token.text };
-    if (token.kind === "op" && token.text === "(") {
-      const inner = expression();
-      const close = next();
-      if (close.kind !== "op" || close.text !== ")") {
-        throw new FormulaError("Close the bracket.", close.at);
-      }
-      return inner;
-    }
-    if (token.kind === "name") {
-      if (is("(")) {
-        const fn = CALLS.get(token.text);
-        if (!fn)
-          throw new FormulaError(`There’s no function “${token.text}”. ${UNSUPPORTED}`, token.at);
-        next();
-        const args: Formula[] = [];
-        if (!is(")")) {
-          args.push(expression());
-          while (is(",")) {
-            next();
-            args.push(expression());
-          }
-        }
-        const close = next();
-        if (close.kind !== "op" || close.text !== ")") {
-          throw new FormulaError(
-            close.kind === "end" ? "Close the bracket." : "Separate values with commas.",
-            close.at,
-          );
-        }
-        if (args.length < fn.min || args.length > fn.max) {
-          throw new FormulaError(
-            fn.name === "round"
-              ? "round takes a value, and the number of places if not 0."
-              : fn.name === "sd"
-                ? "sd takes two or more values."
-                : `${fn.name} takes one or more values.`,
-            token.at,
-          );
-        }
-        return { kind: "call", name: token.text, args };
-      }
-      if (is(".")) {
-        next();
-        const field = next();
-        if (field.kind !== "name") {
-          throw new FormulaError("Name the record’s field after the dot.", field.at);
-        }
-        if (is(".") || is("(")) throw new FormulaError(UNSUPPORTED, peek().at);
-        return { kind: "field", name: token.text, field: field.text };
-      }
-      return { kind: "name", name: token.text };
-    }
-    if (token.kind === "end") throw new FormulaError("The formula ends too soon.", token.at);
-    throw new FormulaError(
-      token.text === ")" ? "There’s a closing bracket without an opening one." : UNSUPPORTED,
-      token.at,
-    );
-  };
-
-  const formula = expression();
-  const end = peek();
-  if (end.kind !== "end") {
-    throw new FormulaError(
-      end.kind === "op" && end.text === ")"
-        ? "There’s a closing bracket without an opening one."
-        : end.kind === "op" && end.text === ","
-          ? "Commas separate a function’s values: sum(a, b)."
-          : "Join the values with + − * or /.",
-      end.at,
-    );
-  }
-  return formula;
+/** The parsed formula or its diagnostic, with an offset into the input. */
+export async function readFormula(text: string, signal?: AbortSignal): Promise<FormulaReading> {
+  const [reading] = (await checkGrammar([], [text], signal)).formulas;
+  if (!reading) throw new Error("Missing formula reading.");
+  return reading;
 }
 
 /** What a formula names: row and entry names, and record fields. */
@@ -534,45 +337,16 @@ export function namesIn(formula: Formula): { names: Set<string>; fields: [string
   return { names, fields };
 }
 
-/** Why a formula can't be saved, or null. */
-export function formulaProblem(text: string): { message: string; at: number } | null {
-  try {
-    parseFormula(text);
-    return null;
-  } catch (error) {
-    if (error instanceof FormulaError) return { message: error.message, at: error.at };
-    throw error;
-  }
-}
-
 function textInFormula(column: WorkingColumn): string {
   return `${column.label} holds text, which a formula can’t calculate with. Name a record’s field in it (${column.name}.field), or a number column.`;
 }
 
-/** The text column a formula names as an amount, which Iki would refuse, or undefined. */
-function textNamed(formula: string, columns: readonly WorkingColumn[]): WorkingColumn | undefined {
-  let parsed: Formula;
-  try {
-    parsed = parseFormula(formula);
-  } catch {
-    return undefined;
-  }
-  const { names } = namesIn(parsed);
-  return columns.find((c) => columnKind(c) === "text" && names.has(c.name));
-}
-
 /** What a formula names that its table and entry don't have: said before Iki calculates. */
 export function unknownNames(
-  formula: string,
+  parsed: Formula,
   table: WorkingTable,
   entryNames: ReadonlySet<string>,
 ): string | null {
-  let parsed: Formula;
-  try {
-    parsed = parseFormula(formula);
-  } catch {
-    return null;
-  }
   const columns = new Map(table.columns.map((c) => [c.name, c]));
   const { names, fields } = namesIn(parsed);
   for (const name of names) {
@@ -728,7 +502,11 @@ export function entryValues(
 }
 
 /** Why a named values block can't be saved, or null. */
-export function valuesProblem(values: readonly NamedValue[], names: ReadonlyMap<string, number>) {
+function valuesProblem(
+  values: readonly NamedValue[],
+  names: ReadonlyMap<string, number>,
+  nameIssues: ReadonlyMap<string, string | null | undefined>,
+) {
   if (values.filter((v) => v.name.trim()).length > MAX_VALUES) {
     return `A block holds at most ${String(MAX_VALUES)} named values.`;
   }
@@ -739,7 +517,7 @@ export function valuesProblem(values: readonly NamedValue[], names: ReadonlyMap<
       if (v.value.trim()) return `Name value ${String(i + 1)}.`;
       continue;
     }
-    const problem = nameProblem(name);
+    const problem = nameIssues.get(name);
     if (problem) return `${which}: ${problem}`;
     if ((names.get(name) ?? 0) > 1) return `Another named value in the entry is ${which}.`;
     if (numberOf(v.value) === undefined) {
@@ -756,7 +534,8 @@ export function tableProblem(
   table: WorkingTable,
   typed: Readonly<Record<string, string>> | undefined,
   names: ReadonlyMap<string, number>,
-  units: ReadonlyMap<string, UnitInfo> = new Map(),
+  units: ReadonlyMap<string, UnitInfo>,
+  grammar: WorkingGrammar,
 ): string | null {
   const { columns, rows } = table;
   if (!columns.length) return "Keep at least one column.";
@@ -767,7 +546,7 @@ export function tableProblem(
     const label = column.label.trim();
     if (!label) return "Give each column a label.";
     if (label.length > 200) return "Shorten the column’s label to 200 characters.";
-    const problem = nameProblem(column.name);
+    const problem = grammar.names.get(column.name);
     if (problem) return `${label}: ${problem}`;
     if (seen.has(column.name)) return `Two columns are named ${column.name}.`;
     seen.add(column.name);
@@ -776,10 +555,12 @@ export function tableProblem(
     if (columnKind(column) === "text" && (column.unit || column.formula || column.planned)) {
       return `${label} holds text: give it no unit, formula or planned column.`;
     }
-    if (column.formula) {
-      const wrong = formulaProblem(column.formula);
-      if (wrong) return `${label}’s formula: ${wrong.message}`;
-      const text = textNamed(column.formula, columns);
+    if (column.formula != null) {
+      const reading = grammar.formulas.get(column.formula);
+      if (!reading) throw new Error("Missing formula reading.");
+      if ("problem" in reading) return `${label}’s formula: ${reading.problem.message}`;
+      const { names } = namesIn(reading.formula);
+      const text = columns.find((c) => columnKind(c) === "text" && names.has(c.name));
       if (text) return `${label}’s formula: ${textInFormula(text)}`;
     }
   }
@@ -824,10 +605,39 @@ export function tableProblem(
   return null;
 }
 
-/** Each working block that can't be saved as it is, by its key, and why: what Iki would
- * refuse in it alone, or beside the entry's other blocks (two values of one name). */
+export function grammarInput(blocks: readonly { kind: string }[]) {
+  const names = new Set(namedIn(blocks).keys());
+  const formulas = new Set<string>();
+  for (const block of blocks as readonly WorkingBlock[]) {
+    if (block.kind !== "working_table") continue;
+    for (const column of block.working_table.columns) {
+      names.add(column.name);
+      if (column.formula != null) formulas.add(column.formula);
+    }
+  }
+  return { names: [...names], formulas: [...formulas] };
+}
+
+interface WorkingGrammar {
+  names: ReadonlyMap<string, string | null | undefined>;
+  formulas: ReadonlyMap<string, FormulaReading | undefined>;
+}
+
+export async function checkWorking(
+  input: ReturnType<typeof grammarInput>,
+  signal?: AbortSignal,
+): Promise<WorkingGrammar> {
+  const answer = await checkGrammar(input.names, input.formulas, signal);
+  return {
+    names: new Map(input.names.map((name, i) => [name, answer.names[i]])),
+    formulas: new Map(input.formulas.map((formula, i) => [formula, answer.formulas[i]])),
+  };
+}
+
+/** Each working block that can't be saved as it is, by its key, and why. */
 export function workingProblems(
   blocks: readonly { key: string; kind: string }[],
+  grammar: WorkingGrammar,
   units: ReadonlyMap<string, UnitInfo> = new Map(),
 ): Map<string, string> {
   const names = namedIn(blocks);
@@ -836,9 +646,9 @@ export function workingProblems(
     const working = block as WorkingBlock;
     const problem =
       block.kind === "working_values" && working.kind === "working_values"
-        ? valuesProblem(working.values, names)
+        ? valuesProblem(working.values, names, grammar.names)
         : block.kind === "working_table" && working.kind === "working_table"
-          ? tableProblem(working.working_table, working.typed, names, units)
+          ? tableProblem(working.working_table, working.typed, names, units, grammar)
           : null;
     if (problem) out.set(block.key, problem);
   }
@@ -882,10 +692,15 @@ export function previewOf(
 
 /** Problems the preview found, by block key: each cell's, by `rowId:column`, each row's,
  * the columns', and each named value's. */
+export interface WorkingCellProblem {
+  detail: string;
+  kind?: Schemas["WorkingProblemKind"];
+}
+
 export interface WorkingErrors {
   block: string[];
   columns: string[];
-  cells: Map<string, string[]>;
+  cells: Map<string, WorkingCellProblem[]>;
   values: Map<string, string[]>;
 }
 
@@ -896,7 +711,7 @@ export function noErrors(): WorkingErrors {
 /** Where a problem's pointer says it is: `#/blocks/3/working_table/rows/<id>/total` from
  * the preview, `#/values/body/3/…` from a checkpoint. */
 export function errorsByBlock(
-  errors: readonly { pointer?: string | null; detail: string }[],
+  errors: readonly (WorkingCellProblem & { pointer?: string | null })[],
   keyAt: (index: number) => string | undefined,
 ): Map<string, WorkingErrors> {
   const out = new Map<string, WorkingErrors>();
@@ -910,7 +725,7 @@ export function errorsByBlock(
     const rest = (match[2] ?? "").split("/");
     if (rest[0] === "working_table" && rest[1] === "rows" && rest[2]) {
       const where = rest[3] ? `${rest[2]}:${rest[3]}` : `${rest[2]}:`;
-      found.cells.set(where, [...(found.cells.get(where) ?? []), error.detail]);
+      found.cells.set(where, [...(found.cells.get(where) ?? []), error]);
     } else if (rest[0] === "working_table" && rest[1] === "columns") {
       found.columns.push(error.detail);
     } else if (rest[0] === "working_values" && rest[1]) {

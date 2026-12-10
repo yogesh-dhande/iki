@@ -153,9 +153,9 @@ def apply(by: User, made: BundleImport, reason: str, *, planned_at: dt.datetime)
 
 @task()
 def apply_import(import_id: str, planned_at: str | None = None) -> str:
-    made = BundleImport.objects.select_related(
-        "project__team", "applied_by", "upload__scan_result__release"
-    ).get(pk=import_id)
+    made = BundleImport.objects.select_related("project__team", "applied_by", "upload").get(
+        pk=import_id
+    )
     if made.state != ImportState.APPLYING or (
         planned_at is not None and dt.datetime.fromisoformat(planned_at) != made.planned_at
     ):

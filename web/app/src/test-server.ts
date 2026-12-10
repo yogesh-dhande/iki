@@ -16,6 +16,14 @@ export const CORE_FORMATS: Schemas["InstalledFormatOut"][] = Object.values(core.
   },
 );
 
+/** The chart's defaults: 100 GiB uploads, a 100 MiB scan limit, larger files refused, so
+ * uploads are limited to what's scanned. */
+export const UPLOAD_LIMITS: Schemas["UploadLimitsOut"] = {
+  max_upload_bytes: 100 * 1024 * 1024,
+  max_scan_bytes: 100 * 1024 * 1024,
+  oversize_policy: "refuse",
+};
+
 /** JSON to answer with, a Response, or a function of the request giving either. */
 type Answer = unknown;
 

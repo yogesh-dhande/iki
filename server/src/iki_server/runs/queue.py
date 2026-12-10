@@ -38,6 +38,7 @@ from django.db import DatabaseError, InterfaceError, connection, transaction
 from django.db.models import (
     Case,
     Count,
+    Exists,
     F,
     OuterRef,
     Q,
@@ -83,6 +84,7 @@ from iki_server.runs.models import (
     JobLog,
     JobState,
     RunApproval,
+    RunInclusion,
     RunOutput,
     RunStatus,
     Worker,
@@ -195,12 +197,9 @@ def _fits(worker: Worker) -> Q:
     fits = Q()
     for key in ("cpu", "memory", "gpu_count", "gpu_memory", "scratch_disk"):
         have = worker.capacity.get(key) or 0
-        needs_nothing = (
-            ~Q(resources__has_key=key)
-            | Q(**{f"resources__{key}": None})
-            | Q(**{f"resources__{key}": 0})
-        )
-        fits &= needs_nothing | Q(**{f"resources__{key}__lte": have})
+        # A missing key is SQL NULL. A JSON null sorts below numeric capacities, so
+        # it and a zero requirement both satisfy the comparison.
+        fits &= Q(**{f"resources__{key}__isnull": True}) | Q(**{f"resources__{key}__lte": have})
     return fits
 
 
@@ -263,7 +262,7 @@ def _shortlist(
             project_id=RawSQL("queued.project_id", ()), labels=RawSQL("queued.labels", ())
         )
         .order_by("-priority", "queued_at", "id")
-        .values_list("id", "priority", "queued_at")[:EACH]
+        .values_list("id", "priority", "queued_at")
     )
     try:
         sql, params = heads.query.sql_with_params()
@@ -288,11 +287,36 @@ def _shortlist(
         "), running AS ("
         f" SELECT project_id, count(*) AS n FROM iki_job WHERE state IN ({held})"
         "  AND packed_into_id IS NULL GROUP BY project_id"
-        ") "
-        f"SELECT head.id FROM queued CROSS JOIN LATERAL ({sql}) head(id, priority, queued_at)"
+        "), firsts AS MATERIALIZED ("
+        " SELECT queued.project_id, queued.labels, head.id, head.priority, head.queued_at,"
+        "  coalesce(running.n, 0) AS active"
+        f" FROM queued CROSS JOIN LATERAL ({sql} LIMIT 1) head(id, priority, queued_at)"
         " LEFT JOIN running ON running.project_id = queued.project_id"
         f" WHERE true{scoped}{labelled}"
-        " ORDER BY coalesce(running.n, 0), head.priority DESC, head.queued_at, head.id"
+        " ORDER BY active, head.priority DESC, head.queued_at, head.id"
+        f" LIMIT {TRIES}"
+        "), cutoff AS ("
+        " SELECT active, priority, queued_at, id FROM firsts"
+        f" ORDER BY active, priority DESC, queued_at, id OFFSET {TRIES - 1} LIMIT 1"
+        # The second queued job, even before testing if the worker can run it, ranks at
+        # least as high as the second eligible job. It costs one covering index probe.
+        "), expand AS MATERIALIZED ("
+        " SELECT f.project_id, f.labels, f.active FROM firsts f LEFT JOIN cutoff c ON true"
+        " CROSS JOIN LATERAL ("
+        "  SELECT priority, queued_at, id FROM iki_job"
+        "  WHERE state = %s AND tier = %s AND project_id = f.project_id AND labels = f.labels"
+        "  ORDER BY priority DESC, queued_at, id LIMIT 1 OFFSET 1"
+        " ) next"
+        " WHERE c.id IS NULL OR (f.active, -next.priority::bigint, next.queued_at, next.id)"
+        "  < (c.active, -c.priority::bigint, c.queued_at, c.id)"
+        ") SELECT id FROM ("
+        " SELECT id, priority, queued_at, active FROM firsts"
+        " UNION ALL"
+        " SELECT tail.id, tail.priority, tail.queued_at, queued.active FROM expand queued"
+        # If a group's best candidate loses to TRIES other group heads, every other
+        # candidate in that group does too. Expand only groups that can contribute.
+        f" CROSS JOIN LATERAL ({sql} LIMIT {EACH - 1} OFFSET 1) tail(id, priority, queued_at)"
+        ") shortlisted ORDER BY active, priority DESC, queued_at, id"
         f" LIMIT {TRIES}",
         (
             JobState.QUEUED,
@@ -303,6 +327,9 @@ def _shortlist(
             *params,
             *([projects] if projects is not None else []),
             *([labels] if labels is not None else []),
+            JobState.QUEUED,
+            tier,
+            *params,
         ),
     )
 
@@ -538,9 +565,25 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
     """Starts a job claimed for `worker`, and the runs packed with it, with what their
     command reads; or, if it can't start after all, undoes its claim and ends it as it
     would have ended queued. Call inside a transaction."""
+    # Preserve the job-before-run lock order used by cancellation. The scalar subquery
+    # locks the claimed job before the outer query can join and lock its run.
+    locked = (
+        Job.objects.select_for_update(of=("self",))
+        .filter(
+            pk=claim.job.pk,
+            state=JobState.LEASED,
+            lease_token=claim.job.lease_token,
+            started_at__isnull=False,
+        )
+        .order_by()
+        .values("pk")[:1]
+    )
+    has_inclusions = Exists(RunInclusion.objects.filter(run_id=OuterRef("run_id")))
     job = (
-        Job.objects.select_for_update()
-        .filter(pk=claim.job.pk, state=JobState.LEASED, lease_token=claim.job.lease_token)
+        Job.objects.filter(pk=Subquery(locked))
+        .select_related("run__requested_by", "run__project__team")
+        .select_for_update(of=("self", "run"))
+        .annotate(has_inclusions=has_inclusions)
         .first()
     )
     if job is None or job.started_at is None:
@@ -551,11 +594,7 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
     with connection.cursor() as cursor:
         cursor.execute("SELECT set_config('jit', 'off', true)")
     now = job.started_at
-    run = (
-        ActionRun.objects.select_for_update(of=("self",))
-        .select_related("requested_by", "project__team")
-        .get(pk=job.run_id)
-    )
+    run = job.run
     if not permissions.can(run.requested_by, TIER_ACTIONS[run.tier], run.project):
         # Its launcher was removed, or lost the role it needs there, since: it doesn't
         # start in their name. Nor does what's packed with it, until it's leased itself.
@@ -578,10 +617,16 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
         Job.objects.select_for_update(of=("self",))
         .filter(pk__in=list(claim.packed), state=JobState.LEASED, packed_into=job)
         .select_related("run__project")
+        .annotate(has_inclusions=has_inclusions)
         .order_by("queued_at", "id")
     )
     # What every run of the pack reads, read at once; each is decided as it would be alone.
-    read = included.manifests([run, *(member.run for member in pack)])
+    read = included.manifests(
+        [run, *(member.run for member in pack)],
+        with_inclusions={
+            member.run_id for member in [job, *pack] if getattr(member, "has_inclusions", True)
+        },
+    )
     lead = read[run.pk]
     if isinstance(lead, included.Unavailable):
         _unclaim(claim)
@@ -1043,7 +1088,7 @@ def complete(
     with transaction.atomic():
         job = held(worker, job_id, token)
         execution.note(job, span)
-        costs.released(job)
+        costs.released(job, worker=worker)
         members = list(Job.objects.select_for_update().filter(packed_into=job).order_by("run_id"))
         # Only the runs: the projects, teams and launchers they're read with are shared by
         # every run of theirs, and locking those would end them one at a time.

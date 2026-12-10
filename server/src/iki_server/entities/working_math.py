@@ -2,27 +2,38 @@
 
 from __future__ import annotations
 
-import ast
 import math
 import operator
-import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Context, Decimal
+from enum import StrEnum
 from fractions import Fraction
-from typing import Self
+from typing import Literal, NotRequired, Self, TypedDict, cast
 
-from iki_spec import units
+from iki_spec import units, wasm
 
-NAME = r"^[A-Za-z_][A-Za-z_0-9]{0,63}$"
-NUMBER = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
-OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub}
-FUNCTIONS = frozenset({"sum", "mean", "sd", "round"})
+OPERATORS = {"+": operator.add, "-": operator.sub}
 ONE = units.parse("1")
+
+
+class WorkingProblemKind(StrEnum):
+    """Stable preview problem kinds for the notebook editor."""
+
+    NEEDS_INPUT = "needs_input"
+    MISSING_RECORD_VALUE = "missing_record_value"
+    BAD_FORMULA = "bad_formula"
+    CALCULATION_FAULT = "calculation_fault"
 
 
 class CalculationError(ValueError):
     """An invalid expression or quantity."""
+
+    def __init__(
+        self, detail: str, kind: WorkingProblemKind = WorkingProblemKind.CALCULATION_FAULT
+    ) -> None:
+        self.kind = kind
+        super().__init__(detail)
 
 
 def unit(code: str | None) -> units.Unit:
@@ -94,96 +105,120 @@ class Quantity:
         return number
 
 
+class _Number(TypedDict):
+    kind: Literal["number"]
+    value: str
+
+
+class _Name(TypedDict):
+    kind: Literal["name"]
+    name: str
+
+
+class _Field(TypedDict):
+    kind: Literal["field"]
+    name: str
+    field: str
+
+
+class _Unary(TypedDict):
+    kind: Literal["unary"]
+    op: Literal["+", "-"]
+    of: _Node
+
+
+class _Binary(TypedDict):
+    kind: Literal["binary"]
+    op: Literal["+", "-", "*", "/"]
+    left: _Node
+    right: _Node
+
+
+class _Call(TypedDict):
+    kind: Literal["call"]
+    name: str
+    args: list[_Node]
+
+
+type _Node = _Number | _Name | _Field | _Unary | _Binary | _Call
+
+
+class _ParseProblem(TypedDict):
+    message: str
+    at: int
+
+
+class _Reading(TypedDict):
+    formula: NotRequired[_Node]
+    problem: NotRequired[_ParseProblem]
+
+
+class _Grammar(TypedDict):
+    names: list[str | None]
+    formulas: list[_Reading]
+
+
+def check_grammar(names: Sequence[str], formulas: Sequence[str]) -> _Grammar:
+    """Batch formula and name checks through the Wasm editor grammar."""
+    if not (names or formulas):
+        return {"names": [], "formulas": []}
+    fuel = wasm.FUEL * (1 + (sum(map(len, names)) + sum(map(len, formulas))) // 1000)
+    return cast("_Grammar", wasm.call("iki_working", {"names": names, "formulas": formulas}, fuel))
+
+
 @dataclass(frozen=True)
 class Formula:
-    text: str
-    root: ast.expr
+    root: _Node
 
     @classmethod
     def parse(cls, text: str) -> Self:
-        text = text.strip()
-        if len(text) > 240 or not text.isascii() or "\n" in text or "#" in text or "\\" in text:
-            raise CalculationError("Use a single arithmetic expression of at most 240 characters.")
-        try:
-            root = ast.parse(text, mode="eval").body
-        except SyntaxError:
-            raise CalculationError("Enter a valid arithmetic expression.") from None
-        formula = cls(text, root)
-        formula.validate(root)
-        return formula
+        return cls.from_reading(check_grammar([], [text])["formulas"][0])
+
+    @classmethod
+    def from_reading(cls, reading: _Reading) -> Self:
+        if "problem" in reading:
+            raise CalculationError(reading["problem"]["message"], WorkingProblemKind.BAD_FORMULA)
+        return cls(reading["formula"])
 
     def names(self) -> set[str]:
-        """The row and entry names the formula uses as amounts, not as records' fields."""
-        fields = {id(node.value) for node in ast.walk(self.root) if isinstance(node, ast.Attribute)}
-        calls = {id(node.func) for node in ast.walk(self.root) if isinstance(node, ast.Call)}
-        return {
-            node.id
-            for node in ast.walk(self.root)
-            if isinstance(node, ast.Name) and id(node) not in fields | calls
-        }
+        """The names the formula uses as amounts."""
 
-    def validate(self, node: ast.expr) -> None:
-        match node:
-            case ast.Constant():
-                self.literal(node)
-            case ast.Name(id=name) if re.fullmatch(NAME, name):
-                pass
-            case ast.Attribute(value=ast.Name(id=name), attr=field) if re.fullmatch(
-                NAME, name
-            ) and re.fullmatch(NAME, field):
-                pass
-            case ast.UnaryOp(op=ast.UAdd() | ast.USub(), operand=operand):
-                self.validate(operand)
-            case ast.BinOp(
-                left=left, op=ast.Add() | ast.Sub() | ast.Mult() | ast.Div(), right=right
-            ):
-                self.validate(left)
-                self.validate(right)
-            case ast.Call(func=ast.Name(id=name), args=args, keywords=[]) if name in FUNCTIONS:
-                if (
-                    not args
-                    or (name == "round" and len(args) > 2)
-                    or (name == "sd" and len(args) < 2)
-                ):
-                    raise CalculationError(f"Check the number of arguments to {name}.")
-                for arg in args:
-                    self.validate(arg)
-            case _:
-                raise CalculationError("Use numbers, names, record fields or supported arithmetic.")
+        def visit(node: _Node) -> set[str]:
+            if node["kind"] == "name":
+                return {node["name"]}
+            if node["kind"] == "unary":
+                return visit(node["of"])
+            if node["kind"] == "binary":
+                return visit(node["left"]) | visit(node["right"])
+            if node["kind"] == "call":
+                return set().union(*(visit(arg) for arg in node["args"]))
+            return set()
 
-    def literal(self, node: ast.Constant) -> Quantity:
-        raw = ast.get_source_segment(self.text, node)
-        if raw is None or not NUMBER.fullmatch(raw):
-            raise CalculationError("Use a decimal number.")
-        mantissa, sep, exponent = raw.lower().partition("e")
-        if sep and abs(int(exponent)) > 308:
-            raise CalculationError("The number exceeds its numeric range.")
-        value = Fraction(mantissa) * Fraction(10) ** (int(exponent) if sep else 0)
-        return Quantity.of(value, ONE)
+        return visit(self.root)
 
     def calculate(
-        self, resolve: Callable[[str, str | None], Quantity], node: ast.expr | None = None
+        self, resolve: Callable[[str, str | None], Quantity], node: _Node | None = None
     ) -> Quantity:
-        match self.root if node is None else node:
-            case ast.Constant() as literal:
-                return self.literal(literal)
-            case ast.Name(id=name):
-                return resolve(name, None)
-            case ast.Attribute(value=ast.Name(id=name), attr=field):
-                return resolve(name, field)
-            case ast.UnaryOp(op=op, operand=operand):
-                value = self.calculate(resolve, operand)
-                return value.with_base(-value.base) if isinstance(op, ast.USub) else value
-            case ast.BinOp(left=left, op=op, right=right):
-                a, b = self.calculate(resolve, left), self.calculate(resolve, right)
-                if isinstance(op, (ast.Mult, ast.Div)):
-                    return a.combine(b, divide=isinstance(op, ast.Div))
-                a.require_compatible(b)
-                return a.with_base(OPERATORS[type(op)](a.base, b.base))
-            case ast.Call(func=ast.Name(id=name), args=args):
-                return aggregate(name, [self.calculate(resolve, arg) for arg in args])
-            case _:
-                raise CalculationError("Unsupported expression.")
+        node = self.root if node is None else node
+        if node["kind"] == "number":
+            mantissa, sep, exponent = node["value"].lower().partition("e")
+            amount = Fraction(mantissa) * Fraction(10) ** (int(exponent) if sep else 0)
+            return Quantity.of(amount, ONE)
+        if node["kind"] == "name":
+            return resolve(node["name"], None)
+        if node["kind"] == "field":
+            return resolve(node["name"], node["field"])
+        if node["kind"] == "unary":
+            value = self.calculate(resolve, node["of"])
+            return value.with_base(-value.base) if node["op"] == "-" else value
+        if node["kind"] == "binary":
+            a, b = self.calculate(resolve, node["left"]), self.calculate(resolve, node["right"])
+            op = node["op"]
+            if op in ("*", "/"):
+                return a.combine(b, divide=op == "/")
+            a.require_compatible(b)
+            return a.with_base(OPERATORS[op](a.base, b.base))
+        return aggregate(node["name"], [self.calculate(resolve, arg) for arg in node["args"]])
 
 
 def aggregate(name: str, values: list[Quantity]) -> Quantity:

@@ -87,7 +87,7 @@ def ready_to_resume() -> Q:
     it resumes from the newest."""
     checking = RunCheckpoint.objects.filter(
         Q(upload__state__in=(UploadState.CHECKING, UploadState.SCANNING))
-        | Q(upload__state=UploadState.READY, upload__scan_result__isnull=True),
+        | Q(upload__state=UploadState.READY, upload__scan_decisions__isnull=True),
         run=OuterRef("run"),
         deleted_at__isnull=True,
     )

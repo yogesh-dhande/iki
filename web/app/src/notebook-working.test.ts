@@ -6,16 +6,20 @@
 
 import { describe, expect, it } from "vitest";
 
+import corpus from "../../../spec/tests/data/working-formulas.json";
+
 import { sameContent, savable, serialize, type Block } from "./notebook";
 import {
   errorsByBlock,
-  formulaProblem,
+  checkGrammar,
+  checkWorking,
+  grammarInput,
+  readFormula,
   fromTsv,
   nameFrom,
   nameProblem,
   numberOf,
   numberProblem,
-  parseFormula,
   previewOf,
   readsTwoWays,
   newWorkingTable,
@@ -26,13 +30,15 @@ import {
   shownDifference,
   shownNumber,
   suggest,
-  tableProblem,
+  tableProblem as checkedTableProblem,
   toTsv,
   unitIndex,
   unknownNames,
   withCalculated,
   workingProblems,
   type SuggestContext,
+  type Formula,
+  type UnitInfo,
   type WorkingTable,
 } from "./notebook-working";
 import { renameIn } from "./pages/notebook-working";
@@ -69,18 +75,36 @@ const UNITS = unitIndex([
   { label: "Mass concentration", units: [{ code: "ug/mL", symbol: "μg/mL" }] },
 ]);
 
+async function parseFormula(text: string): Promise<Formula> {
+  const reading = await readFormula(text);
+  if ("problem" in reading) throw new Error(reading.problem.message);
+  return reading.formula;
+}
+
+async function tableProblem(
+  table: WorkingTable,
+  typed: Readonly<Record<string, string>>,
+  names: ReadonlyMap<string, number>,
+  units: ReadonlyMap<string, UnitInfo>,
+) {
+  const block: Block = { key: "table", kind: "working_table", working_table: table };
+  const grammar = await checkWorking(grammarInput([block]));
+  return checkedTableProblem(table, typed, names, units, grammar);
+}
+
 describe("the formula language", () => {
-  it.each([
-    "final * volume / stock",
-    "round(stock * dilution, 2)",
-    "sum(a, b, c) - mean(a, b)",
-    "sd(r1, r2, r3)",
-    "-x + +y",
-    "sample.concentration * 1e-3",
-    "(a + b) / 2.5",
-    ".5 * reactions",
-  ])("reads %s as Iki does", (formula) => {
-    expect(formulaProblem(formula)).toBeNull();
+  it("matches the shared working-formula contract", async () => {
+    const { names, formulas } = corpus;
+    const checked = await checkGrammar(
+      names.map((test) => test.name),
+      formulas.map((test) => test.formula),
+    );
+    for (const [i, test] of names.entries()) {
+      expect(checked.names[i] === null, test.name).toBe(test.valid);
+    }
+    for (const [i, test] of formulas.entries()) {
+      expect(Object.hasOwn(checked.formulas[i] ?? {}, "formula"), test.formula).toBe(test.valid);
+    }
   });
 
   it.each([
@@ -89,28 +113,29 @@ describe("the formula language", () => {
     ["a // 2", "Use numbers, names, record fields, + − × ÷, sum, mean, sd or round."],
     ["max(a, b)", "There’s no function “max”."],
     ["sd(a)", "sd takes two or more values."],
-    ["round(a, 1, 2)", "round takes a value, and the number of places if not 0."],
+    ["round(a, 1, 2)", "round takes a value and an optional number of places."],
     ["(a + b", "Close the bracket."],
     ["a + b)", "There’s a closing bracket without an opening one."],
     ["a b", "Join the values with + − * or /."],
     ["a × b", "Type * for ×."],
     ["a + # note", "Use one line of plain arithmetic."],
-    ["lambda + 1", "“lambda” can’t be used in a formula."],
+    ["lambda + 1", "“lambda” is a word formulas keep"],
     ["True + 1", "Use a decimal number."],
     ["a +", "The formula ends too soon."],
     ["sample.", "Name the record’s field after the dot."],
     ["a, b", "Commas separate a function’s values: sum(a, b)."],
     ["x".repeat(241), "Shorten the formula to 240 characters."],
-  ])("refuses %j: %s", (formula, message) => {
-    expect(formulaProblem(formula)?.message).toContain(message);
+  ])("refuses %j: %s", async (formula, message) => {
+    const read = await readFormula(formula);
+    expect("problem" in read ? read.problem.message : null).toContain(message);
   });
 
-  it("says where in the formula it went wrong", () => {
-    expect(formulaProblem("a + b)")?.at).toBe(5);
+  it("says where in the formula it went wrong", async () => {
+    expect(await readFormula("a + b)")).toMatchObject({ problem: { at: 5 } });
   });
 
-  it("reads multiplication before addition, and a record's field as one name", () => {
-    expect(parseFormula("a + b * c")).toEqual({
+  it("reads multiplication before addition, and a record's field as one name", async () => {
+    expect(await parseFormula("a + b * c")).toEqual({
       kind: "binary",
       op: "+",
       left: { kind: "name", name: "a" },
@@ -121,18 +146,20 @@ describe("the formula language", () => {
         right: { kind: "name", name: "c" },
       },
     });
-    expect(parseFormula("sample.mw")).toEqual({ kind: "field", name: "sample", field: "mw" });
+    expect(await parseFormula("sample.mw")).toEqual({ kind: "field", name: "sample", field: "mw" });
   });
 
-  it("names what the table and entry don't have before Iki calculates", () => {
-    expect(unknownNames("final * volume", DILUTION, new Set(["volume"]))).toBeNull();
-    expect(unknownNames("final * dilution", DILUTION, new Set())).toBe(
+  it("names what the table and entry don't have before Iki calculates", async () => {
+    expect(
+      unknownNames(await parseFormula("final * volume"), DILUTION, new Set(["volume"])),
+    ).toBeNull();
+    expect(unknownNames(await parseFormula("final * dilution"), DILUTION, new Set())).toBe(
       "Nothing in the table or the entry is named dilution.",
     );
-    expect(unknownNames("final.mw", DILUTION, new Set())).toBe(
+    expect(unknownNames(await parseFormula("final.mw"), DILUTION, new Set())).toBe(
       "Final concentration holds numbers, not records.",
     );
-    expect(unknownNames("sample.mw", DILUTION, new Set())).toBeNull();
+    expect(unknownNames(await parseFormula("sample.mw"), DILUTION, new Set())).toBeNull();
   });
 
   it("follows a column's new name, but not a record's field of the same name", () => {
@@ -143,15 +170,15 @@ describe("the formula language", () => {
 });
 
 describe("names and cells", () => {
-  it("takes names a formula can use, and makes one from a label", () => {
-    expect(nameProblem("stock_volume")).toBeNull();
-    expect(nameProblem("2x")).toBe(
-      "Use letters, digits and underscores in the name, starting with a letter.",
+  it("takes names a formula can use, and makes one from a label", async () => {
+    expect(await nameProblem("stock_volume")).toBeNull();
+    expect(await nameProblem("2x")).toBe(
+      "Use ASCII letters, digits and underscores, starting with a letter or underscore.",
     );
-    expect(nameProblem("for")).toBe("“for” is a word formulas keep: choose another name.");
-    expect(nameFrom("Final volume (µL)")).toBe("final_volume");
-    expect(nameFrom("2× buffer", new Set(["c_2_buffer"]))).toBe("c_2_buffer_2");
-    expect(nameFrom("In")).toBe("in_");
+    expect(await nameProblem("for")).toBe("“for” is a word formulas keep: choose another name.");
+    expect(await nameFrom("Final volume (µL)")).toBe("final_volume");
+    expect(await nameFrom("2× buffer", new Set(["c_2_buffer"]))).toBe("c_2_buffer_2");
+    expect(await nameFrom("In")).toBe("in_");
   });
 
   it.each([
@@ -182,13 +209,13 @@ describe("names and cells", () => {
     expect(numberOf(typed)).toBe(value);
   });
 
-  it("says why a number that reads two ways isn't taken", () => {
+  it("says why a number that reads two ways isn't taken", async () => {
     expect(readsTwoWays("1,234")).toBe(true);
     expect(readsTwoWays("0,811")).toBe(false);
     expect(numberProblem("1,234")).toBe(
       "“1,234” reads as 1234 or 1.234: type it without the comma, or with a decimal point.",
     );
-    expect(tableProblem(DILUTION, { [`${ROW_B}:final`]: "1,250" }, new Map(), UNITS)).toBe(
+    expect(await tableProblem(DILUTION, { [`${ROW_B}:final`]: "1,250" }, new Map(), UNITS)).toBe(
       "Final concentration, row 2: “1,250” reads as 1250 or 1.250: type it without the comma, or with a decimal point.",
     );
   });
@@ -289,8 +316,8 @@ describe("copying and pasting with a spreadsheet", () => {
 });
 
 describe("what holds a table back from saving", () => {
-  it("is nothing for a table Iki would take", () => {
-    expect(tableProblem(DILUTION, {}, new Map(), UNITS)).toBeNull();
+  it("is nothing for a table Iki would take", async () => {
+    expect(await tableProblem(DILUTION, {}, new Map(), UNITS)).toBeNull();
   });
 
   it.each<[string, WorkingTable, string]>([
@@ -322,32 +349,36 @@ describe("what holds a table back from saving", () => {
       { ...DILUTION, rows: [{ id: ROW_A, cells: { final: { record_id: SAMPLE } } }] },
       "Final concentration, row 1: enter a number, not a record.",
     ],
-  ])("is %s", (_, table, message) => {
-    expect(tableProblem(table, {}, new Map(), UNITS)).toContain(message);
+  ])("is %s", async (_, table, message) => {
+    expect(await tableProblem(table, {}, new Map(), UNITS)).toContain(message);
   });
 
-  it("keeps a text column's labels out of formulas, and text out of number columns", () => {
+  it("keeps a text column's labels out of formulas, and text out of number columns", async () => {
     const labelled: WorkingTable = {
       ...DILUTION,
       columns: [{ name: "fraction", label: "Fraction", type: "text" }, ...DILUTION.columns],
       rows: [{ id: ROW_A, cells: { fraction: "E2", final: 50 } }],
     };
-    expect(tableProblem(labelled, {}, new Map(), UNITS)).toBeNull();
+    expect(await tableProblem(labelled, {}, new Map(), UNITS)).toBeNull();
     const named = (formula: string): WorkingTable => ({
       ...labelled,
       columns: labelled.columns.map((c) => (c.name === "stock_volume" ? { ...c, formula } : c)),
     });
-    expect(tableProblem(named("fraction * 2"), {}, new Map(), UNITS)).toBe(
+    expect(await tableProblem(named("fraction * 2"), {}, new Map(), UNITS)).toBe(
       "Stock volume’s formula: Fraction holds text, which a formula can’t calculate with. Name a record’s field in it (fraction.field), or a number column.",
     );
-    expect(tableProblem(named("sum(final, fraction)"), {}, new Map(), UNITS)).toContain(
+    expect(await tableProblem(named("sum(final, fraction)"), {}, new Map(), UNITS)).toContain(
       "Fraction holds text",
     );
     // A record's field, in a text column, is a number a formula can use.
-    expect(tableProblem(named("fraction.concentration * 2"), {}, new Map(), UNITS)).toBeNull();
-    expect(unknownNames("fraction / 2", labelled, new Set())).toContain("Fraction holds text");
     expect(
-      tableProblem(
+      await tableProblem(named("fraction.concentration * 2"), {}, new Map(), UNITS),
+    ).toBeNull();
+    expect(unknownNames(await parseFormula("fraction / 2"), labelled, new Set())).toContain(
+      "Fraction holds text",
+    );
+    expect(
+      await tableProblem(
         { ...labelled, rows: [{ id: ROW_A, cells: { final: "fifty" } }] },
         {},
         new Map(),
@@ -355,7 +386,7 @@ describe("what holds a table back from saving", () => {
       ),
     ).toBe("Final concentration, row 1: enter a number, not text.");
     expect(
-      tableProblem(
+      await tableProblem(
         { ...labelled, rows: [{ id: ROW_A, cells: { fraction: 2 } }] },
         {},
         new Map(),
@@ -366,7 +397,7 @@ describe("what holds a table back from saving", () => {
       ...labelled,
       columns: labelled.columns.map((c) => (c.name === "fraction" ? { ...c, unit: "mL" } : c)),
     };
-    expect(tableProblem(unit, {}, new Map(), UNITS)).toBe(
+    expect(await tableProblem(unit, {}, new Map(), UNITS)).toBe(
       "Fraction holds text: give it no unit, formula or planned column.",
     );
     const planned = {
@@ -375,7 +406,7 @@ describe("what holds a table back from saving", () => {
         c.name === "taken" ? { ...c, planned: "fraction", unit: null } : c,
       ),
     };
-    expect(tableProblem(planned, {}, new Map(), UNITS)).toBe(
+    expect(await tableProblem(planned, {}, new Map(), UNITS)).toBe(
       "Taken: choose a number column for the planned amount, not Fraction.",
     );
   });
@@ -390,16 +421,16 @@ describe("what holds a table back from saving", () => {
     expect(cellText("E2")).toBe("E2");
   });
 
-  it("holds text that isn't a number yet, and a column a named value also names", () => {
-    expect(tableProblem(DILUTION, { [`${ROW_B}:final`]: "25 ug" }, new Map(), UNITS)).toBe(
+  it("holds text that isn't a number yet, and a column a named value also names", async () => {
+    expect(await tableProblem(DILUTION, { [`${ROW_B}:final`]: "25 ug" }, new Map(), UNITS)).toBe(
       "Enter a number in Final concentration, row 2: “25 ug” isn’t one.",
     );
-    expect(tableProblem(DILUTION, {}, new Map([["final", 1]]), UNITS)).toBe(
+    expect(await tableProblem(DILUTION, {}, new Map([["final", 1]]), UNITS)).toBe(
       "Final concentration: a named value is final too.",
     );
   });
 
-  it("holds both named values of one name, wherever they are in the entry", () => {
+  it("holds both named values of one name, wherever they are in the entry", async () => {
     const blocks: Block[] = [
       {
         key: "v1",
@@ -413,12 +444,12 @@ describe("what holds a table back from saving", () => {
         values: [{ key: "b", name: "stock", value: "2", unit: null }],
       },
     ];
-    const problems = workingProblems(blocks, UNITS);
+    const problems = workingProblems(blocks, await checkWorking(grammarInput(blocks)), UNITS);
     expect(problems.get("v1")).toBe("Another named value in the entry is “stock”.");
     expect(problems.get("v2")).toBe("Another named value in the entry is “stock”.");
     expect(problems.has("t")).toBe(false);
     // Held back, a saved block is sent as it was saved, and a new one not at all.
-    const { body, held } = savable(blocks, new Map());
+    const { body, held } = await savable(blocks, new Map());
     expect(held).toEqual(["v1", "v2"]);
     expect(body.map((b) => b.kind)).toEqual(["working_table"]);
   });
@@ -452,7 +483,7 @@ describe("between the editor and Iki", () => {
     expect(sameContent(sent, saved)).toBe(true);
   });
 
-  it("sends the preview each block that can be, without what a formula calculated", () => {
+  it("sends the preview each block that can be, without what a formula calculated", async () => {
     const blocks: Block[] = [
       { key: "p", kind: "prose", prose: [], method: false },
       {
@@ -467,7 +498,10 @@ describe("between the editor and Iki", () => {
         values: [{ key: "b", name: "1x", value: "2", unit: null }],
       },
     ];
-    const sent = previewOf(blocks, workingProblems(blocks, UNITS));
+    const sent = previewOf(
+      blocks,
+      workingProblems(blocks, await checkWorking(grammarInput(blocks)), UNITS),
+    );
     expect(sent.keys).toEqual(["v", "t"]);
     expect(sent.blocks[0]).toEqual({
       kind: "working_values",
@@ -487,6 +521,7 @@ describe("between the editor and Iki", () => {
         {
           pointer: `#/blocks/1/working_table/rows/${ROW_A}/stock_volume`,
           detail: "Enter a number.",
+          kind: "needs_input",
         },
         {
           pointer: "#/blocks/1/working_table/columns",
@@ -500,9 +535,11 @@ describe("between the editor and Iki", () => {
       ],
       (i) => ["v", "t"][i],
     );
-    expect(found.get("t")?.cells.get(`${ROW_A}:stock_volume`)).toEqual(["Enter a number."]);
-    expect(found.get("t")?.cells.get(`${ROW_B}:stock_volume`)).toEqual([
-      "The calculated value is 12. Refresh the table before signing.",
+    expect(found.get("t")?.cells.get(`${ROW_A}:stock_volume`)).toMatchObject([
+      { detail: "Enter a number.", kind: "needs_input" },
+    ]);
+    expect(found.get("t")?.cells.get(`${ROW_B}:stock_volume`)).toMatchObject([
+      { detail: "The calculated value is 12. Refresh the table before signing." },
     ]);
     expect(found.get("t")?.columns).toEqual(["Each column needs a label."]);
     expect(found.get("v")?.values.get("volume")).toEqual(["Unknown unit."]);

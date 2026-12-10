@@ -88,6 +88,12 @@ a machine. Refuse to adopt resources with a different identity. Lock
 mutating commands and keep a root-readable record of completed steps and
 the installed artifact digests. A retry resumes work for that installation.
 
+Preflight and install report the bundled scanner's ceiling and oversize
+policy. The operator can raise the ceiling within ClamAV's supported range
+or explicitly allow larger objects with the audited exception in
+[ADR 0216](0216-files-wait-for-a-scan.md). A deployment that needs a custom
+scanner adapter supplies its own server image through the Helm chart.
+
 Install one k3s server and the production Iki Helm chart. Use a durable
 local volume for a single CloudNativePG PostgreSQL instance, or accept a
 reachable external PostgreSQL in Iki's qualified window. Use the chart's

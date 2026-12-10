@@ -1,4 +1,4 @@
-"""Recover pending scans after upgrades and scanner outages (ADR 0216)."""
+"""Recover pending scans and recheck size decisions after policy changes (ADR 0216)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from django.db.models.fields.json import KT
 from django.db.models.functions import Cast
 from django.tasks import Task, TaskResultStatus
 
-from iki_server.files import services
+from iki_server.files import scan_state, services
 from iki_server.files.models import Blob, Registration, RegistrationState, Upload, UploadState
 from iki_server.files.tasks import check_registration, check_upload
 from iki_server.tasks import task
@@ -76,8 +76,16 @@ def recover(limit: int = 200) -> int:
         _enqueue(
             Registration.objects.filter(state=RegistrationState.SCANNING), check_registration, limit
         ),
-        _enqueue(Blob.objects.filter(scan_result__isnull=True), scan_existing_blob, limit),
-        _enqueue(_retained().filter(scan_result__isnull=True), scan_kept_upload, limit),
+        _enqueue(
+            Blob.objects.filter(scan_state.awaiting_scan(source_field="blob_id")),
+            scan_existing_blob,
+            limit,
+        ),
+        _enqueue(
+            _retained().filter(scan_state.awaiting_scan(source_field="upload_id")),
+            scan_kept_upload,
+            limit,
+        ),
     )
     # Run behind the work just enqueued. A large installation keeps making
     # progress at the scanner's pace instead of waiting for the next CronJob.

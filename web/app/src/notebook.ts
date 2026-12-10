@@ -26,6 +26,8 @@ import {
   valuesOf,
   withoutDerived,
   workingProblems,
+  checkWorking,
+  grammarInput,
   type NamedValue,
   type UnitInfo,
   type WorkingTable,
@@ -452,15 +454,15 @@ export function serialize(block: Block): ServerBlock {
 /** What an autosave sends: each complete block as it is, each incomplete one as it was
  * last saved, or not at all if it never was. `keys` names each sent block's editor key,
  * in order, so the IDs Iki gives new blocks can be put on them. */
-export function savable(
+export async function savable(
   blocks: readonly Block[],
   lastSaved: ReadonlyMap<string, ServerBlock>,
   units?: ReadonlyMap<string, UnitInfo>,
-): { body: ServerBlock[]; keys: string[]; held: string[] } {
+): Promise<{ body: ServerBlock[]; keys: string[]; held: string[] }> {
   const body: ServerBlock[] = [];
   const keys: string[] = [];
   const held: string[] = [];
-  const working = workingProblems(blocks, units);
+  const working = workingProblems(blocks, await checkWorking(grammarInput(blocks)), units);
   for (const block of blocks) {
     // A text block never typed in is a place to write, not yet part of the entry.
     if (block.kind === "prose" && !block.prose.length && !lastSaved.has(block.key)) continue;

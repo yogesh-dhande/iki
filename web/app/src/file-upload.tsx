@@ -5,15 +5,26 @@
  * upload time.
  */
 
-import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { formatSize } from "./entities";
 import { refreshFor } from "./refreshed-when";
 import { useMedia } from "./media";
 import { Button, useMessages } from "./ui";
-import { upload, uploadError, type Progress } from "./uploads";
+import {
+  capText,
+  fileCap,
+  LIMITS_UNKNOWN,
+  overCap,
+  upload,
+  uploadError,
+  uploadLimitsQuery,
+  type Progress,
+  type UploadCap,
+  type UploadLimits,
+} from "./uploads";
 
 /** Today, in the person's own calendar: no day after it can be when data was acquired. */
 function today(): string {
@@ -33,6 +44,44 @@ export function UploadStatus({ name, progress }: { name: string; progress: Progr
       {formatSize(progress.done)} of {formatSize(progress.total)})
     </>
   );
+}
+
+/**
+ * What the deployment lets someone upload, said where they choose files: its limit, unless
+ * the field's own (`fieldMax`) is lower and already said, and where it allows them, the
+ * size above which files are added without a malware scan. Inline, for a help line.
+ */
+export function UploadLimit({
+  fieldMax,
+  cap = (limits) => fileCap(limits, fieldMax),
+  noun = "files",
+  paragraph = false,
+}: {
+  fieldMax?: number | null | undefined;
+  cap?: (limits: UploadLimits) => UploadCap;
+  noun?: string;
+  /** A paragraph of its own, rather than words in a help line: none if there's nothing to
+   * say. */
+  paragraph?: boolean;
+}) {
+  // Its question stays asked while it's on the page, even when there's nothing to say:
+  // one that came and went with an error would ask again each time it came.
+  const limits = useQuery(uploadLimitsQuery);
+  let said: ReactNode = null;
+  if (limits.isError) {
+    said = (
+      <>
+        {LIMITS_UNKNOWN}{" "}
+        <Button variant="quiet" onClick={() => void limits.refetch()}>
+          Try again
+        </Button>
+      </>
+    );
+  } else if (limits.data) {
+    said = capText(cap(limits.data), { noun, fieldMax }) || null;
+  }
+  if (said === null) return null;
+  return paragraph ? <p className="muted">{said}</p> : <span>{said}</span>;
 }
 
 /** When the files' data was acquired, as the person adding them says: optional. */
@@ -85,29 +134,43 @@ export function AcquiredField({
   );
 }
 
-/** The files chosen from this computer, before they're sent: what they are, and when. */
+/** The files chosen from this computer, before they're sent: what they are, and when. One
+ * over the upload limit (the deployment's, or the field's `maxSize` if lower) says so and
+ * stays behind; the others go. */
 export function UploadStep({
   files,
   onUpload,
   onBack,
   backLabel = "Back",
+  maxSize,
 }: {
   files: readonly File[];
-  onUpload: (acquiredAt: string) => void;
+  onUpload: (files: File[], acquiredAt: string) => void;
   onBack: () => void;
   backLabel?: string;
+  maxSize?: number | null | undefined;
 }) {
   const [acquiredAt, setAcquiredAt] = useState("");
+  const limits = useQuery(uploadLimitsQuery);
+  const cap = limits.data ? fileCap(limits.data, maxSize) : undefined;
+  const refused = files.map((file) => (cap ? overCap(file, cap) : undefined));
+  const permitted = cap ? files.filter((_, i) => !refused[i]) : [];
   const late = acquiredAt > today();
+  const count = permitted.length || files.length;
   return (
     <div className="file-upload-step">
+      <UploadLimit fieldMax={maxSize} paragraph />
       <ul className="file-upload-list">
-        {files.map((file, i) => (
-          <li key={`${String(i)} ${file.name}`}>
-            <span className="file-upload-name">{file.name}</span>{" "}
-            <span className="muted">{formatSize(file.size)}</span>
-          </li>
-        ))}
+        {files.map((file, i) => {
+          const problem = refused[i];
+          return (
+            <li key={`${String(i)} ${file.name}`}>
+              <span className="file-upload-name">{file.name}</span>{" "}
+              <span className="muted">{formatSize(file.size)}</span>
+              {problem ? <p className="field-error">{problem}</p> : null}
+            </li>
+          );
+        })}
       </ul>
       <AcquiredField
         value={acquiredAt}
@@ -118,12 +181,14 @@ export function UploadStep({
       <div className="actions">
         <Button
           variant="primary"
-          disabled={late}
+          disabled={late || permitted.length === 0}
           onClick={() => {
-            onUpload(acquiredAt);
+            onUpload(permitted, acquiredAt);
           }}
         >
-          {files.length === 1 ? "Upload it" : `Upload ${String(files.length)} files`}
+          {files.length === 1
+            ? "Upload it"
+            : `Upload ${String(count)} ${count === 1 ? "file" : "files"}`}
         </Button>
         <Button variant="quiet" onClick={onBack}>
           {backLabel}
@@ -173,10 +238,10 @@ export function UploadFiles({
     setSending(null);
   };
 
-  async function send(acquiredAt: string) {
+  async function send(chosen: readonly File[], acquiredAt: string) {
     const controller = new AbortController();
     transfer.current = controller;
-    const states: Sending[] = files.map(() => ({ state: "waiting" }));
+    const states: Sending[] = chosen.map(() => ({ state: "waiting" }));
     const show = (i: number, next: Sending) => {
       states[i] = next;
       if (!controller.signal.aborted) setSending([...states]);
@@ -184,9 +249,9 @@ export function UploadFiles({
     setSending([...states]);
     let next = 0;
     const worker = async () => {
-      while (next < files.length && !controller.signal.aborted) {
+      while (next < chosen.length && !controller.signal.aborted) {
         const i = next++;
-        const file = files[i];
+        const file = chosen[i];
         if (!file) continue;
         show(i, { state: "sending", progress: null });
         try {
@@ -206,13 +271,15 @@ export function UploadFiles({
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, files.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(AT_ONCE, chosen.length) }, worker));
     if (controller.signal.aborted) return;
     transfer.current = null;
     refreshFor(client, "files uploaded");
     const added = states.filter((s) => s.state === "added").length;
-    if (added === files.length) {
-      say(added === 1 ? `Added ${files[0]?.name ?? "the file"}.` : `Added ${String(added)} files.`);
+    if (added === chosen.length) {
+      say(
+        added === 1 ? `Added ${chosen[0]?.name ?? "the file"}.` : `Added ${String(added)} files.`,
+      );
       close();
     }
   }
@@ -291,7 +358,11 @@ export function UploadFiles({
                 files={files}
                 backLabel="Cancel"
                 onBack={close}
-                onUpload={(acquiredAt) => void send(acquiredAt)}
+                onUpload={(permitted, acquiredAt) => {
+                  // Those over the limit stay behind; the dialog follows the others.
+                  setFiles(permitted);
+                  void send(permitted, acquiredAt);
+                }}
               />
             )}
           </Dialog>

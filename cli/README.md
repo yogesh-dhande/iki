@@ -19,7 +19,7 @@ UUID and a membership UUID from that project for each role. Repeat `--role` to
 assign a role to more than one member.
 
 ```sh
-iki starter preview iki/plate_assays.dose_response --version 1.0.0 --flow regulated_qc \
+iki starter preview iki/plate_assays.dose_response --version 1.1.0 --flow regulated_qc \
   --project "$SERVICE" \
   --role "iki/lab_roles.analyst=$ANALYST" \
   --role "iki/lab_roles.reviewer=$REVIEWER" \

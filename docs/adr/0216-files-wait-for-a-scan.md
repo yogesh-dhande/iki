@@ -12,8 +12,8 @@ content but says nothing about what a malware scanner found in it.
 
 ## Decision
 
-Keep the scan decision beside the immutable blob. All names for that blob
-share its decision. A registered object is identified by its pinned version
+Keep scan decisions beside the immutable blob. All names for that blob
+share its current decision. A registered object is identified by its pinned version
 and scanned from the approved bucket. Temporary worker artifacts, checkpoints
 and uploaded bundle archives have a decision on their own upload, preserving
 their existing retention periods. Worker results take the ordinary file path.
@@ -24,13 +24,36 @@ ClamAV is the default. The deployment can install its own scanner adapter.
 A clean decision requires checking the complete stream. An outage leaves
 the object pending for retry. The result names the scanner, signatures,
 time and finding or reason. Updating signatures affects future scans.
-This decision does not schedule recurring scans of completed objects.
+Signature updates apply to future inspections.
 
-The deployment sets its maximum scan size. An oversize file gets an explicit
-`not_scanned` decision with the reason `too_large`. The default is to hold it.
-An operator may configure a size exception that allows use while preserving
-the original label and the policy decision. Other incomplete inspections
+Choose the scan ceiling at setup based on the lab's largest data files. The
+chart on every cloud and the single-machine installer use the same scan
+adapter interface and oversize policy. Bundled clamd defaults to 100 MiB
+with `refuse`, so operators explicitly decide before accepting bytes
+without a scan. Iki refuses oversize uploads before starting a transfer and
+refuses oversize registrations after reading the pinned object's storage
+metadata. The upload limits API reports the effective ceiling before transfer.
+
+Operators can raise the bundled ClamAV ceiling below 2 GiB, with sufficient
+scanner capacity, or run the chart with a deployment-provided adapter that
+can inspect larger objects.
+[ClamAV scan limits](https://github.com/Cisco-Talos/clamav/blob/main/docs/man/clamd.conf.5.in)
+The signed single-machine installer offers the
+bundled scanner. Both setup paths offer an explicit `allow` exception for
+objects over the scan ceiling. Iki verifies their identity and records
+`not_scanned`, `too_large` and `allow_unscanned`. Other incomplete inspections
 remain held. Media type and extension cannot exempt a file.
+
+Each new decision records the size ceiling and oversize policy. The existing
+scan recovery task re-evaluates size decisions after the ceiling rises or the
+policy changes. It also re-evaluates legacy size decisions once because their
+original ceiling is unknown. The task streams the same immutable source if
+inspection is now possible. It appends a decision linked to the one it
+supersedes. One decision can have one successor for the same source, with
+the last decision in the chain governing access. Existing incomplete
+decisions for other reasons and infected findings keep their original
+review process. With `refuse`, the API stops authorizing access under earlier
+size exceptions while re-evaluation runs in the background.
 
 Check permission to see a file before revealing its state. A person can
 follow the progress of an upload or registration. Attaching a new upload
@@ -48,8 +71,9 @@ image in development and CI. EICAR exercises the real scanner.
 
 ## Consequences
 
-Existing content can spend time waiting after an upgrade. Background work
-recovers outstanding scans, and consumers can retry once a decision is
-available. Scanning adds an object read and scanner capacity to plan for.
+Existing content can spend time waiting after an upgrade. The recovery task
+retries unfinished scans and rechecks size decisions using the same queue.
+Users can retry requests after the new decision is available. Scanning adds
+an object read and scanner capacity to plan for.
 A person reviewing a large file can distinguish an operator's exception
 from a successful inspection.

@@ -333,6 +333,7 @@ def test_image_registry_aliases_are_checked(aliases: str, message: str) -> None:
         ),
         ({"IKI_FILES_MAX_UPLOAD_SIZE": "lots"}, "IKI_FILES_MAX_UPLOAD_SIZE must be a size"),
         ({"IKI_FILES_SCAN_MAX_SIZE": "-10"}, "IKI_FILES_SCAN_MAX_SIZE must be a size"),
+        ({"IKI_FILES_SCAN_MAX_SIZE": "2GiB"}, "must be below 2 GiB with clamd"),
         ({"IKI_FILES_SCAN_OVERSIZE_POLICY": "ignore"}, "IKI_FILES_SCAN_OVERSIZE_POLICY must be"),
         ({"IKI_FILES_SCANNER": ""}, "IKI_FILES_SCANNER must be a dotted path"),
         ({"IKI_CLAMD_PORT": "70000"}, "IKI_CLAMD_PORT must name a TCP endpoint"),

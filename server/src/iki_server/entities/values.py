@@ -15,7 +15,7 @@ import dataclasses
 import datetime as dt
 import math
 import uuid
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache, cached_property
@@ -31,7 +31,7 @@ from iki_server.api.problems import Problem
 from iki_server.core.sizes import human_size
 from iki_server.entities import registry, sequence_features
 from iki_server.entities.models import Entity
-from iki_server.files.scan_state import status_from_decision
+from iki_server.files.scan_state import status_for
 from iki_server.storage.codes import RESERVED_VENDOR_MESSAGE, has_iki_prefix
 from iki_spec import naming, units
 from iki_spec.model import (
@@ -57,12 +57,24 @@ class Invalid(Exception):  # noqa: N818 - reads as "the values are invalid"
         super().__init__("; ".join(f"{k}: {' '.join(v)}" for k, v in self.errors.items()))
 
 
+@dataclass(frozen=True)
+class RowProblem:
+    detail: str
+    kind: str | None = None
+
+
 class RowProblems(ValueError):  # noqa: N818 - reads as "the rows have problems"
     """What's wrong with a list of rows (ADR 0137), each where it is: ``""`` for the list,
     ``"1/part"`` for the second row's ``part``."""
 
-    def __init__(self, errors: Mapping[str, list[str]]) -> None:
-        self.errors = dict(errors)
+    def __init__(self, errors: Mapping[str, Sequence[str | RowProblem]]) -> None:
+        self.problems = {
+            path: [RowProblem(issue) if isinstance(issue, str) else issue for issue in issues]
+            for path, issues in errors.items()
+        }
+        self.errors = {
+            path: [issue.detail for issue in issues] for path, issues in self.problems.items()
+        }
         super().__init__(
             " ".join(
                 " ".join(v) if not k else f"row {_row_number(k)} {' '.join(v)}"
@@ -537,10 +549,10 @@ class Refs:
         """A readable and usable file's media type and size."""
         if self.files is None:
             return None
-        found = self.files.filter(pk=file_id).select_related("blob__scan_result__release").first()
+        found = self.files.filter(pk=file_id).select_related("blob").first()
         if found is None:
             return None
-        scan = status_from_decision(getattr(found.blob, "scan_result", None))
+        scan = status_for(found.blob)
         if not (self.scanning and scan.state == "pending"):
             try:
                 scan.require_usable()

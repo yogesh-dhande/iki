@@ -2,6 +2,7 @@
 the revision it showed."""
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from api_client import Api, problem
@@ -9,7 +10,7 @@ from org_world import World, build_world
 from test_api_entities import api_as, create, patch
 from test_file_fields import add_file
 
-from iki_server.entities import services
+from iki_server.entities import access, services
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 
@@ -312,6 +313,11 @@ def test_only_someone_who_can_read_every_entity_it_shows_reads_a_view(world: Wor
     assert viewer.get(f"/entities/{abl['hrid']}").status_code == 200
     assert problem(viewer.get(f"/entities/{hrid}"), 404, "not_found")
     assert viewer.get(f"/entities/{made.json()['id']}/revisions").status_code == 404
+    record, entry, only_if_readable = map(UUID, (abl["id"], abl["entry"]["id"], made.json()["id"]))
+    assert access.project_reference_ids(world.project, {record, entry, only_if_readable}) == {
+        record,
+        entry,
+    }
     search = {
         "type": "iki/core.View",
         "where": {"field": "targets", "op": "has", "value": abl["id"]},

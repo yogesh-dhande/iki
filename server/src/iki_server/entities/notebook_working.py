@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
-from keyword import iskeyword
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -17,8 +16,15 @@ from iki_server.entities import (
     registry,
     services,
 )
-from iki_server.entities.values import RowProblems, shape
-from iki_server.entities.working_math import CalculationError, Formula, Quantity, unit
+from iki_server.entities.values import RowProblem, RowProblems, shape
+from iki_server.entities.working_math import (
+    CalculationError,
+    Formula,
+    Quantity,
+    WorkingProblemKind,
+    check_grammar,
+    unit,
+)
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
@@ -38,8 +44,15 @@ def _is_text(column: Mapping[str, Any]) -> bool:
 
 def _amount(value: Any, code: str | None) -> Quantity:  # noqa: ANN401 - JSON cell
     if type(value) not in (int, float, Decimal):
-        raise CalculationError("Enter a number.")
+        raise CalculationError("Enter a number.", WorkingProblemKind.NEEDS_INPUT)
     return Quantity.of(value, unit(code))
+
+
+def _row_problem(error: ValueError) -> RowProblem:
+    kind = (
+        error.kind if isinstance(error, CalculationError) else WorkingProblemKind.CALCULATION_FAULT
+    )
+    return RowProblem(str(error), kind)
 
 
 def prepare(
@@ -65,8 +78,21 @@ def prepare(
                 for i, _ in blocks
             }
         )
-    errors: dict[str, list[str]] = {}
+    errors: dict[str, list[str | RowProblem]] = {}
     names: dict[str, Quantity | None] = {}
+    name_inputs: dict[str, None] = {}
+    formula_inputs: dict[str, None] = {}
+    for _, block in blocks:
+        if block["kind"] == "working_values":
+            name_inputs.update(dict.fromkeys(block["working_values"]))
+        else:
+            for column in block["working_table"]["columns"]:
+                name_inputs[column["name"]] = None
+                if (formula := column.get("formula")) is not None:
+                    formula_inputs[formula] = None
+    grammar = check_grammar(list(name_inputs), list(formula_inputs))
+    name_issues = dict(zip(name_inputs, grammar["names"], strict=True))
+    readings = dict(zip(formula_inputs, grammar["formulas"], strict=True))
     old_targets = _record_ids([(i, row) for i, row in enumerate(before) if row["kind"] in KINDS])
     ids = _record_ids(blocks)
     needed = ids if checkpoint or preview else ids - old_targets
@@ -90,14 +116,14 @@ def prepare(
             continue
         for name, given in row["working_values"].items():
             try:
-                if iskeyword(name):
-                    raise CalculationError("Use a name that can appear in a formula.")
+                if issue := name_issues[name]:
+                    raise CalculationError(issue, WorkingProblemKind.BAD_FORMULA)
                 if name in names:
                     raise CalculationError("Each named value needs a unique name in the entry.")
                 using = unit(given.get("unit"))
                 names[name] = None if given["value"] is None else Quantity.of(given["value"], using)
             except ValueError as error:
-                errors[f"{i}/working_values/{name}"] = [str(error)]
+                errors[f"{i}/working_values/{name}"] = [_row_problem(error)]
 
     for i, block in blocks:
         if block["kind"] != "working_table":
@@ -110,8 +136,8 @@ def prepare(
             if len(columns) != len(table["columns"]):
                 raise CalculationError("Each column needs a unique name.")
             for key, column in columns.items():
-                if iskeyword(key):
-                    raise CalculationError("Use a column name that can appear in a formula.")
+                if issue := name_issues[key]:
+                    raise CalculationError(issue, WorkingProblemKind.BAD_FORMULA)
                 if not column["label"].strip() or "\x00" in column["label"]:
                     raise CalculationError("Each column needs a label.")
                 if key in names:
@@ -123,14 +149,15 @@ def prepare(
                         f"{column['label']} holds text: give it no unit, formula or planned column."
                     )
                 unit(column.get("unit"))
-                if formula := column.get("formula"):
-                    formulas[key] = Formula.parse(formula)
+                if (formula := column.get("formula")) is not None:
+                    formulas[key] = Formula.from_reading(readings[formula])
                     for name in sorted(formulas[key].names()):
                         if name in columns and _is_text(columns[name]):
                             raise CalculationError(
                                 f"{columns[name]['label']} holds text, which a formula can't "
                                 f"calculate with. Use a number column in {column['label']}'s "
-                                "formula."
+                                "formula.",
+                                WorkingProblemKind.BAD_FORMULA,
                             )
                 if planned := column.get("planned"):
                     if planned == key or planned not in columns:
@@ -144,7 +171,7 @@ def prepare(
                         _amount(0, columns[planned].get("unit"))
                     )
         except ValueError as error:
-            errors[f"{path}/columns"] = [str(error)]
+            errors[f"{path}/columns"] = [_row_problem(error)]
             continue
         seen = set()
         for row in table["rows"]:
@@ -216,7 +243,7 @@ def _calculate_row(
     names: Mapping[str, Quantity | None],
     targets: Mapping[UUID, Entity],
     snapshots: Mapping[UUID, dict[str, Any]],
-    errors: dict[str, list[str]],
+    errors: dict[str, list[str | RowProblem]],
     path: str,
     row: dict[str, Any],
     *,
@@ -228,27 +255,57 @@ def _calculate_row(
     def resolve(name: str, field: str | None) -> Quantity:
         if field is not None:
             ref = cells.get(name)
-            if name not in columns or not isinstance(ref, dict):
-                raise CalculationError(f"{name} needs a record in this row.")
+            if name not in columns:
+                raise CalculationError(f"Unknown column {name}.", WorkingProblemKind.BAD_FORMULA)
+            if not isinstance(ref, dict):
+                if _is_text(columns[name]) or not any(
+                    columns[name].get(key) for key in ("unit", "formula", "planned")
+                ):
+                    raise CalculationError(
+                        f"Choose a record for {columns[name]['label']}.",
+                        WorkingProblemKind.NEEDS_INPUT,
+                    )
+                raise CalculationError(
+                    f"Use a column that can hold a record for {name}.{field}.",
+                    WorkingProblemKind.BAD_FORMULA,
+                )
             pk = UUID(ref["record_id"])
             record = targets.get(pk)
             if record is None or notebooks.is_entry(record.type):
                 raise CalculationError("Choose a record this project can use.")
             spec = shape(record.type).fields().get(field)
             if spec is None or spec.type not in NUMERIC_FIELDS:
-                raise CalculationError(f"{field} is not a numeric record field.")
-            return _amount(snapshots[pk].get(field), spec.unit)
+                raise CalculationError(
+                    f"{field} is not a numeric record field.", WorkingProblemKind.BAD_FORMULA
+                )
+            value = snapshots[pk].get(field)
+            if value is None:
+                raise CalculationError(
+                    f"The referenced record has no value for {field}.",
+                    WorkingProblemKind.MISSING_RECORD_VALUE,
+                )
+            if type(value) not in (int, float, Decimal):
+                raise CalculationError(f"The referenced record’s {field} value is not a number.")
+            return Quantity.of(value, unit(spec.unit))
         if name in names:
             value = names[name]
             if value is None:
-                raise CalculationError(f"Enter a value for {name}.")
+                raise CalculationError(f"Enter a value for {name}.", WorkingProblemKind.NEEDS_INPUT)
             return value
         if name not in columns:
-            raise CalculationError(f"Unknown name {name}.")
+            raise CalculationError(f"Unknown name {name}.", WorkingProblemKind.BAD_FORMULA)
         if name not in formulas:
+            if type(cells.get(name)) not in (int, float, Decimal):
+                raise CalculationError(
+                    f"Enter a number for {columns[name]['label']}.",
+                    WorkingProblemKind.NEEDS_INPUT,
+                )
             return _amount(cells.get(name), columns[name].get("unit"))
         if name in active:
-            raise CalculationError("Calculated columns cannot depend on each other in a cycle.")
+            raise CalculationError(
+                "Calculated columns cannot depend on each other in a cycle.",
+                WorkingProblemKind.BAD_FORMULA,
+            )
         if name not in calculated:
             active.add(name)
             try:
@@ -269,7 +326,7 @@ def _calculate_row(
                 )
             cells[key] = result
         except ValueError as error:
-            errors[f"{path}/{key}"] = [str(error)]
+            errors[f"{path}/{key}"] = [_row_problem(error)]
     _differences(cells, columns, row, errors, path, lambda name: resolve(name, None))
 
 
@@ -277,7 +334,7 @@ def _differences(
     cells: dict[str, Any],
     columns: Mapping[str, dict[str, Any]],
     row: dict[str, Any],
-    errors: dict[str, list[str]],
+    errors: dict[str, list[str | RowProblem]],
     path: str,
     resolved: Callable[[str], Quantity] | None = None,
 ) -> None:
@@ -296,4 +353,4 @@ def _differences(
                 delta = actual.with_base(actual.base - plan.base)
                 row.setdefault("differences", {})[key] = delta.in_unit(unit(column.get("unit")))
             except ValueError as error:
-                errors[f"{path}/{key}"] = [str(error)]
+                errors[f"{path}/{key}"] = [_row_problem(error)]

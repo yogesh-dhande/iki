@@ -165,7 +165,7 @@
     "./sequence-input": 1024,
     "./box-map.css": 1536,
     "./science-inputs.css": 320,
-    "./parsers": 614400,
+    "./parsers": 622592,
     "./sequence": 12288,
     "./translation": 3072,
     "./oligo-chemistry": 2304,

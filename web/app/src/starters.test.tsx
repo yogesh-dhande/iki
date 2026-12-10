@@ -676,6 +676,85 @@ describe("a plugin's starter", () => {
     expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`)).toHaveLength(0);
   });
 
+  it("says in full why Iki refuses people who can't staff a flow, then sets up one they can", async () => {
+    // A project of one: Dorothy records the results, so she can't also be Research's
+    // independent reviewer, which Iki finds and says.
+    const found = procedureStarter();
+    const accepted = "Someone accepts the result as recorded, which locks it. No one signs it.";
+    onStarters(
+      {
+        ...found,
+        flows: [
+          ...found.flows,
+          {
+            id: "accepted",
+            label: "Accept without sign-off",
+            result_type: SEARCH_RESULT,
+            states: ["recorded", "accepted"],
+            required_roles: [LAB_ANALYST, LAB_REVIEWER],
+            independent_roles: [],
+            summary: accepted,
+            steps: [{ state: "accepted", label: "Accepted", slots: ["analyst", "reviewer"] }],
+            apart: [],
+          },
+        ],
+      },
+      SERVICE,
+      [DOROTHY],
+    );
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    await user.click(within(reviewers).getByRole("checkbox", { name: "Dorothy Hodgkin" }));
+    const refused =
+      "In Research, whoever signs as Reviewer must be someone other than the person who records the work. Choose someone else for Reviewer, or add another project member with Editor access to record the work. If one person does the work, choose Accept without sign-off.";
+    answer(
+      `POST /api/v1/starters/${SEARCH_REVIEW}/preview`,
+      problem(409, "refused", refused, [{ pointer: "#/role_assignments", detail: refused }]),
+    );
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    // Its pointer is the setup's role assignments as a whole, so no field is highlighted:
+    // the alert says what Iki said.
+    expect(await within(card).findByRole("alert")).toHaveTextContent(refused);
+    expect(within(card).queryByText("Check the highlighted fields.")).toBeNull();
+    expect(
+      within(card).queryByRole("status", { name: "What applying will do" }),
+    ).not.toBeInTheDocument();
+
+    // Accept without sign-off, described as the plugin describes it, asks for whoever may
+    // accept a result: one person can.
+    await user.click(
+      within(card).getByRole("radio", {
+        name: /^Accept without sign-off/,
+      }),
+    );
+    const analysts = within(card).getByRole("group", { name: "Members who hold Analyst" });
+    await user.click(within(analysts).getByRole("checkbox", { name: "Dorothy Hodgkin" }));
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, {
+      starter: SEARCH_REVIEW,
+      version: "1.0.0",
+      project: SERVICE.id,
+      flow: "accepted",
+      result_type: SEARCH_RESULT,
+      changed: true,
+      role_assignments: {},
+      slots: {},
+      grants_to_add: { [LAB_ANALYST]: ["m4"], [LAB_REVIEWER]: ["m4"] },
+      plan: "e5".repeat(32),
+      replaces: null,
+    });
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    const plan = await within(card).findByRole("status", { name: "What applying will do" });
+    expect(plan).toHaveTextContent(
+      "New proteomics results follow the Accept without sign-off flow.",
+    );
+    expect(within(card).queryByRole("alert")).toBeNull();
+    expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`).at(-1)?.body).toMatchObject({
+      flow: "accepted",
+      role_assignments: { [LAB_ANALYST]: ["m4"], [LAB_REVIEWER]: ["m4"] },
+    });
+  });
+
   it("shows an already applied configuration and prevents a redundant apply", async () => {
     onStarters(procedureStarter({ applied: { version: "1.0.0", flow: "research" } }), SERVICE, [
       ADA,

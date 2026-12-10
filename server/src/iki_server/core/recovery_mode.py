@@ -12,7 +12,7 @@ from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.core import fence
+from iki_server.core import fence, read_only
 from iki_server.core.models import RecoverySession
 
 LOCK = 0x494B495245434F56
@@ -39,6 +39,21 @@ def window() -> Iterator[str]:
     """Yield the reason for a pause or drain admitted work before the pause begins."""
     with fence.background(LOCK):
         yield reason()
+
+
+@contextmanager
+def background_writes() -> Iterator[tuple[str, str]]:
+    """Hold both fences while an admitted operation may write in several transactions."""
+    with fence.background(LOCK, read_only.LOCK):
+        # Read in a new statement after the locks. It must see any operator's change we
+        # waited for, even when the lock acquisition began before that transaction ended.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT (SELECT reason FROM iki_recovery_session WHERE ended_at IS NULL),"
+                " (SELECT reason FROM iki_deployment_mode WHERE id = 1)"
+            )
+            paused, read_only_reason = cursor.fetchone()
+        yield str(settings.IKI_RECOVERY_MODE_REASON or paused or ""), read_only_reason or ""
 
 
 @asynccontextmanager

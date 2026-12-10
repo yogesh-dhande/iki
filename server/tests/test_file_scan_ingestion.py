@@ -17,8 +17,8 @@ from test_workers import keep_connection
 from iki_server.bundles import imports
 from iki_server.bundles.models import ImportState
 from iki_server.entities import registry
-from iki_server.files import acquired, scan_state, scanner, services, storage
-from iki_server.files.models import Blob, BlobScan, File
+from iki_server.files import acquired, scan_recovery, scan_state, scanner, services, storage
+from iki_server.files.models import Blob, BlobScan, File, Registration, Upload
 from iki_server.org.models import OrgRole, OrgRoleAssignment
 
 pytestmark = pytest.mark.django_db
@@ -136,6 +136,38 @@ def test_registered_file_scans_the_pinned_version(world: World, lab: dict[str, A
     assert api.get(f"/files/{file['id']}/content").status_code == 409
 
 
+@override_settings(IKI_FILES_SCAN_MAX_BYTES=1, IKI_FILES_MAX_UPLOAD_BYTES=1024)
+def test_scan_ceiling_refuses_admission_before_sending_or_reading_bytes(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected(*args: Any) -> Any:
+        pytest.fail("admission should refuse before reading or sending bytes")
+
+    monkeypatch.setattr(storage, "start_multipart", unexpected)
+    monkeypatch.setattr(storage, "digest_object", unexpected)
+    api = api_as(world)
+    uri, version = put(lab, "instrument.pdb", PDB)
+
+    assert api.get("/uploads/limits").json() == {
+        "max_upload_bytes": 1,
+        "max_scan_bytes": 1,
+        "oversize_policy": "refuse",
+    }
+    for response, field in [
+        (start(api, world, PDB), "size"),
+        (register(api, world, uri, version=version), "uri"),
+    ]:
+        assert response.status_code == 422
+        [error] = response.json()["errors"]
+        assert error["pointer"] == f"#/{field}"
+        assert "scans files up to 1 byte" in error["detail"]
+    assert not Upload.objects.exists()
+    assert not Registration.objects.exists()
+    assert not BlobScan.objects.exists()
+    with override_settings(IKI_FILES_SCAN_OVERSIZE_POLICY="allow"):
+        assert api.get("/uploads/limits").json()["max_upload_bytes"] == 1024
+
+
 @pytest.mark.parametrize("policy", ["allow", "refuse"])
 def test_oversize_policy_is_visible_on_the_file(
     world: World, s3: Any, policy: str, monkeypatch: pytest.MonkeyPatch
@@ -145,14 +177,84 @@ def test_oversize_policy_is_visible_on_the_file(
 
     monkeypatch.setattr(storage, "open_object", cannot_open)
     api = api_as(world)
+    # An upload can already be in flight when a deployment lowers the scan ceiling.
+    started = start(api, world, PDB)
+    assert started.status_code == 201, started.content
+    upload = started.json()
+    send(upload, PDB)
+    path = f"/uploads/{upload['id']}"
     with override_settings(IKI_FILES_SCAN_MAX_BYTES=1, IKI_FILES_SCAN_OVERSIZE_POLICY=policy):
-        file = add(api, world, PDB)["file"]
-    assert file["scan"]["state"] == "not_scanned"
-    assert file["scan"]["reason"] == "too_large"
-    assert file["scan"]["usable"] == (policy == "allow")
-    assert api.get(f"/files/{file['id']}/content").status_code == (
-        302 if policy == "allow" else 409
-    )
+        assert api.post(f"{path}/complete").status_code == 202
+        run_tasks()
+        file = api.get(path).json()["file"]
+        assert file["scan"]["state"] == "not_scanned"
+        assert file["scan"]["reason"] == "too_large"
+        assert file["scan"]["max_bytes"] == 1
+        assert file["scan"]["oversize_policy"] == policy
+        assert file["scan"]["usable"] == (policy == "allow")
+        assert api.get(f"/files/{file['id']}/content").status_code == (
+            302 if policy == "allow" else 409
+        )
+
+
+@pytest.mark.parametrize("next_policy", ["refuse", "allow"])
+def test_registration_rechecks_a_size_hold_and_keeps_the_original_evidence(
+    world: World, lab: dict[str, Any], next_policy: str
+) -> None:
+    api = api_as(world)
+    uri, version = put(lab, "instrument.pdb", PDB)
+    started = register(api, world, uri, version=version)
+    assert started.status_code == 202
+    # A newer version must not be read by the recovery job.
+    put(lab, "instrument.pdb", EICAR)
+    path = f"/registrations/{started.json()['id']}"
+    with override_settings(IKI_FILES_SCAN_MAX_BYTES=1):
+        run_tasks()
+        file = api.get(path).json()["file"]
+        assert file["scan"]["reason"] == "too_large"
+        assert not file["scan"]["usable"]
+        assert scan_recovery.recover() == 0
+    [original] = BlobScan.objects.all()
+    before = (original.state, original.scanned_at, original.max_bytes, original.oversize_policy)
+    assert before == ("not_scanned", original.scanned_at, 1, "refuse")
+
+    cap = 1 if next_policy == "allow" else len(PDB)
+    with override_settings(
+        IKI_FILES_SCAN_MAX_BYTES=cap, IKI_FILES_SCAN_OVERSIZE_POLICY=next_policy
+    ):
+        assert scan_recovery.recover() == 1
+        assert scan_recovery.recover() == 0
+        run_tasks()
+        assert scan_recovery.recover() == 0
+        revised = api.get(path).json()["file"]["scan"]
+        assert revised["state"] == ("not_scanned" if next_policy == "allow" else "clean")
+        assert revised["usable"] and revised["decision_id"] != str(original.pk)
+        assert revised["max_bytes"] == cap and revised["oversize_policy"] == next_policy
+        assert api.get(f"/files/{file['id']}/content").status_code == 302
+        assert not scan_state.held().exists()
+        if next_policy == "allow":
+            with override_settings(IKI_FILES_SCAN_OVERSIZE_POLICY="refuse"):
+                assert api.get(f"/files/{file['id']}/content").status_code == 409
+                assert scan_recovery.recover() == 1
+                run_tasks()
+                refusal = BlobScan.objects.get(supersedes_id=revised["decision_id"])
+                assert refusal.reason == "too_large" and not refusal.allow_unscanned
+                assert scan_recovery.recover() == 0
+    original.refresh_from_db()
+    assert (
+        original.state,
+        original.scanned_at,
+        original.max_bytes,
+        original.oversize_policy,
+    ) == before
+    assert str(original.superseded_by.pk) == revised["decision_id"]
+    assert original.blob is not None and original.blob.object_version == version
+    review = api_as(world, "quarantine_admin").get(f"/quarantine-decisions/{original.pk}")
+    assert review.status_code == 200
+    history = review.json()
+    assert history["superseded_by"] == revised["decision_id"]
+    assert history["max_bytes"] == 1 and history["oversize_policy"] == "refuse"
+    assert not history["releasable"]
 
 
 @pytest.mark.parametrize("endpoint", ["uploads", "artifacts"])
@@ -190,14 +292,15 @@ def test_a_worker_is_told_its_result_is_larger_than_the_deployment_scans(
 ) -> None:
     """A run's large result is held by the deployment's policy, and the run says so."""
     pod, _, job = aligning(world)
-    started = pod.report(
-        job,
-        "uploads",
-        name="structure.pdb",
-        media_type="chemical/x-pdb",
-        size=len(PDB),
-        sha256=hashlib.sha256(PDB).hexdigest(),
-    )
+    with override_settings(IKI_FILES_SCAN_MAX_BYTES=len(PDB)):
+        started = pod.report(
+            job,
+            "uploads",
+            name="structure.pdb",
+            media_type="chemical/x-pdb",
+            size=len(PDB),
+            sha256=hashlib.sha256(PDB).hexdigest(),
+        )
     assert started.status_code == 201, started.content
     upload = started.json()
     send(upload, PDB)

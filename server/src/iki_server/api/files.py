@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Literal, Required, TypedDict
 from uuid import UUID
 
+from django.conf import settings
 from django.db.models import Count, F, Window
 from django.db.models.functions import RowNumber
 from django.http import HttpRequest, HttpResponse
@@ -146,6 +147,9 @@ class QuarantineOut(Schema):
         "finish: ``too_large``, ``unsupported_source``, ``clamd_stream_limit``, or the "
         "scanner's own reason, such as ``Heuristics.Encrypted.Zip``."
     )
+    max_bytes: int | None = Field(None, description="Scan ceiling in bytes at the decision.")
+    oversize_policy: str | None = Field(None, description="Oversize policy at the decision.")
+    superseded_by: UUID | None = Field(None, description="The decision that replaced this one.")
     releasable: bool = Field(
         description="An infected finding not yet released. An incomplete inspection never is: "
         "it found nothing to call false (ADR 0217)."
@@ -757,6 +761,9 @@ def _quarantine_out(
                 "signature_version": decision.signature_version,
                 "scanned_at": decision.scanned_at,
                 "reason": decision.reason,
+                "max_bytes": decision.max_bytes,
+                "oversize_policy": decision.oversize_policy or None,
+                "superseded_by": getattr(getattr(decision, "superseded_by", None), "pk", None),
                 "releasable": decision.state == "infected" and release is None,
                 "release": (
                     {"by": release.actor, "at": release.released_at, "reason": release.reason}
@@ -847,6 +854,24 @@ def start_upload(request: HttpRequest, payload: UploadIn) -> Status[dict[str, An
     status = _job_statuses(me, [upload], created_in=target)[0]
     parts = services.parts(upload) if upload.state == UploadState.PENDING else []
     return Status(201, {**status, "parts": parts})
+
+
+class UploadLimitsOut(Schema):
+    max_upload_bytes: int = Field(description="Largest ordinary file this deployment accepts.")
+    max_scan_bytes: int = Field(description="Largest file the deployment sends to its scanner.")
+    oversize_policy: Literal["refuse", "allow"] = Field(
+        description="Whether larger files may be accepted without a malware scan."
+    )
+
+
+@router.get("/uploads/limits", response=UploadLimitsOut, summary="File upload and scan limits")
+def upload_limits(request: HttpRequest) -> dict[str, Any]:
+    caller(request)
+    return {
+        "max_upload_bytes": services.upload_max_bytes(),
+        "max_scan_bytes": settings.IKI_FILES_SCAN_MAX_BYTES,
+        "oversize_policy": settings.IKI_FILES_SCAN_OVERSIZE_POLICY,
+    }
 
 
 @router.get("/uploads", response=Page_UploadOut_, summary="Your uploads")

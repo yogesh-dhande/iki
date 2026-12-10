@@ -7772,6 +7772,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/uploads/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** File upload and scan limits */
+        get: operations["iki_server_api_files_upload_limits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads/{upload_id}": {
         parameters: {
             query?: never;
@@ -14573,6 +14590,16 @@ export interface components {
              */
             decision_id: string | null;
             /**
+             * Max Bytes
+             * @description Scan ceiling in bytes at the decision.
+             */
+            max_bytes?: number | null;
+            /**
+             * Oversize Policy
+             * @description Oversize policy at the decision.
+             */
+            oversize_policy?: string | null;
+            /**
              * Reason
              * @description The finding or reason the file could not be scanned.
              */
@@ -20060,6 +20087,8 @@ export interface components {
         NotebookWorkingProblem: {
             /** Detail */
             detail: string;
+            /** @description Whether the author needs to fill an input, the referenced record lacks a value, the formula needs correcting, or the calculation failed. */
+            kind: components["schemas"]["WorkingProblemKind"];
             /**
              * Pointer
              * @description A JSON pointer into the request: a block, a table's columns, a row's cell such as #/blocks/1/working_table/rows/{row_id}/total, or a named value.
@@ -24418,6 +24447,16 @@ export interface components {
              */
             id: string;
             /**
+             * Max Bytes
+             * @description Scan ceiling in bytes at the decision.
+             */
+            max_bytes?: number | null;
+            /**
+             * Oversize Policy
+             * @description Oversize policy at the decision.
+             */
+            oversize_policy?: string | null;
+            /**
              * Reason
              * @description What was found (the signature's name), or why an inspection could not finish: ``too_large``, ``unsupported_source``, ``clamd_stream_limit``, or the scanner's own reason, such as ``Heuristics.Encrypted.Zip``.
              */
@@ -24450,6 +24489,11 @@ export interface components {
              * @enum {string}
              */
             state: "infected" | "not_scanned";
+            /**
+             * Superseded By
+             * @description The decision that replaced this one.
+             */
+            superseded_by?: string | null;
         };
         /** QuarantineReleaseOut */
         QuarantineReleaseOut: {
@@ -31818,6 +31862,25 @@ export interface components {
              */
             size: number;
         };
+        /** UploadLimitsOut */
+        UploadLimitsOut: {
+            /**
+             * Max Scan Bytes
+             * @description Largest file the deployment sends to its scanner.
+             */
+            max_scan_bytes: number;
+            /**
+             * Max Upload Bytes
+             * @description Largest ordinary file this deployment accepts.
+             */
+            max_upload_bytes: number;
+            /**
+             * Oversize Policy
+             * @description Whether larger files may be accepted without a malware scan.
+             * @enum {string}
+             */
+            oversize_policy: "refuse" | "allow";
+        };
         /** UploadOut */
         UploadOut: {
             /**
@@ -33341,6 +33404,12 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /**
+         * WorkingProblemKind
+         * @description Stable preview problem kinds for the notebook editor.
+         * @enum {string}
+         */
+        WorkingProblemKind: "needs_input" | "missing_record_value" | "bad_formula" | "calculation_fault";
         /** WorkingRecord */
         WorkingRecord: {
             /**
@@ -68719,6 +68788,58 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_files_upload_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadLimitsOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */

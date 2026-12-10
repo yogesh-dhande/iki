@@ -32,7 +32,11 @@ then ranks only those.**
   first 8 jobs this worker can run, in priority and age order. It applies
   every rule the lease always had (resources, plugin code, environment,
   checkpoints, a client worker's owner and projects, quotas) before it
-  limits.
+  limits. The query reads one eligible job per project and label group first,
+  then expands only the groups that can still add a job to the best 64.
+  The 64th eligible head sets the cutoff. A covering index gives each
+  group's second queued job, which bounds how high any of that group's
+  remaining eligible jobs can rank.
 - **Ranking them.** Running counts come from another new index,
   `iki_job_held`, over jobs that are leased or running. It holds about as
   many rows as there are workers, however long the history. The best 64
