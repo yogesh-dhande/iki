@@ -261,6 +261,7 @@ describe("a working table", () => {
     await focused(cell(table, 2, "Amount"));
     // Escape leaves a cell as it was.
     await user.keyboard("99{Escape}");
+    await focused(cell(table, 2, "Amount"), "after escape");
     expect(cell(table, 2, "Amount")).toHaveTextContent("");
     // The first column is a label: it takes text as typed.
     await waitFor(() => {
@@ -268,8 +269,11 @@ describe("a working table", () => {
     });
     expect(cell(table, 2, "Item")).toHaveTextContent("abc");
     // Text that isn't a number is held in a number column, and says so, until it is one.
-    await user.click(cell(table, 3, "Amount"));
+    const ambiguous = cell(table, 3, "Amount");
+    await user.click(ambiguous);
+    await focused(ambiguous);
     await user.keyboard("1,234");
+    expect(within(ambiguous).getByRole("textbox")).toHaveValue("1,234");
     await user.click(cell(table, 1, "Item"));
     // Leaving the cell commits it; under load the held text renders a tick later.
     await waitFor(() => {
