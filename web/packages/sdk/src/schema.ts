@@ -20301,6 +20301,7 @@ export interface components {
         };
         /** OpenOrder */
         OpenOrder: {
+            actions: components["schemas"]["StockActions"] | null;
             /** Hrid */
             hrid: string;
             /**
@@ -30612,6 +30613,18 @@ export interface components {
          * @enum {string}
          */
         StepState: "waiting" | "awaiting_approval" | "running" | "succeeded" | "failed" | "cancelled" | "skipped" | "declined";
+        /**
+         * StockActions
+         * @description Qualified action names for a catalogue's stock page shortcuts.
+         */
+        StockActions: {
+            /** Order */
+            order?: string | null;
+            /** Receive */
+            receive?: string | null;
+            /** Receive Unordered */
+            receive_unordered?: string | null;
+        };
         /** StockFilters */
         StockFilters: {
             /**
@@ -30676,6 +30689,7 @@ export interface components {
         };
         /** StockSummary */
         StockSummary: {
+            actions: components["schemas"]["StockActions"] | null;
             /** Available */
             available: string;
             /** Hrid */

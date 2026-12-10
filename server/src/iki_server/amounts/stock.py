@@ -21,7 +21,7 @@ from iki_server.entities.models import Entity
 from iki_server.org.calendar import CalendarDate, Evaluation
 from iki_server.org.models import Project
 from iki_server.storage.models import Place
-from iki_spec.model import StockCatalogue
+from iki_spec.model import StockActions, StockCatalogue
 
 BATCH = 100
 ZERO = Decimal(0)
@@ -134,6 +134,7 @@ class StockSummary:
     outstanding_packs: int
     time_zone: str
     today: date
+    actions: StockActions | None
 
 
 @dataclass
@@ -168,6 +169,7 @@ class OpenOrder:
     ordered_packs: int
     received_packs: int
     outstanding_packs: int
+    actions: StockActions | None
 
 
 @dataclass
@@ -333,6 +335,7 @@ def summaries(project: Project, records: list[Entity]) -> list[StockSummary]:
                 pending.get(item.pk, 0),
                 calendar.time_zone,
                 calendar.today,
+                cfg.actions,
             )
         )
     return out
@@ -368,6 +371,7 @@ def order_details(project: Project, records: list[Entity]) -> list[OpenOrder]:
                 ordered,
                 received,
                 ordered - received,
+                catalogues()[item.type].actions,
             )
         )
     return result

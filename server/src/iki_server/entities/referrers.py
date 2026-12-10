@@ -299,7 +299,7 @@ def _where(
                 "hrid": records[pk].hrid,
                 **{n: checking.cel_value(f, values[pk].get(n)) for n, f in fields.items()},
             },
-            **dates[zone].variables(),
+            **dates[zone].variables,
         }
         for zone, pk in order
     ]

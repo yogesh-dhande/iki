@@ -2,8 +2,8 @@
 """A stock manager checks usable inventory and receives the rest of a partial order.
 
 The browser test installation has its own fixture plugins. Supply a synthetic catalogue,
-its actual API shapes and two available actions, while retaining the real session,
-project permissions, route, rendering, and action URLs.
+its actual API shapes and the three actions its catalogue declares, while retaining the
+real session, project permissions, route, rendering, and action URLs.
 """
 
 import re
@@ -27,6 +27,12 @@ from test_browser import (  # noqa: F401 - fixtures
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
+# The shortcuts Reagents declares on its catalogue, as the stock API returns them.
+ACTIONS = {
+    "order": "iki/reagents.place_order",
+    "receive": "iki/reagents.receive_delivery",
+    "receive_unordered": "iki/reagents.receive_stock",
+}
 ITEM: dict[str, Any] = {
     "id": str(UUID(int=1)),
     "hrid": "SCI-000001",
@@ -38,6 +44,7 @@ ITEM: dict[str, Any] = {
     "available": "15",
     "low": True,
     "outstanding_packs": 7,
+    "actions": ACTIONS,
 }
 OTHER = {
     **ITEM,
@@ -61,6 +68,7 @@ ORDER: dict[str, Any] = {
     "ordered_packs": 12,
     "received_packs": 5,
     "outstanding_packs": 7,
+    "actions": ACTIONS,
 }
 
 

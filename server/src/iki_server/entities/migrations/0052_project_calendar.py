@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki_entities", "0050_hrid_prefix"),
+        ("iki_entities", "0051_unique_inserts"),
     ]
 
     operations = [

@@ -1639,7 +1639,17 @@ stock_catalogue:
     reference: order_reference
     ordered: ordered_packs
     received: received_packs
+  actions:
+    order: place_order
+    receive: receive_delivery
+    receive_unordered: receive_stock
 ```
+
+Each action is optional. Use a local action name or a qualified name from
+a declared dependency. The action's plugin must be able to reference the
+catalogue item, lot and order types. The `order` and `receive_unordered`
+shortcuts start a run with the selected item. The `receive` shortcut starts
+one with the selected order.
 
 The item's required, immutable enum gives its ledger unit. Its numeric
 threshold has a nonnegative minimum. An item whose threshold is empty isn't
@@ -1655,6 +1665,9 @@ count means zero.
 
 A project reader can page through `GET /api/v1/projects/{project_id}/stock/items`,
 each item's `/stock/items/{item_id}/lots` and the project's `/stock/orders`.
+Item and order rows include their catalogue's `actions` with qualified
+action names. An undeclared shortcut is null, and `actions` is null for a
+catalogue without shortcuts.
 Physical stock is the current ledger balance of its lots. Stored stock
 is in a container and checked in. Available stock must also pass routine
 draw guards and hold, archive and expiry checks. A reader sees a container's
@@ -2363,7 +2376,7 @@ of Iki's the anchor's release hasn't got, naming the release that adds it.
 
 | Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0018_notebookentry_history_amendment_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0011_backup_copy_health`, iki_entities `0051_project_calendar`, iki_files `0015_registration_recovery`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0003_review_compositions`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| 0.1     | `0001_iki_0_1`         | iki__core `0018_notebookentry_history_amendment_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0011_backup_copy_health`, iki_entities `0052_project_calendar`, iki_files `0015_registration_recovery`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0003_review_compositions`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.

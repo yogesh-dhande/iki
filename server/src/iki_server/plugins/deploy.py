@@ -536,6 +536,7 @@ def _could_be_plugin(label: str) -> bool:
 COLUMN_TRIGGERS = (
     unique.BARCODE_TRIGGER_PREFIX,
     constraints.TRIGGER_PREFIX,
+    constraints.UNIQUE_INSERT_PREFIX,
     edges.TRIGGER_PREFIX,
     targets.TRIGGER_PREFIX,
 )

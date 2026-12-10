@@ -3789,7 +3789,7 @@ fields:
     )
     item = "  item: { type: ref, to: Assay, immutable: true, required: true }"
     lot = (
-        TYPE.replace("Assay", "Lot").replace("ASY", "LOT")
+        TYPE.replace("Assay", "Lot").replace("ASY", "ASLT")
         + """
 amount: { unit: mg, material: item }
 fields:
@@ -3843,6 +3843,26 @@ fields:
         "threshold: { type: float, required: true, min: 0 }", "threshold: { type: float, min: 0 }"
     )
     assert codes(make(tmp_path, {**files, "types/item.yaml": optional}, ROLES)) == []
+
+    def shortcut(ref: str) -> dict[str, str]:
+        return {
+            **files,
+            "types/item.yaml": catalogue.replace(
+                "  notify: { roles: [qa] }",
+                f"  notify: {{ roles: [qa] }}\n  actions: {{ order: {ref} }}",
+            ),
+        }
+
+    assert "no action `missing`" in only(
+        make(tmp_path, shortcut("missing"), ROLES), "stock-catalogue-unknown-action"
+    )
+    external = make(
+        tmp_path,
+        shortcut("acme/protein.compute_properties"),
+        ROLES + "dependencies: { acme/protein: {} }\n",
+        with_=(DNA, PROTEIN),
+    )
+    assert codes(external) == ["stock-catalogue-action-scope"] * 3
 
 
 def test_each_record_can_keep_its_amount_in_its_own_unit(tmp_path: Path) -> None:

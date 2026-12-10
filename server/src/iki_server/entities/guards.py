@@ -375,7 +375,7 @@ def refusals_of(
             continue
         base = {
             "record": record,
-            **calendars[entity.pk].variables(),
+            **calendars[entity.pk].variables,
             "actor": actor,
             "history": history,
             "last": last,

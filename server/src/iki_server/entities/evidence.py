@@ -196,7 +196,7 @@ def _where(
     keys = list(members)
     schema = referrers.schema(type_name)["fields"][name]["items"]
     variables = {"member": schema, "now": {"type": "timestamp"}, "today": {"type": "timestamp"}}
-    contexts = [{"member": members[k].data, **calendars[k[0]].variables()} for k in keys]
+    contexts = [{"member": members[k].data, **calendars[k[0]].variables} for k in keys]
     results = spec_rules.evaluate(variables, [(where, spec_rules.CONDITION)], contexts)
     kept = set()
     for key, (outcome,) in zip(keys, results, strict=True):

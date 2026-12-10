@@ -157,7 +157,7 @@ def row_findings(
         if date_rules
         else {}
     )
-    clock = batch.date_in(DEFAULT_ZONE).variables()
+    clock = batch.date_in(DEFAULT_ZONE).variables
     for rule in rules.values():
         assert rule.check is not None  # noqa: S101 - checked_cel_rules selected these
         expressions = [(rule.check, cel.CONDITION)]
@@ -191,7 +191,7 @@ def row_findings(
                         {
                             "record": record,
                             **(
-                                batch.date_in(zones.get(row.project or "")).variables()
+                                batch.date_in(zones.get(row.project or "")).variables
                                 if rule.key in date_rules
                                 else clock
                             ),

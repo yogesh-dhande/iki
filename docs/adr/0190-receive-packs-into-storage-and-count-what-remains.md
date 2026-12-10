@@ -32,6 +32,15 @@ expiry. The hourly maintenance check notifies the project’s designated stock
 managers when it observes low stock. Once it observes a recovery above the
 threshold, a later drop can notify them again.
 
+The Stock tab is available for readable projects when an installed concrete
+record type has an effective `stock_catalogue`, even before the project has
+any stock records. A catalogue can declare shortcuts under
+`stock_catalogue.actions` to order, receive against an order, or receive
+without an order. Each shortcut points to an action whose plugin can
+reference the catalogue's item, lot and order types. The stock items and
+open orders endpoints return the qualified action names for each row's
+catalogue, so one project can use catalogues with different actions.
+
 ## Consequences
 
 Partial deliveries can be reconciled to an order and a storage location.

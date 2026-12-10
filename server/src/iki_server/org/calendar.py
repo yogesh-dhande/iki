@@ -60,6 +60,7 @@ class CalendarDate:
     def evidence(self) -> dict[str, str]:
         return {"time_zone": self.time_zone, "today": self.today.isoformat()}
 
+    @cached_property
     def variables(self) -> dict[str, str]:
         # CEL dates use a timestamp solely as an encoding of the date label.
         return {
@@ -79,6 +80,7 @@ class DateRule(TypedDict):
     today: str
 
 
+@cache
 def reads_today(*expressions: str | None) -> bool:
     return any(source and re.search(r"\btoday\b", source) for source in expressions)
 
@@ -89,12 +91,17 @@ class Evaluation:
 
     instant: datetime = field(default_factory=lambda: now())
     date_rules: list[DateRule] = field(default_factory=list)
+    _dates: dict[str, CalendarDate] = field(default_factory=dict, init=False)
 
     def date_for(self, project: "Project | None") -> CalendarDate:
         return self.date_in(project.time_zone if project is not None else None)
 
     def date_in(self, zone: str | None) -> CalendarDate:
-        return project_date(zone if zone is not None else self.default_zone, self.instant)
+        name = zone if zone is not None else self.default_zone
+        found = self._dates.get(name)
+        if found is None:
+            found = self._dates[name] = project_date(name, self.instant)
+        return found
 
     @cached_property
     def default_zone(self) -> str:

@@ -1674,6 +1674,15 @@ class StockOrders:
 
 
 @dataclass(frozen=True)
+class StockActions:
+    """Qualified action names for a catalogue's stock page shortcuts."""
+
+    order: str | None = None
+    receive: str | None = None
+    receive_unordered: str | None = None
+
+
+@dataclass(frozen=True)
 class StockCatalogue:
     """Fields identifying a project's stock, routine-use threshold and open orders."""
 
@@ -1684,10 +1693,12 @@ class StockCatalogue:
     notify_roles: tuple[str, ...]
     lots: StockLots
     orders: StockOrders
+    actions: StockActions | None = None
 
     @classmethod
     def read(cls, data: dict[str, Any], plugin: str) -> StockCatalogue:
         """From its manifest."""
+        actions = data.get("actions")
         return cls(
             name=data["name"],
             unit=data["unit"],
@@ -1697,6 +1708,9 @@ class StockCatalogue:
             orders=StockOrders(
                 **{**data["orders"], "type": qualify(data["orders"]["type"], plugin)}
             ),
+            actions=StockActions(**{key: qualify(ref, plugin) for key, ref in actions.items()})
+            if actions
+            else None,
         )
 
 
@@ -2951,6 +2965,7 @@ _DATACLASSES = (
     Amount,
     Evidence,
     StockCatalogue,
+    StockActions,
     StockOrders,
     StockLots,
     DrawTarget,
@@ -3434,6 +3449,7 @@ def _stock_catalogue(data: dict[str, Any]) -> StockCatalogue:
             "notify_roles": tuple(data["notify_roles"]),
             "lots": StockLots(**data["lots"]),
             "orders": StockOrders(**data["orders"]),
+            "actions": StockActions(**data["actions"]) if data.get("actions") else None,
         }
     )
 

@@ -11,7 +11,7 @@
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",
         "iki_core": "0011_backup_copy_health",
-        "iki_entities": "0051_project_calendar",
+        "iki_entities": "0052_project_calendar",
         "iki_files": "0015_registration_recovery",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0004_comment_message",

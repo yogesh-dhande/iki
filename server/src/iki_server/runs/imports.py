@@ -37,7 +37,7 @@ import json
 import time
 import uuid
 from collections import deque
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -81,7 +81,7 @@ from iki_server.entities.values import (
 )
 from iki_server.files import scan_state, storage
 from iki_server.files.models import File
-from iki_server.org.calendar import DateRule, Evaluation
+from iki_server.org.calendar import DateRule, Evaluation, reads_today
 from iki_server.org.models import registry_of
 from iki_server.reviews import pins
 from iki_server.runs import live, makings, results
@@ -630,11 +630,12 @@ def _stage_rows(
     rows: list[tuple[Any, ...]] = []
     #: Lines checked against their types' fields, for the plugins' rules all at once.
     prepared: list[tuple[_Line, Any, Shape, dict[str, Any]]] = []
+    keys = frozenset(keyed)
     for line in parsed:
         if len(errors) >= MAX_ERRORS:
             break
         check.errors = []
-        create = results.check_line(check, line.item, line.number, frozenset(keyed))
+        create = results.check_line(check, line.item, line.number, keys)
         if create is None or check.errors:
             errors.extend(check.errors)
             continue
@@ -663,7 +664,8 @@ def _stage_rows(
             raise results.Rejected("conflict", str(error)) from None
         prepared.append((line, create, form, given))
     at = timezone.now()
-    evaluations = [Evaluation(at) for _ in prepared]
+    dated = _dated_types({c.type for _, c, _, _ in prepared})
+    evaluations = {i: Evaluation(at) for i, (_, c, _, _) in enumerate(prepared) if c.type in dated}
     refused = {
         index: [b for b in broken if not b.held]
         for index, broken in breaking(
@@ -682,7 +684,16 @@ def _stage_rows(
                 results.invalid(check, create.pointer, error)
             errors.extend(check.errors)
             continue
-        rows.append(_row(line.number, form, given, create, evaluations[index].date_rules))
+        evaluation = evaluations.get(index)
+        rows.append(
+            _row(
+                line.number,
+                form,
+                given,
+                create,
+                evaluation.date_rules if evaluation is not None else (),
+            )
+        )
     return rows
 
 
@@ -734,11 +745,19 @@ def refs_for(user: Any, project: Any) -> Refs:  # noqa: ANN401 - a User and a Pr
     )
 
 
+def _dated_types(types: Iterable[str]) -> set[str]:
+    return {
+        name
+        for name in types
+        if any(reads_today(rule.check, rule.when) for rule in checking.checks_of(name))
+    }
+
+
 def breaking(
     lines: list[tuple[str, dict[str, Any]]],
     project: Project,
     *,
-    evaluations: Sequence[Evaluation] | None = None,
+    evaluations: Mapping[int, Evaluation] | None = None,
 ) -> dict[int, list[checking.Broken]]:
     """The plugins' rules each of a chunk's prepared lines breaks, by its index: each type's
     lines at once, as one evaluation (ADR 0127), once their computed values are worked out
@@ -757,7 +776,7 @@ def breaking(
                 checking.Saving(
                     lines[i][1].get,
                     project=project,
-                    evaluation=evaluations[i] if evaluations is not None else None,
+                    evaluation=evaluations.get(i) if evaluations is not None else None,
                 )
                 for i in indexes
             ],
@@ -799,7 +818,7 @@ def look_up_refs(refs: Refs, items: list[dict[str, Any]]) -> None:
         type_name = item.get("type")
         if type_name not in registry.types():
             continue
-        fields = shape(type_name).fields()
+        fields = shape(type_name).current_fields
         for name, value in item.get("values", {}).items():
             f = fields.get(name)
             if f is None:
@@ -827,7 +846,7 @@ def _row(
     form: Shape,
     given: dict[str, Any],
     create: Any,  # noqa: ANN401 - results' create
-    date_rules: list[DateRule],
+    date_rules: Sequence[DateRule],
 ) -> tuple[Any, ...]:
     parts: dict[str, dict[str, Any]] = {}
     for part in form.parts:
@@ -871,7 +890,7 @@ def _row(
         _ENCODE(origin) if origin is not None else None,
         _ENCODE(parents) if parents else None,
         _ENCODE(made_with) if made_with else None,
-        _ENCODE(date_rules),
+        _ENCODE(date_rules) if date_rules else "[]",
     )
 
 
@@ -1454,6 +1473,8 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
         # PostgreSQL can underestimate a freshly staged import and rescan an
         # unindexed CTE for every line. Resolve each identity once and give
         # the next join an indexed lookup with current statistics.
+        # Allocate new entry UUIDs in file order. The writes and their foreign key
+        # checks then visit neighboring pages instead of jumping by identity hash.
         cursor.execute(
             "CREATE TEMP TABLE iki_import_entries ON COMMIT DROP AS "  # noqa: S608 - ours; values are parameters
             "SELECT f.identity_hash, f.line AS first_line, f.type AS first_type,"
@@ -1465,7 +1486,8 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             " ORDER BY identity_hash, line) f"
             " LEFT JOIN iki_entity x ON x.registry_id = %(registry)s"
             "  AND x.identity_hash = f.identity_hash"
-            " LEFT JOIN iki_entity h ON h.owner_project_id = %(project)s AND h.entry_id = x.id",
+            " LEFT JOIN iki_entity h ON h.owner_project_id = %(project)s AND h.entry_id = x.id"
+            " ORDER BY f.line",
             params,
         )
         cursor.execute("CREATE UNIQUE INDEX ON iki_import_entries (identity_hash)")
@@ -1568,20 +1590,21 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             params,
         )
         created = cursor.rowcount
-        cursor.execute(
-            "SELECT DISTINCT evidence.value"  # noqa: S608 - the import's staging table
-            f" FROM {table} s JOIN iki_import_resolved r USING (line)"
-            " CROSS JOIN LATERAL jsonb_array_elements(s.date_rules) AS evidence(value)"
-            " WHERE r.new ORDER BY evidence.value"
-        )
-        if date_rules := [row[0] for row in cursor.fetchall()]:
-            audit.record(
-                "run.import_date_rules_checked",
-                actor=user,
-                target=run,
-                project=project,
-                data={"date_rules": date_rules},
+        if _dated_types(types):
+            cursor.execute(
+                "SELECT DISTINCT evidence.value"  # noqa: S608 - the import's staging table
+                f" FROM {table} s JOIN iki_import_resolved r USING (line)"
+                " CROSS JOIN LATERAL jsonb_array_elements(s.date_rules) AS evidence(value)"
+                " WHERE r.new AND s.date_rules <> '[]'::jsonb ORDER BY evidence.value"
             )
+            if date_rules := [row[0] for row in cursor.fetchall()]:
+                audit.record(
+                    "run.import_date_rules_checked",
+                    actor=user,
+                    target=run,
+                    project=project,
+                    data={"date_rules": date_rules},
+                )
         # Every line's origin, the first of a record and each that found it again: one
         # molecule is in several databases' records (ADR 0154).
         cursor.execute(

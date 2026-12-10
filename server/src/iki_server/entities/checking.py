@@ -461,7 +461,7 @@ def _evaluate_checks(
             invalid_pins.append(invalid)
             calendar = (s.evaluation or batch).date_for(s.project)
             calendars.append(calendar)
-            contexts.append({"record": record, **calendar.variables()})
+            contexts.append({"record": record, **calendar.variables})
             missing.append(unread(form, s.values, reads, referenced))
     results = evaluate_pinned(record_variables(type_name), expressions, contexts, pins)
     out: list[list[Broken]] = []
@@ -590,7 +590,7 @@ def render(type_name: str, rules: Sequence[Rule], saving: Saving) -> list[str]:
         "record": record_json(
             form, saving.values, reads, referenced, entity_id=saving.id, hrid=saving.hrid
         ),
-        **(saving.evaluation or Evaluation()).date_for(saving.project).variables(),
+        **(saving.evaluation or Evaluation()).date_for(saving.project).variables,
     }
     results = spec_rules.evaluate(
         record_variables(type_name), [(r.message, spec_rules.MESSAGE) for r in rules], [context]

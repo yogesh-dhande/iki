@@ -1,5 +1,6 @@
-/** Stock and outstanding reorder lines for one project (ADR 0190). The server
- * evaluates expiry, custody and draw guards using the current ledger balances. */
+/** Stock and outstanding reorder lines for one project (ADR 0190), from every installed
+ * stock catalogue. The server evaluates expiry, custody and draw guards using the current
+ * ledger balances, and gives each row its catalogue's declared shortcut actions. */
 import { unwrap } from "@ikisci/sdk";
 import {
   useInfiniteQuery,
@@ -18,14 +19,6 @@ import { actionsQuery } from "../runs";
 import { Badge, Button, CheckboxField, Loading, ProblemAlert, buttonClass } from "../ui";
 import { useProject } from "../project";
 
-const ORDER = "iki/reagents.place_order";
-const RECEIVE = "iki/reagents.receive_delivery";
-const RECEIVE_STOCK = "iki/reagents.receive_stock";
-const RUN_LABELS = {
-  [ORDER]: "Place order",
-  [RECEIVE]: "Receive delivery",
-  [RECEIVE_STOCK]: "Receive without an order",
-} as const;
 const pageParams = (cursor: string | undefined) => ({ limit: 50, ...(cursor ? { cursor } : {}) });
 
 function stockPage(
@@ -166,14 +159,17 @@ function Rows({
   );
 }
 
+/** Starts a run of one of the catalogue's declared shortcut actions on a record. */
 function RunLink({
   project,
   action,
   hrid,
+  label,
 }: {
   project: Project;
-  action: keyof typeof RUN_LABELS;
+  action: string;
   hrid: string;
+  label: string;
 }) {
   return (
     <Link
@@ -181,7 +177,7 @@ function RunLink({
       params={{ slug: project.slug }}
       search={{ action, entities: hrid }}
     >
-      {RUN_LABELS[action]}
+      {label}
     </Link>
   );
 }
@@ -260,12 +256,16 @@ function Stock({ project }: { project: Project }) {
   );
   const runnable = !project.archived && project.can.run.length > 0;
   const actions = useQuery({ ...actionsQuery, enabled: runnable }).data;
-  const canRun = (name: string) =>
+  // Each catalogue declares its own shortcuts. Offer one only when the caller can run it here.
+  const canRun = (name: string | null | undefined): name is string =>
     runnable &&
-    actions?.some((a) => a.name === name && a.available && project.can.run.includes(a.tier));
+    name != null &&
+    actions?.some((a) => a.name === name && a.available && project.can.run.includes(a.tier)) ===
+      true;
   const items = stock.data?.pages.flatMap((p) => p.items) ?? [];
   const selected = items.find((i) => i.id === shown);
   const lines = orders.data?.pages.flatMap((p) => p.items) ?? [];
+  const receiving = lines.some((line) => canRun(line.actions?.receive));
   return (
     <>
       <h2>Stock</h2>
@@ -342,11 +342,21 @@ function Stock({ project }: { project: Project }) {
                     >
                       {item.id === shown ? "Hide lots" : "Show lots"}
                     </AriaButton>
-                    {canRun(ORDER) ? (
-                      <RunLink project={project} action={ORDER} hrid={item.hrid} />
+                    {canRun(item.actions?.order) ? (
+                      <RunLink
+                        project={project}
+                        action={item.actions.order}
+                        hrid={item.hrid}
+                        label="Place order"
+                      />
                     ) : null}
-                    {canRun(RECEIVE_STOCK) ? (
-                      <RunLink project={project} action={RECEIVE_STOCK} hrid={item.hrid} />
+                    {canRun(item.actions?.receive_unordered) ? (
+                      <RunLink
+                        project={project}
+                        action={item.actions.receive_unordered}
+                        hrid={item.hrid}
+                        label="Receive without an order"
+                      />
                     ) : null}
                   </div>
                 </td>
@@ -372,7 +382,7 @@ function Stock({ project }: { project: Project }) {
               "Ordered packs",
               "Received packs",
               "Outstanding packs",
-              ...(canRun(RECEIVE) ? ["Actions"] : []),
+              ...(receiving ? ["Actions"] : []),
             ]}
           >
             {lines.map((line) => (
@@ -391,9 +401,16 @@ function Stock({ project }: { project: Project }) {
                 <td>{line.ordered_packs}</td>
                 <td>{line.received_packs}</td>
                 <td>{line.outstanding_packs}</td>
-                {canRun(RECEIVE) ? (
+                {receiving ? (
                   <td>
-                    <RunLink project={project} action={RECEIVE} hrid={line.hrid} />
+                    {canRun(line.actions?.receive) ? (
+                      <RunLink
+                        project={project}
+                        action={line.actions.receive}
+                        hrid={line.hrid}
+                        label="Receive delivery"
+                      />
+                    ) : null}
                   </td>
                 ) : null}
               </tr>

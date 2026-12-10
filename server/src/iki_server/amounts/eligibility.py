@@ -166,7 +166,7 @@ def _own_refusals(
         **{n: checking.cel_value(fields[n], values.get(n)) for n in reads},
     }
     calendar = evaluation.date_for(entity.owner_project)
-    base = {"record": record, "operation": operation, **calendar.variables()}
+    base = {"record": record, "operation": operation, **calendar.variables}
     found = guards.evaluate(
         entity.type,
         _variables(entity.type),
