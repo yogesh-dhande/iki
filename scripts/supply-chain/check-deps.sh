@@ -8,6 +8,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 licenses=$(grep -v '^\s*#' scripts/supply-chain/allowed-licenses.txt | grep -v '^\s*$' | paste -sd, -)
 lockfiles=(--lockfile uv.lock --lockfile pnpm-lock.yaml --lockfile worker/Cargo.lock)
 shopt -s nullglob
+# The published writer SDK and standalone plugin writers have separate locks.
+for lock in worker/crates/iki-writer/Cargo.lock {plugins,examples/plugins}/*/writers/*/Cargo.lock; do
+  lockfiles+=(--lockfile "$lock")
+done
 # What the product and the separately run examples install.
 for requirements in {plugins,examples/plugins}/*/requirements.txt; do
   lockfiles+=(--lockfile "$requirements")

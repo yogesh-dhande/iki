@@ -231,7 +231,9 @@ exports:
   `Cargo.lock`. `iki plugin writers` lists each writer's digest and the
   crates its `Cargo.lock` pins, with their versions. Licences and advisories
   come from the lab's own dependency scanning of that lock, as for any Rust
-  project. A first-party writer would go through the same path, its digest
+  project. Iki's `make check-deps` scans the SDK's published lock and the
+  standalone writer locks in this repository, including the examples.
+  A first-party writer would go through the same path, its digest
   file part of the plugin tree that `first_party_trees.json` pins for mirrors
   (ADR 0114). None ships yet.
 
