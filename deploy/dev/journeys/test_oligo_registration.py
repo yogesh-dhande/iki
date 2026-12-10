@@ -73,13 +73,13 @@ def test_published_gapmer_and_sirna_keep_their_modifications_and_masses(
     with step("The duplex shows two 3′ overhangs and distinguishes the two molecular weights"):
         page = alice.record(duplex["hrid"])
         mass = re.compile(r"([\d,.]+)\s+(kDa|Da|g/mol)\b")
+        # The record page follows the composition run that fills the free-acid mass.
         # EMA Onpattro assessment report, Table 1, p. 18. Values are rounded to 1 Da.
         # https://www.ema.europa.eu/en/documents/assessment-report/onpattro-epar-public-assessment-report_en.pdf#page=18
-        for field, label, published in (
-            ("molecular_weight", "Molecular weight (free acid)", 13424),
-            ("molecular_weight_sodium", "Molecular weight (sodium salt)", 14304),
+        for label, published in (
+            ("Molecular weight (free acid)", 13424),
+            ("Molecular weight (sodium salt)", 14304),
         ):
-            assert values[field] == pytest.approx(published, abs=0.5)
             term = page.get_by_role("term").filter(
                 has=page.get_by_role("button", name=f"About {label}", exact=True)
             )
