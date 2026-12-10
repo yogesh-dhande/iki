@@ -210,19 +210,34 @@ that exceed ClamAV's inspection limits, remain held.
 
 ### Use services you already run
 
-For external PostgreSQL in Iki's supported versions, provide the
-schema owner's and the restricted app role's `postgres://` URIs in private
-files, the CA that signs the database's certificate, and the networks where
-the database is reached. Iki connects with full certificate verification.
-Prepare the roles as the [Helm chart](../deploy/helm/iki/values.yaml) describes
-under `database`.
+For external PostgreSQL 17 or 18, provide three `postgres://` URIs in
+private files: the schema owner's, the restricted app role's, and a role that
+reads every table and writes none, which upgrades check the database with.
+All three name the same database on one server, each with a role of its own.
+Also provide the CA that signs the database's certificate and the networks
+where the database is reached. Iki connects with full certificate
+verification. Your database's administrator can prepare the roles and the
+database like this, with passwords of their own:
+
+```sql
+CREATE ROLE iki_owner LOGIN PASSWORD '...';
+CREATE ROLE iki_runtime LOGIN PASSWORD '...';
+CREATE ROLE iki_check LOGIN PASSWORD '...' IN ROLE pg_read_all_data;
+ALTER ROLE iki_check SET default_transaction_read_only = on;
+CREATE DATABASE iki_kinase_lab OWNER iki_owner;
+```
 
 ```bash
   --database external \
   --database-migrator-uri-file /root/iki-setup/migrator.uri \
   --database-app-uri-file /root/iki-setup/app.uri \
+  --database-preflight-uri-file /root/iki-setup/preflight.uri \
   --database-ca-file /path/to/database-ca.pem --database-network 10.20.4.0/24
 ```
+
+Iki's migrations give the app role what it needs. The installer creates no
+roles or databases on your server. Role and database names use lowercase
+letters, digits and underscores.
 
 For an external S3 bucket, versioning must already be on. Provide its
 endpoint, region and an access key scoped to the bucket in a private JSON
@@ -731,10 +746,12 @@ Each point names its database dump (a PostgreSQL custom-format dump, which
 Restoring an installation on another machine from them comes with moving
 work, in a later release of the installer.
 
-With an external PostgreSQL, its backups are its operator's, and the
-installer refuses to configure its own. With the bundled database and an
-external bucket, the installer backs up both, reading the bucket through its
-S3 API.
+With an external PostgreSQL, the installer backs it up too, as Iki's schema
+owner. A client pod of the server's PostgreSQL major takes the dump over a
+verified connection, and the restore test restores it into an isolated
+PostgreSQL of the same major, with the same role names, as the schema owner.
+Your database's own backups carry on as before. An external bucket is read
+through its S3 API.
 
 ## Upgrade Iki
 
@@ -847,16 +864,41 @@ To go back to an earlier release after an upgrade succeeded, restore a
 recovery point taken before it. The installer never installs an earlier
 release over a later one.
 
-### Certificates and external services
+### The certificate it checks
 
 The upgrade checks Iki's HTTPS certificate against the CA you gave the install
 with `--ca-file`, which the installer keeps in `/etc/iki/ca.pem`. If that file
 isn't there, pass the CA again with `--ca-file`.
 
-An installation with an external PostgreSQL is refused: its recovery points
-belong to the database's operator. Upgrade it with the procedure in
-[Upgrade preflight](upgrade-preflight.md) and
-[Disaster recovery](disaster-recovery.md).
+### An external PostgreSQL
+
+With an external PostgreSQL, the upgrade starts from a recovery point too,
+which the installer takes and proves with the restore test. Two things come
+from the database's administrator, and the upgrade is refused without them:
+
+- An empty database on the same server, owned by Iki's schema owner, for
+  the rollback: `CREATE DATABASE iki_rollback OWNER iki_owner;`. The
+  installer checks that it's empty and owned by the schema owner, and lets
+  the app role connect to it.
+- The server's free space, in GiB. The upgrade check needs room for the
+  migration, and the installer can't measure another machine's disks.
+
+```bash
+sudo python3 -IB install.py upgrade --rollback-database iki_rollback \
+  --database-free-gib 200 > "$HOME/iki-upgrade.log" 2>&1
+```
+
+The upgrade check connects with the read-only role you gave the install.
+
+If an upgrade fails after its migration began, the rollback restores the
+recovery point into the rollback database in one transaction. Then it moves
+Iki's connections to that database and starts the previous release. The
+installer never renames or drops a database on your server. The failed
+attempt's database stays as the attempt left it. The message names both
+databases. Keep the failed database as long as your records need it, then
+have it dropped. The next upgrade needs an empty database for its rollback
+again. Your administrator can recreate the failed one empty under the same
+name.
 
 ## Verify a maintainer's dry run
 

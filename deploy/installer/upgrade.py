@@ -215,8 +215,11 @@ def changes(
                 after["cert_manager"]["version"],
             )
         )
-    if settings.database == "bundled" and before["cloudnative_pg"] != after["cloudnative_pg"]:
-        old, new = before["cloudnative_pg"], after["cloudnative_pg"]
+    old, new = before["cloudnative_pg"], after["cloudnative_pg"]
+    if settings.database != "bundled" and old["version"] != new["version"]:
+        # The operator runs only the restore tests' clusters, of the external server's major.
+        found.append(Change("cloudnative_pg", "CloudNativePG", old["version"], new["version"]))
+    if settings.database == "bundled" and old != new:
         if postgres_major(old["postgresql_version"]) != postgres_major(new["postgresql_version"]):
             raise RefusedError(
                 f"This release moves PostgreSQL from {old['postgresql_version']} to "
@@ -495,6 +498,10 @@ class Upgrade(install.ClusterTools):
             "planned": [c.stored() for c in self.planned],
             "steps": [],
         }
+        if self.settings.database != "bundled":
+            # The external database Iki runs on, and the empty one a rollback restores into.
+            self.record["database"] = self.backups().database_uris()["migrator"].database
+            self.record["rollback_target"] = self.args.rollback_database
         with self.logged():
             self.say(
                 f"Upgrading Iki {self.source['tag']} to {self.release['tag']} at "
@@ -615,12 +622,6 @@ class Upgrade(install.ClusterTools):
                 "moves back to an earlier release: to return to one, restore a recovery point "
                 "taken before the upgrade (docs/installer.md). Nothing was changed."
             )
-        if self.settings.database != "bundled":
-            raise RefusedError(
-                "This installation uses an external PostgreSQL, whose recovery points are its "
-                "operator's. Upgrade it with the documented procedure: docs/upgrade-preflight.md "
-                "and docs/disaster-recovery.md. Nothing was changed."
-            )
         if not self.state.backup:
             raise RefusedError(
                 "Backups aren't configured, so the upgrade has no recovery point to start from. "
@@ -631,7 +632,66 @@ class Upgrade(install.ClusterTools):
             self.installed, self.dependencies, self.settings, backups=bool(self.state.backup)
         )
         self.check_release()
+        self.check_external_database()
         return False
+
+    def check_external_database(self) -> None:
+        """An external database's operator gives what the installer can't see or make: the
+        server's free space, and an empty database a failed upgrade restores into."""
+        target = getattr(self.args, "rollback_database", None)
+        free = getattr(self.args, "database_free_gib", None)
+        if self.settings.database == "bundled":
+            if target or free is not None:
+                raise RefusedError(
+                    "--rollback-database and --database-free-gib are for an external "
+                    "PostgreSQL: this installation's database is bundled. Nothing was changed."
+                )
+            return
+        manager = self.backups()
+        uris = manager.database_uris()
+        owner, app = uris["migrator"].role, uris["app"].role
+        current = uris["migrator"].database
+        guidance = (
+            f"Ask the database's operator for an empty database on the same server, owned by "
+            f"{owner}, for example: CREATE DATABASE iki_rollback OWNER {owner}; then run "
+            "install.py upgrade --rollback-database iki_rollback --database-free-gib <free GiB "
+            "on the server> (docs/installer.md). Nothing was changed."
+        )
+        if not target or free is None:
+            raise RefusedError(
+                "This installation uses an external PostgreSQL. If the upgrade fails after its "
+                "migration begins, the installer restores the recovery point into another "
+                "database on that server, and the preflight needs the server's free space. "
+                + guidance
+            )
+        if not install.DATABASE_NAME.fullmatch(target) or target == current:
+            raise RefusedError(
+                f"Name an empty database other than Iki's {current} for the rollback, in "
+                "lowercase letters, digits and underscores. " + guidance
+            )
+        if free <= 0:
+            raise RefusedError("Give the database server's free space as a number of GiB.")
+        sql = (
+            "SELECT pg_get_userbyid(datdba) = current_user FROM pg_database "
+            "WHERE datname = current_database();\n"
+            "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%';\n"
+            'GRANT CONNECT ON DATABASE :"target" TO :"app";\n'
+        )
+        try:
+            with manager.database(target=target) as database:
+                owned, relations = database.script(
+                    sql, database="target", target=target, app=app
+                ).split()
+        except InstallError as error:
+            raise RefusedError(
+                f"The rollback database {target} can't be used: {explained(error)} " + guidance
+            ) from None
+        if owned != b"t" or relations != b"0":
+            raise RefusedError(
+                f"The rollback database {target} must be empty and owned by {owner}. " + guidance
+            )
+        self.say(f"  A failed upgrade would restore its recovery point into {target}.")
 
     def check_release(self) -> None:
         """Iki's Helm release is deployed, as the installer last left it."""
@@ -759,7 +819,15 @@ class Upgrade(install.ClusterTools):
         )
 
     def prepare_preflight_role(self) -> None:
-        """The read-only role the check connects as, made by installs since this release."""
+        """The read-only role the check connects as, made by installs since this release; an
+        external database's operator made it, and the install kept its URI."""
+        if self.settings.database != "bundled":
+            if self.get("secret", "-n", NAMESPACE, install.PREFLIGHT_SECRET) is None:
+                raise RefusedError(
+                    f"The {install.PREFLIGHT_SECRET} Secret, the read-only connection the "
+                    "upgrade check uses, is missing. Check the installation. Nothing was changed."
+                )
+            return
         installer = self.installer()
         installer.preflight_role_secrets()
         cluster = self.get("cluster.postgresql.cnpg.io", "-n", NAMESPACE, install.DATABASE_CLUSTER)
@@ -813,15 +881,24 @@ class Upgrade(install.ClusterTools):
 
     def capacity(self) -> dict[str, Any]:
         """Free space where the database lives, and one more database's worth of room for
-        the migration's own growth: a one-machine installation has no rehearsal to measure."""
-        size = int(self.psql("SELECT pg_database_size('iki')").strip())
+        the migration's own growth: a one-machine installation has no rehearsal to measure.
+        An external server's free space is its operator's figure."""
+        size = int(self.psql("SELECT pg_database_size(current_database())").strip())
+        growth = "one database size allowed for the migration's growth, without a rehearsal."
+        if self.settings.database != "bundled":
+            free_gib = int(self.args.database_free_gib)
+            return {
+                "available_bytes": free_gib * preflight.GIB,
+                "extra_required_bytes": size,
+                "evidence": f"{free_gib} GiB free on the database server, as {self.who()} "
+                f"gave it at {stamp()}; {growth}",
+            }
         free = shutil.disk_usage(self.data).free
         return {
             "available_bytes": free,
             "extra_required_bytes": size,
             "evidence": f"Free space in {self.settings.data_dir} measured by the installer at "
-            f"{stamp()}; one database size allowed for the migration's growth, without a "
-            "rehearsal.",
+            f"{stamp()}; {growth}",
         }
 
     def candidate_pod(self) -> dict[str, Any]:
@@ -969,6 +1046,8 @@ class Upgrade(install.ClusterTools):
                 self.put_k3s(installer, pins["k3s"])
         elif change.key == "cert_manager":
             installer.install_cert_manager()
+        elif change.key == "cloudnative_pg" and self.settings.database != "bundled":
+            installer.install_database_operator()
         elif change.key == "cloudnative_pg":
             installer.install_database()
         elif change.key == "seaweedfs":
@@ -1407,6 +1486,7 @@ class Upgrade(install.ClusterTools):
         failure = self.record["failure"]
         candidate = self.record["candidate"]["tag"]
         restored = self.record["rollback"]["database"] == "restored"
+        moved, failed_database = (self.record["rollback"].get(k) for k in ("into", "failed"))
         self.close("rolled_back", self.record.get("recorded_in_iki", False))
         data = (
             f"with its data as it was at {local_time(point['restorable_at'])}: nothing was "
@@ -1414,6 +1494,12 @@ class Upgrade(install.ClusterTools):
             if restored
             else "with its data unchanged: the migration never began."
         )
+        if restored and moved:
+            data += (
+                f" Iki now uses the database {moved}. {failed_database} is as "
+                "the attempt left it: keep it as long as your records need it, then have it "
+                "dropped. The next upgrade needs an empty database for its rollback again."
+            )
         raise RolledBackError(
             f"The upgrade to {candidate} failed and was rolled back. Iki {source['tag']} is "
             f"running at {self.settings.origin} and open for changes, {data} Why it failed: "
@@ -1432,6 +1518,9 @@ class Upgrade(install.ClusterTools):
                      "--wait", "--cascade=foreground", timeout=600)  # fmt: skip
         self.kubectl("-n", NAMESPACE, "delete", "pod", PREFLIGHT_POD, "--ignore-not-found",
                      "--wait", timeout=300)  # fmt: skip
+        # The installer's own pods, a backup's or a database client's an interruption left.
+        self.kubectl("-n", NAMESPACE, "delete", "pod", "-l", backup.JOB_LABEL,
+                     "--ignore-not-found", "--wait", timeout=300)  # fmt: skip
 
         def stopped() -> bool:
             return not (self.get("pods", "-n", NAMESPACE, "-l", selector) or {}).get("items")
@@ -1471,6 +1560,9 @@ class Upgrade(install.ClusterTools):
             rollback["database"] = "unchanged"
             self.save()
             return
+        if self.settings.database != "bundled":
+            self.restore_external_database()
+            return
         databases = set(self.psql("SELECT datname FROM pg_database", database="postgres").split())
         if FAILED_DATABASE.encode() in databases:
             self.say("  The database was restored before the rollback was interrupted.")
@@ -1507,6 +1599,64 @@ class Upgrade(install.ClusterTools):
         self.psql("GRANT CONNECT ON DATABASE iki TO iki_app", database="postgres")
         rollback["database"] = "restored"
         self.save()
+
+    def restore_external_database(self) -> None:
+        """Into the operator's empty database, in one transaction, then Iki's connections
+        are moved to it: the failed one stays as it is, for its operator."""
+        rollback = self.record["rollback"]
+        target = self.record["rollback_target"]
+        manager = self.backups()
+        uris = manager.database_uris()
+        failed = uris["migrator"].database
+        point = self.record["point"]
+        if failed != target:
+            marker = (
+                "SELECT count(*) FROM pg_class WHERE relname = 'iki_audit_event' "
+                "AND relkind IN ('r', 'p');\n"
+            )
+            found = (
+                "SELECT count(*) FROM iki_audit_event WHERE id = :'marker' "
+                "AND action = 'recovery.point_prepared';\n"
+            )
+            with manager.database(target=target) as database:
+                restored = b"0"
+                if database.script(marker, database="target").strip() == b"1":
+                    restored = database.script(found, database="target", marker=point["marker"])
+                if restored.strip() == b"1":
+                    self.say(f"  {target} already holds the recovery point.")
+                else:
+                    consumer = database.command(
+                        "pg_restore", "--exit-on-error", "--single-transaction",
+                        database="target", stdin=True,
+                    )  # fmt: skip
+                    configuration = manager.configuration
+                    self.pipe(
+                        manager.restic_command(
+                            configuration, "dump", point["database"]["snapshot"],
+                            "/database.dump",
+                        ),
+                        consumer,
+                        producer_env=manager.restic_env(configuration),
+                    )  # fmt: skip
+            # Iki connects to the restored database from now on: the Secrets name it.
+            for name, uri in (
+                ("iki-db-runtime", uris["app"].to(target)),
+                ("iki-db-migrator", uris["migrator"].to(target)),
+                (install.PREFLIGHT_SECRET, self.preflight_uri().to(target)),
+            ):
+                moved = install.secret(name, {"uri": uri.encode()})
+                self.kubectl("apply", "-f", "-", stdin=json.dumps(moved).encode())
+        rollback |= {"database": "restored", "into": target, "failed": self.record["database"]}
+        self.save()
+        self.say(f"  Iki's connections now name {target}; {rollback['failed']} is as the attempt "
+                 "left it.")  # fmt: skip
+
+    def preflight_uri(self) -> Any:  # noqa: ANN401 - install.DatabaseURI
+        found = self.get("secret", "-n", NAMESPACE, install.PREFLIGHT_SECRET)
+        if found is None:
+            raise InstallError(f"The {install.PREFLIGHT_SECRET} Secret is missing.")
+        uri = base64.b64decode(found["data"]["uri"]).decode().strip()
+        return install.database_uri(uri, f"{install.PREFLIGHT_SECRET} Secret's URI")
 
     def start_previous(self) -> None:
         revision = self.record.get("helm_revision")
@@ -1557,7 +1707,8 @@ class Upgrade(install.ClusterTools):
         )
         self.reopen(f"Upgrade to {self.record['candidate']['tag']} rolled back")
         self.cleanup()
-        if self.record["rollback"]["database"] == "restored":
+        bundled = self.settings.database == "bundled"
+        if self.record["rollback"]["database"] == "restored" and bundled:
             self.psql(f"DROP DATABASE IF EXISTS {FAILED_DATABASE}", database="postgres")
         candidate = self.record["candidate"]["server_image"]
         if candidate != self.record["source"]["server_image"]:
@@ -1566,20 +1717,21 @@ class Upgrade(install.ClusterTools):
 
     # -- the database --
 
+    def database(self) -> contextlib.AbstractContextManager[Any]:
+        """Iki's database (backup.Database): an external one's client is of the point's
+        major once there is a point, as Iki may not be running to say it."""
+        major = ((self.record.get("point") or {}).get("database") or {}).get("major")
+        found: contextlib.AbstractContextManager[Any] = self.backups().database(major=major)
+        return found
+
     def psql(self, sql: str, *, database: str = "iki") -> bytes:
-        return self.kubectl(
-            "exec", "-n", NAMESPACE, self.backups().database_pod(), "-c", "postgres", "--",
-            "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-d", database, "-c", sql,
-        ).stdout  # fmt: skip
+        with self.database() as found:
+            return bytes(found.sql(sql, database=None if database == "iki" else database))
 
     def psql_script(self, sql: str, **variables: str) -> bytes:
         """SQL on stdin, with values as psql variables: quoted by psql, never by us."""
-        names = [arg for name, value in variables.items() for arg in ("-v", f"{name}={value}")]
-        return self.kubectl(
-            "exec", "-i", "-n", NAMESPACE, self.backups().database_pod(), "-c", "postgres", "--",
-            "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", *names, "-d", "iki", "-f", "-",
-            stdin=sql.encode(),
-        ).stdout  # fmt: skip
+        with self.database() as found:
+            return bytes(found.script(sql, **variables))
 
     def exec_web(self, *args: str, stdin: bytes | None = None, timeout: float = 600) -> bytes:
         return self.kubectl(

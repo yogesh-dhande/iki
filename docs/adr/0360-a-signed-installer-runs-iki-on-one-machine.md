@@ -98,6 +98,8 @@ Install one k3s server and the production Iki Helm chart. Use a durable
 local volume for a single CloudNativePG PostgreSQL instance, or accept a
 reachable external PostgreSQL in Iki's qualified window. Use the chart's
 separate migrator and restricted application roles with CA-verified TLS.
+An external database's operator also gives a role that reads every table
+and writes none, for upgrade preflight.
 Use a durable volume for the bundled, versioned SeaweedFS S3 gateway, or
 use an external versioned bucket with scoped access and a trusted
 endpoint. An external database or bucket remains under its operator's
@@ -144,8 +146,9 @@ the rollback window closes. After apply starts, a rollback restores the
 verified source data and file versions and previews the previous build
 before enabling writers. A Helm revision alone cannot reverse a schema
 change. After new writes are admitted, restoring the old point is a
-separate recovery decision. For an external database, require evidence
-and a restore target from its operator before apply.
+separate recovery decision. For an external database, the installer takes
+and verifies the point the same way. Before apply, the operator provides an
+empty restore target on the same server and the server's free space.
 See [Upgrade preflight](../upgrade-preflight.md),
 [Disaster recovery](../disaster-recovery.md) and
 [Verified database cutover](../database-cutover.md).
@@ -274,9 +277,9 @@ mounts a share with a systemd mount unit (`nosuid`, `nodev`, `noexec`, and
 SMB 3 with encryption) and keeps credentials in `/etc/iki/backup`, readable
 only by root. It writes a test file to a directory or share and checks room
 for the first point. A bucket's capacity is its provider's. `install` takes
-the same options and configures backups as its last step. The installer
-refuses backups with an external database, whose backups are its
-operator's. A failed reconfiguration puts the earlier configuration back.
+the same options and configures backups as its last step. An external
+database is backed up too, as [External PostgreSQL](#implementation-of-external-postgresql)
+describes. A failed reconfiguration puts the earlier configuration back.
 
 The repository is restic's, pinned like the other tools. restic encrypts on
 this machine, so a share or bucket only ever holds ciphertext, and it
@@ -372,11 +375,9 @@ installed image's repository. The package must be later than the installed
 release by semantic-version precedence. The same release reports that it is
 already installed, and an earlier one is refused with the advice to restore a
 point. It refuses an installation whose Helm release isn't `deployed` with the
-values the installer gave it, one without configured backups, and one with an
-external PostgreSQL. For the last, the operator's evidence and restore target
-come with a later change. Until then the operator follows
-[Upgrade preflight](../upgrade-preflight.md) and
-[Disaster recovery](../disaster-recovery.md). k3s moves forward at most one
+values the installer gave it, and one without configured backups. An
+external PostgreSQL needs its operator's restore target and free space, as
+[External PostgreSQL](#implementation-of-external-postgresql) describes. k3s moves forward at most one
 minor version, and a PostgreSQL major version change is refused, as the
 [PostgreSQL version guide](../postgresql-versions.md) handles it.
 
@@ -456,6 +457,81 @@ owner's record. The drill then upgrades successfully. It checks the new
 image, `deployment.upgraded`, the record, the point's snapshots in restic and
 the timers' installer copy. It also checks that a rerun changes nothing and
 that the earlier release's installer is refused.
+
+## Implementation of external PostgreSQL
+
+An installation on an institution's PostgreSQL takes its upgrades from a
+verified recovery point, as the bundled database does. The installer takes
+the point and proves it. Operator-supplied PITR evidence was considered and
+not chosen. The installer can't verify it, and Iki's migration gate needs a
+point that `verify_recovery_point` checked against the source build and its
+file versions. The institution's own backups still run. The installer's
+points also hold Iki's file versions and keys at the same marker.
+
+The installer creates no roles or databases on the institution's server and
+needs no privilege beyond the schema owner's. The operator provides three
+roles' URIs at install: the schema owner, the app role and a preflight role
+in `pg_read_all_data` with read-only transactions by default. All three
+name one database on one server. Role and database names are lowercase
+identifiers, because the installer uses them in CloudNativePG specs and
+psql variables. The preflight URI goes in `iki-db-preflight`, the Secret
+the bundled read-only role's connection uses. The preflight pod uses the
+same path for both databases. External installations also get the
+CloudNativePG operator, for their restore tests only.
+
+The installer reaches the external database from a client pod for each
+operation. The pod uses the pinned PostgreSQL image of the server's major.
+The dependency lock pins the bundled major and the previous one (ADR 0359),
+both by digest. The previous major must be one less than the bundled one.
+Iki reports the server's major, and an unsupported one is refused. The pod
+is labelled as maintenance so the chart's egress policy lets it reach the
+database networks. It runs as PostgreSQL's unprivileged user with no
+service-account token and a read-only root filesystem. It connects as the
+schema owner through a short-lived Secret with `sslmode=verify-full` and
+Iki's database CA, whatever the URI asks for. Passwords never appear in a
+command line. Both databases use one path for SQL and dumps. The bundled
+primary is reached over its socket and the external server through the
+client.
+
+Each point records its database's major and its owner and app role names.
+The restore test creates its isolated cluster from the image of that major,
+with those role names. It restores the dump with `pg_restore --role` set to
+the owner, for the bundled database too. So the test proves that the schema
+owner alone can restore the point, as a rollback would. Points from before
+these fields restore as the bundled database's.
+
+An upgrade of an external installation needs `--rollback-database` and
+`--database-free-gib`. Without them it is refused before anything changes,
+with the SQL to give the operator. The rollback database must be another
+database on the same server, empty and owned by the schema owner. The
+installer checks that through the client and grants the app role `CONNECT`
+on it. The free space is the operator's figure. The installer can't measure
+another machine's disks. It goes into the preflight's capacity request with
+that evidence, beside one database size for the migration's growth.
+
+A rollback after the migration began restores the point into the rollback
+database with `pg_restore --single-transaction`. A failed restore leaves it
+empty for a retry. Then the installer rewrites `iki-db-runtime`,
+`iki-db-migrator` and `iki-db-preflight` to name that database, and
+`helm rollback` starts the previous build on it. It renames and drops
+nothing on the institution's server. The failed database stays as the
+attempt left it, for the operator and their auditors. The message names
+both databases and says the next upgrade needs another empty one. A rerun
+after an interruption finds the point's marker in the rollback database
+and doesn't restore twice. It also skips the restore once the Secrets
+already name that database. Iki's audit records the rollback in the
+restored database as for the bundled one. The receipt records which
+database was restored into and which failed. After a completed install,
+running the installer again doesn't rewrite the Secrets, so it can't
+point Iki back at the failed database.
+
+The VM drill runs two more guests, one on PostgreSQL 17 and one on 18. Each
+uses the official image with its own CA and the roles a DBA would create.
+Each guest installs Iki with backups and checks the point's major and roles.
+It refuses an upgrade without a rollback database. It makes one upgrade fail
+after its migration and checks that Iki runs on the rollback database with
+the failed one kept. Then it empties that database as the operator would,
+and the next upgrade passes.
 
 ## Implementation of personal installations
 

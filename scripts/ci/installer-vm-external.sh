@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Cloud-init runs this in the test guest. All certificates and names are fixtures.
+#   installer-vm-external.sh NAME MIRROR_PORT NEXT_NAME
+# Iki on an institution's PostgreSQL (db.env: its address, major and the DBA's role
+# passwords; db-ca.crt: its CA), from NAME's installer, then upgraded to NEXT_NAME.
+set -euo pipefail
+started=$SECONDS
+step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
+
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  exec > /dev/console 2>&1
+  trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
+fi
+drill_dir=${IKI_INSTALLER_DRILL_DIR:-/var/tmp/iki-installer-drill}
+mirror_host=${IKI_INSTALLER_DRILL_MIRROR_HOST:-10.0.2.2}
+cd "$drill_dir"
+name=$1
+mirror_port=$2
+next_name=$3
+# shellcheck source=/dev/null
+. ./db.env
+mv installer.tar.gz "$name.tar.gz"
+mv next.tar.gz "$next_name.tar.gz"
+sha256sum --strict --check installer.tar.gz.sha256 next.tar.gz.sha256
+tar --no-same-owner -xzf "$name.tar.gz"
+tar --no-same-owner -xzf "$next_name.tar.gz"
+installed=$PWD/$name
+next=$PWD/$next_name
+cd "$installed"
+echo "Testing $(. /etc/os-release && echo "$PRETTY_NAME") ($(uname -m)) on PostgreSQL $db_major"
+
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+apt-get -qq update
+apt-get -qq install -y --no-install-recommends python3-fido2 postgresql-client >/dev/null
+kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+# The DBA's own connection, for what only the DBA does: never the installer's.
+dba() {
+  PGPASSWORD=$admin_password psql -qtAX -v ON_ERROR_STOP=1 -c "$2" \
+    "host=$db_host port=$db_port user=postgres dbname=$1 sslmode=verify-full sslrootcert=$drill_dir/db-ca.crt"
+}
+uri() { printf 'postgresql://%s:%s@%s:%s/iki_lab' "$1" "$2" "$db_host" "$db_port"; }
+
+step "Install Iki on the institution's PostgreSQL $db_major, with backups"
+address=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+printf '%s iki.example.org files.example.org\n' "$address" >> /etc/hosts
+install -d -m 700 /root/drill
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Iki drill institutional CA' \
+  -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+  -keyout /root/drill/ca.key -out /root/drill/ca.crt >/dev/null 2>&1
+openssl req -new -newkey rsa:2048 -nodes -subj /CN=iki.example.org \
+  -keyout /root/drill/tls.key -out /root/drill/tls.csr >/dev/null 2>&1
+printf '%s\n' 'subjectAltName=DNS:iki.example.org,DNS:files.example.org' \
+  'extendedKeyUsage=serverAuth' 'basicConstraints=critical,CA:FALSE' > /root/drill/tls.ext
+openssl x509 -req -in /root/drill/tls.csr -CA /root/drill/ca.crt -CAkey /root/drill/ca.key \
+  -CAcreateserial -days 2 -extfile /root/drill/tls.ext -out /root/drill/tls.crt >/dev/null 2>&1
+chmod 600 /root/drill/tls.key
+(
+  umask 077
+  cat > /root/drill/bootstrap.json <<'JSON'
+{"profile": "personal", "organization_name": "Installer drill lab",
+ "admin_name": "Drill owner", "admin_email": "owner@example.org"}
+JSON
+  uri iki_runtime "$app_password" > /root/drill/db-app.uri
+  uri iki_owner "$owner_password" > /root/drill/db-owner.uri
+  uri iki_check "$check_password" > /root/drill/db-check.uri
+)
+python3 -IB install.py install --hostname iki.example.org --address "$address" \
+  --data-dir /var/lib/iki-drill/iki --access personal --database external \
+  --database-app-uri-file /root/drill/db-app.uri \
+  --database-migrator-uri-file /root/drill/db-owner.uri \
+  --database-preflight-uri-file /root/drill/db-check.uri \
+  --database-ca-file "$drill_dir/db-ca.crt" --database-network "$db_host/32" \
+  --object-store bundled --object-hostname files.example.org --tls provided \
+  --certificate /root/drill/tls.crt --private-key /root/drill/tls.key --ca-file /root/drill/ca.crt \
+  --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link \
+  --backup-target /srv/iki-backup --recovery-kit-out /root/drill/kit.txt \
+  --registry-mirror "ghcr.io=https://$mirror_host:$mirror_port" --registry-ca ../mirror-ca.crt \
+  2>&1 | tee ../install.log
+grep -F 'Iki is ready at https://iki.example.org' ../install.log
+grep -F 'Restore test passed' ../install.log
+test -z "$(kubectl get cluster.postgresql.cnpg.io -A -o name)"
+test -z "$(kubectl -n iki get pods -l installer.ikisci.org/job=database -o name)"
+test "$(dba iki_lab "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE relname = 'iki_audit_event'")" = iki_owner
+
+step "Sign in as the owner, write a record and add a file"
+timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/enrolment.link ../session.json
+timeout 1500 python3 -B ../installer_vm_check.py upload /root/drill/ca.crt ../session.json
+
+step "Take a point; it restores on PostgreSQL $db_major with the institution's roles"
+systemctl start iki-backup.service
+test "$(systemctl show -P Result iki-backup.service)" = success
+python3 -IB install.py restore-test 2>&1 | tee ../restore.log
+grep -F 'Restore test passed' ../restore.log
+python3 -IB - "$db_major" <<'PY'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def restic(*args):
+    ran = subprocess.run(
+        ["/var/lib/iki-installer/bin/restic", "--no-lock", *args],
+        env=os.environ | {"RESTIC_REPOSITORY": "/srv/iki-backup",
+                          "RESTIC_PASSWORD_FILE": "/etc/iki/backup/repository.key",
+                          "RESTIC_CACHE_DIR": str(Path.cwd().parent / "restic-cache")},
+        capture_output=True, text=True,
+    )
+    assert ran.returncode == 0, ran.stderr
+    return ran.stdout
+
+
+latest = json.loads(restic("snapshots", "--json", "--tag", "iki-part=point"))[-1]
+point = json.loads(restic("dump", latest["id"], "/run/iki-backup/point/point.json"))
+assert point["database"]["major"] == sys.argv[1], point["database"]
+assert point["database"]["roles"] == {"owner": "iki_owner", "app": "iki_runtime"}, point
+print("Point", point["id"], "holds PostgreSQL", sys.argv[1], "with", point["database"]["roles"])
+PY
+
+image_of() { python3 -IB -c 'import json, sys; print(json.load(open(sys.argv[1]))["server_image"])' "$1/release.json"; }
+previous_image=$(image_of "$installed")
+next_image=$(image_of "$next")
+web_image() {
+  kubectl -n iki get deploy iki-web -o jsonpath='{.spec.template.spec.containers[?(@.name=="web")].image}'
+}
+secret_database() {
+  kubectl -n iki get secret "$1" -o jsonpath='{.data.uri}' | base64 -d | sed 's|.*/||; s|?.*||'
+}
+upgrades="SELECT action || ' ' || coalesce(data->>'result', '') || ' ' ||
+  coalesce(data->>'database_restored', '-') FROM iki_audit_event
+  WHERE action LIKE 'deployment.upgrade%' ORDER BY occurred_at"
+
+step "An upgrade without a database for its rollback is refused, and changes nothing"
+cd "$next"
+status=0
+python3 -IB install.py upgrade > ../upgrade-refused.log 2>&1 || status=$?
+cat ../upgrade-refused.log
+test "$status" = 1
+grep -F 'CREATE DATABASE iki_rollback OWNER iki_owner' ../upgrade-refused.log
+status=0
+python3 -IB install.py upgrade --rollback-database iki_lab --database-free-gib 20 \
+  > ../upgrade-refused-2.log 2>&1 || status=$?
+test "$status" = 1
+grep -F "other than Iki's iki_lab" ../upgrade-refused-2.log
+test "$(web_image)" = "$previous_image"
+
+step "An upgrade that fails after its migration restores its point into the rollback database"
+cp "$drill_dir/drill_faults.py" "$next/"
+status=0
+IKI_INSTALLER_DRILL_FAULT=health python3 -IB install.py upgrade --rollback-database iki_rollback \
+  --database-free-gib 20 > ../upgrade-failed.log 2>&1 || status=$?
+cat ../upgrade-failed.log
+rm "$next/drill_faults.py"
+test "$status" = 1
+grep -F 'The installer drill failed this upgrade' ../upgrade-failed.log
+grep -F 'failed and was rolled back' ../upgrade-failed.log
+grep -F 'Iki now uses the database iki_rollback. iki_lab is as the attempt left it' ../upgrade-failed.log
+test "$(web_image)" = "$previous_image"
+for secret in iki-db-runtime iki-db-migrator iki-db-preflight; do
+  test "$(secret_database "$secret")" = iki_rollback
+done
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+dba iki_rollback "$upgrades" | tee ../audit-1.txt
+grep -E '^deployment\.upgrade_rolled_back rolled_back true$' ../audit-1.txt
+# The failed attempt's database is left as the attempt left it, for its operator.
+dba iki_lab "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.migration_started'" |
+  grep -qx '[1-9][0-9]*'
+test -z "$(kubectl -n iki get pods -l installer.ikisci.org/job=database -o name)"
+
+step "The operator empties the failed database, and the upgrade to the next release passes"
+dba postgres "DROP DATABASE iki_lab"
+dba postgres "CREATE DATABASE iki_lab OWNER iki_owner"
+python3 -IB install.py upgrade --rollback-database iki_lab --database-free-gib 20 2>&1 |
+  tee ../upgrade.log
+grep -F "is running at https://iki.example.org and open for changes" ../upgrade.log
+test "$(web_image)" = "$next_image"
+test "$(secret_database iki-db-migrator)" = iki_rollback
+test "$(dba iki_lab "SELECT count(*) FROM pg_class WHERE relname = 'iki_audit_event'")" = 0
+dba iki_rollback "$upgrades" | tee ../audit-2.txt
+grep -E '^deployment\.upgraded upgraded -$' ../audit-2.txt
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+python3 -IB install.py status
+step "Installer drill passed"

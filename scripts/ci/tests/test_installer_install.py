@@ -4,6 +4,7 @@ or a cluster. The fresh-guest drill (scripts/ci/test-installer-vm.sh) installs f
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import json
 import re
@@ -223,7 +224,7 @@ def test_installer_keeps_the_explicit_large_file_choice(tmp_path: Path) -> None:
 
 
 def test_external_values_use_the_operators_networks_and_ca(tmp_path: Path) -> None:
-    for name in ("app", "migrator"):
+    for name in ("app", "migrator", "preflight"):
         private(tmp_path / name, "postgresql://iki@db.lab.example.org/iki")
     chosen = install.Settings.from_args(
         install.parse_args(
@@ -253,6 +254,8 @@ def test_external_values_use_the_operators_networks_and_ca(tmp_path: Path) -> No
                 str(tmp_path / "app"),
                 "--database-migrator-uri-file",
                 str(tmp_path / "migrator"),
+                "--database-preflight-uri-file",
+                str(tmp_path / "preflight"),
                 "--database-ca-file",
                 "/etc/ssl/db-ca.pem",
                 "--database-network",
@@ -576,6 +579,108 @@ def test_an_interrupted_release_resumes_without_rerunning_a_finished_migration(
     # A migration for another build, or none, runs again with the chart's hooks.
     jobs["spec"]["template"]["spec"]["containers"][0]["image"] = "other@" + DIGEST  # type: ignore[index]
     assert subject.recover_release("failed") is True
+
+
+EXTERNAL_URIS = {
+    "app": "postgresql://iki_runtime:s3cret@pg.lab.example.org:5432/iki_kinase",
+    "migrator": "postgresql://iki_owner:s3cret@pg.lab.example.org:5432/iki_kinase?sslmode=require",
+    "preflight": "postgresql://iki_check:s3cret@pg.lab.example.org/iki_kinase",
+}
+
+
+def external_installer(tmp_path: Path, runner: Any = None, **uris: str) -> install.Installer:
+    files = []
+    for what, uri in (EXTERNAL_URIS | uris).items():
+        files += [f"--database-{what}-uri-file", str(private(tmp_path / f"{what}.uri", uri))]
+    ca = tmp_path / "db-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\n")
+    options = arguments(tmp_path)
+    options[options.index("--database") + 1] = "external"
+    (tmp_path / "root" / "var/lib/iki").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "invite").mkdir(exist_ok=True, mode=0o700)
+    return install.Installer(
+        install.parse_args([*options, *files, "--database-ca-file", str(ca),
+                            "--database-network", "10.20.0.5/32"]),
+        package=package(tmp_path),
+        paths=install.Paths(tmp_path / "root"),
+        runner=runner or (lambda *a, **k: pytest.fail(f"unexpected command {a}")),
+        out=io.StringIO(),
+    )  # fmt: skip
+
+
+def test_an_external_database_takes_three_roles_of_one_database(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    options = arguments(tmp_path)
+    options[options.index("--database") + 1] = "external"
+    with pytest.raises(SystemExit):
+        install.parse_args([*options, "--database-app-uri-file", "/r/app",
+                            "--database-migrator-uri-file", "/r/owner",
+                            "--database-ca-file", "/r/ca.pem",
+                            "--database-network", "10.20.0.5/32"])  # fmt: skip
+    assert "--database-preflight-uri-file" in capsys.readouterr().err
+    assert set(external_installer(tmp_path).external_uris()) == {"app", "migrator", "preflight"}
+    for uris, message in (
+        ({"preflight": EXTERNAL_URIS["app"]}, "each name a role of its own"),
+        ({"preflight": "postgresql://iki_check:p@pg.lab.example.org/iki_other"}, "same server"),
+        ({"app": "postgresql://Iki-App:p@pg.lab.example.org/iki_kinase"}, "Iki-App isn't"),
+        ({"app": "mysql://iki_runtime@pg.lab.example.org/iki_kinase"}, "postgres:// URI"),
+        ({"app": "postgresql://iki_runtime@a.example.org,b.example.org/iki"}, "one server"),
+    ):
+        with pytest.raises(install.InstallError, match=message):
+            external_installer(tmp_path, **uris).external_uris()
+
+
+def test_the_installers_database_clients_verify_the_server_whatever_the_uri_asks() -> None:
+    owner = install.database_uri(EXTERNAL_URIS["migrator"], "URI")
+    assert (owner.role, owner.host, owner.database) == (
+        "iki_owner", "pg.lab.example.org:5432", "iki_kinase"
+    )  # fmt: skip
+    assert owner.to("iki_rollback") == (
+        "postgresql://iki_owner:s3cret@pg.lab.example.org:5432/iki_rollback?sslmode=require"
+    )
+    assert owner.checked("iki_rollback") == (
+        "postgresql://iki_owner:s3cret@pg.lab.example.org:5432/iki_rollback?"
+        "sslmode=verify-full&sslrootcert=%2Fetc%2Fiki-db-ca%2Fca.crt"
+    )
+
+
+def test_an_external_databases_point_restores_on_its_own_major() -> None:
+    pins = json.loads((INSTALLER / "dependencies.json").read_bytes())["cloudnative_pg"]
+    assert install.postgresql_image(pins, "18") == pins["postgresql_image"]
+    assert ":17." in install.postgresql_image(pins, "17")
+    with pytest.raises(install.InstallError, match="supports PostgreSQL 17 and 18"):
+        install.postgresql_image(pins, "16")
+    cluster = install.database_cluster(
+        pins["postgresql_image"], "100Gi", owner="iki_owner", app_role="iki_runtime"
+    )
+    assert cluster["spec"]["bootstrap"]["initdb"]["owner"] == "iki_owner"
+    assert cluster["spec"]["managed"]["roles"][0]["name"] == "iki_runtime"
+
+
+def test_connecting_an_external_database_keeps_its_uris_in_secrets_and_installs_the_operator(
+    tmp_path: Path,
+) -> None:
+    applied: list[dict[str, Any]] = []
+    helm: list[tuple[str, ...]] = []
+
+    def runner(*command: str, stdin: bytes | None = None, **_: Any) -> Any:
+        if "apply" in command:
+            applied.append(json.loads(stdin or b""))
+        elif command[0].endswith("helm"):
+            helm.append(command)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    subject = external_installer(tmp_path, runner)
+    subject.helm_install = lambda *args, **_: helm.append(args)  # type: ignore[method-assign]
+    detail = subject.external_database()
+    assert [s["metadata"]["name"] for s in applied] == [
+        "iki-db-runtime", "iki-db-migrator", install.PREFLIGHT_SECRET, "iki-db-ca"
+    ]  # fmt: skip
+    preflight_uri = applied[2]["data"]["uri"]
+    assert base64.b64decode(preflight_uri).decode() == EXTERNAL_URIS["preflight"]
+    assert helm[0][:2] == ("cnpg", "cnpg-system") and detail["networks"] == ["10.20.0.5/32"]
+    assert "s3cret" not in json.dumps(detail)
 
 
 def test_a_failed_first_migration_on_an_external_database_stops(
