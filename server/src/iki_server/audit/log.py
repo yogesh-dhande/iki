@@ -260,6 +260,7 @@ ACTIONS: dict[str, str] = {
     "entity.labelled": "Prepared a record's label for printing",
     "request.receipt_started": "Started a receipt for a request",
     "request.receipt_completed": "Received a request's material against what it expected",
+    "request.lines_changed": "Set where a request's samples are",
     "storage.observation_recorded": "Recorded a receiving or reconciliation observation",
     "storage.reconciled": "Reconciled a container's contents with what's recorded in it",
     "signature.requested": "Started signing a record, and was sent to sign in again",

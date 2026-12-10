@@ -7,6 +7,7 @@
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
   [0149](0149-a-result-leaves-its-service-only-by-release.md),
+  [0180](0180-where-material-is-and-how-its-received-moved-and-counted.md),
   [0189](0189-an-experiment-pins-the-evidence-its-witness-signs.md)
 
 ## Context
@@ -498,6 +499,61 @@ is append-only. Each row names who did the work, through which agent and client,
 `notebook.step_work_recorded` records it in the entry's project's audit trail. The step lists
 what it did beneath it, from `GET /notebook-entries/{ref}/step-work`, for everyone who can read
 the entry. A drawn record or a run a reader can't open is named as such.
+
+### Request lines
+
+A request type names its physical material in `request: materials`. When the request is sent,
+Iki gives each sample it carries a line of its own in `iki_request_line`. A sample named
+alone is its own item. A plate, rack or box named on the request is one item, and its lines
+are what each of its positions holds as it's sent: the container's revision, and the
+position as the container names it (A1, or 17 in a numbered rack). A container inside it is
+opened in turn, three deep at most, so a rack's boxes give their tubes. What the container
+carries is linked into the service with it, checked as anything sent is (ADR 0067), so the
+service can read and report on each sample. Moving a tube afterwards changes nothing sent.
+A record named twice gets one line. The first-party request type's `tubes` take boxes and
+racks as well as tubes.
+
+A line's state is the service's: expected, then received or rejected, in progress, failed,
+released, or withdrawn.
+
+- **Receiving.** A receipt (ADR 0180) receives the lines of each record it checks.
+  - Matched or damaged makes them received; damaged keeps its note as the line's reason.
+  - Rejected rejects them, with the receipt's note.
+  - A missing record's lines stay expected, for a later receipt.
+- **By hand.** Material the type doesn't receive with a receipt is marked received by hand.
+- **Work.** The service's Editors then mark lines in progress, or failed with a reason. They
+  can also reject an expected or received line, with a reason.
+- **One change for many lines.** One change sets up to 1,536 lines, all or none. Each line is
+  sent at the revision last read, and a stale one refuses the whole change. A line already in
+  the state asked, for the same reason, is left as it is, so a retry after a lost answer
+  records nothing twice.
+- **Release.** Released is set only by releasing a result. The result's material is followed
+  to the lines it covers, through aliquots and draws as coverage already is (ADR 0149): a
+  sample's own line, or each line of the container it names. Each of those lines links to
+  the result at its released revision in `iki_request_line_result`. Every line not yet final
+  is then released. Coverage counts each sample a container carried as a requested
+  material, so a per-sample result may name a tube that travelled in a box.
+- **Withdrawal.** A material the asking project takes off a sent request withdraws its lines.
+  New material it names gets new lines, numbered on.
+- **Final states and delivery.** Rejected, failed, released and withdrawn are final. A
+  request with lines is delivered once each line is final. A rejected or failed sample no
+  longer holds delivery up, because its reason is the answer, and sending it again is a new
+  request.
+
+Each change appends a `RequestLineEvent` with who made it, through which agent, and why, or
+with the receipt or result that made it. A change made by hand is also audited as
+`request.lines_changed` in both projects.
+
+Both sides read a request's lines, in the order sent, from `GET
+/entities/{ref}/request/lines`. The answer counts the lines in each state, and says which
+states the reader may set. The service sets them with `POST
+/entities/{ref}/request/lines/state`.
+
+A sample's page lists the requests it went on in "Sent to services": its state, its
+position and its results, from `GET /entities/{ref}/request-lines`. The record's Overview
+carries the first page of that list. The request's page lists the lines in a Samples table
+under the request. The service chooses lines there and marks them received, started,
+rejected or failed. A disabled action says why.
 
 ## Amendment of 2026-12-06 — working tables have text columns, and result tables say their decimal mark
 

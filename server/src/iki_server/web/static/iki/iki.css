@@ -10805,6 +10805,19 @@ a.amendment-pill {
 }
 
 /* What a step did at the bench (ADR 0335): stock drawn and analyses started, each once. */
+/* A request's samples, each on its line (ADR 0335). */
+.request-lines .line-reason {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.line-state-rejected,
+.line-state-failed {
+  color: var(--error);
+}
+.line-state-released {
+  font-weight: 600;
+}
+
 .nb-step-work {
   display: flex;
   flex-direction: column;

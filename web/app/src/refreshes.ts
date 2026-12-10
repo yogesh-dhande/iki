@@ -133,6 +133,7 @@ export const REFRESHES = {
   "POST /api/v1/signatures/{signature_id}/withdrawal": () => [ENTITIES],
   // A request sent shows in the project it's sent to as well as its own.
   "POST /api/v1/entities/{ref}/submit": () => [ENTITIES, PROJECTS],
+  "POST /api/v1/entities/{ref}/request/lines/state": () => [ENTITIES],
   "PUT /api/v1/entities/{ref}/watch": ({ ref }) => [[...NOTIFICATIONS, "watch", ref], RECORD_PAGES],
   "POST /api/v1/entity-exports": () => [EXPORTS],
   "POST /api/v1/collections": () => [ENTITIES],
