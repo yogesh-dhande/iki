@@ -185,6 +185,13 @@ name = "iki-writer"
 ecosystem = "crates.io"
 license.override = ["Apache-2.0"]
 
+# The unpublished example writer declares Apache-2.0 in its Cargo.toml.
+[[PackageOverrides]]
+name = "tecan-worklist"
+version = "0.1.0"
+ecosystem = "crates.io"
+license.override = ["Apache-2.0"]
+
 # The unpublished annotation worker module inherits the workspace license.
 [[PackageOverrides]]
 name = "iki-dna-annotation-wasm"
