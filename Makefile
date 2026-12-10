@@ -117,7 +117,7 @@ test-pr: ## Run the server tests selected for a PR against origin/main
 
 .PHONY: test-contracts
 test-contracts: ## Run the light CI contract tests (run make test-wasm first)
-	IKI_GATE=1 uv run --locked pytest $(PYTEST_PARALLEL) \
+	IKI_GATE=1 uv run --locked pytest $(PYTEST_PARALLEL) --durations=10 \
 	  server/tests/test_api_access.py \
 	  server/tests/test_token_reach.py \
 	  deploy/live/test_live_runs.py \
@@ -130,8 +130,12 @@ test-contracts: ## Run the light CI contract tests (run make test-wasm first)
 	  server/tests/test_api.py::test_each_precondition_declares_its_refusals_and_each_revision_its_etag \
 	  server/tests/test_api.py::test_every_collection_is_a_page \
 	  server/tests/test_api.py::test_role_names_cover_every_project_role \
+	  server/tests/test_problems.py \
 	  server/tests/test_web_app.py::test_the_published_openapi_document_is_current \
 	  server/tests/test_web_app.py::test_the_worker_protocol_document_is_current \
+	  server/tests/test_web_app.py::test_every_page_the_app_routes_loads_it \
+	  server/tests/test_web_app.py::test_the_sidebars_items_are_pages_and_the_app_routes_those_it_says \
+	  server/tests/test_admin_area.py::test_every_page_of_the_area_is_under_admin \
 	  server/tests/test_core.py::test_every_encrypted_field_is_one_rotation_re_encrypts \
 	  server/tests/test_core.py::test_models_and_migrations_are_in_sync \
 	  server/tests/test_core_plugin.py \
