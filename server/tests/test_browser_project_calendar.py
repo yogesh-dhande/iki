@@ -1,5 +1,5 @@
 # ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
-"""The calendar Iki judges dates by (DA-S-5), in real browsers. An administrator in Kolkata
+"""The calendar Iki judges dates by (DA-S-5), in real browsers. An administrator in Tokyo
 setting Iki up is offered her own time zone for new projects, named with its offset, and
 keeps the one she chose when the form is sent back. An Org Admin later finds the zone under
 Admin, searches for Tokyo and saves it. A batch's record says which date and zone its
@@ -50,7 +50,8 @@ def test_setup_offers_the_browsers_time_zone_and_keeps_the_choice(
     context = browser.new_context(
         base_url=server.url,
         color_scheme=color_scheme,  # type: ignore[arg-type]
-        timezone_id="Asia/Kolkata",
+        # Not Kolkata: Chromium still names that zone by its old IANA name, Asia/Calcutta.
+        timezone_id="Asia/Tokyo",
     )
     try:
         context.add_init_script(WATCH_CSP)
@@ -59,8 +60,8 @@ def test_setup_offers_the_browsers_time_zone_and_keeps_the_choice(
         page.goto(f"/setup/#{token}")
         page.wait_for_url(re.compile(r"/setup/organization/$"))
         zone = page.get_by_label("Deployment time zone")
-        expect(zone).to_have_value("Asia/Kolkata")
-        expect(zone.locator("option:checked")).to_have_text("Asia/Kolkata (UTC+5:30)")
+        expect(zone).to_have_value("Asia/Tokyo")
+        expect(zone.locator("option:checked")).to_have_text("Asia/Tokyo (UTC+9)")
         expect(page.get_by_text("New projects start in this time zone.")).to_be_visible()
         assert_clean(page)
 
