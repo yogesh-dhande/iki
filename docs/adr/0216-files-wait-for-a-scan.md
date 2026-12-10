@@ -52,8 +52,8 @@ inspection is now possible. It appends a decision linked to the one it
 supersedes. One decision can have one successor for the same source, with
 the last decision in the chain governing access. Existing incomplete
 decisions for other reasons and infected findings keep their original
-review process. A switch to `refuse` blocks use under earlier size
-exceptions immediately, while re-evaluation runs in the background.
+review process. With `refuse`, the API stops authorizing access under earlier
+size exceptions while re-evaluation runs in the background.
 
 Check permission to see a file before revealing its state. A person can
 follow the progress of an upload or registration. Attaching a new upload

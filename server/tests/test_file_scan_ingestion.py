@@ -249,6 +249,12 @@ def test_registration_rechecks_a_size_hold_and_keeps_the_original_evidence(
     ) == before
     assert str(original.superseded_by.pk) == revised["decision_id"]
     assert original.blob is not None and original.blob.object_version == version
+    review = api_as(world, "quarantine_admin").get(f"/quarantine-decisions/{original.pk}")
+    assert review.status_code == 200
+    history = review.json()
+    assert history["superseded_by"] == revised["decision_id"]
+    assert history["max_bytes"] == 1 and history["oversize_policy"] == "refuse"
+    assert not history["releasable"]
 
 
 @pytest.mark.parametrize("endpoint", ["uploads", "artifacts"])
