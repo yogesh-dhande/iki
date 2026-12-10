@@ -1,9 +1,9 @@
 {{- $scan := .Values.files.scanner }}
 {{- $clam := $scan.clamd }}
-{{- if and .Values.files.bucket $clam.enabled }}
-{{- if gt (int64 $scan.maxBytes) 2147483647 }}
-{{- fail "files.scanner.maxBytes must be below 2 GiB with bundled clamd" }}
+{{- if and .Values.files.bucket (or $clam.enabled (eq $scan.adapter "iki_server.files.scanner.clamd")) (gt (int64 $scan.maxBytes) 2147483647) }}
+{{- fail "files.scanner.maxBytes must be below 2 GiB with clamd. For larger files, choose an adapter that can scan them or explicitly allow files over the scan ceiling." }}
 {{- end }}
+{{- if and .Values.files.bucket $clam.enabled }}
 {{- $name := printf "%s-clamd" (include "iki.fullname" .) }}
 {{- $selector := include "iki.selectorLabels" (dict "ctx" . "component" "clamd") }}
 apiVersion: v1
@@ -28,6 +28,7 @@ data:
     TCPSocket {{ $clam.port }}
     StreamMaxLength {{ int64 $scan.maxBytes }}
     MaxFileSize {{ int64 $scan.maxBytes }}
+    MaxScanSize {{ max 419430400 (int64 $scan.maxBytes) }}
     AlertExceedsMax yes
     AlertEncrypted yes
     EnableShutdownCommand no
@@ -62,6 +63,7 @@ spec:
     metadata:
       labels:
         {{- $selector | nindent 8 }}
+        iki.science/scan-max-bytes: {{ int64 $scan.maxBytes | quote }}
       annotations:
         checksum/config: {{ toJson $scan | sha256sum }}
     spec:
@@ -141,6 +143,8 @@ spec:
   type: ClusterIP
   selector:
     {{- $selector | nindent 4 }}
+    # During a ceiling change, send scans only to pods configured for the new bound.
+    iki.science/scan-max-bytes: {{ int64 $scan.maxBytes | quote }}
   ports:
     - { name: clamd, port: {{ $clam.port }}, targetPort: clamd }
 {{- end }}

@@ -155,6 +155,7 @@ ACTIONS: dict[str, str] = {
     "file.download_link_issued": "Issued a file download link",
     "file.quarantined": "Quarantined content after a malware finding",
     "file.not_scanned": "Recorded an incomplete malware inspection and its policy decision",
+    "file.scan_rechecked": "Recorded a clean scan after rechecking a file's size decision",
     "file.quarantine_released": "Released a quarantined malware finding",
     "spreadsheet.imported": "Imported a spreadsheet's rows as records",
     "records.sheet_saved": "Changed and added records in a sheet, all at once, with a reason",

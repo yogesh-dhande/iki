@@ -210,6 +210,18 @@ class PreflightParser(argparse.ArgumentParser):
         super().error("Invalid preflight options. See --help for the accepted inputs.")
 
 
+DEFAULT_SCAN_MAX_BYTES = 100 * 1024**2
+
+
+def scan_summary(max_bytes: int, policy: str) -> str:
+    larger = (
+        "larger files may be used without a malware scan"
+        if policy == "allow"
+        else "larger files are refused"
+    )
+    return f"ClamAV scans files up to {max_bytes:,} bytes. {larger.capitalize()}."
+
+
 def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     """The explicit choices that preflight checks and install applies."""
     parser.add_argument("--hostname", help="Iki's HTTPS DNS name")
@@ -253,6 +265,20 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--certificate", type=Path, help="PEM leaf certificate and intermediates")
     parser.add_argument("--private-key", type=Path, help="path to the unencrypted PEM private key")
     parser.add_argument("--ca-file", type=Path, help="trusted institutional CA bundle")
+    scanning = parser.add_argument_group("file scanning")
+    scanning.add_argument(
+        "--scan-max-bytes",
+        type=int,
+        default=DEFAULT_SCAN_MAX_BYTES,
+        help="largest file ClamAV scans, in bytes (default 104857600, below 2 GiB)",
+    )
+    scanning.add_argument(
+        "--scan-oversize-policy",
+        choices=["refuse", "allow"],
+        default="refuse",
+        help="refuse files over the scan limit (default), or allow them with an audited "
+        "exception and no malware scan",
+    )
     parser.add_argument(
         "--backup-target",
         help="where backups go: a directory, nfs://HOST/EXPORT, smb://HOST/SHARE/DIR or "
@@ -264,6 +290,8 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
 def validate_plan(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if not args.data_dir.is_absolute() or ".." in args.data_dir.parts or args.data_dir == Path("/"):
         parser.error("Provide an absolute data directory.")
+    if not 1 <= args.scan_max_bytes < 2 * 1024**3:
+        parser.error("Set --scan-max-bytes to a positive byte count below 2 GiB.")
     if args.loopback:
         validate_loopback(parser, args)
     else:
@@ -607,6 +635,11 @@ def build_plan(
         "object_store": "SeaweedFS S3 gateway"
         if args.object_store == "bundled"
         else "External S3 bucket",
+        "file_scanning": {
+            "scanner": "ClamAV",
+            "max_bytes": args.scan_max_bytes,
+            "oversize_policy": args.scan_oversize_policy,
+        },
         "origin": origin(args),
         "object_origin": object_origin(args),
         "listen": listen(args),
@@ -632,6 +665,8 @@ def print_plan(plan: dict[str, Any], title: str) -> None:
     print(f"  Access: {plan['access']}")
     print(f"  Database: {plan['database']}")
     print(f"  Object storage: {plan['object_store']}")
+    scan = plan["file_scanning"]
+    print(f"  {scan_summary(scan['max_bytes'], scan['oversize_policy'])}")
     print(f"  Listens on: {plan['listen']}")
     print(f"  TLS: {plan['tls']}")
     print(f"  Origin: {plan['origin']}")

@@ -227,16 +227,25 @@ and your compute admins to review changes, with `CODEOWNERS` if you use it.
   to the callable, and set `files.scanner.clamd.enabled: false`. Declare any
   network peers the adapter needs in `networkPolicy.egress.externalScanner`.
 
-  `files.scanner.maxBytes` defaults to 100 MiB. For bundled clamd, choose a
-  threshold below 2 GiB. Objects above the threshold stay held unless
-  the deployment sets `files.scanner.oversizePolicy: allow`. The file keeps the
-  recorded size exception in either case. [ADR 0216](../../docs/adr/0216-files-wait-for-a-scan.md)
-  A run's results are scanned too, including a bulk import's file of records
-  ([ADR 0056](../../docs/adr/0056-bulk-imports.md)), which takes a few hundred
-  bytes a record and more with long sequences: at 100 MiB, an import of a few
-  hundred thousand records is held. A lab that imports at scale raises the
-  threshold, up to 2147483647 bytes with bundled clamd, and sets the oversize
-  policy for imports larger than its scanner takes.
+  Set `files.scanner.maxBytes` and `files.scanner.oversizePolicy` before
+  deploying. Compare the defaults of 100 MiB and `refuse` with the lab's
+  largest FASTQ, BAM, imaging and bulk-import result files. With `refuse`, Iki
+  declines new uploads and registrations over the scan ceiling at admission.
+
+  - For bundled ClamAV, set a ceiling below 2 GiB and size its resources for
+    the expected files and scan traffic. ClamAV can still hold an archive
+    whose expanded contents exceed its inspection limits.
+  - For fully scanned objects over ClamAV's ceiling, use a deployment
+    adapter as described above and set `maxBytes` to a size that it supports.
+  - For a lab that permits larger files without a malware scan, set
+    `oversizePolicy: allow`. Iki verifies the object's identity and records
+    the exception. The upload size limit still applies to uploads.
+
+  These settings apply on AWS, Google Cloud and other Helm deployments.
+  Roll the web and task deployments together when changing them. Scan
+  recovery automatically rechecks existing size holds after a higher
+  ceiling or a change of policy. Each decision stays in the audit history.
+  [ADR 0216](../../docs/adr/0216-files-wait-for-a-scan.md)
 
 - Bundles move validated entities, with their history, from staging to
   production ([ADR 0096](../../docs/adr/0096-bundles-carry-entities-between-deployments-with-their-history.md)).

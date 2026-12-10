@@ -223,11 +223,14 @@ files:
     key: ca.crt
   # The largest file one upload may add, e.g. 100GiB.
   maxUploadSize: 100GiB
-  # Every file waits for a scan (ADR 0216). Bundled clamd accepts limits below 2 GiB.
+  # Choose file scanning for your lab's largest objects before deploying (ADR 0216).
+  # With refuse, maxBytes also caps new uploads and registrations. Bundled clamd
+  # accepts limits below 2 GiB. Set allow to accept larger files with an audited
+  # exception, or configure an adapter that can inspect larger files.
   scanner:
     adapter: iki_server.files.scanner.clamd
     maxBytes: 104857600
-    oversizePolicy: refuse # allow records the exception as not_scanned
+    oversizePolicy: refuse
     # For a deployment-provided adapter, disable bundled clamd and list the
     # scanner's network destinations under networkPolicy.egress.externalScanner.
     clamd:

@@ -49,10 +49,9 @@ from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.services import frozen
 from iki_server.entities.values import Shape, reference_ids, shape
+from iki_server.files import scan_state, storage
 from iki_server.files import services as files
-from iki_server.files import storage
 from iki_server.files.models import Blob, File, Upload, UploadKind
-from iki_server.files.scan_state import status_from_decision
 from iki_server.org.models import Project, registry_of
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
@@ -119,7 +118,12 @@ def archive_hold(made: BundleImport) -> str | None:
     """The hold that keeps an archive from being opened, including pre-upgrade archives."""
     if made.upload.state == "scanning":
         return "scanning"
-    scan = status_from_decision(getattr(made.upload, "scan_result", None))
+    prefetched = getattr(made.upload, "_current_scan", None)
+    scan = (
+        scan_state.status_for(made.upload)
+        if prefetched is None
+        else scan_state.status_from_decision(next(iter(prefetched), None))
+    )
     if scan.usable:
         return None
     if scan.state == "pending":
@@ -180,9 +184,9 @@ def discard(by: User, made: BundleImport) -> BundleImport:
 @task()
 def plan_import(import_id: str) -> str:
     """Reads the uploaded bundle and works out what importing it does."""
-    made = BundleImport.objects.select_related(
-        "project", "requested_by", "upload__scan_result__release"
-    ).get(pk=import_id)
+    made = BundleImport.objects.select_related("project", "requested_by", "upload").get(
+        pk=import_id
+    )
     if made.state != ImportState.PLANNING:
         return made.state
     if hold := archive_hold(made):
