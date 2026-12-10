@@ -27,12 +27,6 @@ ignore = [
   # Every pin-project-lite release before 0.2.19 was yanked on 2026-12-02: its pin_project! macro
   # accepted some unsound declarations. Iki writes no pin_project! itself; it comes through tokio and
   # futures. 0.2.19 is too new for the three-day rule, so take it on or after 2026-12-05 and remove this.
-  # serde_json before 1.0.157: a RawValue deserialized from a Map can hold invalid JSON, and a RawValue
-  # key can nest input past the depth limit. Both need the raw_value feature, which nothing here
-  # enables. 1.0.157 is too new for the three-day rule.
-  { id = "RUSTSEC-2026-0649", reason = "Only with serde_json's raw_value feature, which no crate in the lock enables. Update to 1.0.157 on or after 2026-12-10 (three-day rule) and remove this and osv-scanner.toml's." },
-  { id = "RUSTSEC-2026-0659", reason = "Only when deserializing JSON text into a bool-keyed map, which no crate in the lock does (cel has one only in a Serialize-only test type). Update to 1.0.157 on or after 2026-12-10 (three-day rule) and remove this and osv-scanner.toml's." },
-  { id = "RUSTSEC-2026-0650", reason = "Only with serde_json's raw_value feature, which no crate in the lock enables. Update to 1.0.157 on or after 2026-12-10 (three-day rule) and remove this and osv-scanner.toml's." },
   # serde 1.0.229 (with serde_core and serde_derive) was yanked on 2026-12-08 when 1.0.230 came out, which
   # synchronizes serde's rust-version with serde_derive's; no advisory. 1.0.230 is too new for the three-day rule.
   { crate = "serde@1.0.229", reason = "Yanked when 1.0.230 synced serde's rust-version with serde_derive's; no advisory. Update to 1.0.230 on or after 2026-12-11 15:00 PST (three-day rule) and remove these three." },

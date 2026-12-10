@@ -28,34 +28,6 @@ version. It's cel's only time backend, for plugins' rules' dates and times (ADR 
 runs in iki-wasm, a WebAssembly module with no imports: it reaches no files, network or \
 host. worker/deny.toml ignores it too. Remove both once cel moves to jiff or time."""
 
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0649"
-ignoreUntil = 2026-12-11T00:00:00Z
-reason = """serde_json: deserializing a RawValue from a Map skips JSON validation. RawValue \
-exists only with serde_json's raw_value feature, which nothing in worker/Cargo.lock \
-enables, so no Iki build has the affected code. The fix, 1.0.157 (2026-12-07), is too new \
-for the three-day rule: take it on or after 2026-12-10 and remove this and deny.toml's."""
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0659"
-ignoreUntil = 2026-12-11T00:00:00Z
-reason = """serde_json: deserializing JSON text straight into a map with bool keys, such as \
-HashMap<bool, _>, can build a non-UTF-8 error message when a key starts with a non-ASCII \
-character. Nothing in worker/Cargo.lock deserializes a bool-keyed map: the only one in its 295 \
-crates is a Serialize-only type in cel's tests. The fix is in 1.0.156 (2026-12-06), and \
-1.0.157 (2026-12-07) also fixes the two advisories above. Both are too new for the three-day \
-rule: take 1.0.157 on or after 2026-12-10 and remove this and deny.toml's."""
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0650"
-ignoreUntil = 2026-12-11T00:00:00Z
-reason = """serde_json: a "$serde_json::private::RawValue" key can nest input past the \
-deserializer's depth limit. That key is special only with serde_json's raw_value feature \
-(every use of it is behind cfg(feature = "raw_value")), which nothing in worker/Cargo.lock \
-enables: without it the key is an ordinary string, under the usual limit. The fix, 1.0.157 \
-(2026-12-07), is too new for the three-day rule: take it on or after 2026-12-10 and remove \
-this and deny.toml's."""
-
 # --- License corrections -----------------------------------------------------
 # deps.dev reports these with missing or non-SPDX license data; the values
 # below are taken from each project's LICENSE file.
