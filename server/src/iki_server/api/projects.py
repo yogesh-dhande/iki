@@ -47,6 +47,10 @@ class DeploymentCalendar(Schema):
     time_zone: str = Field(description="The IANA time zone assigned to new projects by default.")
 
 
+class TimeZones(Schema):
+    zones: list[str] = Field(description="IANA time zone names: UTC, then each region's by name.")
+
+
 def _valid_zone(value: str) -> str:
     try:
         validate_zone(value)
@@ -60,12 +64,12 @@ def _valid_zone(value: str) -> str:
     return value
 
 
-@router.get("/time-zones", response=list[str], summary="Time zones a project can use")
-def time_zones(request: HttpRequest) -> list[str]:
+@router.get("/time-zones", response=TimeZones, summary="Time zones a project can use")
+def time_zones(request: HttpRequest) -> dict[str, list[str]]:
     """The IANA time zones pickers offer, in order: UTC, then each region's by name. Any
     IANA name is accepted where a time zone is set; these are the ones people choose from."""
     caller(request)
-    return list(zone_names())
+    return {"zones": list(zone_names())}
 
 
 @router.get("/deployment/calendar", response=DeploymentCalendar)

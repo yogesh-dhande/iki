@@ -588,7 +588,7 @@ def test_calendar_defaults_and_changes_are_scoped_and_audited(world: World) -> N
 
 
 def test_time_zones_offer_iana_regions_after_utc(world: World) -> None:
-    zones = api_as(world, "viewer").get("/time-zones").json()
+    zones = api_as(world, "viewer").get("/time-zones").json()["zones"]
     assert zones[0] == "UTC"
     assert zones[1:] == sorted(zones[1:])
     assert {"Asia/Tokyo", "Asia/Kolkata", "America/Los_Angeles", "Europe/Berlin"} <= set(zones)

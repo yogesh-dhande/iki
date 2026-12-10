@@ -20,7 +20,7 @@ export type DateRule = Schemas["DateRuleOut"];
 /** The zones people choose from: the server's, so every browser offers the same names. */
 export const timeZonesQuery = queryOptions({
   queryKey: ["time-zones"],
-  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/time-zones", { signal })),
+  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/time-zones", { signal })).zones,
   staleTime: Infinity,
 });
 

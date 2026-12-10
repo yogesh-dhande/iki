@@ -53316,6 +53316,23 @@
         "title": "TeamRosterProjectImpact",
         "type": "object"
       },
+      "TimeZones": {
+        "properties": {
+          "zones": {
+            "description": "IANA time zone names: UTC, then each region's by name.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "zones"
+        ],
+        "title": "TimeZones",
+        "type": "object"
+      },
       "TrackOut": {
         "properties": {
           "field": {
@@ -121039,11 +121056,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "title": "Response",
-                  "type": "array"
+                  "$ref": "#/components/schemas/TimeZones"
                 }
               }
             },

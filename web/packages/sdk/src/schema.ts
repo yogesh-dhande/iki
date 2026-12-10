@@ -31152,6 +31152,14 @@ export interface components {
             /** Role Before */
             role_before: ("viewer" | "editor" | "runner" | "admin") | null;
         };
+        /** TimeZones */
+        TimeZones: {
+            /**
+             * Zones
+             * @description IANA time zone names: UTC, then each region's by name.
+             */
+            zones: string[];
+        };
         /** TrackOut */
         TrackOut: {
             /**
@@ -68483,7 +68491,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string[];
+                    "application/json": components["schemas"]["TimeZones"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

@@ -97,8 +97,13 @@ def test_an_entitys_tab_gets_what_its_search_finds_and_only_the_fields_it_reads(
         "values",
         "refs",
         "people",
+        "calendar",
+        "draws",
     }
     assert first["people"] == {}
+    # The project's calendar, so a component judges dates as the server does; no draws yet.
+    assert first["calendar"]["time_zone"] == world.project.time_zone
+    assert first["draws"] == []
     # Only what it reads: not the summary, nor the LIMS ID.
     assert first["values"] == {
         "name": "ABL1",

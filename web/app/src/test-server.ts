@@ -416,7 +416,7 @@ const composedFixtures = [
   [/^\/api\/v1\/runs\/([^/]+)\/page$/, runPageFixture],
   // The zones pickers offer, and the one new projects start in (DA-S-5), unless a test
   // says otherwise.
-  [/^\/api\/v1\/(time-zones)$/, () => TIME_ZONES],
+  [/^\/api\/v1\/(time-zones)$/, () => ({ zones: TIME_ZONES })],
   [/^\/api\/v1\/deployment\/(calendar)$/, () => ({ time_zone: "America/Los_Angeles" })],
   // Every record has a discussion, empty until a test says otherwise (ADR 0362).
   [/^\/api\/v1\/entities\/([^/]+)\/comment-threads$/, () => page([])],
