@@ -1,0 +1,12 @@
+International Nucleotide Sequence Database Collaboration (INSDC)
+
+NCBI imposes no restrictions on use or distribution of data in its molecular
+databases. Submitters may claim intellectual property rights in their data.
+https://www.ncbi.nlm.nih.gov/home/about/policies/
+
+EMBL-EBI adds no restrictions beyond those of the original data owners unless
+its terms specify otherwise.
+https://www.ebi.ac.uk/about/terms-of-use/
+
+The two FASTQ excerpts are from ENA run SRR8690267, yeast RNA-seq.
+https://www.ebi.ac.uk/ena/browser/view/SRR8690267

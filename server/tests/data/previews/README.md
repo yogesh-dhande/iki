@@ -38,7 +38,8 @@ copyright line reads 1999-2026.
 Both are from pyteomics' test suite, `tests/` at commit
 [`bff2052f`](https://github.com/levitsky/pyteomics/tree/bff2052ff5dc986a722fe3b1aa8040a309f462d9/tests).
 Pyteomics is under the Apache License 2.0, which is the same licence as Iki's own. Its text
-is in the repository's `LICENSE`. Pyteomics has no `NOTICE` file.
+is in the repository's `LICENSE`. Iki's [NOTICE](../../../../NOTICE) carries
+the citation notice from Pyteomics.
 
 | File                  | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

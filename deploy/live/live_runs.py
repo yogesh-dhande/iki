@@ -52,6 +52,8 @@ SHARED = (
     "server/iki_wasm.amd64.cwasm.sha256",
     "server/iki_wasm.arm64.cwasm.sha256",
     "web/app/iki_previews.wasm.sha256",
+    # The working-table limits the server builds into iki-wasm.
+    "spec/src/iki_spec/working_limits.json",
     "worker/Dockerfile",
     "scripts/build-dna-annotation-wasm.sh",
     "scripts/build-oligo-checks-wasm.sh",

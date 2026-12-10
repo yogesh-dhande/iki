@@ -87,3 +87,19 @@ A new viewer is a change to Iki, not to a plugin.
 The table, chromatogram and spectrum readers are new Rust code that reads
 hostile files; their tests use public and synthetic samples, and bounds are
 tested at their edges.
+
+## Public instrument files for QC
+
+Browser QC needs the same instrument bytes in each checkout and test run. Keep
+small, redistributable instrument outputs directly in Git. Reference existing
+fixtures in place and retain their notices. The
+[manifest](../../testdata/instruments/MANIFEST.json) records the exact bytes,
+sources, licences, attribution and any edits. The loader verifies the files
+and uploads through the normal signed-upload path. The
+[support matrix](../guides/instrument-file-support.md) exercises that upload,
+the browser preview and the available import paths.
+
+The selected files add only a few MiB, so Git LFS would add a second storage
+and checkout dependency for little size savings. Fetching on demand with
+pinned hashes would detect changes but would still depend on external sources
+staying reachable. A direct checkout gives QC and CI the same files offline.

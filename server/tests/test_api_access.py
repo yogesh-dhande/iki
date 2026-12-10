@@ -2670,6 +2670,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
     ),
     ("GET", "/uploads", fixed("/uploads"), row(200)),
+    ("GET", "/uploads/limits", fixed("/uploads/limits"), row(200)),
     (
         "GET",
         "/quarantine-decisions",

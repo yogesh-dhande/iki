@@ -37,6 +37,16 @@ server/tests/data/previews/*.jdx -text
 server/tests/data/previews/*.dx -text
 server/tests/data/previews/*.mzML -text
 
+# The public instrument corpus pins the exact exported bytes and notices.
+testdata/instruments/files/* -text -whitespace
+testdata/instruments/licenses/* -text -whitespace
+testdata/instruments/files/*.fcs binary
+testdata/instruments/files/*.bam binary
+testdata/instruments/files/*.cram binary
+testdata/instruments/files/*.raw binary
+testdata/instruments/files/*.czi binary
+testdata/instruments/files/*.nd2 binary
+
 # Noto Sans for offline inspection PDF exports (ADR 0343).
 *.ttf binary
 server/src/iki_server/bundles/fonts/OFL.txt -text -whitespace
