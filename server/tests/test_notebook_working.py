@@ -364,7 +364,7 @@ def test_working_preview_calculates_every_row_it_can_and_says_where_it_cant(
         {
             "pointer": f"#/blocks/1/working_table/rows/{unfilled}/total",
             "kind": "needs_input",
-            "detail": "Enter a number.",
+            "detail": "Enter a number for Volume.",
         }
     ]
     # A named value of no use in a formula: the tables that need it say so.
@@ -403,7 +403,11 @@ def test_preview_distinguishes_an_empty_record_field_from_an_empty_row(world: Wo
         "kind": "missing_record_value",
         "detail": "The referenced record has no value for concentration.",
     }
-    assert problems[f"#/blocks/1/working_table/rows/{empty}/total"]["kind"] == "needs_input"
+    assert problems[f"#/blocks/1/working_table/rows/{empty}/total"] == {
+        "pointer": f"#/blocks/1/working_table/rows/{empty}/total",
+        "kind": "needs_input",
+        "detail": "Choose a record for Sample.",
+    }
     assert problems[f"{path}/broken"]["kind"] == "bad_formula"
     assert problems[f"{path}/fault"]["kind"] == "calculation_fault"
     assert "total" not in preview["blocks"][1]["working_table"]["rows"][0]["cells"]

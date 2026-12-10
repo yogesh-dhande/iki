@@ -123,13 +123,23 @@ export function useUnits(enabled = true): {
 }
 
 /** Whether Iki couldn't calculate a cell only because its row, or a value it names, isn't
- * filled in yet: shown as waiting, not as a fault. */
-function isWaiting(problem: WorkingCellProblem): boolean {
-  return problem.kind === "needs_input";
+ * filled in yet: shown as waiting, not as a fault. Every other kind is a fault, and so is a
+ * checkpoint's refusal, which carries none (ADR 0335). */
+function waiting(problems: readonly WorkingCellProblem[]): boolean {
+  return problems.length > 0 && problems.every((p) => p.kind === "needs_input");
 }
 
-function waiting(messages: readonly WorkingCellProblem[]): boolean {
-  return messages.length > 0 && messages.every(isWaiting);
+/** How to put right a calculation that a selected record's empty field stopped. */
+const FILL_IN_RECORD = "Fill it in on the record, or choose a different record.";
+
+/** What a cell's problems say: what its row still needs, or why it can't be calculated.
+ * With `fix`, as the formula bar says it, how to put a missing record value right too. */
+function problemNote(problems: readonly WorkingCellProblem[], fix = false): string {
+  const shown = waiting(problems) ? problems : problems.filter((p) => p.kind !== "needs_input");
+  const said = shown.map((p) =>
+    fix && p.kind === "missing_record_value" ? `${p.detail} ${FILL_IN_RECORD}` : p.detail,
+  );
+  return [...new Set(said)].join(" ");
 }
 
 // --- Calculating, for the whole entry --------------------------------------------------------
@@ -595,6 +605,7 @@ export function WorkingTableInput({
   const captionId = `${id}-caption`;
   const barId = `${id}-bar`;
   const barNote = `${id}-bar-note`;
+  const columnNote = `${id}-column-note`;
 
   const r = Math.min(active.r, Math.max(rows.length - 1, 0));
   const c = Math.min(active.c, Math.max(columns.length - 1, 0));
@@ -1207,6 +1218,17 @@ export function WorkingTableInput({
     }),
   ).length;
   const faultCount = [...errors.cells.values()].filter((m) => !waiting(m)).length;
+  const counted = [
+    faultCount
+      ? `${String(faultCount)} ${faultCount === 1 ? "value" : "values"} can’t be calculated.`
+      : "",
+    waitingRows
+      ? `${String(waitingRows)} ${waitingRows === 1 ? "row needs" : "rows need"} values to calculate.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const barWaiting = barMessage === null && waiting(activeErrors);
 
   return (
     <div className="nb-working" data-refused={refused ? "" : undefined}>
@@ -1221,11 +1243,7 @@ export function WorkingTableInput({
               ? "Calculating…"
               : working.failed
                 ? `Couldn’t calculate: ${working.failed}`
-                : faultCount
-                  ? `${String(faultCount)} ${faultCount === 1 ? "value" : "values"} can’t be calculated`
-                  : waitingRows
-                    ? `${String(waitingRows)} ${waitingRows === 1 ? "row needs" : "rows need"} values to calculate`
-                    : ""}
+                : counted}
         </p>
         <div className="nb-result-actions">
           <Button
@@ -1278,7 +1296,7 @@ export function WorkingTableInput({
         ) : null
       ) : null}
       {columnErrors.length ? (
-        <p className="nb-cell-error" role="alert">
+        <p className="nb-cell-error" id={columnNote} role="alert">
           {columnErrors.join(" ")}
         </p>
       ) : null}
@@ -1309,7 +1327,14 @@ export function WorkingTableInput({
             label={`Formula for ${formulaColumn.label}`}
             value={barValue}
             context={context}
-            describedBy={barMessage || activeErrors.length ? barNote : undefined}
+            describedBy={
+              [
+                barMessage || activeErrors.length ? barNote : "",
+                columnErrors.length ? columnNote : "",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
             onChange={setBarText}
             onCommit={(text) => {
               setFormula(c, text);
@@ -1357,12 +1382,12 @@ export function WorkingTableInput({
           />
         )}
       </div>
-      <p className="nb-formula-note" id={barNote} aria-live="polite">
-        {barMessage ??
-          activeErrors
-            .filter((m) => !isWaiting(m))
-            .map((m) => m.detail)
-            .join(" ")}
+      <p
+        className={barWaiting ? "nb-formula-note nb-formula-waiting" : "nb-formula-note"}
+        id={barNote}
+        aria-live="polite"
+      >
+        {barMessage ?? problemNote(activeErrors, true)}
       </p>
       <div className="table-scroll nb-table-wrap">
         <table
@@ -1682,20 +1707,17 @@ export function WorkingTableInput({
                           {col.unit ? ` ${unitText(col.unit, units)}` : ""}
                         </span>
                       ) : null}
-                      {messages.length || held !== undefined ? (
+                      {held !== undefined ? (
                         <span className="nb-cell-error" id={noteId}>
-                          {held !== undefined
-                            ? readsTwoWays(held)
-                              ? numberProblem(held)
-                              : takesRecords(col)
-                                ? "Enter a number, or type @ to choose a record."
-                                : "Enter a number."
-                            : fault
-                              ? messages
-                                  .filter((m) => !isWaiting(m))
-                                  .map((m) => m.detail)
-                                  .join(" ")
-                              : "Waiting for this row’s values."}
+                          {readsTwoWays(held)
+                            ? numberProblem(held)
+                            : takesRecords(col)
+                              ? "Enter a number, or type @ to choose a record."
+                              : "Enter a number."}
+                        </span>
+                      ) : messages.length ? (
+                        <span className={fault ? "nb-cell-error" : "nb-cell-waiting"} id={noteId}>
+                          {problemNote(messages)}
                         </span>
                       ) : null}
                     </td>

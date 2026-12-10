@@ -262,7 +262,8 @@ def _calculate_row(
                     columns[name].get(key) for key in ("unit", "formula", "planned")
                 ):
                     raise CalculationError(
-                        f"{name} needs a record in this row.", WorkingProblemKind.NEEDS_INPUT
+                        f"Choose a record for {columns[name]['label']}.",
+                        WorkingProblemKind.NEEDS_INPUT,
                     )
                 raise CalculationError(
                     f"Use a column that can hold a record for {name}.{field}.",
@@ -294,6 +295,11 @@ def _calculate_row(
         if name not in columns:
             raise CalculationError(f"Unknown name {name}.", WorkingProblemKind.BAD_FORMULA)
         if name not in formulas:
+            if type(cells.get(name)) not in (int, float, Decimal):
+                raise CalculationError(
+                    f"Enter a number for {columns[name]['label']}.",
+                    WorkingProblemKind.NEEDS_INPUT,
+                )
             return _amount(cells.get(name), columns[name].get("unit"))
         if name in active:
             raise CalculationError(

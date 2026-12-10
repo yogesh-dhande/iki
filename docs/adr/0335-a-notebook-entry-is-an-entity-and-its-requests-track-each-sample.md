@@ -446,7 +446,12 @@ the request, a detail for the author and a stable kind. A row waits when
 it needs an input (`needs_input`). If the selected record's numeric field
 is empty, the calculation has a `missing_record_value` problem. A formula
 that can't be read or resolved produces `bad_formula`. Arithmetic and unit
-errors produce `calculation_fault`. A malformed request is refused. Opening
+errors produce `calculation_fault`. The editor reads only the kind, never the
+detail's words. A cell that needs input shows a dash and a neutral note naming the
+blank number, record or named value, and its row counts as needing values. Every other
+kind marks the cell invalid and counts it as a value that can't be calculated, with the
+detail beside the cell and in the formula bar. For a record's empty field, the formula
+bar also says to fill it in on the record or choose another. A malformed request is refused. Opening
 an entry leaves the signed results as they were. When a signing checkpoint refuses different
 values, the editor marks the cells, keeps saving the draft, and offers Recalculate to
 take Iki's values. After a signing checkpoint, the record revisions it pinned are
