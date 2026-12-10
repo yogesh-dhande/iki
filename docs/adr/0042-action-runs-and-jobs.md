@@ -44,6 +44,17 @@ that can't be committed:
 - the caller can edit every entity the action updates. A run in your
   project can't change entities you can only read.
 - each param fits its type and limits, and required params are given
+- every declared output type that takes its review procedure from project setup
+  can use the project's choice, an ancestor type's choice, or a deployment
+  default (ADR 0302). A refusal names each output type that needs a choice
+  and directs the project's Admin to Starters. The run form can read the same
+  blockers from `GET /actions/{name}/output-review?project={id}` before launch.
+
+This also applies to triggered runs and workflow steps. A workflow checks the
+outputs of all steps it may launch before starting. Launch, approval of held runs,
+and result import check the review choices as they stand at each stage. Output
+records that follow a reference's pinned procedure are checked when their values
+are known.
 
 Entities created by a run belong to its project. Inputs may come from any
 project the caller can read; the run records them as they were read.

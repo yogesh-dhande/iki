@@ -52,7 +52,7 @@ from iki_server.notifications.services import notify
 from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.runs import approvals, catalog, services
+from iki_server.runs import approvals, catalog, output_reviews, services
 from iki_server.runs.models import (
     FINISHED,
     ActionRun,
@@ -611,6 +611,7 @@ def why_not_enable(user: User, project: Project, spec: Trigger) -> str | None:
         return f"`{spec.action}` is no longer installed."
     try:
         services.may_launch(user, action, project)
+        output_reviews.check(project, action.creates)
     except PermissionDenied:
         if spec.runs_as_account:
             return (

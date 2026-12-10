@@ -48,6 +48,7 @@ from iki_server.runs import (
     input_files,
     launches,
     live,
+    output_reviews,
     queue,
     quotas,
     reuse,
@@ -203,6 +204,7 @@ def launch(
     :class:`OutsideProject` for inputs that aren't in the project.
     """
     may_launch(user, action, project)
+    output_reviews.check(project, action.creates)
     wanted = launch_labels(action, labels)
     errors: dict[str, list[str]] = {}
     entities = check_inputs(
@@ -285,6 +287,7 @@ def launch_each(
     entities under ``entities``. A workflow's step names its `workflow` run and
     `workflow_step` (ADR 0079)."""
     may_launch(user, action, project)
+    output_reviews.check(project, action.creates)
     wanted = launch_labels(action, labels)
     errors: dict[str, list[str]] = {}
     put = action.inputs.get(each)

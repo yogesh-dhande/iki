@@ -2377,6 +2377,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/actions", fixed("/actions"), row(200)),
     ("GET", "/actions/{name}", fixed("/actions/acme/protein.compute_properties"), row(200)),
     (
+        "GET",
+        "/actions/{name}/output-review",
+        lambda w: (f"/actions/{CALCULATION}/output-review?project={w.project.pk}", None),
+        readers(200, org_admin=403),
+    ),
+    (
         "POST",
         "/actions/{name}/runs",
         launch_run,
