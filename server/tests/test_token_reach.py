@@ -89,6 +89,10 @@ REACHABLE = {
     ("GET", "/signing-keys"),
     ("GET", "/storage/labels"),
     ("GET", "/registrations/locations"),
+    # The upload and scan limits, the time zones projects can use and the deployment's own.
+    ("GET", "/uploads/limits"),
+    ("GET", "/time-zones"),
+    ("GET", "/deployment/calendar"),
     ("GET", "/registries"),
     ("GET", "/registries/{registry_id}"),
     ("GET", "/registries/{registry_id}/roles"),
