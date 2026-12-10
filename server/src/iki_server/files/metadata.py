@@ -38,6 +38,9 @@ FACTS: dict[str, str] = {
     "parameter_count": "Parameter count",
     "event_data": "Event data",
 }
+#: Facts about what a file holds, not where it came from: shown on its page, but not what
+#: it's found by, since a search for "27" or "absent" shouldn't match every FCS file.
+UNSEARCHED_FACTS = frozenset({"event_count", "parameter_count", "event_data"})
 #: The longest value kept: longer is no instrument's name, so it's left out.
 MAX_VALUE = 255
 MAX_STATED_IN = 200
@@ -188,9 +191,10 @@ def clean_read_groups(data: object) -> list[dict[str, str]]:
 
 
 def search_text(facts: Mapping[str, Mapping[str, str]], groups: Iterable[Mapping[str, str]]) -> str:
-    """What the Files list finds the file by: each fact's value, and the read groups'
-    names (each once), up to :data:`MAX_SEARCH` characters."""
-    values = [fact["value"] for fact in facts.values()]
+    """What the Files list finds the file by: each fact's value (except
+    :data:`UNSEARCHED_FACTS`), and the read groups' names (each once), up to
+    :data:`MAX_SEARCH` characters."""
+    values = [fact["value"] for key, fact in facts.items() if key not in UNSEARCHED_FACTS]
     values += [group[tag] for group in groups for tag in _SEARCHED_TAGS if tag in group]
     text: list[str] = []
     size = 0
