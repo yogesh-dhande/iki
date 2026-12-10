@@ -2,17 +2,20 @@
 """A project's Files (ADR 0177) in real browsers: found by part of a name, format and when
 their data was acquired, and by the instrument and operator a file states (ADR 0224); a
 file's page with what it states and its read groups; Used by links to the records and
-revisions that held a file; uploading files with when their data was acquired; the file
-picker in an entity form. Each passes axe in both themes and fits a phone's width."""
+revisions that held a file; uploading files with when their data was acquired, and the
+upload limit, which keeps a file over it behind while the others go; the file picker in an
+entity form. Each passes axe in both themes and fits a phone's width."""
 
 import datetime as dt
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from org_world import World
 from playwright.sync_api import Page, expect
+from real_server import Server
 from test_browser import (  # noqa: F401 - fixtures
     _orm_beside_playwright,
     _stored_file,
@@ -22,7 +25,7 @@ from test_browser import (  # noqa: F401 - fixtures
     found,
     open_as,
     playwright,
-    server,
+    serving,
     tasks,
     watch,
     world,
@@ -37,8 +40,33 @@ from iki_server.files.models import File
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
 ABIF = Path(__file__).parent / "data" / "abif"
+# Small enough to upload a file over it quickly. Larger files are refused, as by default.
+SCAN_LIMIT = 64 * 1024
 NO_SIDEWAYS_SCROLL = "document.documentElement.scrollWidth - window.innerWidth <= 1"
 STRUCTURE = "acme/protein.ProteinStructure"
+
+
+@pytest.fixture(scope="module")
+def server(
+    browser_app_assets: None,
+    django_db_setup: None,
+    django_db_blocker: Any,
+    tmp_path_factory: pytest.TempPathFactory,
+    _s3_endpoint: str,
+    _s3_bucket: str,
+) -> Iterator[Server]:
+    """The browser tests' server, scanning files up to 64 KiB and refusing larger ones."""
+    with (
+        django_db_blocker.unblock(),
+        serving(
+            tmp_path_factory,
+            _s3_endpoint,
+            _s3_bucket,
+            IKI_FILES_SCAN_MAX_SIZE="64KiB",
+            IKI_FILES_SCAN_OVERSIZE_POLICY="refuse",
+        ) as running,
+    ):
+        yield running
 
 
 def a_plate(world: World) -> dict[str, File]:
@@ -444,6 +472,43 @@ def test_uploading_files_to_a_project_saying_when_their_data_was_acquired(
     assert (stored.acquired_at, stored.acquired_from) == ("2026-03-14", "given")
     # Added once the task runner had scanned it, even with no bytes to send.
     assert scan_state.status_for(stored.blob).state == "clean"
+    assert_clean(page)
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_file_over_the_upload_limit_stays_behind_while_the_others_upload(
+    open_as: Any, world: World, color_scheme: str, tasks: Any
+) -> None:
+    a_plate(world)
+    page = open_as("admin", "/projects/kinase-atlas/files/", color_scheme)
+    page.get_by_role("table", name="Files in Kinase Atlas").get_by_role(
+        "link", name="1abc.pdb"
+    ).wait_for()
+    page.locator("input[type=file][aria-label='Upload files']").set_input_files(
+        [
+            {"name": "plate-7.csv", "mimeType": "text/csv", "buffer": b""},
+            {
+                "name": "NovaSeq_221103_R1.fastq.gz",
+                "mimeType": "application/gzip",
+                "buffer": bytes(SCAN_LIMIT + 1),
+            },
+        ]
+    )
+    dialog = page.get_by_role("dialog", name="Upload files to Kinase Atlas")
+    expect(dialog.get_by_text("You can upload files up to 64 KiB.")).to_be_visible()
+    expect(
+        dialog.get_by_text("NovaSeq_221103_R1.fastq.gz is larger than the 64 KiB upload limit.")
+    ).to_be_visible()
+    assert_clean(page)
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    dialog.get_by_role("button", name="Upload 1 file").click()
+    page.get_by_text("Added plate-7.csv.").wait_for()
+    expect(dialog).to_be_hidden()
+    assert File.objects.filter(name="plate-7.csv").exists()
+    # Nothing of the larger one was sent.
+    assert not File.objects.filter(name__startswith="NovaSeq").exists()
     assert_clean(page)
 
 

@@ -19,12 +19,116 @@
 import { ApiError, unwrap, type Schemas } from "@ikisci/sdk";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { queryOptions } from "@tanstack/react-query";
 
 import { whileWorking } from "./activity";
 import { iki, queryClient } from "./api";
+import { formatSize } from "./entities";
 import { FormatError, formatsQuery } from "./media";
 
 export type UploadedFile = Schemas["FileOut"];
+export type UploadLimits = Schemas["UploadLimitsOut"];
+
+/** The deployment's upload limit and scan ceiling (ADR 0216), shared by every place that
+ * uploads, so a file can be refused before it's read rather than after. */
+export const uploadLimitsQuery = queryOptions({
+  queryKey: ["upload-limits"],
+  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/uploads/limits", { signal })),
+  staleTime: 60_000,
+});
+
+export const LIMITS_UNKNOWN = "Couldn’t check the upload limit.";
+
+/** What can be uploaded somewhere: up to `max` bytes, if known, and above `unscannedAbove`
+ * without a malware scan, where the deployment allows that. */
+export interface UploadCap {
+  max: number | undefined;
+  unscannedAbove: number | undefined;
+}
+
+/** A file's cap: the deployment's limit, or the field's own if that's lower. Under the
+ * deployment's `refuse` policy its limit is already within what it scans. */
+export function fileCap(limits: UploadLimits, fieldMax?: number | null): UploadCap {
+  const max =
+    fieldMax != null ? Math.min(fieldMax, limits.max_upload_bytes) : limits.max_upload_bytes;
+  return {
+    max,
+    unscannedAbove:
+      limits.oversize_policy === "allow" && limits.max_scan_bytes < max
+        ? limits.max_scan_bytes
+        : undefined,
+  };
+}
+
+/** A bundle's cap: bundles have their own size limit, which the server checks; under
+ * `refuse` none can be larger than the scan ceiling either. */
+export function bundleCap(limits: UploadLimits): UploadCap {
+  return limits.oversize_policy === "refuse"
+    ? { max: limits.max_scan_bytes, unscannedAbove: undefined }
+    : { max: undefined, unscannedAbove: limits.max_scan_bytes };
+}
+
+/** The cap in words, to show before someone chooses: "You can upload files up to 100 MiB."
+ * Nothing if the field's own rule already says as much. */
+export function capText(
+  cap: UploadCap,
+  { noun = "files", fieldMax }: { noun?: string; fieldMax?: number | null | undefined } = {},
+): string {
+  return [
+    cap.max !== undefined && (fieldMax == null || cap.max < fieldMax)
+      ? `You can upload ${noun} up to ${formatSize(cap.max)}.`
+      : "",
+    cap.unscannedAbove !== undefined
+      ? `${noun.charAt(0).toUpperCase()}${noun.slice(1)} larger than ${formatSize(cap.unscannedAbove)} are added without a malware scan.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Why a file can't be uploaded under the cap, or undefined if it can. */
+export function overCap(file: { name: string; size: number }, cap: UploadCap): string | undefined {
+  if (cap.max === undefined || file.size <= cap.max) return undefined;
+  return `${file.name} is larger than the ${formatSize(cap.max)} upload limit.`;
+}
+
+/**
+ * Refuses a file over the cap before any of it is read. A file over the cap as last read is
+ * checked against the deployment's limits as they are now, in case they were raised; the
+ * server checks again when the upload starts, in case they're lowered.
+ */
+export async function checkCap(
+  file: File,
+  capOf: (limits: UploadLimits) => UploadCap,
+): Promise<void> {
+  const read = (fresh: boolean) =>
+    queryClient.query(fresh ? { ...uploadLimitsQuery, staleTime: 0 } : uploadLimitsQuery);
+  let limits: UploadLimits;
+  try {
+    limits = await read(false);
+    if (overCap(file, capOf(limits))) limits = await read(true);
+  } catch {
+    throw new UploadFailed(`${LIMITS_UNKNOWN} Try again.`);
+  }
+  const problem = overCap(file, capOf(limits));
+  if (problem) throw new UploadFailed(problem);
+}
+
+/** The answer to starting an upload. One refusing its size means the deployment's limits
+ * changed since the page read them, so they're read again for what the page shows; the
+ * server's own words say what the limit is now. */
+export async function startAnswer<T>(
+  request: Promise<{ data?: T; error?: unknown; response: Response }>,
+): Promise<T> {
+  try {
+    return unwrap(await request);
+  } catch (error) {
+    if (error instanceof ApiError && error.problem.errors?.some((e) => e.pointer === "#/size")) {
+      void queryClient.invalidateQueries({ queryKey: uploadLimitsQuery.queryKey });
+    }
+    throw error;
+  }
+}
 
 export type Progress =
   | { phase: "hashing"; done: number; total: number }
@@ -139,6 +243,8 @@ export function upload(
   { draft = false }: { draft?: boolean } = {},
 ): Promise<UploadedFile> {
   return whileWorking(async () => {
+    await checkCap(file, (limits) => fileCap(limits));
+    aborted(signal);
     onProgress({ phase: "hashing", done: 0, total: file.size });
     const media = await queryClient.query(formatsQuery);
     const mediaType = await media.identify(file, allowed);
@@ -193,8 +299,8 @@ async function uploadNow(
     signal,
   );
   aborted(signal);
-  const started = unwrap(
-    await iki.POST("/api/v1/uploads", {
+  const started = await startAnswer(
+    iki.POST("/api/v1/uploads", {
       body: {
         project: projectId,
         name: file.name,

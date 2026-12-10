@@ -1201,7 +1201,9 @@ describe("file fields", () => {
     expect(
       within(group).getAllByRole("button", { name: "Or choose one already here" }),
     ).toHaveLength(1);
-    expect(group).toHaveAccessibleDescription("It takes PDB (.pdb or .ent) files.");
+    expect(group).toHaveAccessibleDescription(
+      "It takes PDB (.pdb or .ent) files. You can upload files up to 100 MiB.",
+    );
     expect(within(group).getAllByText("It takes", { exact: false })).toHaveLength(1);
     expect(calls("POST", "/api/v1/uploads")).toHaveLength(2);
     expect(within(group).queryByText("Traces takes at most 3 files", { exact: false })).toBeNull();
@@ -1230,7 +1232,7 @@ describe("file fields", () => {
     const structure = screen.getByRole("group", { name: "Structure" });
     await waitFor(() => {
       expect(structure).toHaveAccessibleDescription(
-        "It takes protein FASTA (.fasta, .fa or .faa) or plain-text (.txt, .log, .aln, .a3m, .sto, .fasta or .fa) files.",
+        "It takes protein FASTA (.fasta, .fa or .faa) or plain-text (.txt, .log, .aln, .a3m, .sto, .fasta or .fa) files. You can upload files up to 100 MiB.",
       );
     });
     const input = within(structure).getByLabelText("Upload a file");

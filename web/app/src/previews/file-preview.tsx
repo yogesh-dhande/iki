@@ -108,6 +108,7 @@ export function heldMessage(scan: Scan): ReactNode {
   return (
     <>
       <strong>Held</strong>: {why.label}. {why.detail} It isn’t shown or downloaded.
+      {why.next ? ` ${why.next}` : null}
     </>
   );
 }

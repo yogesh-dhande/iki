@@ -18,7 +18,17 @@ import {
   statedFacts,
   usedByText,
 } from "./files";
-import { answer, calls, CLEAN_SCAN, ME, page, project, signedIn } from "./test-server";
+import {
+  answer,
+  calls,
+  CLEAN_SCAN,
+  ME,
+  page,
+  problem,
+  project,
+  signedIn,
+  UPLOAD_LIMITS,
+} from "./test-server";
 
 type Row = Schemas["FileRowOut"];
 
@@ -48,6 +58,14 @@ const B = file("2", "2xyz.pdb");
 const C = file("3", "3def.pdb");
 
 const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const MiB = 1024 * 1024;
+
+/** A file from this computer of `size` bytes, without holding them. */
+function sized(name: string, size: number, type = "application/gzip"): File {
+  const made = new File([], name, { type });
+  Object.defineProperty(made, "size", { value: size });
+  return made;
+}
 
 /** An empty file that already has a scan decision has no parts to send. */
 function answerUpload(name: string) {
@@ -211,6 +229,52 @@ describe("the file picker", () => {
   });
 });
 
+describe("a file field", () => {
+  it("says the lower of its own limit and the deployment's, and refuses a file over it", async () => {
+    signedIn();
+    const run: Schemas["EntityTypeOut"] = {
+      ...STRUCTURE,
+      fields: [
+        field({ name: "reads", label: "Reads", type: "file" }),
+        field({ name: "trace", label: "Trace", type: "file" }),
+      ],
+      values_schema: {
+        properties: {
+          reads: { type: "string", "x-iki-max-size": 1024 * MiB },
+          trace: { type: "string", "x-iki-max-size": 10 * MiB },
+        },
+      },
+    };
+    answer("GET /api/v1/entity-types", page([PROTEIN, run]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    answer("GET /api/v1/entities", page([]));
+    const { user } = await renderApp(
+      "/projects/kinase-atlas/entities/new/?type=iki/protein.ProteinStructure",
+    );
+    const reads = screen.getByRole("group", { name: /^Reads/ });
+    await waitFor(() => {
+      expect(reads).toHaveAccessibleDescription(
+        "It takes up to 1.0 GiB. You can upload files up to 100 MiB.",
+      );
+    });
+    // The field's own limit is lower: it's the one said.
+    expect(screen.getByRole("group", { name: /^Trace/ })).toHaveAccessibleDescription(
+      "It takes up to 10 MiB.",
+    );
+
+    await user.upload(
+      within(reads).getByLabelText("Upload a file"),
+      sized("NovaSeq_221103_R1.fastq.gz", 150 * MiB),
+    );
+    expect(
+      await within(reads).findByText(
+        "NovaSeq_221103_R1.fastq.gz is larger than the 100 MiB upload limit.",
+      ),
+    ).toBeVisible();
+    expect(calls("POST", "/api/v1/uploads")).toEqual([]);
+  });
+});
+
 describe("a project's Files", () => {
   it("lists its files, keeps its search and filters in the address, and links what uses each", async () => {
     signedIn();
@@ -371,6 +435,87 @@ describe("a project's Files", () => {
     });
   });
 
+  it("says the upload limit, and uploads the files within it while one over it stays behind", async () => {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    answerFiles([A]);
+    answerUpload("plate-7.csv");
+    const { user } = await renderApp("/projects/kinase-atlas/files/");
+    await screen.findByRole("table", { name: "Files in Kinase Atlas" });
+    await user.upload(screen.getByLabelText("Upload files"), [
+      new File([], "plate-7.csv", { type: "text/csv" }),
+      sized("NovaSeq_221103_R1.fastq.gz", 150 * MiB),
+    ]);
+    const dialog = await screen.findByRole("dialog", { name: "Upload files to Kinase Atlas" });
+    expect(await within(dialog).findByText("You can upload files up to 100 MiB.")).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        "NovaSeq_221103_R1.fastq.gz is larger than the 100 MiB upload limit.",
+      ),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Upload 1 file" }));
+    expect(await screen.findByText("Added plate-7.csv.")).toBeInTheDocument();
+    expect(calls("POST", "/api/v1/uploads").map((c) => c.body)).toEqual([
+      expect.objectContaining({ name: "plate-7.csv" }),
+    ]);
+  });
+
+  it("says files above the scan limit are added unscanned where the deployment allows it", async () => {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    answer("GET /api/v1/uploads/limits", {
+      ...UPLOAD_LIMITS,
+      max_upload_bytes: 100 * 1024 * MiB,
+      oversize_policy: "allow",
+    });
+    answerFiles([A]);
+    const { user } = await renderApp("/projects/kinase-atlas/files/");
+    await screen.findByRole("table", { name: "Files in Kinase Atlas" });
+    await user.upload(screen.getByLabelText("Upload files"), [
+      sized("NovaSeq_221103_R1.fastq.gz", 150 * MiB),
+    ]);
+    const dialog = await screen.findByRole("dialog", { name: "Upload a file to Kinase Atlas" });
+    expect(
+      await within(dialog).findByText(
+        "You can upload files up to 100 GiB. Files larger than 100 MiB are added without a malware scan.",
+      ),
+    ).toBeVisible();
+    expect(within(dialog).queryByText(/larger than the .* upload limit/)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Upload it" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+  });
+
+  it("says when it couldn’t check the upload limit, and uploads nothing until it has", async () => {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    // Each asking is answered afresh: a Response's body can be read once.
+    answer("GET /api/v1/uploads/limits", () =>
+      problem(429, "rate_limited", "Too many requests. Try again in a moment."),
+    );
+    answerFiles([A]);
+    const { user } = await renderApp("/projects/kinase-atlas/files/");
+    await screen.findByRole("table", { name: "Files in Kinase Atlas" });
+    await user.upload(screen.getByLabelText("Upload files"), [
+      new File([], "plate-7.csv", { type: "text/csv" }),
+    ]);
+    const dialog = await screen.findByRole("dialog", { name: "Upload a file to Kinase Atlas" });
+    expect(await within(dialog).findByText(/Couldn’t check the upload limit\./)).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Upload it" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    answer("GET /api/v1/uploads/limits", UPLOAD_LIMITS);
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByText("You can upload files up to 100 MiB.")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Upload it" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+  });
+
   it("offers no upload to someone who can only read the project", async () => {
     signedIn();
     const reader = project({ can: { ...KINASE.can, edit: false } });
@@ -455,6 +600,40 @@ describe("a project's Files", () => {
     expect(within(scan).queryByRole("link")).toBeNull();
   });
 
+  const TOO_LARGE: Schemas["FileScanOut"] = {
+    ...MACRO,
+    state: "not_scanned",
+    scanner: "ClamAV",
+    signature_version: "",
+    reason: "too_large",
+    max_bytes: 100 * MiB,
+    oversize_policy: "refuse",
+  };
+
+  it("says a file too large to scan is held, under what limit, and what happens next", async () => {
+    signedIn();
+    onHeldFile(TOO_LARGE);
+    await renderApp(`/files/${A.id}/`);
+    const scan = (await screen.findByText("Malware scan", { selector: "dt" }))
+      .nextElementSibling as HTMLElement;
+    expect(scan).toHaveTextContent(
+      "Held: Too large to scan. It can’t be downloaded or used. It’s larger than the 100 MiB scan limit. Ask your deployment administrator to review the scan limit. Iki rechecks the file automatically when the limit rises or the policy changes.",
+    );
+    expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  });
+
+  it("says a file the deployment allowed unscanned was never scanned, and why", async () => {
+    signedIn();
+    onHeldFile({ ...TOO_LARGE, usable: true, oversize_policy: "allow" });
+    await renderApp(`/files/${A.id}/`);
+    const scan = (await screen.findByText("Malware scan", { selector: "dt" }))
+      .nextElementSibling as HTMLElement;
+    expect(scan).toHaveTextContent(
+      "Not scanned. It’s larger than the 100 MiB scan limit. This deployment allowed it under its recorded size exception.",
+    );
+    expect(screen.getByRole("link", { name: "Download" })).toBeVisible();
+  });
+
   it("says a released file’s finding stays with it", async () => {
     signedIn({ can: { ...ME.can, manage_quarantine: true } });
     onHeldFile({ ...MACRO, usable: true, released: true });
@@ -468,6 +647,36 @@ describe("a project's Files", () => {
       within(scan).getByRole("link", { name: "See its release in Admin → Quarantine" }),
     ).toBeVisible();
     expect(screen.getByRole("link", { name: "Download" })).toBeVisible();
+  });
+
+  it("marks files held or allowed for their size in a picker, choosing only those it can use", async () => {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    answer("GET /api/v1/entities", page([]));
+    answerFiles([
+      file("7", "7huge.pdb", { scan: TOO_LARGE }),
+      file("8", "8allowed.pdb", {
+        scan: { ...TOO_LARGE, usable: true, oversize_policy: "allow" },
+        // Larger than this deployment lets anyone upload now: already here, it's chosen all the same.
+        size: 150 * MiB,
+      }),
+    ]);
+    const { user } = await renderApp(
+      "/projects/kinase-atlas/entities/new/?type=iki/protein.ProteinStructure",
+    );
+    const structure = screen.getByRole("group", { name: "Structure" });
+    await user.click(within(structure).getByRole("button", { name: "Or choose one already here" }));
+    const picker = await screen.findByRole("dialog", { name: "Choose a file for Structure" });
+    expect(await within(picker).findByRole("radio", { name: "7huge.pdb" })).toBeDisabled();
+    expect(within(picker).getByRole("row", { name: /7huge\.pdb/ })).toHaveTextContent(
+      "Held: too large",
+    );
+    expect(within(picker).getByRole("radio", { name: "8allowed.pdb" })).toBeEnabled();
+    expect(within(picker).getByRole("row", { name: /8allowed\.pdb/ })).toHaveTextContent(
+      "Not scanned",
+    );
+    expect(await within(picker).findByText(/You can upload files up to 100 MiB\./)).toBeVisible();
   });
 
   it("marks held and scanning files in a picker, which can’t choose them", async () => {
