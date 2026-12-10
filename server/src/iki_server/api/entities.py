@@ -53,6 +53,8 @@ from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
     AgentOut,
+    CalendarDateOut,
+    DateRuleOut,
     EventSelectorOut,
     NotebookAmendmentChain,
     NotebookSearchMatchOut,
@@ -123,6 +125,7 @@ from iki_server.entities.values import (
 )
 from iki_server.notifications import declared
 from iki_server.org import lab_roles, permissions
+from iki_server.org.calendar import Evaluation
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.runs.models import (
@@ -1257,6 +1260,7 @@ class HoldOccurrenceOut(Schema):
     revision: int = Field(description="The record revision this evidence is about.")
     entry_id: UUID | None = Field(None, description="The registry entry read with the record.")
     entry_revision: int | None = Field(None, description="The registry entry revision, if known.")
+    date_rule: DateRuleOut | None = None
     legacy_gap: bool = Field(
         False, description="Earlier repeated failures have incomplete evidence."
     )
@@ -1593,6 +1597,9 @@ class EntityOut(Schema):
         description="For a type with an amount (ADR 0139), how much there is of it: changed "
         "only through `/entities/{ref}/amount`. None if none is recorded.",
     )
+    calendar: CalendarDateOut | None = Field(
+        None, description="The owning project’s date for current rule checks."
+    )
     draw_refusals: dict[DrawPurpose, str] = Field(
         default_factory=dict,
         description="The first draw guard refusing each purpose, including on a record "
@@ -1734,6 +1741,7 @@ class RunRefOut(Schema):
 
 
 class RevisionOut(Schema):
+    date_rules: list[DateRuleOut] = Field(default_factory=list)
     number: int
     kind: Literal[
         "created",
@@ -2586,6 +2594,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     from iki_server.storage import services as storage
 
     amounts_held = amounts.amounts_of(entities)
+    calendar_batch = Evaluation()
     restricted_projects = {
         e.owner_project_id for e in entities if eligibility.purpose_roles(e.type)
     }
@@ -2656,8 +2665,14 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "lapses": lapses.get(entity.pk, []),
                 "request": asked.get(entity.pk),
                 "amount": _amount(entity, amounts_held.get(entity.pk), values[entity.pk]),
+                "calendar": calendar_batch.date_for(entity.owner_project).evidence()
+                if entity.owner_project_id is not None
+                else None,
                 "draw_refusals": eligibility.refusals(
-                    entity, DrawPurpose.values, values[entity.pk]
+                    entity,
+                    DrawPurpose.values,
+                    values[entity.pk],
+                    evaluation=Evaluation(calendar_batch.instant),
                 ),
                 "can": {
                     "edit": editable_record and not entity.locked,
@@ -2861,6 +2876,7 @@ def _hold_occurrence(occurrence: RuleHoldOccurrence, readable_entries: set[UUID]
         "entry_id": occurrence.entry_id if readable else None,
         "entry_revision": occurrence.entry_revision if readable else None,
         "legacy_gap": occurrence.legacy_gap_ended_at is not None,
+        "date_rule": occurrence.date_rule,
     }
 
 
@@ -3927,6 +3943,9 @@ def _invalid(error: Invalid) -> Problem:
             else "That can't be done as asked."
             if isinstance(error, Unplaced)
             else "Some values are invalid.",
+            extensions={"date_rules": error.date_rules}
+            if isinstance(error, Wrong) and error.date_rules
+            else None,
             errors=[
                 {"pointer": f"#/{name}" if name else "#", "detail": " ".join(messages)}
                 for name, messages in error.errors.items()
@@ -3941,6 +3960,7 @@ def _invalid(error: Invalid) -> Problem:
                 {
                     "pointer": f"#/values/{name}" if name else "#/values",
                     "detail": b.message,
+                    **({"date_rule": b.date_rule} if b.date_rule is not None else {}),
                     "rule": b.rule.key,
                     "hold": b.held,
                 }
@@ -4076,7 +4096,13 @@ def patch_entity(
         ) from None
     except states.GuardRefused as refused:
         raise Problem(
-            409, str(refused), code="guard_refused", extensions={"guard": refused.guard}
+            409,
+            str(refused),
+            code="guard_refused",
+            extensions={
+                "guard": refused.guard,
+                **({"date_rules": refused.date_rules} if refused.date_rules else {}),
+            },
         ) from None
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
@@ -4126,7 +4152,13 @@ def set_entity_state(
         raise Problem(403, str(denied)) from None
     except states.GuardRefused as refused:
         raise Problem(
-            409, str(refused), code="guard_refused", extensions={"guard": refused.guard}
+            409,
+            str(refused),
+            code="guard_refused",
+            extensions={
+                "guard": refused.guard,
+                **({"date_rules": refused.date_rules} if refused.date_rules else {}),
+            },
         ) from None
     except services.Stale as stale:
         raise _stale(entity, expected, stale.current) from None
@@ -4697,6 +4729,7 @@ def _revision(
         "run": (run := runs.get((revision.entity_id, revision.number))) or None,
         "run_withheld": run is WITHHELD,
         "reason": revision.reason,
+        "date_rules": revision.date_rules,
         "state": (states if states is not None else revision_states([revision])).get(revision.pk),
         "submitted": submitted,
         "created_at": revision.created_at,

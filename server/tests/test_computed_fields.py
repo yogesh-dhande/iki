@@ -124,7 +124,7 @@ def test_a_chunk_of_imported_lines_is_worked_out_before_its_rules(world: World) 
     # As stored: what an import's lines hold once they're read.
     good: dict[str, Any] = {"name": "L-10", "made_on": dt.date(2026, 11, 27), "shelf_life_days": 1}
     bad: dict[str, Any] = {"name": "L-11", "purity": 10.0}
-    found = imports.breaking([(BATCH, good), (BATCH, bad)])
+    found = imports.breaking([(BATCH, good), (BATCH, bad)], world.project)
     assert good["use_by"] == dt.date(2026, 11, 28)
     broken = found[1][0]
     assert broken.fields == ("purity_fraction",) and not broken.held

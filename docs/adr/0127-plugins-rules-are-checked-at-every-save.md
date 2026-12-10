@@ -169,10 +169,26 @@ reason when only rules that hold are broken.
   which has no imports. `worker/deny.toml` and `osv-scanner.toml` ignore those
   advisories with reasons. The OSV ignore expires on 2027-02-18, which forces
   a revisit. They go once cel moves to jiff or time.
-- Rules' times are UTC, and the checker refuses time zones. So
+- CEL timestamps use UTC, and the checker refuses time zone arguments. So
   `worker/.cargo/config.toml` builds chrono-tz with only the UTC zone. That
   keeps about 0.9 MB of zone tables out of the module browsers load. The
   server image's build and a spec test fail on a module that has every zone.
+
+## Project calendars
+
+Setup records the deployment's IANA time zone. A new project takes that zone as
+its own. An org admin can change the default for future projects and a project
+admin can change their project's zone for future decisions. Both changes are
+audited. The same settings and date calculation apply regardless of deployment
+profile or cloud.
+
+Iki resolves `today` in the owning project's zone at the time of evaluation.
+Projectless rules use the deployment calendar. It passes the resulting date's
+midnight-UTC encoding to CEL, alongside `now` as the actual instant. Draws,
+state changes, saved rule checks and signatures retain date inputs in the
+decision's evidence and audit data. Stock uses the same calendar as withdrawal
+eligibility. An action that declares `project_calendar` receives the project
+calendar pinned at launch and keeps it in run provenance.
 
 ## Alternatives considered
 

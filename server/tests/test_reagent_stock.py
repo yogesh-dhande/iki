@@ -6,12 +6,13 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -29,6 +30,7 @@ from test_signatures import ready, signed
 from iki_server.amounts import services as amounts
 from iki_server.amounts import stock_alerts
 from iki_server.amounts.models import Amount, Movement
+from iki_server.audit.models import AuditEvent
 from iki_server.entities import holding, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.files.models import File
@@ -448,6 +450,68 @@ def exercise() -> None:
             commit(again)
         assert not RunEffect.objects.filter(run=again[0]).exists()
     assert stock_lots.count() == 4
+
+    for zone, midnight in (
+        ("Asia/Tokyo", datetime(2026, 12, 9, 15, tzinfo=UTC)),
+        ("America/Los_Angeles", datetime(2026, 12, 10, 8, tzinfo=UTC)),
+    ):
+        cutoff = "2026-12-10"
+        world.project.time_zone = zone
+        world.project.save(update_fields=["time_zone"])
+        existing = set(stock_lots.values_list("pk", flat=True))
+        commit(
+            unordered(
+                film,
+                "opening_balance",
+                f"Date boundary {zone}",
+                received_on="2026-12-01",
+                expires_on=cutoff,
+            )
+        )
+        lot = stock_lots.exclude(pk__in=existing).get()
+        signed(world, "admin", str(lot.pk), "released", field="disposition")
+        lot.refresh_from_db()
+
+        def stock_row(lot: Entity) -> dict[str, Any]:
+            rows = api.get(base + f"/items/{film.pk}/lots").json()["items"]
+            return next(row for row in rows if row["id"] == str(lot.pk))
+
+        def expire(lot: Entity) -> Revision:
+            return states.set_state(
+                world.users["admin"],
+                lot,
+                "disposition",
+                "expired",
+                expected_revision=lot.revision,
+            )
+
+        one = amounts.Given(Decimal(1), "1")
+        with patch("iki_server.org.calendar.now", return_value=midnight - timedelta(seconds=1)):
+            assert stock_row(lot)["time_zone"] == zone
+            assert stock_row(lot)["today"] == "2026-12-09"
+            assert not stock_row(lot)["expired"] and stock_row(lot)["available"] == "200"
+            with pytest.raises(states.GuardRefused, match="haven't come"):
+                expire(lot)
+            draw = amounts.draw(editor, lot, one)
+            assert draw.draw_calendar == {"time_zone": zone, "today": "2026-12-09"}
+            assert any(rule["today"] == "2026-12-09" for rule in draw.date_rules)
+            movement = AuditEvent.objects.filter(
+                action="entity.amount_moved", target_id=str(lot.pk)
+            ).first()
+            assert movement is not None and movement.data["date_rules"] == draw.date_rules
+        with patch("iki_server.org.calendar.now", return_value=midnight):
+            assert stock_row(lot)["today"] == cutoff
+            assert stock_row(lot)["expired"] and stock_row(lot)["available"] == "0"
+            with pytest.raises(amounts.Wrong, match="expiry"):
+                amounts.draw(editor, lot, one)
+            expired_revision = expire(lot)
+            assert len(expired_revision.date_rules) == 1
+            assert expired_revision.date_rules[0]["time_zone"] == zone
+            assert expired_revision.date_rules[0]["today"] == cutoff
+            event = AuditEvent.objects.get(
+                action="entity.state_changed", target_id=str(lot.pk), data__to="expired"
+            )
+            assert event.data["date_rules"] == expired_revision.date_rules
     # A lot is received only by a receipt, with or without its order.
     with pytest.raises(services.Invalid):
         services.create(

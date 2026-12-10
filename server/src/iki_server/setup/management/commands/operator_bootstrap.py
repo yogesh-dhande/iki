@@ -18,7 +18,7 @@ from iki_server.accounts.oidc import DiscoveryError, check_url, discover
 from iki_server.accounts.signing_forms import SigningAssuranceForm
 from iki_server.audit import log as audit
 from iki_server.setup import bootstrap, personal
-from iki_server.setup.forms import IdentityProviderForm, OrganizationForm, SamlProviderForm
+from iki_server.setup.forms import IdentityProviderForm, SamlProviderForm, SetupOrganizationForm
 from iki_server.setup.models import Installation
 
 MAX_CONFIG_BYTES = 256 * 1024
@@ -46,7 +46,14 @@ def _provider(config: dict[str, str]) -> IdentityProvider:
     oidc = protocol == Protocol.OIDC
     form = IdentityProviderForm(config) if oidc else SamlProviderForm(config)
     signing = SigningAssuranceForm(config, protocol=protocol)
-    allowed = {"protocol", "organization_name", "admin_subject", *form.fields, *signing.fields}
+    allowed = {
+        "protocol",
+        "organization_name",
+        "time_zone",
+        "admin_subject",
+        *form.fields,
+        *signing.fields,
+    }
     if oidc:
         allowed.add("provider_id")
     if config.keys() - allowed:
@@ -106,15 +113,17 @@ def _provider(config: dict[str, str]) -> IdentityProvider:
 
 
 def _personal(config: dict[str, str], output: str | None) -> str:
-    if config.keys() - {"organization_name", "admin_name", "admin_email"}:
+    if config.keys() - {"organization_name", "time_zone", "admin_name", "admin_email"}:
         raise CommandError("The personal bootstrap configuration contains an unknown setting.")
-    form = OrganizationForm(config)
+    form = SetupOrganizationForm(config)
     try:
         name = forms.CharField(max_length=200).clean(config.get("admin_name", ""))
         email = forms.EmailField(max_length=254).clean(config.get("admin_email", ""))
     except forms.ValidationError:
         raise CommandError("Set admin_name and a valid admin_email.") from None
-    if email.lower().endswith("@" + SERVICE_ACCOUNT_DOMAIN) or not form.is_valid():
+    if not form.is_valid():
+        raise CommandError(form.errors.as_text())
+    if email.lower().endswith("@" + SERVICE_ACCOUNT_DOMAIN):
         raise CommandError("Set a valid organization_name and personal admin_email.")
     if not output:
         raise CommandError("Set --invitation-out to a new private file for the invitation code.")
@@ -125,7 +134,12 @@ def _personal(config: dict[str, str], output: str | None) -> str:
         raise CommandError("Could not create the private invitation file.") from None
     try:
         with audit.cli(), transaction.atomic(), os.fdopen(fd, "w") as stream:
-            invitation, token = personal.stage(form.cleaned_data["organization_name"], name, email)
+            invitation, token = personal.stage(
+                form.cleaned_data["organization_name"],
+                name,
+                email,
+                time_zone=form.cleaned_data["time_zone"],
+            )
             stream.write(token + "\n")
     except (bootstrap.BootstrapRefusedError, OSError) as error:
         path.unlink()
@@ -177,10 +191,12 @@ class Command(BaseCommand):
             )
         if installation.is_personal and not convert:
             raise CommandError("Personal setup has already been selected.")
-        form = OrganizationForm(config)
+        if convert:
+            config["time_zone"] = installation.time_zone
+        form = SetupOrganizationForm(config)
         subject = config.get("admin_subject", "")
         if not form.is_valid():
-            raise CommandError("Set a non-empty organization_name up to 100 characters.")
+            raise CommandError(form.errors.as_text())
         if not subject.strip() or len(subject) > 255 or "\x00" in subject:
             raise CommandError("Set admin_subject to the designated administrator's SSO subject.")
         provider = _provider(config)
@@ -190,6 +206,7 @@ class Command(BaseCommand):
                     form.cleaned_data["organization_name"],
                     provider,
                     subject,
+                    time_zone=form.cleaned_data["time_zone"],
                     convert_personal=convert,
                 )
         except bootstrap.BootstrapRefusedError as error:

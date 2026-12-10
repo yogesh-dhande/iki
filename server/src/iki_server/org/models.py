@@ -21,6 +21,7 @@ from django.utils.text import slugify
 
 from iki_server.accounts.models import CASE_INSENSITIVE
 from iki_server.core.ids import uuid7
+from iki_server.org.calendar import ZONE_LENGTH, deployment_zone, validate_zone
 
 SLUG_MAX_LENGTH = 60
 
@@ -303,6 +304,9 @@ def registry_of(project: "Project") -> UUID:
 
 
 class Project(models.Model):
+    time_zone = models.CharField(
+        max_length=ZONE_LENGTH, default=deployment_zone, validators=[validate_zone]
+    )
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     team = models.ForeignKey(Team, on_delete=models.PROTECT, related_name="projects")
     name = models.CharField(max_length=100, db_collation=CASE_INSENSITIVE)

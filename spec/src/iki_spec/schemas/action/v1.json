@@ -107,6 +107,10 @@
       "maxItems": 100,
       "items": { "type": "string", "minLength": 1, "maxLength": 4096 }
     },
+    "project_calendar": {
+      "type": "boolean",
+      "description": "Give this action the project time zone and calendar date pinned at launch."
+    },
     "deterministic": {
       "description": "The same inputs and params always give the same results, so an earlier run's results can be reused.",
       "type": "boolean"

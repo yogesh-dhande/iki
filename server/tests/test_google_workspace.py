@@ -98,6 +98,7 @@ def test_operator_bootstrap_requires_and_enforces_workspace_domains(
     config = {
         "protocol": "oidc",
         "organization_name": "Example Lab",
+        "time_zone": "Asia/Tokyo",
         "display_name": "Google Workspace",
         "issuer": ISSUER,
         "provider_id": "example-sso",

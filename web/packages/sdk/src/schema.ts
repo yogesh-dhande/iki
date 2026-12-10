@@ -1168,6 +1168,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deployment/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Deployment Calendar */
+        get: operations["iki_server_api_projects_deployment_calendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Deployment Calendar */
+        patch: operations["iki_server_api_projects_change_deployment_calendar"];
+        trace?: never;
+    };
     "/api/v1/deployment/preflight": {
         parameters: {
             query?: never;
@@ -9957,6 +9975,16 @@ export interface components {
              */
             writes: string[];
         };
+        /** CalendarDateOut */
+        CalendarDateOut: {
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
         /** CancelIn */
         CancelIn: {
             /**
@@ -11352,6 +11380,7 @@ export interface components {
         };
         /** ComponentEntityOut */
         ComponentEntityOut: {
+            calendar?: components["schemas"]["CalendarDateOut"] | null;
             /** Hrid */
             hrid: string;
             /**
@@ -12134,6 +12163,8 @@ export interface components {
              * @description Rules it breaks that it was saved before (ADR 0127).
              */
             breaches?: components["schemas"]["BreachOut"][];
+            /** @description The owning project’s date for current rule checks. */
+            calendar?: components["schemas"]["CalendarDateOut"] | null;
             can: components["schemas"]["EntityCan"];
             /**
              * Created At
@@ -12303,6 +12334,18 @@ export interface components {
             /** @description Who chose it, if anyone has. */
             set_by: components["schemas"]["PersonRef"] | null;
         };
+        /** DateRuleOut */
+        DateRuleOut: {
+            /** Rule */
+            rule: string;
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
         /** DecisionOut */
         DecisionOut: {
             /** Approved */
@@ -12415,6 +12458,14 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "succeeded" | "failed";
+        };
+        /** DeploymentCalendar */
+        DeploymentCalendar: {
+            /**
+             * Time Zone
+             * @description The IANA time zone assigned to new projects by default.
+             */
+            time_zone: string;
         };
         /** DeploymentPreflightReport */
         DeploymentPreflightReport: {
@@ -12854,6 +12905,8 @@ export interface components {
              * @description Rules it breaks that it was saved before (ADR 0127).
              */
             breaches?: components["schemas"]["BreachOut"][];
+            /** @description The owning project’s date for current rule checks. */
+            calendar?: components["schemas"]["CalendarDateOut"] | null;
             can: components["schemas"]["EntityCan"];
             /**
              * Created At
@@ -13021,6 +13074,8 @@ export interface components {
              * @description Rules it breaks that it was saved before (ADR 0127).
              */
             breaches?: components["schemas"]["BreachOut"][];
+            /** @description The owning project’s date for current rule checks. */
+            calendar?: components["schemas"]["CalendarDateOut"] | null;
             can: components["schemas"]["EntityCan"];
             /**
              * Created At
@@ -15717,6 +15772,7 @@ export interface components {
              * @description The app or agent that saved it for them.
              */
             agent?: string | null;
+            date_rule?: components["schemas"]["DateRuleOut"] | null;
             /**
              * Entry Id
              * @description The registry entry read with the record.
@@ -17921,6 +17977,8 @@ export interface components {
              * @description Rules it breaks that it was saved before (ADR 0127).
              */
             breaches?: components["schemas"]["BreachOut"][];
+            /** @description The owning project’s date for current rule checks. */
+            calendar?: components["schemas"]["CalendarDateOut"] | null;
             can: components["schemas"]["EntityCan"];
             /**
              * Created At
@@ -18072,6 +18130,9 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Date Rules */
+            date_rules?: components["schemas"]["DateRuleOut"][];
+            draw_calendar?: components["schemas"]["CalendarDateOut"] | null;
             /** @description What was asked for, in the unit it was asked in. */
             given: components["schemas"]["GivenOut"] | null;
             /**
@@ -19341,6 +19402,8 @@ export interface components {
              * @description Rules it breaks that it was saved before (ADR 0127).
              */
             breaches?: components["schemas"]["BreachOut"][];
+            /** @description The owning project’s date for current rule checks. */
+            calendar?: components["schemas"]["CalendarDateOut"] | null;
             can: components["schemas"]["EntityCan"];
             /**
              * Created At
@@ -23349,6 +23412,8 @@ export interface components {
             client: string;
             /** Created At */
             created_at: string | null;
+            /** Date Rules */
+            date_rules?: components["schemas"]["DateRuleOut"][];
             /** @description The record it changed. */
             entity: components["schemas"]["ChangedOut"];
             /**
@@ -23503,6 +23568,11 @@ export interface components {
              * Format: uuid
              */
             team: string;
+            /**
+             * Time Zone
+             * @description Defaults to the deployment time zone.
+             */
+            time_zone?: string | null;
         };
         /** ProjectMemberOut */
         ProjectMemberOut: {
@@ -23574,6 +23644,11 @@ export interface components {
             /** Slug */
             slug: string;
             team: components["schemas"]["TeamRef"];
+            /**
+             * Time Zone
+             * @description The IANA time zone used to judge dates in this project.
+             */
+            time_zone: string;
         };
         /** ProjectOverviewOut */
         ProjectOverviewOut: {
@@ -23645,6 +23720,11 @@ export interface components {
              * @description Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).
              */
             registry?: string | null;
+            /**
+             * Time Zone
+             * @description The IANA time zone for future date decisions.
+             */
+            time_zone?: string | null;
         };
         /** ProjectRecordsOut */
         ProjectRecordsOut: {
@@ -26253,6 +26333,8 @@ export interface components {
             client: string;
             /** Created At */
             created_at: string | null;
+            /** Date Rules */
+            date_rules?: components["schemas"]["DateRuleOut"][];
             /**
              * Entry
              * @description It's a revision of the record's registry entry (ADR 0115), not of the record. Who made it, how and when are told only to the project it was made through, and for a registrar's change, to every holder: for others they're empty.
@@ -26349,6 +26431,8 @@ export interface components {
             client: string;
             /** Created At */
             created_at: string | null;
+            /** Date Rules */
+            date_rules?: components["schemas"]["DateRuleOut"][];
             /**
              * Entry
              * @description It's a revision of the record's registry entry (ADR 0115), not of the record. Who made it, how and when are told only to the project it was made through, and for a registrar's change, to every holder: for others they're empty.
@@ -27081,6 +27165,7 @@ export interface components {
             attempts: number;
             /** @description The batch it was launched in, if any. */
             batch: components["schemas"]["BatchRefOut"] | null;
+            calendar?: components["schemas"]["CalendarDateOut"] | null;
             can: components["schemas"]["RunCan"];
             /** Cancel Requested At */
             cancel_requested_at: string | null;
@@ -29017,6 +29102,8 @@ export interface components {
              */
             carried_by: number | null;
             change: components["schemas"]["SignedChangeOut"];
+            /** Date Rules */
+            date_rules?: components["schemas"]["DateRuleOut"][];
             /**
              * Deployment
              * @description The deployment it was signed on.
@@ -30577,6 +30664,13 @@ export interface components {
             placed: boolean;
             /** Row */
             row: number | null;
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
             /** Unit */
             unit: string;
         };
@@ -30603,6 +30697,13 @@ export interface components {
             stored: string;
             /** Threshold */
             threshold: string | null;
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
             /** Unit */
             unit: string;
         };
@@ -38432,6 +38533,134 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_projects_deployment_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentCalendar"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_projects_change_deployment_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentCalendar"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentCalendar"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
             /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */

@@ -27,7 +27,7 @@ from iki_server.api.common import caller, person, require
 from iki_server.api.entities import _find
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import PersonRef
+from iki_server.api.schemas import DateRuleOut, PersonRef
 from iki_server.entities import access
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
@@ -154,6 +154,7 @@ class SignatureOut(Schema):
         "the entry it names."
     )
     signature: str = Field(description="The Ed25519 signature of `document`, base64url.")
+    date_rules: list[DateRuleOut] = Field(default_factory=list)
     evidence: list[SignedOnOut] = Field(
         description="The records it was given on (ADR 0333), each at its revision."
     )
@@ -415,6 +416,7 @@ def _out(user: User, signatures: list[Signature], *, verify: bool = False) -> li
             ),
             "signature": proof.b64(bytes(s.signature)),
             "evidence": evidence,
+            "date_rules": document.get("date_rules", []),
             "verification": _verification(s, trusted) if trusted is not None else None,
         }
         out.append(item)

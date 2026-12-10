@@ -398,7 +398,13 @@ def _changes(before: dict[str, str], obj: Project | Team) -> dict[str, Any]:
 
 
 def create_project(
-    team: Team, name: str, description: str, *, by: User, registry: Registry | None = None
+    team: Team,
+    name: str,
+    description: str,
+    *,
+    by: User,
+    registry: Registry | None = None,
+    time_zone: str | None = None,
 ) -> Project:
     """Creates a project in the team. Its creator becomes its first Admin. It's in the
     default registry unless it's given another its team may use (ADR 0115)."""
@@ -409,12 +415,24 @@ def create_project(
     try:
         with transaction.atomic():
             project = Project.objects.create(
-                team=team, name=name, description=description, created_by=by, registry=chosen
+                team=team,
+                name=name,
+                description=description,
+                created_by=by,
+                registry=chosen,
+                **({"time_zone": time_zone} if time_zone is not None else {}),
             )
             ProjectMembership.objects.create(
                 project=project, user=by, role=ProjectRole.ADMIN, added_by=by
             )
-            audit.record("project.created", actor=by, target=project, project=project, team=team)
+            audit.record(
+                "project.created",
+                actor=by,
+                target=project,
+                project=project,
+                team=team,
+                data={"time_zone": project.time_zone},
+            )
     except IntegrityError as error:
         raise Refused(
             f"{team.name} already has a project called “{name}”.", field="name"
@@ -439,6 +457,25 @@ def update_project(project: Project, name: str, description: str, *, by: User) -
         raise Refused(
             f"{project.team.name} already has a project called “{name}”.", field="name"
         ) from error
+
+
+def set_project_time_zone(project: Project, zone: str, *, by: User) -> None:
+    with transaction.atomic():
+        locked = Project.objects.select_for_update().get(pk=project.pk)
+        if locked.is_archived:
+            raise Refused("Restore the project before changing its time zone.")
+        previous = locked.time_zone
+        if previous == zone:
+            return
+        locked.time_zone = project.time_zone = zone
+        locked.save(update_fields=["time_zone"])
+        audit.record(
+            "project.time_zone_changed",
+            actor=by,
+            target=locked,
+            project=locked,
+            data={"from": previous, "to": zone},
+        )
 
 
 def set_project_archived(project: Project, archived: bool, *, by: User) -> None:

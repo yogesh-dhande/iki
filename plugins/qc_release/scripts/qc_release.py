@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import ROUND_HALF_UP, Context, Decimal, InvalidOperation
 from itertools import pairwise
 from typing import Any
@@ -344,7 +344,7 @@ def open_release(run: dict[str, Any]) -> dict[str, Any]:
     if not str(lot_number or "").strip():
         raise ValueError("Record the physical lot number before opening release testing.")
     testing_on = calendar_date(run["params"]["testing_on"])
-    if testing_on > datetime.now(UTC).date():
+    if testing_on > calendar_date(run["run"]["calendar"]["today"]):
         raise ValueError("The testing date cannot be in the future.")
     dated = scheduled_versions(schedule)
     version = next((row for day, row in reversed(dated) if day <= testing_on), None)

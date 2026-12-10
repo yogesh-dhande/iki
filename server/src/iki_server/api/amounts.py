@@ -40,7 +40,7 @@ from iki_server.api.entities import (
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch, IfNoneMatch
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
+from iki_server.api.schemas import AgentOut, CalendarDateOut, DateRuleOut, Page, UserOut, agent_out
 from iki_server.api.storage import ConfirmationIn
 from iki_server.entities import access
 from iki_server.entities.models import Entity
@@ -61,6 +61,8 @@ class GivenOut(Schema):
 
 
 class MovementOut(Schema):
+    date_rules: list[DateRuleOut] = Field(default_factory=list)
+    draw_calendar: CalendarDateOut | None = None
     id: UUID
     purpose: DrawPurpose | None = Field(description="The purpose recorded for a draw.")
     kind: Literal[
@@ -205,6 +207,8 @@ def movement_out(m: Movement, refs: Collection[str]) -> dict[str, Any]:
         "client": m.client,
         "agent": agent_out(m.agent, m.client),
         "reason": m.reason,
+        "date_rules": m.date_rules,
+        "draw_calendar": m.draw_calendar,
         "created_at": m.created_at,
     }
 

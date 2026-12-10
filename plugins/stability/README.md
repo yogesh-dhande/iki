@@ -120,7 +120,7 @@ their values and no outcome, and open no investigation. A Regulated QC study can
    draw purpose allowed by the lot. Iki records the source lot, exact
    withdrawal, scan, actor and time. Each pull accepts one draw from its
    assigned tube and lot, so retrying a draw leaves the balance intact.
-4. Enter the UTC date of the draw on the pull and set it to **Pulled**. Describe
+4. Enter the project calendar date recorded for the draw on the pull and set it to **Pulled**. Describe
    the deviation in **Window note** if it is early or late. If the window
    closed without a draw, set it to **Missed** and give the reason.
 5. From the completed pull run **Record stability measurement** with a test

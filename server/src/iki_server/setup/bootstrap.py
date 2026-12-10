@@ -36,7 +36,12 @@ class BootstrapRefusedError(Exception):
 
 
 def stage(
-    organization: str, provider: IdentityProvider, subject: str, *, convert_personal: bool = False
+    organization: str,
+    provider: IdentityProvider,
+    subject: str,
+    *,
+    time_zone: str,
+    convert_personal: bool = False,
 ) -> BootstrapInvitation:
     """Keep the configuration disabled until the invited identity signs in."""
     with transaction.atomic():
@@ -80,8 +85,11 @@ def stage(
         provider.save(force_insert=existing is None, force_update=existing is not None)
         if not convert_personal:
             installation.organization_name = organization
+            installation.time_zone = time_zone
             installation.setup_profile = SetupProfile.ORGANIZATION
-            installation.save(update_fields=["organization_name", "setup_profile", "updated_at"])
+            installation.save(
+                update_fields=["organization_name", "time_zone", "setup_profile", "updated_at"]
+            )
         BootstrapInvitation.objects.filter(installation=installation).delete()
         invitation = BootstrapInvitation.objects.create(
             installation=installation,
@@ -214,7 +222,12 @@ def claim(
                 "setup.completed",
                 actor=user,
                 target=user,
-                data={"method": "operator", "invitation_id": str(invitation.pk), "recovery": False},
+                data={
+                    "method": "operator",
+                    "invitation_id": str(invitation.pk),
+                    "recovery": False,
+                    "time_zone": installation.time_zone,
+                },
             )
         transaction.on_commit(csp.clear_cache)
     return None

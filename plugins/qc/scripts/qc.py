@@ -6,7 +6,7 @@ Release testing and stability studies pin the version in force on a date from a 
 from __future__ import annotations
 
 import re
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any
@@ -138,7 +138,7 @@ def successor(run: dict[str, Any], schedule: dict[str, Any], day: date, previous
     if policy not in SUCCESSOR_POLICIES:
         raise ValueError("Choose future, same_day or backdated for successor effective dates.")
     reason = str(run["params"].get("backdated_because") or "").strip()
-    today = datetime.now(UTC).date()
+    today = calendar_date(run["run"]["calendar"]["today"])
     if day <= previous:
         raise ValueError("A successor version must start after its predecessor.")
     tested = schedule["values"].get("tested_through")

@@ -124,7 +124,7 @@ which is what release is for.
 **A type can say when material may be taken.** A type declares named
 `draw_guards`, inherited by its subtypes. Like a state guard (ADR 0128),
 each has a CEL `check`, a refusal `message` and an optional `when`.
-It can read the source `record`, `now`, `today` (midnight UTC),
+It can read the source `record`, `now`, `today` (the source record’s project calendar date, ADR 0127),
 the `operation` (`draw`, `transfer` or `split`) and the `purpose`.
 References are their stored IDs, so showing a refusal on the source record
 doesn't disclose fields from another project.

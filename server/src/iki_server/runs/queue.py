@@ -686,6 +686,11 @@ def _pack(job: Job, run: ActionRun) -> list[Job]:
             run__plugin_version=run.plugin_version,
             run__plugin_sha=run.plugin_sha,
             run__volumes=run.volumes,
+            **(
+                {"run__calendar": run.calendar}
+                if run.calendar is not None
+                else {"run__calendar__isnull": True}
+            ),
             run__environment_image=run.environment_image,
             run__environment_image_pull_secret=run.environment_image_pull_secret,
             tier=job.tier,
@@ -766,6 +771,7 @@ def payload(
                 "sha": run.plugin_sha or None,
             },
             "project": str(run.project_id),
+            **({"calendar": run.calendar} if run.calendar is not None else {}),
             **_trigger(run),
         },
         "job": {

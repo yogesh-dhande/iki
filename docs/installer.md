@@ -99,9 +99,12 @@ personal access, it names the owner:
 sudo install -d -m 700 /root/iki-setup
 sudo sh -c 'umask 077; cat > /root/iki-setup/bootstrap.json' <<'JSON'
 {"profile": "personal", "organization_name": "Kinase screening lab",
+ "time_zone": "America/Los_Angeles",
  "admin_name": "Priya Raman", "admin_email": "priya.raman@lab.example.org"}
 JSON
 ```
+
+The installer suggests its host time zone when the file leaves out `time_zone`.
 
 Run the install as root with the same choices you gave preflight. It runs
 the preflight first and stops if a check fails. With personal access, the
@@ -245,6 +248,7 @@ start with some sample data. When you leave out `--samples` or
 sudo install -d -m 700 /root/iki-setup
 sudo sh -c 'umask 077; cat > /root/iki-setup/bootstrap.json' <<'JSON'
 {"profile": "personal", "organization_name": "Raman lab notebook",
+ "time_zone": "America/Los_Angeles",
  "admin_name": "Priya Raman", "admin_email": "priya.raman@example.org"}
 JSON
 sudo python3 -IB install.py install --loopback \

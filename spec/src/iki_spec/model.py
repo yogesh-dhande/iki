@@ -2425,6 +2425,7 @@ class Action:
     lifecycle: str | None = None  # container and vm: ephemeral or persistent
     resources: Resources = field(default_factory=Resources)
     deterministic: bool = False
+    project_calendar: bool = False
     checkpointable: bool = False
     batchable: int = 1
     artifacts: tuple[str, ...] = ()  # glob patterns

@@ -39,6 +39,7 @@ ORIGIN = "https://testserver.test"
 PERSONAL = {
     "profile": "personal",
     "organization_name": "Notebook",
+    "time_zone": "Asia/Tokyo",
     "admin_name": "First Admin",
     "admin_email": "admin@example.test",
 }

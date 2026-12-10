@@ -98,6 +98,7 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
             {
                 "profile": "personal",
                 "organization_name": "Kinase screening notebook",
+                "time_zone": "Asia/Tokyo",
                 "admin_name": "Priya Raman",
                 "admin_email": "priya.raman@lab.example.org",
             }

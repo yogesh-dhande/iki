@@ -267,7 +267,9 @@ def check_holders(
             continue
         edits = {e.pk: changed | cleared.get(e.pk, frozenset()) for e in chunk}
         savings = [
-            checking.Saving(values.get(e.pk, {}).get, edits[e.pk], id=e.pk, hrid=e.hrid)
+            checking.Saving(
+                values.get(e.pk, {}).get, edits[e.pk], id=e.pk, hrid=e.hrid, project=e.owner_project
+            )
             for e in chunk
         ]
         broken = checking.broken(type_name, savings)
@@ -353,7 +355,10 @@ class _Found:
         keys = {r.key for r in checking.checks_of(type_name)}
         done.records += len(chunk)
         values = services.current_values_of(chunk)
-        savings = [checking.Saving(values.get(e.pk, {}).get, id=e.pk, hrid=e.hrid) for e in chunk]
+        savings = [
+            checking.Saving(values.get(e.pk, {}).get, id=e.pk, hrid=e.hrid, project=e.owner_project)
+            for e in chunk
+        ]
         found = checking.broken(type_name, savings)
         ids = [e.pk for e in chunk]
         reported: dict[Any, set[str]] = defaultdict(set)

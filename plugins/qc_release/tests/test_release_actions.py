@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from copy import deepcopy
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
@@ -446,7 +446,10 @@ def opening(qc_actions: ModuleType, **more: Any) -> dict[str, Any]:
     lot = record("lot1", 8, of="material1", lot_number="Synthetic lot 1")
     lot["roles"] = {"material": "of"}
     return {
-        "run": {"requested_by": "analyst1"},
+        "run": {
+            "requested_by": "analyst1",
+            "calendar": {"time_zone": "America/Los_Angeles", "today": TODAY.isoformat()},
+        },
         "inputs": {"lot": [lot], "schedule": [schedule]} | more.pop("inputs", {}),
         "params": {"testing_on": "2021-04-02"} | more,
     }
@@ -824,7 +827,7 @@ def schedule_with(qc_actions: ModuleType, first: date, **schedule: Any) -> dict[
     return found
 
 
-TODAY = datetime.now(UTC).date()
+TODAY = date(2026, 12, 10)
 LONG_AGO = TODAY - timedelta(days=400)
 
 
@@ -840,6 +843,7 @@ def test_opening_a_case_records_the_latest_testing_date(qc_actions: ModuleType) 
         run = {
             "inputs": {"lot": [lot], "schedule": [schedule]},
             "params": {"testing_on": tested.isoformat()},
+            "run": {"calendar": {"time_zone": "Asia/Tokyo", "today": TODAY.isoformat()}},
         }
         (update,) = qc_actions.open_release(run)["updates"]["schedule"]
         assert update["values"] == {"versions": ["v1"], "tested_through": latest.isoformat()}

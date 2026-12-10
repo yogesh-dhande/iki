@@ -514,6 +514,7 @@ export function project(overrides: Partial<Schemas["ProjectOut"]> = {}): Schemas
     team: TEAM,
     archived: false,
     allow_sharing: true,
+    time_zone: "America/Los_Angeles",
     registry: MAIN_REGISTRY,
     created_at: "2026-03-14T09:00:00Z",
     my_role: "admin",

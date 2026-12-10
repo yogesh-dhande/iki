@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -501,7 +502,7 @@ def exercise_stability() -> None:
     # service's result on the pull covers a request for that tube, and not another's.
     assert requests.covers({tube.pk}, pull.pk)
     assert not requests.covers({wrong_tube.pk}, pull.pk)
-    with pytest.raises(states.GuardRefused, match="match the UTC date"):
+    with pytest.raises(states.GuardRefused, match="match the project calendar date"):
         set_status(pull, "pulled")
     pull.refresh_from_db()
     services.update(editor, pull, {"pulled_on": today.isoformat()}, expected_revision=pull.revision)
@@ -541,7 +542,24 @@ def exercise_stability() -> None:
     assert Signature.objects.filter(entity=result).count() == 3
 
     missed = pull_for(study_on("03", previous_day))
-    set_status(missed, "missed", "Illustrative missing sample")
+    world.project.time_zone = "Asia/Tokyo"
+    world.project.save(update_fields=["time_zone"])
+    # The pull can be marked missed at midnight in Tokyo, while it is still
+    # the last date of the window in UTC.
+    midnight = dt.datetime.combine(previous_day, dt.time(15), tzinfo=dt.UTC)
+    with (
+        patch("iki_server.org.calendar.now", return_value=midnight - dt.timedelta(seconds=1)),
+        pytest.raises(states.GuardRefused, match="last date"),
+    ):
+        set_status(missed, "missed", "Window still open")
+    with patch("iki_server.org.calendar.now", return_value=midnight):
+        set_status(missed, "missed", "Illustrative missing sample")
+    evidence = missed.revisions.get(state_to="missed").date_rules
+    assert [
+        {"rule": PREFIX + "Pull.past_window", "time_zone": "Asia/Tokyo", "today": today.isoformat()}
+    ] == evidence
+    world.project.time_zone = "UTC"
+    world.project.save(update_fields=["time_zone"])
     with pytest.raises(amounts.Wrong, match="not awaiting a draw"):
         draw(missed)
 

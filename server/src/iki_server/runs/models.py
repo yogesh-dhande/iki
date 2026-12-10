@@ -622,6 +622,7 @@ class ActionRun(models.Model):
     params = models.JSONField(default=dict)
     #: The plugin's settings, as the deployment set them at launch (never secrets).
     plugin_settings = models.JSONField(default=dict)
+    calendar = models.JSONField(null=True, blank=True)
     #: The setup build pinned for each managed volume, as recorded on a machine's launch.
     #: Empty when the run needs none; SQL NULL while it waits for its first ready build.
     volumes = models.JSONField(default=dict, null=True, blank=True)
@@ -2213,6 +2214,7 @@ class ImportLine(models.Model):
     parents = models.JSONField(null=True)
     #: [[name, version], …]: the action's software that made it (ADR 0106).
     made_with = models.JSONField(null=True)
+    date_rules = models.JSONField(default=list, db_default=[], blank=True)
 
     class Meta:
         db_table = "iki_import_line"

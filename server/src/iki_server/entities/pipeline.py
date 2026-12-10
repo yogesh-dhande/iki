@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any
 from django.db.models import BooleanField, ExpressionWrapper, F, Model, Q
 from django.db.models.functions import Now
 
+from iki_server.audit import log as audit
 from iki_server.audit.log import agent_data, current_agent, current_oauth_client, current_via
 from iki_server.entities import (
     assignments,
@@ -68,6 +69,7 @@ from iki_server.entities.values import (
 from iki_server.files import drafts
 from iki_server.files.models import FileUse
 from iki_server.notifications import declared
+from iki_server.org.calendar import Evaluation
 from iki_server.org.services import Refused
 from iki_spec.model import Field, names_people, stored_in_list_table
 
@@ -131,6 +133,7 @@ class Plan:
     via: str | None = None
     #: The record's project, whose rules check it.
     project: Project | None = None
+    evaluation: Evaluation = field(default_factory=Evaluation)
     #: Values it changes that are written apart from it, as the save reads them: the
     #: registry facts it fills in (ADR 0115), the states its edit returns (ADR 0125).
     also: dict[str, Any] = field(default_factory=dict)
@@ -202,6 +205,7 @@ class Checked:
     rechecks: list[Calculation] = field(default_factory=list)
     #: What its rules read as changed, or None for a new record's, which every rule reads.
     changed: frozenset[str] | None = frozenset()
+    evaluation: Evaluation | None = None
 
 
 @dataclass
@@ -266,11 +270,21 @@ def evaluate(plan: Plan, *, core: bool = True, checks: Checks | None = None) -> 
     _booked(plan)
     entity = plan.entity
     found = checking.broken(
-        type_name, [checking.Saving(plan.current, changing, id=entity.pk, hrid=entity.hrid)]
+        type_name,
+        [
+            checking.Saving(
+                plan.current,
+                changing,
+                id=entity.pk,
+                hrid=entity.hrid,
+                project=plan.project or plan.through,
+                evaluation=plan.evaluation,
+            )
+        ],
     )[0]
     if plan.project is not None:
         found += checking.apart(
-            plan.project.pk,
+            plan.project,
             plan.form,
             {n: plan.current(n) for n in plan.form.fields() if not plan.form.part_of(n).entry},
             entity=entity.pk,
@@ -296,11 +310,20 @@ def _evaluate_new(plan: Plan, *, core: bool, checks: Checks | None) -> Checked:
         if errors:
             raise Invalid(errors)
     _booked(plan)
-    found = checking.broken(plan.type_name, [checking.Saving(plan.values.get)])[0]
+    found = checking.broken(
+        plan.type_name,
+        [
+            checking.Saving(
+                plan.values.get, project=plan.project or plan.through, evaluation=plan.evaluation
+            )
+        ],
+    )[0]
     if plan.project is not None:
         own = {n: v for n, v in plan.values.items() if not plan.form.part_of(n).entry}
-        found += checking.apart(plan.project.pk, plan.form, own)
-    return Checked(holding=_held(plan, found, unworked), found=found, changed=None)
+        found += checking.apart(plan.project, plan.form, own)
+    return Checked(
+        holding=_held(plan, found, unworked), found=found, changed=None, evaluation=plan.evaluation
+    )
 
 
 def _booked(plan: Plan) -> None:
@@ -338,6 +361,8 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
     transaction (ADR 0310)."""
     from iki_server.runs import calculations
 
+    if checked is not None and checked.evaluation is not None:
+        plan.evaluation = checked.evaluation
     with calculations.holding():
         return _commit(plan, checked)
 
@@ -861,6 +886,7 @@ def _revise(plan: Plan, changed: list[str]) -> Revision:
         moved_from_id=plan.moved_from,
         signatures=list(plan.signatures),
         submitted=plan.submitted,
+        date_rules=plan.evaluation.date_rules,
         **(
             dict(zip(("state_field", "state_from", "state_to"), plan.state, strict=True))
             if plan.state
@@ -868,6 +894,14 @@ def _revise(plan: Plan, changed: list[str]) -> Revision:
         ),
     )
     Entity.objects.filter(pk=entity.pk).update(revision=number, updated_at=Now())
+    if revision.date_rules and plan.kind != RevisionKind.STATE_CHANGED:
+        audit.record(
+            "entity.date_rules_checked",
+            actor=plan.user,
+            target=entity,
+            project=plan.project or plan.through,
+            data={"revision": revision.number, "date_rules": revision.date_rules},
+        )
     if getattr(entity, "registry_id", None) is not None:
         _announce_entry(entity.pk, revision, plan.user)
     else:

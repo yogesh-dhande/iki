@@ -19,7 +19,7 @@ from iki_server.api.entities import Condition, RefOut, SortIn, _searching
 from iki_server.api.entities import _out as entities_out
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import Page, ProjectRef
+from iki_server.api.schemas import CalendarDateOut, Page, ProjectRef
 from iki_server.components import places
 from iki_server.components import views as component_views
 from iki_server.components.installed import components
@@ -187,6 +187,7 @@ class ComponentPersonOut(Schema):
 
 
 class ComponentEntityOut(Schema):
+    calendar: CalendarDateOut | None = None
     id: UUID
     hrid: str
     title: str
@@ -283,6 +284,7 @@ def _projected(component: Component, full: dict[str, Any]) -> dict[str, Any]:
         "type": full["type"],
         "revision": full["revision"],
         "project": full["owner_project"],
+        "calendar": full["calendar"],
         "values": values,
         "refs": {i: ref for i, ref in full["refs"].items() if i in ids["ref"]},
         "people": {

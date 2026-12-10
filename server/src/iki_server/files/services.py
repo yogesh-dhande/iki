@@ -50,6 +50,7 @@ from iki_server.files.models import (
     UploadKind,
     UploadState,
 )
+from iki_server.org.calendar import project_date
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_server.realtime import events as realtime
@@ -95,7 +96,7 @@ def clean_media_type(media_type: str) -> str:
     return base
 
 
-def clean_acquired(text: str) -> str:
+def clean_acquired(text: str, project: Project) -> str:
     """When a file's data was acquired, as someone gives it: ``2026-03-14``, or with a time
     (``2026-03-14T09:21``, seconds and an offset if they know them), in ISO 8601. A real
     day, not after today. "" for none."""
@@ -113,7 +114,9 @@ def clean_acquired(text: str) -> str:
         moment = dt.datetime.fromisoformat(text)
     except ValueError:
         raise problem from None
-    if moment.year < 1900 or moment.date() > timezone.now().date() + timedelta(days=1):
+    if moment.year < 1900 or moment.date() > project_date(project.time_zone).today + timedelta(
+        days=1
+    ):
         raise Refused(
             "That's not a day its data could have been acquired: check the date.",
             field="acquired_at",
@@ -196,7 +199,7 @@ def start(
 ) -> Upload:
     """A new upload. Callers check the user may add files to the project."""
     name, media_type, sha256 = clean_name(name), clean_media_type(media_type), sha256.lower()
-    acquired_at = clean_acquired(acquired_at)
+    acquired_at = clean_acquired(acquired_at, project)
     if not re.fullmatch(r"[0-9a-f]{64}", sha256):
         raise Refused("The SHA-256 must be 64 hexadecimal digits.", field="sha256")
     if kind == UploadKind.BUNDLE:
@@ -756,7 +759,7 @@ def register(
     Without a ``version``, the object's current version is pinned.
     """
     uri = uri.strip()
-    acquired_at = clean_acquired(acquired_at)
+    acquired_at = clean_acquired(acquired_at, project)
     for_copy = settings.IKI_FILES_REGISTRATION_POLICY == "copy"
     found = registration_object(uri, version.strip(), for_copy=for_copy)
     pinned = found["version"]

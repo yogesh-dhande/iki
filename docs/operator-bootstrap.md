@@ -12,6 +12,7 @@ Prepare a private JSON file with these settings for OpenID Connect:
 {
   "protocol": "oidc",
   "organization_name": "Example Lab",
+  "time_zone": "America/Los_Angeles",
   "display_name": "Example sign-in",
   "issuer": "https://login.example.org/realms/lab",
   "provider_id": "lab-sso",
@@ -42,6 +43,8 @@ with the university’s IdP entity ID and the federation’s PEM signing certifi
 
 You can also declare `signing_assurance` and `signing_contexts` using the
 settings in the [signing assurance guide](guides/configure-signing-assurance.md).
+
+Choose an IANA time zone for `time_zone`. New projects start with that zone.
 
 ## Run through Helm
 
@@ -91,6 +94,7 @@ Prepare a private `personal.json` file.
 {
   "profile": "personal",
   "organization_name": "My Lab Notebook",
+  "time_zone": "America/Los_Angeles",
   "admin_name": "Notebook Owner",
   "admin_email": "owner@example.org"
 }

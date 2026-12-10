@@ -42,6 +42,8 @@ def test_wizard_configures_sso_and_makes_the_first_person_to_sign_in_admin(
     installation = Installation.get()
     assert installation.is_set_up
     assert installation.organization_name == "Example Bio"
+    assert installation.time_zone == "Asia/Tokyo"
+    assert AuditEvent.objects.get(action="setup.completed").data["time_zone"] == "Asia/Tokyo"
     provider = IdentityProvider.objects.get()
     assert provider.is_enabled
     assert provider.client_secret == fake_idp.client_secret
@@ -122,6 +124,17 @@ def test_setup_grant_expires(client: Browser) -> None:
     assert path_of(client.get("/setup/organization/")) == "/setup/"
 
 
+@pytest.mark.parametrize("zone", ["", "Mars/Olympus", "+09:00"])
+def test_wizard_requires_an_iana_time_zone(client: Browser, zone: str) -> None:
+    client.submit("/setup/", {"token": setup_link_token()})
+    bad = client.submit(
+        "/setup/organization/", {"organization_name": "Example Bio", "time_zone": zone}
+    )
+    assert bad.status_code == 400
+    assert "time_zone" in bad.context["form"].errors
+    assert Installation.get().organization_name == ""
+
+
 def test_wizard_pages_need_a_grant(client: Browser) -> None:
     for page in ("organization", "identity-provider", "verify", "complete"):
         assert path_of(client.get(f"/setup/{page}/")) == "/setup/"
@@ -131,7 +144,9 @@ def test_unfinished_provider_is_only_usable_by_the_wizard(
     client: Browser, fake_idp: FakeIdP
 ) -> None:
     client.submit("/setup/", {"token": setup_link_token()})
-    client.submit("/setup/organization/", {"organization_name": "Example Bio"})
+    client.submit(
+        "/setup/organization/", {"organization_name": "Example Bio", "time_zone": "Asia/Tokyo"}
+    )
     client.submit(
         "/setup/identity-provider/",
         {
@@ -152,7 +167,9 @@ def test_finishing_needs_sign_in_through_the_new_provider(
     client: Browser, fake_idp: FakeIdP
 ) -> None:
     client.submit("/setup/", {"token": setup_link_token()})
-    client.submit("/setup/organization/", {"organization_name": "Example Bio"})
+    client.submit(
+        "/setup/organization/", {"organization_name": "Example Bio", "time_zone": "Asia/Tokyo"}
+    )
     client.submit(
         "/setup/identity-provider/",
         {
@@ -167,7 +184,9 @@ def test_finishing_needs_sign_in_through_the_new_provider(
 
 def test_bad_issuer_is_reported_without_saving(client: Browser, fake_idp: FakeIdP) -> None:
     client.submit("/setup/", {"token": setup_link_token()})
-    client.submit("/setup/organization/", {"organization_name": "Example Bio"})
+    client.submit(
+        "/setup/organization/", {"organization_name": "Example Bio", "time_zone": "Asia/Tokyo"}
+    )
     response = client.submit(
         "/setup/identity-provider/",
         {

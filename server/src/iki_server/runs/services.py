@@ -36,6 +36,7 @@ from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid, Refs, subtypes, to_db
 from iki_server.org import permissions
+from iki_server.org.calendar import project_date
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_server.runs import (
@@ -550,6 +551,7 @@ def _queue(
         labels=copy_of.labels if copy_of else sorted({*catalog.labels(action), *labels}),
         params=values,
         plugin_settings=made.settings,
+        calendar=copy_of.calendar if copy_of else made.calendar,
         volumes=made.volumes,
         seed=copy_of.seed if copy_of and copy_of.seed is not None else _seed(),
         reuse_key="" if copy_of else made.key,
@@ -615,6 +617,7 @@ def _queue(
             "action": action.qualified_name,
             "tier": action.tier,
             "inputs": sum(len(e) for e in entities.values()),
+            **({"calendar": run.calendar} if run.calendar is not None else {}),
             **({"image": made.image} if made.image else {}),
             **({"labels": run.labels} if run.labels else {}),
             **({"approval": str(approval.pk)} if approval else {}),
@@ -644,6 +647,7 @@ class _Made:
     reference_mask: list[str]
     image: str = ""
     image_pull_secret: str = ""
+    calendar: dict[str, str] | None = None
 
 
 def _made(
@@ -666,6 +670,7 @@ def _made(
         e.pk: entity_services.entry_revision(e) for group in entities.values() for e in group
     }
     mask = included.reference_mask(project, action, entities, entry_revisions, pins)
+    calendar = project_date(project.time_zone).evidence() if action.project_calendar else None
     key = reuse.key(
         action,
         sha,
@@ -677,6 +682,7 @@ def _made(
         reference_mask=mask,
         volumes=volumes,
         image_digest=launches.image_digest(image),
+        calendar=calendar,
     )
     original = reuse.find(user, key, project) if reuse_results and volumes is not None else None
     if original is not None and included.still_scanning(
@@ -686,7 +692,17 @@ def _made(
         original = None
     pull_secret = (bound.pull_secret or "") if bound else ""
     return _Made(
-        sha, settings, key, original, pins, volumes, entry_revisions, mask, image, pull_secret
+        sha,
+        settings,
+        key,
+        original,
+        pins,
+        volumes,
+        entry_revisions,
+        mask,
+        image,
+        pull_secret,
+        calendar,
     )
 
 

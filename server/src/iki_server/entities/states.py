@@ -44,6 +44,7 @@ from iki_server.entities import guards, pipeline, registry
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.entities.values import Invalid
 from iki_server.org import lab_roles, permissions
+from iki_server.org.calendar import DateRule, Evaluation
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
 from iki_server.signatures import entries
@@ -250,9 +251,10 @@ def _and(words: list[str]) -> str:
 class GuardRefused(Refused):
     """A state's guard refuses setting it now (ADR 0128): its message says why."""
 
-    def __init__(self, message: str, guard: str) -> None:
+    def __init__(self, message: str, guard: str, *, date_rules: Sequence[DateRule] = ()) -> None:
         super().__init__(message)
         self.guard = guard
+        self.date_rules = date_rules
 
 
 class CorrectionReason(Invalid):
@@ -382,11 +384,12 @@ def _conditions(
     signatures: Sequence[Mapping[str, Any]] = (),
     *,
     rules: bool = True,
+    evaluation: Evaluation | None = None,
 ) -> dict[str, tuple[str, str | None]]:
     """Why the record can't be set to each of ``candidates`` now, as the record is, by
     state: its holds (for a state that locks it, ADR 0127), the plugins' rules reading
     the field (unless not ``rules``), or a guard (ADR 0128), with the guard's name."""
-    ask = guards.Ask(entity, field, candidates, values, signatures)
+    ask = guards.Ask(entity, field, candidates, values, signatures, evaluation)
     return conditions_of(user, [ask], rules=rules)[0]
 
 
@@ -436,7 +439,13 @@ def conditions_of(
     failures: dict[int, list[checking.Broken]] = {}
     for type_name, at in signed.items():
         savings = [
-            checking.Saving(asks[i].values.get, id=asks[i].entity.pk, hrid=asks[i].entity.hrid)
+            checking.Saving(
+                asks[i].values.get,
+                id=asks[i].entity.pk,
+                hrid=asks[i].entity.hrid,
+                project=asks[i].entity.owner_project,
+                evaluation=asks[i].evaluation,
+            )
             for i in at
         ]
         failures.update(
@@ -539,6 +548,8 @@ def _breaking_of(
                 changed,
                 id=asks[i].entity.pk,
                 hrid=asks[i].entity.hrid,
+                project=asks[i].entity.owner_project,
+                evaluation=asks[i].evaluation,
             )
             for i, state in at
         ]
@@ -667,10 +678,14 @@ def set_state(
         checked = None if _edited else pipeline.evaluate(change)
         record = services.current_values(services.specific(locked))
         # Its rules are checked above, as a save checks them.
-        condition = _conditions(user, locked, field, [target], record, rules=False).get(state)
+        condition = _conditions(
+            user, locked, field, [target], record, rules=False, evaluation=change.evaluation
+        ).get(state)
         if condition is not None:
             why, guard = condition
-            raise GuardRefused(why, guard) if guard is not None else Refused(why)
+            if guard is not None:
+                raise GuardRefused(why, guard, date_rules=change.evaluation.date_rules)
+            raise Refused(why)
         if target.reason == "required" and not reason:
             raise Invalid(
                 {"reason": [f"Setting its {f.label} to {target.label} needs a reason: say why."]}
@@ -780,6 +795,7 @@ def write(change: pipeline.Plan, checked: pipeline.Checked | None) -> Revision:
             "from": current,
             "to": state,
             "revision": revision.number,
+            **({"date_rules": revision.date_rules} if revision.date_rules else {}),
             "reason": reason,
             **({"signatures": [str(i) for i in signatures]} if signatures else {}),
         },

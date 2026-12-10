@@ -20,7 +20,7 @@ settings:
     values: [future, same_day, backdated]
     default: future
     description: >-
-      future: a successor version starts after today (UTC). same_day: it can start today.
+      future: a successor version starts after today in the project’s time zone. same_day: it can start today.
       backdated: it can start on an earlier date, as when importing a history of approved
       versions, and its publication states why. Under every policy a successor starts after
       its predecessor and after every date a release case or stability study has already

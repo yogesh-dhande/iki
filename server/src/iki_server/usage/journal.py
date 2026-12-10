@@ -6,10 +6,10 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from django.db import transaction
-from django.utils import timezone
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from iki_server.core.models import UsageJournal, UsagePage, UsageRevision
+from iki_server.org.calendar import project_date
 
 SCHEMA = "iki.usage/v1"
 PAGE_SIZE = 1000
@@ -126,7 +126,7 @@ def append(observations: Iterable[Mapping[str, object]]) -> int:
             )
             if (
                 isinstance(parsed, Storage)
-                and date.fromisoformat(parsed.day) >= timezone.now().date()
+                and date.fromisoformat(parsed.day) >= project_date("UTC").today
             ):
                 raise ValueError("A daily sample is published only after its UTC day ends.")
             record = parsed.model_dump(mode="json")

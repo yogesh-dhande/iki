@@ -110,7 +110,9 @@ def complete_setup(
     assert response.status_code == 302, response.content.decode()
     if not recover:
         assert path_of(response) == "/setup/organization/"
-        response = browser.submit("/setup/organization/", {"organization_name": organization})
+        response = browser.submit(
+            "/setup/organization/", {"organization_name": organization, "time_zone": "Asia/Tokyo"}
+        )
         assert path_of(response) == "/setup/identity-provider/"
     response = browser.submit(
         "/setup/identity-provider/",
@@ -189,7 +191,9 @@ def complete_saml_setup(
     response = browser.submit("/setup/", {"token": token})
     assert response.status_code == 302, response.content.decode()
     if not recover:
-        response = browser.submit("/setup/organization/", {"organization_name": "Example Bio"})
+        response = browser.submit(
+            "/setup/organization/", {"organization_name": "Example Bio", "time_zone": "Asia/Tokyo"}
+        )
     response = browser.submit(
         "/setup/identity-provider/?protocol=saml",
         {

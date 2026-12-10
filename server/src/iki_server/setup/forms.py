@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import DomainNameValidator
 
 from iki_server.accounts.google_workspace import is_google
+from iki_server.org.calendar import ZONE_LENGTH, validate_zone
 
 
 class TokenForm(forms.Form):
@@ -28,6 +29,10 @@ class OrganizationForm(forms.Form):
         widget=forms.TextInput(attrs={"autocomplete": "organization", "autofocus": True}),
         help_text="Shown on the sign-in page and in page titles.",
     )
+
+
+class SetupOrganizationForm(OrganizationForm):
+    time_zone = forms.CharField(max_length=ZONE_LENGTH, validators=[validate_zone])
 
 
 class IdentityProviderForm(forms.Form):

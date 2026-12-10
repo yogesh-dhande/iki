@@ -81,6 +81,7 @@ from iki_server.entities.values import (
 )
 from iki_server.files import scan_state, storage
 from iki_server.files.models import File
+from iki_server.org.calendar import DateRule, Evaluation
 from iki_server.org.models import registry_of
 from iki_server.reviews import pins
 from iki_server.runs import live, makings, results
@@ -661,9 +662,13 @@ def _stage_rows(
             # Refused whole, as any output whose record can't be made (ADR 0302).
             raise results.Rejected("conflict", str(error)) from None
         prepared.append((line, create, form, given))
+    at = timezone.now()
+    evaluations = [Evaluation(at) for _ in prepared]
     refused = {
         index: [b for b in broken if not b.held]
-        for index, broken in breaking([(c.type, g) for _, c, _, g in prepared]).items()
+        for index, broken in breaking(
+            [(c.type, g) for _, c, _, g in prepared], run.project, evaluations=evaluations
+        ).items()
         if any(not b.held for b in broken)
     }
     for index, (line, create, form, given) in enumerate(prepared):
@@ -677,7 +682,7 @@ def _stage_rows(
                 results.invalid(check, create.pointer, error)
             errors.extend(check.errors)
             continue
-        rows.append(_row(line.number, form, given, create))
+        rows.append(_row(line.number, form, given, create, evaluations[index].date_rules))
     return rows
 
 
@@ -729,7 +734,12 @@ def refs_for(user: Any, project: Any) -> Refs:  # noqa: ANN401 - a User and a Pr
     )
 
 
-def breaking(lines: list[tuple[str, dict[str, Any]]]) -> dict[int, list[checking.Broken]]:
+def breaking(
+    lines: list[tuple[str, dict[str, Any]]],
+    project: Project,
+    *,
+    evaluations: Sequence[Evaluation] | None = None,
+) -> dict[int, list[checking.Broken]]:
     """The plugins' rules each of a chunk's prepared lines breaks, by its index: each type's
     lines at once, as one evaluation (ADR 0127), once their computed values are worked out
     into them, as one evaluation per field (ADR 0297). Those breaking only rules that hold
@@ -741,7 +751,17 @@ def breaking(lines: list[tuple[str, dict[str, Any]]]) -> dict[int, list[checking
     out: dict[int, list[checking.Broken]] = {}
     for type_name, indexes in by_type.items():
         unworked = _worked_out(type_name, [lines[i][1] for i in indexes])
-        found = checking.broken(type_name, [checking.Saving(lines[i][1].get) for i in indexes])
+        found = checking.broken(
+            type_name,
+            [
+                checking.Saving(
+                    lines[i][1].get,
+                    project=project,
+                    evaluation=evaluations[i] if evaluations is not None else None,
+                )
+                for i in indexes
+            ],
+        )
         for at, (i, broken) in enumerate(zip(indexes, found, strict=True)):
             errors = unworked.get(at, {})
             ranges = sequence_features.problems(type_name, lines[i][1].get)
@@ -802,7 +822,13 @@ def look_up_refs(refs: Refs, items: list[dict[str, Any]]) -> None:
         refs.types(wanted)
 
 
-def _row(number: int, form: Shape, given: dict[str, Any], create: Any) -> tuple[Any, ...]:  # noqa: ANN401 - results' create
+def _row(
+    number: int,
+    form: Shape,
+    given: dict[str, Any],
+    create: Any,  # noqa: ANN401 - results' create
+    date_rules: list[DateRule],
+) -> tuple[Any, ...]:
     parts: dict[str, dict[str, Any]] = {}
     for part in form.parts:
         if part.extension and not any(given.get(n) is not None for n in part.fields):
@@ -845,6 +871,7 @@ def _row(number: int, form: Shape, given: dict[str, Any], create: Any) -> tuple[
         _ENCODE(origin) if origin is not None else None,
         _ENCODE(parents) if parents else None,
         _ENCODE(made_with) if made_with else None,
+        _ENCODE(date_rules),
     )
 
 
@@ -871,7 +898,7 @@ def _copy(imported: RunImport, rows: list[tuple[Any, ...]]) -> None:
     with connection.cursor() as cursor:
         statement = (
             "COPY iki_import_line (bulk_import_id, round, line, entity_id, type,"
-            " identity_hash, parts, changed, origin, parents, made_with) FROM STDIN"
+            " identity_hash, parts, changed, origin, parents, made_with, date_rules) FROM STDIN"
         )
         with cursor.copy(statement) as copy:
             for row in rows:
@@ -1525,10 +1552,11 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             # (ADR 0138), as a create's does.
             cursor.execute(
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
-                " via, client, reason, submitted, created_at, history_seen)"
+                " via, client, reason, submitted, created_at, history_seen, date_rules)"
                 " SELECT public.iki_uuidv7(), s.entity_id, 1, 'created',"
                 "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(own)s) ORDER BY c),"
-                "  %(user)s, 'run', '', %(reason)s, p.submitted, now(), (SELECT iki_history_seen())"
+                "  %(user)s, 'run', '', %(reason)s, p.submitted, now(),"
+                "  (SELECT iki_history_seen()), s.date_rules"
                 f" FROM {table} s JOIN iki_import_resolved r USING (line)"
                 " LEFT JOIN iki_import_spelled p USING (line)"
                 " WHERE r.new AND s.type = %(type)s ORDER BY s.line",
@@ -1540,6 +1568,20 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             params,
         )
         created = cursor.rowcount
+        cursor.execute(
+            "SELECT DISTINCT evidence.value"  # noqa: S608 - the import's staging table
+            f" FROM {table} s JOIN iki_import_resolved r USING (line)"
+            " CROSS JOIN LATERAL jsonb_array_elements(s.date_rules) AS evidence(value)"
+            " WHERE r.new ORDER BY evidence.value"
+        )
+        if date_rules := [row[0] for row in cursor.fetchall()]:
+            audit.record(
+                "run.import_date_rules_checked",
+                actor=user,
+                target=run,
+                project=project,
+                data={"date_rules": date_rules},
+            )
         # Every line's origin, the first of a record and each that found it again: one
         # molecule is in several databases' records (ADR 0154).
         cursor.execute(

@@ -551,6 +551,42 @@ def test_projects_browse_by_team_and_name_a_page_at_a_time(world: World) -> None
     ]
 
 
+def test_calendar_defaults_and_changes_are_scoped_and_audited(world: World) -> None:
+    admin = api_as(world, "org_admin")
+    project_admin = api_as(world, "admin")
+    editor = api_as(world, "editor")
+    settings_path = "/deployment/calendar"
+    project_path = f"/projects/{world.project.pk}"
+    assert editor.patch(settings_path, {"time_zone": "Asia/Tokyo"}).status_code == 403
+    assert project_admin.patch(settings_path, {"time_zone": "Asia/Tokyo"}).status_code == 403
+    invalid = admin.patch(settings_path, {"time_zone": "Mars/Olympus"})
+    assert invalid.status_code == 422
+    assert invalid.json()["errors"][0]["pointer"] == "#/time_zone"
+    changed = admin.patch(settings_path, {"time_zone": "Asia/Tokyo"})
+    assert changed.status_code == 200
+    assert changed.json() == {"time_zone": "Asia/Tokyo"}
+
+    created = api_as(world, "team_member").post(
+        "/projects", {"team": str(world.team.pk), "name": "New calendar"}
+    )
+    assert created.status_code == 201, created.content
+    assert created.json()["time_zone"] == "Asia/Tokyo"
+    assert project_admin.get(project_path).json()["time_zone"] == "UTC"
+    assert editor.patch(project_path, {"time_zone": "America/Los_Angeles"}).status_code == 403
+    updated = project_admin.patch(project_path, {"time_zone": "America/Los_Angeles"})
+    assert updated.status_code == 200, updated.content
+    assert updated.json()["time_zone"] == "America/Los_Angeles"
+    assert admin.get(settings_path).json()["time_zone"] == "Asia/Tokyo"
+
+    assert AuditEvent.objects.get(action="deployment.time_zone_changed").data == {
+        "from": "UTC",
+        "to": "Asia/Tokyo",
+    }
+    event = AuditEvent.objects.get(action="project.time_zone_changed", project=world.project)
+    assert event.actor_id == world.users["admin"].pk
+    assert event.data == {"from": "UTC", "to": "America/Los_Angeles"}
+
+
 def test_archived_projects_are_restored_before_changes(world: World) -> None:
     api = api_as(world, "admin")
     path = f"/projects/{world.archived.pk}"

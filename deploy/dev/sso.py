@@ -431,7 +431,9 @@ def set_up(admin: str, protocol: str = "oidc", *, campus: bool = False) -> reque
     session = browser()
     response = submit(session, f"{IKI}/setup/", {"token": setup_link()}, form_id="setup-token-form")
     if urlsplit(response.url).path == "/setup/organization/":
-        response = submit(session, response.url, {"organization_name": "Development"})
+        response = submit(
+            session, response.url, {"organization_name": "Development", "time_zone": "UTC"}
+        )
     if urlsplit(response.url).path != "/setup/identity-provider/":
         fail(f"wizard went to {response.url} after the setup link (HTTP {response.status_code})")
     name = "Shibboleth" if campus else "Keycloak"
@@ -484,6 +486,7 @@ def operator_set_up(admin: str) -> requests.Session:
         "organization_name": "Development",
         "display_name": "Keycloak",
         "admin_subject": subject,
+        "time_zone": "UTC",
         "provider_id": "sso-dev",
         "issuer": ISSUER,
         "client_id": "iki-web",

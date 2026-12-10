@@ -26,8 +26,9 @@ A text field's ``matches`` finds words, as a search engine takes them, in its fi
 holds. A text field that isn't ``searchable`` (machine text, such as a Molfile) has no
 such index, and takes ``contains`` only.
 
-A date or a time can be compared with ``{{ now }}``: when the search runs (a date with
-today's, in UTC). Fields naming people (ADR 0122) take a person's ID, their email address, or
+A date or a time can be compared with ``{{ now }}``: when the search runs. Date fields use
+the project’s calendar date or, for an unscoped search, the deployment’s calendar date.
+Fields naming people (ADR 0122) take a person's ID, their email address, or
 ``{{ me }}``, whoever searches (so a saved search shared with a project means each
 of its people); ``created_by`` does too. ``assigned`` finds records someone is
 assigned now, in any of their type's assignment fields that counts in their state,
@@ -96,6 +97,8 @@ from iki_server.accounts.models import User
 from iki_server.entities import access, registry
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
+from iki_server.org.calendar import Evaluation
+from iki_server.org.models import Project
 from iki_spec import conditions, identity, motifs, naming, titles, units
 from iki_spec.model import Field, stored_in_list_table
 from iki_spec.selectors import now_of
@@ -323,8 +326,11 @@ class _Compiler:
         form: Shape | None,
         templated: Callable[[Any], bool] | None = None,
         within: Iterable[str] | None = None,
+        project_id: uuid.UUID | None = None,
     ) -> None:
         self.user = user
+        self.project_id = project_id
+        self.clock = Evaluation()
         self.form = form
         #: The types searched (with their subtypes), or None for every type.
         self.within = within
@@ -866,18 +872,23 @@ def _bool(_: _Compiler, __: Column, value: Any) -> bool:  # noqa: ANN401 - JSON
     return value
 
 
-def _date(_: _Compiler, __: Column, value: Any) -> dt.date:  # noqa: ANN401 - JSON
+def _date(c: _Compiler, __: Column, value: Any) -> dt.date:  # noqa: ANN401 - JSON
     if now_of(value):
-        return dt.datetime.now(dt.UTC).date()
+        zone = (
+            Project.objects.filter(pk=c.project_id).values_list("time_zone", flat=True).first()
+            if c.project_id is not None
+            else None
+        )
+        return c.clock.date_in(zone).today
     try:
         return dt.date.fromisoformat(value)
     except (TypeError, ValueError):
         raise ValueError("must be a date, such as 2026-03-01.") from None
 
 
-def _datetime(_: _Compiler, __: Column, value: Any) -> dt.datetime:  # noqa: ANN401 - JSON
+def _datetime(c: _Compiler, __: Column, value: Any) -> dt.datetime:  # noqa: ANN401 - JSON
     if now_of(value):
-        return dt.datetime.now(dt.UTC)
+        return c.clock.instant
     try:
         parsed = dt.datetime.fromisoformat(value)
     except (TypeError, ValueError):
@@ -1057,7 +1068,7 @@ def queryset(
             if search.type is None or search.type == "iki/core.Entity"
             else ({search.type} if search.exact_type else subtypes(search.type))
         )
-        compiler = _Compiler(user, form, templated, within)
+        compiler = _Compiler(user, form, templated, within, project_id=search.project)
         where = compiler.condition(search.where, "#/where")
         errors += compiler.errors
         found = found.filter(where)
@@ -1107,7 +1118,6 @@ def _sort_expression(col: Column) -> Any:  # noqa: ANN401 - a query expression
     request's side, its project's name."""
     if col.name in _SIDES:
         from iki_server.entities.requests import request_types
-        from iki_server.org.models import Project
 
         name = Subquery(Project.objects.filter(pk=OuterRef(col.path)).values("name")[:1])
         if col.name == "sent_to":

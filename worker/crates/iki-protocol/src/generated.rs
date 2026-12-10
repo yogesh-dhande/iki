@@ -163,6 +163,9 @@ pub struct RunInputRun {
     pub action: String,
     pub plugin: RunInputRunPlugin,
     pub project: String,
+    /// The launch project's calendar, pinned for actions declaring project_calendar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar: Option<RunInputRunCalendar>,
     /// For a run a scheduled trigger launched (ADR 0080): which, the time it was for, and the time the last run of it that succeeded was for, to carry on from. An import fetches what changed since `since`; null on its first run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger: Option<RunInputRunTrigger>,
@@ -174,6 +177,13 @@ pub struct RunInputRunPlugin {
     pub version: String,
     /// The plugin's commit, when the deployment was built from a lockfile.
     pub sha: Option<String>,
+}
+
+/// The launch project's calendar, pinned for actions declaring project_calendar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunInputRunCalendar {
+    pub time_zone: String,
+    pub today: String,
 }
 
 /// For a run a scheduled trigger launched (ADR 0080): which, the time it was for, and the time the last run of it that succeeded was for, to carry on from. An import fetches what changed since `since`; null on its first run.

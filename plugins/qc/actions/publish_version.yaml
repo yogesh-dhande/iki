@@ -1,6 +1,7 @@
 apiVersion: iki/v1
 kind: Action
 name: publish_version
+project_calendar: true
 label: Publish an approved specification version
 description: >-
   Append an approved version to its material's schedule. A successor takes effect after

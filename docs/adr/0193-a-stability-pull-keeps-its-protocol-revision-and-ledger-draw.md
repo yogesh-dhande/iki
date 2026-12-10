@@ -33,7 +33,7 @@ tube's position and custody history. The amount movement identifies the
 tube, lot, pull, amount, scan, actor and time.
 
 A coordinator reconciles the pull after the draw. Its guard checks the
-ledger date in UTC and requires a note for a draw outside the scheduled
+ledger date pinned in the pull’s project time zone and requires a note for a draw outside the scheduled
 window. A draw excludes a Missed transition. A pull with no draw can be
 marked Missed only after the window and with a reason. Completion locks
 the record. A study can contain both in-window and documented deviations

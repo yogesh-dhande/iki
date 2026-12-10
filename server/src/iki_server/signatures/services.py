@@ -45,6 +45,7 @@ from iki_server.entities.history import history_changes as history_changes
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import Invalid, exact_reference_ids, shape
 from iki_server.org import lab_roles, permissions
+from iki_server.org.calendar import Evaluation
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
@@ -223,14 +224,16 @@ def _terms_digest(
     return proof.sha256(proof.canonical(terms))
 
 
-def _signed_on(user: User, entity: Entity, change: Change) -> dict[str, Any]:
+def _signed_on(
+    user: User, entity: Entity, change: Change, *, evaluation: Evaluation | None = None
+) -> dict[str, Any]:
     """The records the change's state is set on (ADR 0333), as a signature names them."""
     from iki_server.entities import evidence
 
     state = change.how.states.get(change.to) if change.how is not None else None
     if state is None:
         return {}
-    return evidence.pinned(evidence.find(user, entity, state))
+    return evidence.pinned(evidence.find(user, entity, state, evaluation=evaluation))
 
 
 def pending(entities: Sequence[Entity]) -> dict[Any, list[Signature]]:
@@ -286,6 +289,7 @@ def slots(
     given: Sequence[Signature] = (),
     cant: str | None = None,
     values: Mapping[str, Any] | None = None,
+    evaluation: Evaluation | None = None,
 ) -> list[Slot]:
     """The signatures ``change`` needs on the record now, each with whether ``user`` may
     give it. ``given``: the record's :func:`pending` signatures; ``cant``:
@@ -294,7 +298,7 @@ def slots(
     Core asks only that each is its signer's own act, by someone holding its role, on
     this revision: whether one person may give two, or in what order they're given, is
     the plugin's to say, as a rule on the change."""
-    return slots_of(user, [Signable(entity, change, given, values)], cant=cant)[0]
+    return slots_of(user, [Signable(entity, change, given, values, evaluation)], cant=cant)[0]
 
 
 @dataclass(frozen=True)
@@ -306,6 +310,7 @@ class Signable:
     change: Change
     given: Sequence[Signature] = ()
     values: Mapping[str, Any] | None = None
+    evaluation: Evaluation | None = None
 
 
 def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> list[list[Slot]]:
@@ -467,7 +472,9 @@ def _conditions(
         candidates = [state]
         if (next_state := change.correction) is not None:
             candidates.append(next_state)
-        asks.append(guards.Ask(signing.entity, change.field, candidates, values, given))
+        asks.append(
+            guards.Ask(signing.entity, change.field, candidates, values, given, signing.evaluation)
+        )
     out: list[str | None] = []
     for (_, _, signing, _), found in zip(pending, states.conditions_of(user, asks), strict=True):
         why = next(iter(found.values()), (None, None))[0]
@@ -944,7 +951,8 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
     except Refused as refused:
         raise Failure("refused", str(refused)) from None
     assignment = assignments.for_decision(locked, change, s.index, lock=True, user=user)
-    on = _signed_on(user, locked, change)
+    evaluation = Evaluation()
+    on = _signed_on(user, locked, change, evaluation=evaluation)
     if (
         s.index >= len(change.signatures)
         or _terms_digest(change, s.index, on, assignment) != s.terms_digest
@@ -959,7 +967,9 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
             + "signing in. Review them and sign again.",
         )
     given = pending([locked]).get(locked.pk, [])
-    slot = slots(user, locked, change, given=given, cant=why_cant_sign(user))[s.index]
+    slot = slots(
+        user, locked, change, given=given, cant=why_cant_sign(user), evaluation=evaluation
+    )[s.index]
     if slot.why_not is not None:
         raise Failure("refused", slot.why_not)
     if s.acknowledged and not acknowledged(user):
@@ -1018,6 +1028,8 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
         },
         "key": key.public,
     }
+    if evaluation.date_rules:
+        document["date_rules"] = evaluation.date_rules
     if on:
         # The records it's given on (ADR 0333), each at its revision, with its content's
         # SHA-256: what the signer saw on the signing page.
@@ -1071,13 +1083,16 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
             "protocol": evidence.protocol,
             "assurance": assurance_mode,
             "reason": s.reason,
+            **({"date_rules": evaluation.date_rules} if evaluation.date_rules else {}),
         },
     )
     after = slots(user, locked, change, given=[*given, signature])
     if all(x.signature is not None for x in after):
         carried = tuple(x.signature.pk for x in after if x.signature is not None)
         try:
-            revision = changes.make(locked, change, user, _joined(after, s), carried)
+            revision = changes.make(
+                locked, change, user, _joined(after, s), carried, evaluation=evaluation
+            )
         except Refused as refused:
             raise Failure("refused", str(refused)) from None
         if change.correction is not None:

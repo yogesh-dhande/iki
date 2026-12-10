@@ -2,6 +2,7 @@ apiVersion: iki/v1
 kind: ActionTest
 name: pin_the_version_effective_on_the_test_date
 action: open_release
+calendar: { time_zone: Asia/Tokyo, today: "2026-12-10" }
 description: The test date lies between two project applicability dates. The first version uses a published USP range. The second version represents a synthetic future revision.
 params: { testing_on: 2024-12-31 }
 inputs:
@@ -66,6 +67,7 @@ apiVersion: iki/v1
 kind: ActionTest
 name: refuse_a_test_date_before_the_first_effective_version
 action: open_release
+calendar: { time_zone: Asia/Tokyo, today: "2026-12-10" }
 params: { testing_on: 2023-12-31 }
 inputs:
   lot:
@@ -95,6 +97,7 @@ description: >-
   A lot is tested for release against its release acceptance criteria, never against a
   specification whose criteria serve for shelf life only (ICH Q6A §2.2).
 action: open_release
+calendar: { time_zone: Asia/Tokyo, today: "2026-12-10" }
 params: { testing_on: 2024-12-31 }
 inputs:
   lot:

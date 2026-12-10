@@ -53,6 +53,7 @@ from iki_server.core.ids import uuid7
 from iki_server.entities import access, holding, registry, states
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
+from iki_server.org.calendar import DateRule, Evaluation
 from iki_server.org.services import Refused
 from iki_server.storage import scan_identity
 from iki_server.storage import services as storage
@@ -64,6 +65,12 @@ from iki_spec.model import DrawTarget, EntityType
 class Wrong(Invalid):
     """What's wrong with a request to change an amount, by where it is in the request
     (``amount``, ``to``, ``values/0/lot``), or ``""`` for the request as a whole."""
+
+    def __init__(
+        self, errors: Mapping[str, list[str]], *, date_rules: Sequence[DateRule] = ()
+    ) -> None:
+        super().__init__(errors)
+        self.date_rules = date_rules
 
 
 class StaleBalanceError(Exception):
@@ -386,7 +393,16 @@ def draw(
         if refused is not None:
             raise PermissionDenied(refused)
         (amount,) = _locked([entity])
-        change = _taking(entity, amount, given, operation="draw", purpose=purpose, values=current)
+        evaluation = Evaluation()
+        change = _taking(
+            entity,
+            amount,
+            given,
+            operation="draw",
+            purpose=purpose,
+            values=current,
+            evaluation=evaluation,
+        )
         if expected is not None and change != in_unit(entity, expected, current):
             raise Wrong(
                 {"amount": [f"Draw the planned amount of {expected.value} {expected.unit}."]}
@@ -403,6 +419,7 @@ def draw(
             used_in=used_in,
             source=source,
             confirmed=confirmed,
+            evaluation=evaluation,
         )
         if receipt and used_in is not None:
             _receive_draw(user, used_in, receipt, movement, entity, source)
@@ -557,7 +574,8 @@ def transfer(
         _ensure(target, unit_of(target))
         locked = dict(zip((source.pk, target.pk), _locked([source, target]), strict=True))
         direct_fill = _what_it_takes(source, target)
-        out = _taking(source, locked[source.pk], given, operation="transfer")
+        evaluation = Evaluation()
+        out = _taking(source, locked[source.pk], given, operation="transfer", evaluation=evaluation)
         here = units.parse(locked[source.pk].unit)
         there = units.parse(locked[target.pk].unit)
         same_dimension = here.is_commensurable(there)
@@ -611,6 +629,7 @@ def transfer(
             reason,
             counterpart=target,
             operation=operation,
+            evaluation=evaluation,
         )
         came = _change(
             user,
@@ -685,7 +704,15 @@ def split(
         current = services.current_values_of([source])[source.pk]
         one = in_unit(source, each, current)
         total = _EXACT.multiply(one, count)
-        _taking(source, amount, Given(total, amount.unit), operation="split", values=current)
+        evaluation = Evaluation()
+        _taking(
+            source,
+            amount,
+            Given(total, amount.unit),
+            operation="split",
+            values=current,
+            evaluation=evaluation,
+        )
         base = _copied(source, current) if wanted.aliquots is None else {}
         theirs = spec(kind)
         of = _material_of(source, current)
@@ -732,6 +759,7 @@ def split(
             Given(_EXACT.multiply(each.value, count), each.unit),
             reason,
             operation=operation,
+            evaluation=evaluation,
         )
         return Split(moved, made)
 
@@ -879,6 +907,7 @@ def _taking(
     given: Given,
     *,
     operation: str,
+    evaluation: Evaluation,
     purpose: str = DrawPurpose.ROUTINE,
     values: Mapping[str, Any] | None = None,
 ) -> Decimal:
@@ -895,9 +924,11 @@ def _taking(
     why = held_why(entity, values, operation=operation) if values is not None else None
     if why is not None:
         raise Wrong({"amount": [why]})
-    refused = eligibility.refusals(entity, [purpose], values, operation=operation)
+    refused = eligibility.refusals(
+        entity, [purpose], values, operation=operation, evaluation=evaluation
+    )
     if purpose in refused:
-        raise Wrong({"amount": [refused[purpose]]})
+        raise Wrong({"amount": [refused[purpose]]}, date_rules=evaluation.date_rules)
     change = in_unit(entity, given, values)
     if change > amount.value:
         raise Wrong(
@@ -926,6 +957,7 @@ def _change(
     used_in: Entity | None = None,
     source: Entity | None = None,
     confirmed: str = "",
+    evaluation: Evaluation | None = None,
 ) -> Movement:
     amount.value = _EXACT.add(amount.value, change)
     _whole_count(entity, amount.unit, amount.value)
@@ -948,6 +980,7 @@ def _change(
         used_in=used_in,
         source=source,
         confirmed=confirmed,
+        evaluation=evaluation,
     )
 
 
@@ -967,11 +1000,20 @@ def _movement(
     used_in: Entity | None = None,
     source: Entity | None = None,
     confirmed: str = "",
+    evaluation: Evaluation | None = None,
 ) -> Movement:
+    date_rules = evaluation.date_rules if evaluation is not None else []
+    draw_calendar = (
+        evaluation.date_for((used_in or entity).owner_project).evidence()
+        if kind == MovementKind.DRAWN and evaluation is not None
+        else None
+    )
     movement = Movement.objects.create(
         entity=entity,
         kind=kind,
         purpose=purpose,
+        date_rules=date_rules,
+        draw_calendar=draw_calendar,
         change=change,
         balance=balance,
         unit=unit,
@@ -1003,6 +1045,8 @@ def _movement(
             "counterpart": counterpart.hrid if counterpart is not None else None,
             "operation": str(movement.operation),
             "reason": movement.reason,
+            **({"date_rules": date_rules} if date_rules else {}),
+            **({"draw_calendar": draw_calendar} if draw_calendar else {}),
             **({"used_in": used_in.hrid} if used_in is not None else {}),
             **({"source": source.hrid} if source is not None else {}),
             **({"confirmed": movement.confirmed} if movement.confirmed else {}),

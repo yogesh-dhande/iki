@@ -48,7 +48,7 @@ The deployment's `successor_effective_dates` setting says how soon:
 
 | Policy             | A successor may start                                                                                                                                       |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `future` (default) | After today (UTC).                                                                                                                                          |
+| `future` (default) | After today in the project calendar pinned at launch.                                                                                                       |
 | `same_day`         | Today, for a version effective on approval, unless a case or study already pinned its predecessor today.                                                    |
 | `backdated`        | On an earlier date, as when importing a history of approved versions. Its publication says why, in **Why it took effect in the past**, which the run keeps. |
 

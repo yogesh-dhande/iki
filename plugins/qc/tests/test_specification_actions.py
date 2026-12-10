@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import importlib
 from copy import deepcopy
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -55,6 +55,7 @@ def publish(
     version["values"]["effective_from"] = starts.isoformat()
     run: dict[str, Any] = {
         "inputs": {"schedule": [schedule], "version": [version]},
+        "run": {"calendar": {"time_zone": "Asia/Tokyo", "today": TODAY.isoformat()}},
         "params": {"backdated_because": reason} if reason else {},
         "settings": {"successor_effective_dates": policy} if policy else {},
     }
@@ -62,7 +63,7 @@ def publish(
     return result
 
 
-TODAY = datetime.now(UTC).date()
+TODAY = date(2026, 12, 10)
 LONG_AGO = TODAY - timedelta(days=400)
 
 
