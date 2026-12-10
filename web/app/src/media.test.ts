@@ -17,6 +17,11 @@ describe("media", () => {
     expect(media.accept(["application/x-snapgene"])).toBe("application/x-snapgene,.dna");
   });
 
+  it("treats an unregistered browser guess as unknown", async () => {
+    const raw = new File(["unclassified file"], "camera.raw", { type: "image/x-panasonic-rw" });
+    await expect(media.identify(raw, [])).resolves.toBe("application/octet-stream");
+  });
+
   it("keeps the browser's type for other files, or says it's unknown", () => {
     expect(media.of({ name: "gel.png", type: "image/png" })).toBe("image/png");
     expect(media.of({ name: "notes", type: "" })).toBe("application/octet-stream");

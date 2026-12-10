@@ -11,14 +11,64 @@ from pathlib import Path
 import pytest
 from org_world import World
 from real_server import Server
-from scripts.instrument_corpus import ROOT, samples, verify
+from scripts.build_format_reference import shipped_formats
+from scripts.instrument_corpus import ROOT, Sample, repo_file, samples, verify
 from test_oauth import signed_in_token
 from test_worker_e2e import server, world  # noqa: F401 - pytest fixtures
 
 from iki import Client
+from iki_server.entities import registry
+from iki_server.files.acquired import BytesSource
+from iki_server.files.services import _recognize
+from iki_spec.formats import FormatRegistry
 
 # Two small files with different paths through the format registry and byte store.
 SMOKE = ("mars-384-qc.csv", "SRR8690267_1.fastq")
+EXPECTED_MEDIA = {
+    "MARS CSV": "text/csv",
+    "SoftMax Pro text": "text/plain",
+    "Magellan XLSX": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "Gen5 text": "text/plain",
+    "EDS": "application/octet-stream",
+    "Design & Analysis XLSX": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "CFX Maestro CSV": "text/csv",
+    "Design & Analysis tab-separated text": "text/plain",
+    "ABIF 2": "application/x-abi",
+    "ABIF 1": "application/x-abi",
+    "FASTQ": "text/x-fastq",
+    "BAM": "application/x-bam",
+    "CRAM 3.0": "application/octet-stream",
+    "BCL Convert CSV": "text/csv",
+    "mzML 1.1": "application/x-mzml",
+    "Xcalibur RAW": "application/x-thermo-raw",
+    "Tab-separated MaxQuant protein groups": "text/plain",
+    "FCS 3.0": "application/vnd.isac.fcs",
+    "FCS 3.1 header": "application/vnd.isac.fcs",
+    "FCS 3.1": "application/vnd.isac.fcs",
+    "OME-TIFF": "image/tiff",
+    "CZI": "application/x-czi",
+    "ND2": "application/x-nd2",
+    "CSV": "text/csv",
+}
+
+
+@pytest.fixture(scope="module")
+def corpus_formats() -> FormatRegistry:
+    return shipped_formats()
+
+
+@pytest.mark.parametrize("sample", samples(), ids=lambda sample: sample.name)
+def test_recognize_each_instrument_file(
+    sample: Sample, corpus_formats: FormatRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(registry, "file_formats", lambda: corpus_formats)
+    with repo_file(sample.path).open("rb") as stream:
+        prefix = BytesSource(stream.read(corpus_formats.signature_bytes))
+    expected = EXPECTED_MEDIA[sample.format]
+    assert _recognize(sample.name, "application/octet-stream", prefix) == expected
+    assert _recognize(sample.name, "image/x-panasonic-rw", prefix) == expected
+    if sample.format in {"Xcalibur RAW", "CZI", "ND2"}:
+        assert _recognize("download", "image/x-panasonic-rw", prefix) == expected
 
 
 def test_all_instrument_files_match_their_manifest() -> None:

@@ -2844,6 +2844,10 @@ class FileFactsOut(TypedDict):
 added once its scan let it be used: a held file's bytes aren't parsed. Each is null when
 the file doesn't say, or doesn't say clearly.
     """
+    #: The event count stated by the first FCS data set.
+    event_count: NotRequired[StatedOut | None]
+    #: Whether the first FCS DATA segment is present, absent or incomplete.
+    event_data: NotRequired[StatedOut | None]
     #: The instrument's model, such as Aurora or Orbitrap Eclipse.
     instrument: StatedOut | None
     #: The name the instrument was given, such as an AB1 trace's MCHN.
@@ -2852,6 +2856,8 @@ the file doesn't say, or doesn't say clearly.
     manufacturer: StatedOut | None
     #: Who operated the instrument.
     operator: StatedOut | None
+    #: The parameter count stated by the first FCS data set.
+    parameter_count: NotRequired[StatedOut | None]
     plate_id: NotRequired[StatedOut | None]
     #: The instrument's protocol, such as a plate reader's test.
     protocol: StatedOut | None

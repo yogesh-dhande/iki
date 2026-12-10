@@ -103,17 +103,16 @@ class FormatRegistry:
         """Recognize checked bytes, then the longest filename extension, then the supplied type.
 
         A declaration with signatures lists the alternatives that can start every valid
-        file. A specific supplied type contradicting those bytes is an error.
+        file. A supplied type declared by another format contradicting those bytes is
+        an error. Unregistered types provide no evidence.
         """
-        supplied = media_type.partition(";")[0].strip().lower()
-        specific = supplied not in ("", "application/octet-stream")
-        declared = self.by_media_type(supplied) if specific else None
+        declared = self.by_media_type(media_type)
         match = self.by_signature(prefix)
         if match is not None:
-            if specific and declared != match:
+            if declared is not None and declared != match:
                 raise ValueError(
                     f"The bytes identify {match.label} ({match.canonical}), "
-                    f"but the declared media type is {supplied}. Check the file and its type."
+                    f"but the declared media type is {media_type}. Check the file and its type."
                 )
             return match
 

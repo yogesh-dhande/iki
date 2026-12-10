@@ -13402,6 +13402,28 @@
       "FileFactsOut": {
         "description": "What the file says about where its data came from (ADR 0224), read when it was\nadded once its scan let it be used: a held file's bytes aren't parsed. Each is null when\nthe file doesn't say, or doesn't say clearly.",
         "properties": {
+          "event_count": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The event count stated by the first FCS data set."
+          },
+          "event_data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the first FCS DATA segment is present, absent or incomplete."
+          },
           "instrument": {
             "anyOf": [
               {
@@ -13445,6 +13467,17 @@
               }
             ],
             "description": "Who operated the instrument."
+          },
+          "parameter_count": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The parameter count stated by the first FCS data set."
           },
           "plate_id": {
             "anyOf": [
@@ -103668,7 +103701,7 @@
         ]
       },
       "post": {
-        "description": "Starts importing a workbook the project has (an XLSX workbook, or a CSV file) as\nrecords of a type. Iki reads it, then suggests how its columns map. Needs an Editor.",
+        "description": "Starts importing an Excel workbook (.xlsx or .xlsm), CSV, TSV or delimited text\nfile the project has as records of a type. Iki checks the file's registered format,\nreads it and suggests how its columns map. Needs an Editor.",
         "operationId": "iki_server_api_spreadsheets_start_import",
         "parameters": [
           {

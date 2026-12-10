@@ -20,11 +20,17 @@ first 4,096 bytes. The longest matching byte pattern identifies the format.
 Equally long matches for different formats fail verification. In the absence
 of a match, Iki uses the longest matching suffix, with the caller's specific
 type available for ambiguous names such as `.fa`. A format with mandatory
-magic must match one of its patterns. A specific claimed media type that
-contradicts a byte match also fails verification before the file is recorded.
-An unknown format can still be stored with its stated media type, a standard
-type inferred from its name, or `application/octet-stream`. Each parser
-validates the contents it consumes.
+magic must match one of its patterns. A media type registered to a different
+format from the byte match fails verification before the file is recorded.
+The browser and server treat media types outside the installed catalogue as
+unknown. When no format matches, Iki records `application/octet-stream` and
+keeps the file available to download. Each parser validates the contents it
+consumes.
+
+The proteomics plugin recognises Thermo RAW by its Finnigan header. The
+shared `.raw` suffix alone provides no evidence about which vendor wrote it.
+Core recognises Nikon ND2 and Zeiss CZI by their signatures.
+[ProteoWizard Thermo RAW reader](https://proteowizard.sourceforge.io/dox/classpwiz_1_1msdata_1_1_reader___thermo.html)
 
 Core uses established scientific media types and registered types where
 available. Four choices affect existing callers.

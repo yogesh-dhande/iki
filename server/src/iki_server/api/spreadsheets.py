@@ -612,8 +612,9 @@ def _has_default(type_name: str, name: str) -> bool:
 def start_import(
     request: HttpRequest, project_id: UUID, payload: SpreadsheetImportIn, response: HttpResponse
 ) -> Status[Any]:
-    """Starts importing a workbook the project has (an XLSX workbook, or a CSV file) as
-    records of a type. Iki reads it, then suggests how its columns map. Needs an Editor."""
+    """Starts importing an Excel workbook (.xlsx or .xlsm), CSV, TSV or delimited text
+    file the project has as records of a type. Iki checks the file's registered format,
+    reads it and suggests how its columns map. Needs an Editor."""
     me = caller(request)
     target = project(me, project_id, access.edit_action(payload.type))
     _storage()

@@ -39,14 +39,17 @@ order. Origins (ADR 0052) say where each record came from, and files (ADR 0036) 
 
 ## Decision
 
-A spreadsheet import (`iki_spreadsheet_import`) takes an XLSX workbook or a
-CSV file added to a project, and the type its rows become. It's the
+A spreadsheet import (`iki_spreadsheet_import`) takes an XLSX or XLSM workbook,
+CSV, TSV, or delimited plain-text file added to a project, and the type its
+rows become. It's the
 requester's until it's committed; it needs them to be able to add records to
 the project, and the workbook to be one of the project's files that they can
 read, as its Files list them (ADR 0177): added to it, or held by its records.
 The person uploads a workbook, or picks one already there with the file
-picker, held to workbooks and CSV files. A file a record holds stays where it
-is: the import names it, as each record it writes does.
+picker. Both the picker and the API limit new imports to those registered
+formats. The API identifies an unsupported format in a field error before
+starting to read it. A file a record holds stays where it is and each record
+the import writes names it.
 
 ### 1. Reading the workbook
 

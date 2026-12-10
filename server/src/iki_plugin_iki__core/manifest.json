@@ -12953,6 +12953,25 @@
         "viewer": null,
         "order": 22
       },
+      "iki/core.nd2": {
+        "id": "iki/core.nd2",
+        "label": "Nikon ND2",
+        "media_types": [
+          "application/x-nd2"
+        ],
+        "extensions": [
+          ".nd2"
+        ],
+        "signatures": [
+          {
+            "hex": "dacebe0a",
+            "offset": 0
+          }
+        ],
+        "reader": null,
+        "viewer": null,
+        "order": 23
+      },
       "iki/core.tiff": {
         "id": "iki/core.tiff",
         "label": "TIFF",
@@ -12985,7 +13004,7 @@
         ],
         "reader": "image",
         "viewer": "image-tiff",
-        "order": 23
+        "order": 24
       },
       "iki/core.jpeg": {
         "id": "iki/core.jpeg",
@@ -13005,7 +13024,7 @@
         ],
         "reader": "image",
         "viewer": "image",
-        "order": 24
+        "order": 25
       },
       "iki/core.png": {
         "id": "iki/core.png",
@@ -13024,7 +13043,7 @@
         ],
         "reader": null,
         "viewer": "image",
-        "order": 25
+        "order": 26
       },
       "iki/core.csv": {
         "id": "iki/core.csv",
@@ -13038,7 +13057,7 @@
         "signatures": [],
         "reader": "csv",
         "viewer": "table-csv",
-        "order": 26
+        "order": 27
       },
       "iki/core.tsv": {
         "id": "iki/core.tsv",
@@ -13052,7 +13071,7 @@
         "signatures": [],
         "reader": null,
         "viewer": "table-tsv",
-        "order": 27
+        "order": 28
       },
       "iki/core.json": {
         "id": "iki/core.json",
@@ -13066,7 +13085,7 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 28
+        "order": 29
       },
       "iki/core.xlsx": {
         "id": "iki/core.xlsx",
@@ -13080,7 +13099,7 @@
         "signatures": [],
         "reader": null,
         "viewer": "table-xlsx",
-        "order": 29
+        "order": 30
       },
       "iki/core.xlsm": {
         "id": "iki/core.xlsm",
@@ -13094,7 +13113,7 @@
         "signatures": [],
         "reader": null,
         "viewer": "table-xlsx",
-        "order": 30
+        "order": 31
       },
       "iki/core.xls": {
         "id": "iki/core.xls",
@@ -13108,7 +13127,7 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 31
+        "order": 32
       },
       "iki/core.parquet": {
         "id": "iki/core.parquet",
@@ -13131,7 +13150,7 @@
         ],
         "reader": null,
         "viewer": null,
-        "order": 32
+        "order": 33
       },
       "iki/core.pdf": {
         "id": "iki/core.pdf",
@@ -13145,7 +13164,7 @@
         "signatures": [],
         "reader": null,
         "viewer": "pdf",
-        "order": 33
+        "order": 34
       },
       "iki/core.text": {
         "id": "iki/core.text",
@@ -13165,7 +13184,7 @@
         "signatures": [],
         "reader": null,
         "viewer": "alignment",
-        "order": 34
+        "order": 35
       },
       "iki/core.gzip": {
         "id": "iki/core.gzip",
@@ -13182,7 +13201,7 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 35
+        "order": 36
       },
       "iki/core.zip": {
         "id": "iki/core.zip",
@@ -13196,7 +13215,7 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 36
+        "order": 37
       }
     },
     "apis": {},

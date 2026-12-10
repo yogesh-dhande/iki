@@ -91,7 +91,7 @@ export class MediaFormats {
         if (format) return format.canonical;
       }
     }
-    return reported?.canonical ?? (file.type || "application/octet-stream");
+    return reported?.canonical ?? "application/octet-stream";
   }
 
   /** Read only as much as the installed signatures need. The server checks the stored bytes. */

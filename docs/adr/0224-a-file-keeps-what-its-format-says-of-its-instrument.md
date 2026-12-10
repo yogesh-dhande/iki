@@ -40,6 +40,9 @@ The vocabulary is fixed:
 - `operator`
 - `software`
 - `protocol`
+- `event_count`
+- `parameter_count`
+- `event_data`
 
 Each fact is a value plus `stated_in`, which says where in the file it was
 read, such as `FCS keyword $CYT`. A reviewer can check the value against the
@@ -47,21 +50,29 @@ file.
 
 A reader states a fact only when the format's own specification defines it:
 
-| Format   | Read                                                                                                                                                        |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AB1      | Instrument from `HCFG` 3, else `MODL` 1. Serial from `HCFG` 4's `SerialNumber`. Instrument name from `MCHN`. Software from `SVER` 1. Protocol from `RPrN`.  |
-| FCS      | Instrument from `$CYT`. Serial from `$CYTSN` (3.0 on). Operator from `$OP`.                                                                                 |
-| mzML 1.1 | Instrument and serial from the run's default instrument configuration, with its parameter groups resolved. Software from the configuration's `softwareRef`. |
-| OME-TIFF | The microscope and experimenter that the first Image refers to.                                                                                             |
-| CZI      | The microscope that the image's `MicroscopeRef` names. Operator from `Information/User`.                                                                    |
-| JCAMP-DX | Instrument from `##SPECTROMETER/DATA SYSTEM`.                                                                                                               |
-| SAM, BAM | Every `@RG` line's standard tags.                                                                                                                           |
-| MARS CSV | User and test name from a BMG LABTECH MARS export's header, recognised by content.                                                                          |
+| Format   | Read                                                                                                                                                                                                     |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AB1      | Instrument from `HCFG` 3, else `MODL` 1. Serial from `HCFG` 4's `SerialNumber`. Instrument name from `MCHN`. Software from `SVER` 1. Protocol from `RPrN`.                                               |
+| FCS      | Instrument from `$CYT`. Serial from `$CYTSN` (3.0 on). Operator from `$OP`. First data set's declared event count from `$TOT`, parameter count from `$PAR`, and event data status from the DATA offsets. |
+| mzML 1.1 | Instrument and serial from the run's default instrument configuration, with its parameter groups resolved. Software from the configuration's `softwareRef`.                                              |
+| OME-TIFF | The microscope and experimenter that the first Image refers to.                                                                                                                                          |
+| CZI      | The microscope that the image's `MicroscopeRef` names. Operator from `Information/User`.                                                                                                                 |
+| JCAMP-DX | Instrument from `##SPECTROMETER/DATA SYSTEM`.                                                                                                                                                            |
+| SAM, BAM | Every `@RG` line's standard tags.                                                                                                                                                                        |
+| MARS CSV | User and test name from a BMG LABTECH MARS export's header, recognised by content.                                                                                                                       |
 
 For mzML, the model is the most specific term under MS:1000031 and the
 software the most specific term under MS:1000531. These are checked against
 the PSI-MS vocabulary's term tree, which Iki vendors under CC BY 4.0. Other
 terms that appear alongside are never taken for the model or the software.
+
+For FCS, Iki checks the first DATA segment's inclusive offsets against the
+file size, using the TEXT keywords when the HEADER defers to them. A segment
+entirely beyond the end of the file is absent, as in a header-only export.
+If its start is in the file and its end is beyond it, the segment is incomplete.
+The stated event count can still describe the acquisition that produced the
+header. The reader checks the range without reading event values.
+[ISAC FCS 3.1 specification](https://flowcytometry.smhs.gwu.edu/sites/g/files/zaskib311/files/2021-11/Data%20File%20Standard%20for%20Flow%20Cytometry%281%29.pdf)
 
 ### When a fact is unknown
 
