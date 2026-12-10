@@ -22,6 +22,7 @@ LIGHT_JOB_CONDITIONS = {
     "docs": "needs.changes.outputs.code == 'false'",
     "workflows": CODE_CHECK,
     "python-checks": CODE_CHECK,
+    "contracts": CODE_CHECK,
     "lab-python": CODE_CHECK,
     "web": CODE_CHECK,
     "rust": CODE_CHECK,
@@ -101,6 +102,22 @@ def test_dependency_review_compares_the_right_commits() -> None:
     assert inputs["head-ref"] == "${{ github.event.pull_request.head.sha || github.sha }}"
 
 
+def test_contract_shards_run_the_same_selection_with_the_same_worker_count() -> None:
+    contracts = workflow("ci.yml")["jobs"]["contracts"]
+    strategy = contracts["strategy"]
+    shards = strategy["matrix"]["shard"]
+    assert list(map(int, shards)) == list(range(1, len(shards) + 1))
+    assert strategy["fail-fast"] == "false"
+    run = contracts["steps"][-1]
+    assert run["run"] == "make test-contracts"
+    assert run["env"] == {
+        "PYTEST_ADDOPTS": (
+            "-p pytest_shards --shard plain:${{ matrix.shard }}/${{ strategy.job-total }}"
+        ),
+        "PYTEST_XDIST_AUTO_NUM_WORKERS": "4",
+    }
+
+
 def test_post_merge_runs_all_suites() -> None:
     post_merge = workflow("post-merge.yml")
     assert post_merge["on"] == {
@@ -144,6 +161,7 @@ def test_nightly_postgres_17_shards_cover_the_full_server_suite() -> None:
         ("post-merge", "skipped", 0),
         ("post-merge", "cancelled", 0),
         ("post-merge", "failure", 0),
+        ("contracts", "failure", 1),
         ("web", "failure", 1),
         ("collector-windows", "cancelled", 1),
     ],

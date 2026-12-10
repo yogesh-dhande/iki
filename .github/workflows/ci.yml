@@ -132,6 +132,49 @@ jobs:
       - name: Helm lint (strict)
         run: make check-chart
 
+  contracts:
+    name: API and repository contracts (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        env:
+          POSTGRES_USER: iki
+          POSTGRES_PASSWORD: iki-ci-only
+          POSTGRES_DB: iki
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U iki"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      IKI_TEST_DATABASE_URL: postgres://iki:iki-ci-only@localhost:5432/iki
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/python-test-setup # zizmor: ignore[self-repository]
+        with:
+          kind: plain
+          uv-version: ${{ env.UV_VERSION }}
+          helm-version: ${{ env.HELM_VERSION }}
+      - name: Run contract checks
+        env:
+          PYTEST_ADDOPTS: -p pytest_shards --shard plain:${{ matrix.shard }}/${{ strategy.job-total }}
+          # Each runner must plan the same partition, even if its detected CPU count differs.
+          PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
+        run: make test-contracts
+
   # Labs install these packages into their own Python, including the 3.12
   # system Python on Ubuntu 24.04 LTS. The server image uses 3.14.
   lab-python:
@@ -698,6 +741,7 @@ jobs:
         docs,
         workflows,
         python-checks,
+        contracts,
         lab-python,
         web,
         rust,

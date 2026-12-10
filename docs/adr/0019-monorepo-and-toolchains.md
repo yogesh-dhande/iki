@@ -31,6 +31,11 @@ All code lives in one repo, `ikisci/iki`, with one workspace per language.
   - Each workflow requests the least token permissions it needs.
   - Workflows are linted with actionlint (correctness) and zizmor
     (security issues such as injection or excess permissions).
+  - Light CI runs the API and repository contract checks on every code PR.
+    Missing route coverage, stale schemas or migrations, and untracked live-test
+    inputs fail before merge. The job uses the Python shard planner and plain
+    shard setup. The broader Python suites also run these checks under their
+    existing post-merge and nightly selection rules.
   - Dependabot updates dependencies for every ecosystem, including the
     pinned actions, after a 7-day cooldown.
 - **Dependencies**: all lockfiles are committed and CI installs from them
