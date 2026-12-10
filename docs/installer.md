@@ -69,9 +69,11 @@ python3 -IB preflight.py preflight \
 ```
 
 Use `--access organization` when people sign in through your OIDC or SAML
-identity provider, or `--access personal` for one owner who signs in with a
-passkey. Use `--tls acme` and omit the certificate arguments for Let’s Encrypt.
-Before installing, confirm public DNS and inbound ports 80 and 443 from outside
+identity provider, as this example and [Install](#install) do, or
+`--access personal` for
+[one owner who signs in with a passkey](#one-owner-with-a-passkey). Use
+`--tls acme` and omit the certificate arguments for Let’s Encrypt. Before
+installing, confirm public DNS and inbound ports 80 and 443 from outside
 your network. The preflight checks local resolution and listeners. The install
 tests actual certificate issuance and application reachability.
 
@@ -91,28 +93,78 @@ to get the plan and check results as `schema_version` 1 JSON.
 ## Install
 
 Prepare the first administrator's settings in a private file, as for any
-[operator bootstrap](operator-bootstrap.md). For organization access, the
-file names your identity provider and the administrator's subject. For
-personal access, it names the owner:
+[operator bootstrap](operator-bootstrap.md). With organization access, the
+file names your identity provider and the administrator's subject there.
+In this example, Priya Raman runs Iki for the kinase screening lab, which
+signs in through the institute's OpenID Connect provider. Iki's client there
+is `iki`, and its callback is
+`https://iki.lab.example.org/accounts/oidc/lab-sso/login/callback/`. Register
+the callback before you install. Take the client secret from your secret
+store, and Priya's `sub` claim for this client from the provider.
 
 ```bash
 sudo install -d -m 700 /root/iki-setup
 sudo sh -c 'umask 077; cat > /root/iki-setup/bootstrap.json' <<'JSON'
-{"profile": "personal", "organization_name": "Kinase screening lab",
- "time_zone": "America/Los_Angeles",
- "admin_name": "Priya Raman", "admin_email": "priya.raman@lab.example.org"}
+{"protocol": "oidc", "organization_name": "Kinase screening lab",
+ "time_zone": "America/Los_Angeles", "display_name": "Institute sign-in",
+ "issuer": "https://login.lab.example.org/realms/lab", "provider_id": "lab-sso",
+ "client_id": "iki", "client_secret": "<from your secret store>",
+ "admin_subject": "<Priya Raman's sub claim for this client>"}
 JSON
 ```
 
-The installer suggests its host time zone when the file leaves out `time_zone`.
+For SAML, Google Workspace or a campus federation, change the file as
+[Organization sign-in](operator-bootstrap.md#organization-sign-in)
+describes. The installer suggests its host time zone when the file leaves
+out `time_zone`.
 
 Run the install as root with the same choices you gave preflight. It runs
-the preflight first and stops if a check fails. With personal access, the
-installer ends with the owner's one-time enrolment link. It prints the link
-only to a terminal. When you're setting Iki up for someone else, or the
-output goes to a log, name a new private file for the link instead.
+the preflight first and stops if a check fails.
 
 ```bash
+sudo python3 -IB install.py install \
+  --hostname iki.lab.example.org --address 192.0.2.10 \
+  --data-dir /var/lib/iki --access organization \
+  --database bundled --object-store bundled \
+  --object-hostname files.lab.example.org \
+  --tls provided --certificate /path/to/fullchain.pem --private-key /path/to/key.pem \
+  --ca-file /path/to/institution-ca.pem \
+  --bootstrap-config /root/iki-setup/bootstrap.json
+```
+
+The installer reports each step as it goes. It refuses private files that
+other users can read, such as the bootstrap settings, a private key or
+service credentials. Only Kubernetes Secrets and their encrypted datastore
+hold their contents afterwards. At the end it prints the address, the
+install receipt and what to do next. Priya then signs in at
+`https://iki.lab.example.org` through the identity provider within 30
+minutes. Iki checks her subject against the file, makes her Org Admin and
+finishes setup. Delete the bootstrap file afterwards.
+
+### Set up the first project
+
+Every project belongs to a team, and a new Iki has none, so even the Org
+Admin can't create a project yet. Home says **Start by creating a team**.
+
+1. Choose **Go to teams**, then create a team, such as _Kinase screening_.
+2. On the team's page, under **Add a member**, enter your own email address
+   and confirm with **Add to team**. Add colleagues the same way once they've
+   signed in, and choose the team's Team Admins.
+3. Choose **New project**, such as _EGFR inhibitor screen_, for the team.
+
+### One owner with a passkey
+
+For a single owner who signs in with a passkey instead, use
+`--access personal` for both preflight and install. The bootstrap file
+names the owner:
+
+```bash
+sudo install -d -m 700 /root/iki-setup
+sudo sh -c 'umask 077; cat > /root/iki-setup/bootstrap.json' <<'JSON'
+{"profile": "personal", "organization_name": "Raman lab notebook",
+ "time_zone": "America/Los_Angeles",
+ "admin_name": "Priya Raman", "admin_email": "priya.raman@lab.example.org"}
+JSON
 sudo python3 -IB install.py install \
   --hostname iki.lab.example.org --address 192.0.2.10 \
   --data-dir /var/lib/iki --access personal \
@@ -124,17 +176,18 @@ sudo python3 -IB install.py install \
   --invitation-out /root/iki-setup/enrolment.link
 ```
 
-The installer reports each step as it goes. It refuses private files that
-other users can read, such as the bootstrap settings, a private key or
-service credentials. Only Kubernetes Secrets and their encrypted datastore
-hold their contents afterwards. At the end it prints the address, the
-install receipt and what to do next. Give a personal enrolment link to the
-owner privately, then delete its file. The owner opens it and creates a
-passkey. It works once, within 30 minutes of the install staging it. Its code
-travels in the part of the link after `#`, which browsers never send to a
-server, and the page removes it from the address bar at once. For
-organization access, the designated administrator signs in through the
-identity provider within 30 minutes. Delete the bootstrap file afterwards.
+The installer ends with the owner's one-time enrolment link. It prints the
+link only to a terminal. When you're setting Iki up for someone else, or the
+output goes to a log, name a new private file for it with
+`--invitation-out`, as here. Give the link to the owner privately, then
+delete its file. The owner opens it and creates a passkey. It works once,
+within 30 minutes of the install staging it. Its code travels in the part of
+the link after `#`, which browsers never send to a server, and the page
+removes it from the address bar at once. Delete the bootstrap file
+afterwards. Once signed in, the owner
+[sets up the first project](#set-up-the-first-project) the same way, and
+can later [bring the lab in](#bring-your-lab-in) through your identity
+provider.
 
 ### Choose file scanning for your data
 
@@ -347,7 +400,8 @@ link itself.
 ### Bring your lab in
 
 On a server with its own hostname (personal access on the network, as in
-[Install](#install)), you can move sign-in to your lab's identity provider.
+[One owner with a passkey](#one-owner-with-a-passkey)), you can move sign-in
+to your lab's identity provider.
 Your records, roles, signatures and audit history stay as they are:
 
 ```bash
