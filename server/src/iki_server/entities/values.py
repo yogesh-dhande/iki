@@ -15,7 +15,7 @@ import dataclasses
 import datetime as dt
 import math
 import uuid
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache, cached_property
@@ -57,12 +57,24 @@ class Invalid(Exception):  # noqa: N818 - reads as "the values are invalid"
         super().__init__("; ".join(f"{k}: {' '.join(v)}" for k, v in self.errors.items()))
 
 
+@dataclass(frozen=True)
+class RowProblem:
+    detail: str
+    kind: str | None = None
+
+
 class RowProblems(ValueError):  # noqa: N818 - reads as "the rows have problems"
     """What's wrong with a list of rows (ADR 0137), each where it is: ``""`` for the list,
     ``"1/part"`` for the second row's ``part``."""
 
-    def __init__(self, errors: Mapping[str, list[str]]) -> None:
-        self.errors = dict(errors)
+    def __init__(self, errors: Mapping[str, Sequence[str | RowProblem]]) -> None:
+        self.problems = {
+            path: [RowProblem(issue) if isinstance(issue, str) else issue for issue in issues]
+            for path, issues in errors.items()
+        }
+        self.errors = {
+            path: [issue.detail for issue in issues] for path, issues in self.problems.items()
+        }
         super().__init__(
             " ".join(
                 " ".join(v) if not k else f"row {_row_number(k)} {' '.join(v)}"

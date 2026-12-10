@@ -62,12 +62,14 @@ from iki_server.entities import (
 from iki_server.entities import search as entity_search
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
 from iki_server.entities.values import Invalid, RowProblems, ids_in, problems_of, shape, to_json
+from iki_server.entities.working_math import WorkingProblemKind
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins
 from iki_server.runs.services import visible_runs
 from iki_server.spreadsheets import mapping
 from iki_spec import units
+from iki_spec.working_limits import LIMITS, NAME_PATTERN
 
 router = Router(tags=["notebooks"])
 
@@ -236,7 +238,7 @@ class ResultTableBlock(_Block):
     table: NotebookResultTable
 
 
-WorkingName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z_0-9]{0,63}$")]
+WorkingName = Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
 WorkingNumber = StrictInt | StrictFloat
 WorkingText = Annotated[StrictStr, StringConstraints(min_length=1, max_length=200)]
 
@@ -248,7 +250,7 @@ class WorkingValue(_Closed):
 
 class WorkingValuesBlock(_Block):
     kind: Literal["working_values"]
-    working_values: dict[WorkingName, WorkingValue] = Field(max_length=50)
+    working_values: dict[WorkingName, WorkingValue] = Field(max_length=LIMITS["values"])
 
 
 class WorkingColumn(_Closed):
@@ -264,7 +266,7 @@ class WorkingColumn(_Closed):
     formula: str | None = Field(
         None,
         min_length=1,
-        max_length=240,
+        max_length=LIMITS["formula"],
         description="Arithmetic over row names, entry values or record fields. "
         "Functions are sum, mean, sd (sample standard deviation) and round (half to even).",
     )
@@ -280,18 +282,20 @@ class WorkingRecord(_Closed):
 class WorkingRow(_Closed):
     id: UUID = Field(description="Client-generated stable row ID.")
     cells: dict[WorkingName, WorkingNumber | WorkingRecord | WorkingText | None] = Field(
-        max_length=50,
+        max_length=LIMITS["columns"],
         description="Each column's cell by its name: a number, a record, or text in a text column.",
     )
-    pins: dict[WorkingName, NotebookRecordPin] | None = Field(None, max_length=50)
+    pins: dict[WorkingName, NotebookRecordPin] | None = Field(None, max_length=LIMITS["columns"])
     differences: dict[WorkingName, WorkingNumber] | None = Field(
-        None, max_length=50, description="Actual minus planned in the actual column's unit."
+        None,
+        max_length=LIMITS["columns"],
+        description="Actual minus planned in the actual column's unit.",
     )
 
 
 class WorkingTable(_Closed):
-    columns: list[WorkingColumn] = Field(min_length=1, max_length=50)
-    rows: list[WorkingRow] = Field(max_length=100)
+    columns: list[WorkingColumn] = Field(min_length=1, max_length=LIMITS["columns"])
+    rows: list[WorkingRow] = Field(max_length=LIMITS["rows"])
 
 
 class WorkingTableBlock(_Block):
@@ -312,6 +316,10 @@ class NotebookWorkingProblem(Schema):
         "cell such as #/blocks/1/working_table/rows/{row_id}/total, or a named value."
     )
     detail: str
+    kind: WorkingProblemKind = Field(
+        description="Whether the author needs to fill an input, the referenced record lacks "
+        "a value, the formula needs correcting, or the calculation failed."
+    )
 
 
 class NotebookWorkingPreviewOut(Schema):
@@ -1000,16 +1008,20 @@ def preview_notebook_working_tables(
         notebooks.validate_body(blocks)
     except ValueError as error:
         raise _invalid(Invalid(problems_of("blocks", error))) from None
-    problems: list[dict[str, str]] = []
+    problems: list[NotebookWorkingProblem] = []
     try:
         notebook_working.prepare(user, owner, entry.type, blocks, preview=True)
     except RowProblems as error:
         # What a table holds while it's written: answered, not refused, so the rows that
         # can be are calculated.
         problems = [
-            {"pointer": f"#/blocks/{where}", "detail": detail}
-            for where, details in error.errors.items()
-            for detail in details
+            NotebookWorkingProblem(
+                pointer=f"#/blocks/{where}",
+                detail=issue.detail,
+                kind=WorkingProblemKind(issue.kind or WorkingProblemKind.CALCULATION_FAULT),
+            )
+            for where, issues in error.problems.items()
+            for issue in issues
         ]
     return {"blocks": blocks, "problems": problems}
 

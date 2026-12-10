@@ -127,7 +127,7 @@ function calculating(call: Sent) {
   for (const block of blocks) {
     if (block.kind === "working_values") reactions = block.working_values["reactions"]?.value ?? 0;
   }
-  const problems: { pointer: string; detail: string }[] = [];
+  const problems: Schemas["NotebookWorkingProblem"][] = [];
   const out = blocks.map((block, i) => {
     if (block.kind !== "working_table") return block;
     return {
@@ -143,6 +143,7 @@ function calculating(call: Sent) {
             if (typeof value !== "number") {
               problems.push({
                 pointer: `#/blocks/${String(i)}/working_table/rows/${row.id}/${column.name}`,
+                kind: "needs_input",
                 detail: "Enter a number.",
               });
               continue;
@@ -362,7 +363,8 @@ describe("a working table", () => {
         problems: [
           {
             pointer: `#/blocks/1/working_table/rows/${ROW_2}/total`,
-            detail: "reagent needs a record in this row.",
+            kind: "needs_input",
+            detail: "Choose a reagent.",
           },
         ],
       };
@@ -561,6 +563,7 @@ describe("a working table", () => {
       problems: [
         {
           pointer: `#/blocks/0/working_table/rows/${ROW_2}/reagent`,
+          kind: "calculation_fault",
           detail: "Choose a record this project can use.",
         },
       ],

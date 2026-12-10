@@ -89,6 +89,32 @@ def made_by(world: World, title: str, record: Entity) -> Any:
     return making
 
 
+def test_an_empty_referenced_field_is_shown_as_a_calculation_fault(
+    open_as: Any, world: World
+) -> None:
+    notebook(world)
+    made = entities.create(
+        world.users["admin"], SAMPLE, world.project, {"label": "Unmeasured lysate"}
+    )
+    table = mix(rows=1)
+    table["working_table"]["rows"][0]["cells"] = {
+        "sample": {"record_id": str(made.entity.pk)},
+        "volume": 100,
+    }
+    written = entry(world, "Lysate without concentration", [REACTIONS, table])
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    doc.get_by_role("button", name="Recalculate from the records as they are now").click()
+
+    expect(doc.get_by_text("1 value can’t be calculated", exact=True)).to_be_visible()
+    grid = doc.get_by_role("grid", name="Working table")
+    expect(cell(grid, 1, 3)).to_have_attribute("aria-invalid", "true")
+    cell(grid, 1, 3).click()
+    expect(
+        doc.get_by_text("The referenced record has no value for concentration.").first
+    ).to_be_visible()
+
+
 def test_an_author_calculates_in_a_working_table_and_signing_pins_what_it_read(
     open_as: Any, world: World
 ) -> None:

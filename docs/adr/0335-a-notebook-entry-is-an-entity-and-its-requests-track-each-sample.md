@@ -402,12 +402,19 @@ Formulas take decimal literals, per-row columns, values named in the same
 entry, and a numeric field of a record named in the row. Arithmetic supports
 linear UCUM quantities. The operations are addition, subtraction,
 multiplication, division, sum, mean, sample standard deviation and
-rounding half to even. The evaluator accepts bounded expressions and
-evaluates only the allowed grammar. It uses exact rational arithmetic
-through linear conversions and computes the standard deviation square root
-with fixed precision before converting each result to a JSON number.
-The browser can use the preview API, which runs the same implementation
-against the server's UCUM catalogue.
+rounding half to even. The editor's expression worker and the server both read
+formulas with the bounded grammar in iki-wasm, following ADR 0090. The notebook
+schema and editor use the same working-table limits. Whole-number literals
+with leading zeroes are allowed only when all digits are zero, so `007` is
+refused and `00`, `007.0` and `007e0` are accepted. Function calls accept a
+trailing comma after an argument. A parenthesized name can identify a record,
+so `(sample).concentration` and `sample.concentration` read the same field.
+
+The parser returns decimal text and an expression tree. The Python evaluator
+uses exact rational arithmetic through linear UCUM conversions and computes
+the standard deviation square root with fixed precision before converting
+each result to a JSON number. Using the same evaluator for preview and signing
+preserves those results.
 
 In the editor, a file block is inserted by choosing project files, including files
 registered in place, by uploading, or by dropping files on the entry. An upload is a
@@ -434,10 +441,13 @@ typed, and describes the formula's errors in place.
 
 The editor sends a table to the preview after typing pauses, never on each keystroke,
 and only when what it would send has changed. The preview calculates every cell it can
-and answers with `problems` for the rest, each with a pointer into the request, as the
-result table check does. A malformed request is still refused. A row still being filled
-in waits with its reason, and the rest of the table is calculated. Opening an entry calculates nothing, so a signed table's
-values are never changed by being read. When a signing checkpoint refuses different
+and answers with `problems` for the rest. Each problem carries a pointer into
+the request, a detail for the author and a stable kind. A row waits when
+it needs an input (`needs_input`). If the selected record's numeric field
+is empty, the calculation has a `missing_record_value` problem. A formula
+that can't be read or resolved produces `bad_formula`. Arithmetic and unit
+errors produce `calculation_fault`. A malformed request is refused. Opening
+an entry leaves the signed results as they were. When a signing checkpoint refuses different
 values, the editor marks the cells, keeps saving the draft, and offers Recalculate to
 take Iki's values. After a signing checkpoint, the record revisions it pinned are
 shown in their cells.

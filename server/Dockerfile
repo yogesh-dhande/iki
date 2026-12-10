@@ -31,6 +31,7 @@ FROM --platform=$WASM_BUILD_PLATFORM ${RUST_IMAGE} AS wasm
 WORKDIR /src/worker
 COPY worker/Cargo.toml worker/Cargo.lock worker/rust-toolchain.toml ./
 COPY worker/crates crates
+COPY spec/src/iki_spec/working_limits.json /src/spec/src/iki_spec/
 # Its build settings: rules' CEL keeps only UTC's time zone (ADR 0127).
 COPY worker/.cargo .cargo
 COPY scripts/build-oligo-wasm.sh /src/scripts/build-oligo-wasm.sh
@@ -107,6 +108,7 @@ COPY web/packages/ui/package.json web/packages/ui/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter "@ikisci/app..."
 COPY web web
+COPY spec/src/iki_spec/working_limits.json spec/src/iki_spec/
 # Weighs what the built app loads first against its budget (web/app/package.json).
 COPY scripts/check-web-app-size.js scripts/
 # The header's navigation, which the server's pages render too (iki_server.web.navigation).

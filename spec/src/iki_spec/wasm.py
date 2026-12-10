@@ -36,6 +36,7 @@ FUEL = 200_000_000
 #: The exports a call can name.
 EXPORTS = (
     "iki_check",
+    "iki_working",
     "iki_check_rules",
     "iki_evaluate_rules",
     "iki_state_origins",

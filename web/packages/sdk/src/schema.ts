@@ -19968,6 +19968,8 @@ export interface components {
         NotebookWorkingProblem: {
             /** Detail */
             detail: string;
+            /** @description Whether the author needs to fill an input, the referenced record lacks a value, the formula needs correcting, or the calculation failed. */
+            kind: components["schemas"]["WorkingProblemKind"];
             /**
              * Pointer
              * @description A JSON pointer into the request: a block, a table's columns, a row's cell such as #/blocks/1/working_table/rows/{row_id}/total, or a named value.
@@ -33199,6 +33201,12 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /**
+         * WorkingProblemKind
+         * @description Stable preview problem kinds for the notebook editor.
+         * @enum {string}
+         */
+        WorkingProblemKind: "needs_input" | "missing_record_value" | "bad_formula" | "calculation_fault";
         /** WorkingRecord */
         WorkingRecord: {
             /**

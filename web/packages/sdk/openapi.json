@@ -26481,6 +26481,10 @@
             "title": "Detail",
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/WorkingProblemKind",
+            "description": "Whether the author needs to fill an input, the referenced record lacks a value, the formula needs correcting, or the calculation failed."
+          },
           "pointer": {
             "description": "A JSON pointer into the request: a block, a table's columns, a row's cell such as #/blocks/1/working_table/rows/{row_id}/total, or a named value.",
             "title": "Pointer",
@@ -26489,7 +26493,8 @@
         },
         "required": [
           "pointer",
-          "detail"
+          "detail",
+          "kind"
         ],
         "title": "NotebookWorkingProblem",
         "type": "object"
@@ -57875,14 +57880,14 @@
             "type": "string"
           },
           "name": {
-            "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$",
+            "pattern": "^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789]{0,63}$",
             "title": "Name",
             "type": "string"
           },
           "planned": {
             "anyOf": [
               {
-                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$",
+                "pattern": "^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789]{0,63}$",
                 "type": "string"
               },
               {
@@ -57928,6 +57933,17 @@
         "title": "WorkingColumn",
         "type": "object"
       },
+      "WorkingProblemKind": {
+        "description": "Stable preview problem kinds for the notebook editor.",
+        "enum": [
+          "needs_input",
+          "missing_record_value",
+          "bad_formula",
+          "calculation_fault"
+        ],
+        "title": "WorkingProblemKind",
+        "type": "string"
+      },
       "WorkingRecord": {
         "additionalProperties": false,
         "properties": {
@@ -57950,7 +57966,7 @@
             "description": "Each column's cell by its name: a number, a record, or text in a text column.",
             "maxProperties": 50,
             "patternProperties": {
-              "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
+              "^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789]{0,63}$": {
                 "anyOf": [
                   {
                     "type": "integer"
@@ -57980,7 +57996,7 @@
               {
                 "maxProperties": 50,
                 "patternProperties": {
-                  "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
+                  "^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789]{0,63}$": {
                     "anyOf": [
                       {
                         "type": "integer"
@@ -58011,7 +58027,7 @@
               {
                 "maxProperties": 50,
                 "patternProperties": {
-                  "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
+                  "^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789]{0,63}$": {
                     "$ref": "#/components/schemas/NotebookRecordPin"
                   }
                 },
@@ -58211,7 +58227,7 @@
           "working_values": {
             "maxProperties": 50,
             "patternProperties": {
-              "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
+              "^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789]{0,63}$": {
                 "$ref": "#/components/schemas/WorkingValue"
               }
             },

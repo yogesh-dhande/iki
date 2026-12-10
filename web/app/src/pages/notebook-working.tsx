@@ -50,7 +50,10 @@ import {
   columnKind,
   entryValues,
   errorsByBlock,
-  formulaProblem,
+  checkGrammar,
+  checkWorking,
+  grammarInput,
+  readFormula,
   fromTsv,
   isRecord,
   MAX_COLUMNS,
@@ -89,6 +92,7 @@ import {
   type UnitKind,
   type WorkingColumn,
   type WorkingCell,
+  type WorkingCellProblem,
   type WorkingErrors,
   type WorkingRow,
   type WorkingTable,
@@ -120,13 +124,11 @@ export function useUnits(enabled = true): {
 
 /** Whether Iki couldn't calculate a cell only because its row, or a value it names, isn't
  * filled in yet: shown as waiting, not as a fault. */
-const WAITING = [/^Enter a number\.$/, / needs a record in this row\.$/, /^Enter a value for /];
-
-function isWaiting(message: string): boolean {
-  return WAITING.some((pattern) => pattern.test(message));
+function isWaiting(problem: WorkingCellProblem): boolean {
+  return problem.kind === "needs_input";
 }
 
-function waiting(messages: readonly string[]): boolean {
+function waiting(messages: readonly WorkingCellProblem[]): boolean {
   return messages.length > 0 && messages.every(isWaiting);
 }
 
@@ -190,13 +192,25 @@ export function useWorkingCalculation(
   useEffect(() => {
     controller.useUnits(index);
   }, [controller, index]);
-  const problems = useMemo(() => workingProblems(blocks, index), [blocks, index]);
-  const sent = useMemo(() => previewOf(blocks, problems), [blocks, problems]);
-  const key = JSON.stringify(sent.blocks);
+  const input = useMemo(() => grammarInput(blocks), [blocks]);
+  const validation = useQuery({
+    queryKey: ["notebook", "working-validation", input],
+    queryFn: ({ signal }) => checkWorking(input, signal),
+    enabled: has,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const grammar = validation.data;
+  const problems = useMemo(
+    () => (grammar ? workingProblems(blocks, grammar, index) : null),
+    [blocks, grammar, index],
+  );
+  const sent = useMemo(() => (problems ? previewOf(blocks, problems) : null), [blocks, problems]);
+  const key = sent && JSON.stringify(sent.blocks);
   // What was last calculated, or what the page opened with: not calculated again unasked.
   const last = useRef<string | null>(null);
   const [errors, setErrors] = useState<ReadonlyMap<string, WorkingErrors>>(new Map());
-  const [calculating, setCalculating] = useState(false);
+  const [calculating, setCalculating] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   // Recalculate asks again however the document stands: each press is counted, and the one
   // last answered remembered, so a press isn't lost to the re-render it causes.
@@ -208,31 +222,31 @@ export function useWorkingCalculation(
   });
 
   useEffect(() => {
-    if (!has) return;
-    if (last.current === null) {
-      last.current = key;
-      return;
-    }
+    if (!has || key === null) return;
+    last.current ??= key;
     const asked = force !== forced.current;
     if (key === last.current && !asked) return;
     const abort = new AbortController();
     const timer = setTimeout(
       () => {
-        last.current = key;
-        forced.current = force;
-        setCalculating(true);
+        if (!latest.current) return;
+        setCalculating(key);
         void calculate(controller, latest.current, abort.signal)
           .then((found) => {
             if (abort.signal.aborted) return;
+            last.current = key;
+            forced.current = force;
             setErrors(found);
             setFailed(null);
           })
           .catch((error: unknown) => {
             if (abort.signal.aborted) return;
+            last.current = key;
+            forced.current = force;
             setFailed(problemOf(error).detail);
           })
           .finally(() => {
-            if (!abort.signal.aborted) setCalculating(false);
+            if (!abort.signal.aborted) setCalculating(null);
           });
       },
       asked ? 0 : workingTiming.quiet,
@@ -260,9 +274,9 @@ export function useWorkingCalculation(
     errors,
     refused,
     refusedMessage: checkpointProblem?.message ?? null,
-    problems,
-    calculating,
-    failed,
+    problems: problems ?? NO_WORKING.problems,
+    calculating: key !== null && calculating === key,
+    failed: validation.error ? problemOf(validation.error).detail : failed,
     recalculate,
     values,
     projectId,
@@ -473,6 +487,16 @@ function FormulaInput({
   );
 }
 
+function useFormulaReading(formula: string) {
+  return useQuery({
+    queryKey: ["notebook", "working-formula", formula],
+    queryFn: ({ signal }) => readFormula(formula, signal),
+    enabled: Boolean(formula.trim()),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
 /** What's wrong with a formula as typed, settled for a moment before it's said: one that
  * goes is unsaid at once. */
 function useFormulaMessage(
@@ -480,14 +504,15 @@ function useFormulaMessage(
   table: WorkingTable,
   values: readonly { name: string }[],
 ): string | null {
+  const reading = useFormulaReading(formula).data;
   let now: string | null = null;
-  if (formula.trim()) {
-    const wrong = formulaProblem(formula);
-    if (wrong) {
+  if (reading) {
+    if ("problem" in reading) {
+      const wrong = reading.problem;
       const near = formula.slice(wrong.at, wrong.at + 12).trim();
       now = near && wrong.at < formula.length ? `${wrong.message} (at “${near}”)` : wrong.message;
     } else {
-      now = unknownNames(formula, table, new Set(values.map((v) => v.name)));
+      now = unknownNames(reading.formula, table, new Set(values.map((v) => v.name)));
     }
   }
   const [said, setSaid] = useState(now);
@@ -1333,7 +1358,11 @@ export function WorkingTableInput({
         )}
       </div>
       <p className="nb-formula-note" id={barNote} aria-live="polite">
-        {barMessage ?? activeErrors.filter((m) => !isWaiting(m)).join(" ")}
+        {barMessage ??
+          activeErrors
+            .filter((m) => !isWaiting(m))
+            .map((m) => m.detail)
+            .join(" ")}
       </p>
       <div className="table-scroll nb-table-wrap">
         <table
@@ -1662,7 +1691,10 @@ export function WorkingTableInput({
                                 ? "Enter a number, or type @ to choose a record."
                                 : "Enter a number."
                             : fault
-                              ? messages.filter((m) => !isWaiting(m)).join(" ")
+                              ? messages
+                                  .filter((m) => !isWaiting(m))
+                                  .map((m) => m.detail)
+                                  .join(" ")
                               : "Waiting for this row’s values."}
                         </span>
                       ) : null}
@@ -1774,7 +1806,7 @@ export function WorkingTableInput({
 }
 
 function describeRefused(
-  cells: readonly [string, string[]][],
+  cells: readonly [string, WorkingCellProblem[]][],
   rows: readonly { id: string }[],
   columns: readonly WorkingColumn[],
 ): string {
@@ -1784,7 +1816,7 @@ function describeRefused(
   const [rowId, name] = where.split(":");
   const number = rows.findIndex((each) => each.id === rowId) + 1;
   const label = columns.find((col) => col.name === name)?.label ?? name;
-  const said = `${label ?? ""}, row ${String(number)}: ${messages.join(" ")}`;
+  const said = `${label ?? ""}, row ${String(number)}: ${messages.map((m) => m.detail).join(" ")}`;
   return cells.length > 1 ? `${said} And ${String(cells.length - 1)} more.` : said;
 }
 
@@ -2026,7 +2058,20 @@ function ColumnDialog({
   const [planned, setPlanned] = useState(was?.planned ?? "");
   const [unit, setUnit] = useState<string | null>(was?.unit ?? null);
   const [tried, setTried] = useState(false);
-  const shownName = named ? name : nameFrom(label, taken);
+  const generatedName = useQuery({
+    queryKey: ["notebook", "working-generated-name", label, [...taken]],
+    queryFn: ({ signal }) => nameFrom(label, taken, signal),
+    enabled: !named,
+    gcTime: 0,
+  });
+  const shownName = named ? name : (generatedName.data ?? "");
+  const nameCheck = useQuery({
+    queryKey: ["notebook", "working-name", shownName],
+    queryFn: ({ signal }) => nameProblem(shownName, signal),
+    enabled: named,
+    gcTime: 0,
+  });
+  const formulaCheck = useFormulaReading(kind === "formula" ? formula : "");
   const plannedColumn = others.find((col) => col.name === planned);
   const plannedKind = plannedColumn?.unit ? index.get(plannedColumn.unit)?.kind : undefined;
   const formulaMessage = useFormulaMessage(kind === "formula" ? formula : "", table, values);
@@ -2034,7 +2079,7 @@ function ColumnDialog({
   const problems = {
     label: !label.trim() ? "Give the column a label." : undefined,
     name:
-      nameProblem(shownName) ??
+      nameCheck.data ??
       (taken.has(shownName)
         ? values.some((v) => v.name === shownName)
           ? `A named value in the entry is ${shownName}.`
@@ -2043,7 +2088,9 @@ function ColumnDialog({
     formula:
       kind === "formula"
         ? formula.trim()
-          ? (formulaProblem(formula)?.message ?? undefined)
+          ? formulaCheck.data && "problem" in formulaCheck.data
+            ? formulaCheck.data.problem.message
+            : undefined
           : "Write the formula."
         : undefined,
     planned:
@@ -2055,7 +2102,10 @@ function ColumnDialog({
             : undefined
         : undefined,
   };
-  const valid = !Object.values(problems).some(Boolean);
+  const valid =
+    !Object.values(problems).some(Boolean) &&
+    (named ? nameCheck.isSuccess : generatedName.isSuccess) &&
+    (kind !== "formula" || formulaCheck.isSuccess);
   const plannable = others.filter(
     (col) =>
       columnKind(col) !== "actual" &&
@@ -2224,6 +2274,12 @@ export function WorkingValuesInput({
   const first = useRef<HTMLInputElement | null>(null);
   const errors = working.errors.get(block.key);
   const values = block.values;
+  const names = values.map((value) => value.name.trim());
+  const nameCheck = useQuery({
+    queryKey: ["notebook", "working-names", names],
+    queryFn: ({ signal }) => checkGrammar(names, [], signal),
+    gcTime: 0,
+  });
   useEffect(() => {
     registerFocus(() => {
       // After a menu that added it has given focus back to its button.
@@ -2286,7 +2342,7 @@ export function WorkingValuesInput({
             {values.map((v, i) => {
               const name = v.name.trim();
               const nameMessage = name
-                ? (nameProblem(name) ??
+                ? (nameCheck.data?.names[i] ??
                   ((counts.get(name) ?? 0) > 1
                     ? "Another named value in the entry has this name."
                     : null))

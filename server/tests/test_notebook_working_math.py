@@ -1,10 +1,46 @@
 """The same bounded evaluator is used for preview and signing."""
 
+import json
 from itertools import product
+from pathlib import Path
 
 import pytest
 
-from iki_server.entities.working_math import CalculationError, Formula, Quantity, unit
+from iki_server.entities.working_math import (
+    CalculationError,
+    Formula,
+    Quantity,
+    WorkingProblemKind,
+    check_grammar,
+    unit,
+)
+
+CORPUS = json.loads(
+    (Path(__file__).resolve().parents[2] / "spec/tests/data/working-formulas.json").read_text()
+)
+
+
+def test_formula_grammar_matches_the_shared_contract() -> None:
+    names, formulas = CORPUS["names"], CORPUS["formulas"]
+    checked = check_grammar(
+        [case["name"] for case in names], [case["formula"] for case in formulas]
+    )
+    for case, problem in zip(names, checked["names"], strict=True):
+        assert (problem is None) == case["valid"], case
+    for case, reading in zip(formulas, checked["formulas"], strict=True):
+        assert ("formula" in reading) == case["valid"], case
+        if not case["valid"]:
+            with pytest.raises(CalculationError) as invalid:
+                Formula.from_reading(reading)
+            assert invalid.value.kind == WorkingProblemKind.BAD_FORMULA
+        elif "fault" in case:
+            with pytest.raises(CalculationError, match=case["fault"]):
+                evaluate(case["formula"], a=(2, None), b=(3, None))
+        else:
+            assert (
+                evaluate(case["formula"], None, a=(2, None), b=(3, None), **{"a.b": (7, None)})
+                == (case["value"])
+            ), case
 
 
 def evaluate(text: str, target: str | None = None, **values: tuple[float, str | None]) -> float:
