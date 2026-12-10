@@ -1,13 +1,15 @@
 apiVersion: iki/v1
 kind: Starter
 name: dose_response
-version: 1.0.0
+version: 1.1.0
 label: Dose-response plate assay
 description: Choose how new dose-response fits are reviewed, and who records, reviews and releases them.
 governs: iki/plate_assays.AssayResult
 procedure: iki/core.result_review@1
-flows: [research, regulated_qc]
+flows: [research, accepted, regulated_qc]
 suggested: research
+summaries:
+  accepted: Accept the fit as recorded and lock it without a signature. Use this for research fits that do not need independent review or serve as release evidence.
 slots:
   analyst: { minimum: editor }
   reviewer: { minimum: viewer }

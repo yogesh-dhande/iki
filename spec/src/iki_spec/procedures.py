@@ -1009,6 +1009,10 @@ class Staffing:
     states: dict[str, str] = dataclass_field(default_factory=dict)
     #: Each place's label.
     labels: dict[str, str] = dataclass_field(default_factory=dict)
+    #: Steps that must be performed by someone other than the record's creator.
+    apart_from_creator: frozenset[str] = frozenset()
+    #: Signatures given by the creator or an editor of the record.
+    makers: frozenset[str] = frozenset()
 
     def state_of(self, step: str) -> str:
         return self.states.get(step, step)
@@ -1053,20 +1057,45 @@ def staffing(
     apart: set[frozenset[str]] = set()
     for keys in of.values():
         apart.update(frozenset((a, b)) for a in keys for b in keys if a != b)
+    apart_from_creator: set[str] = set()
+    makers: set[str] = set()
     if review is None or not review.derived:
-        for s in of:
-            for ex in procedure.states[s].independent_of:
-                if ex.kind == "signers":
-                    for t in ex.states:
-                        if t in of and t != s:
-                            apart.update(frozenset((a, b)) for a in of[s] for b in of[t])
-    return Staffing(steps=steps, apart=frozenset(apart), states=states, labels=labels)
+        makers = {key for s, keys in of.items() if procedure.states[s].maker for key in keys}
+        for s, keys in of.items():
+            exclusions = procedure.states[s].independent_of
+            if exclusions and review is not None:
+                exclusions = (*exclusions, *review.independent_of)
+            unconditional = [ex for ex in exclusions if ex.when is None]
+            kinds = {ex.kind for ex in unconditional}
+            if "creator" in kinds:
+                apart_from_creator.update(keys)
+                # Only excluding both leaves no way for a reviewer to be a maker.
+                if any(ex.kind == "editors" and not ex.fields for ex in unconditional):
+                    apart.update(frozenset((a, b)) for a in keys for b in makers)
+            for ex in unconditional:
+                for t in ex.states:
+                    if t in of and t != s:
+                        apart.update(frozenset((a, b)) for a in keys for b in of[t])
+    return Staffing(
+        steps=steps,
+        apart=frozenset(apart),
+        states=states,
+        labels=labels,
+        apart_from_creator=frozenset(apart_from_creator),
+        makers=frozenset(makers),
+    )
 
 
-def can_staff(plan: Staffing, people: Mapping[str, Collection[object]]) -> bool:
+def can_staff(
+    plan: Staffing,
+    people: Mapping[str, Collection[object]],
+    *,
+    authors: Collection[object] | None = None,
+) -> bool:
     """Whether the people chosen for each slot can sign every step, with each pair of steps
-    that must be apart signed by different people. Brute force: a flow has a handful of
-    steps."""
+    that must be apart signed by different people. When authors are supplied, a maker must
+    be able to write the record and there must be a possible creator outside the steps that
+    exclude them. Brute force: a flow has a handful of steps."""
     order = list(plan.steps)
     chosen: dict[str, object] = {}
 
@@ -1076,11 +1105,16 @@ def can_staff(plan: Staffing, people: Mapping[str, Collection[object]]) -> bool:
             for person in people.get(slot, ()):
                 if person not in seen:
                     seen.append(person)
+        if authors is not None and step in plan.makers:
+            return [person for person in seen if person in authors]
         return seen
 
     def place(index: int) -> bool:
         if index == len(order):
-            return True
+            if authors is None or not plan.apart_from_creator:
+                return True
+            independent = [chosen[step] for step in plan.apart_from_creator]
+            return any(person not in independent for person in authors)
         step = order[index]
         for person in candidates(step):
             if any(

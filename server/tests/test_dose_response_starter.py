@@ -127,7 +127,7 @@ def configure_empty_project() -> None:
     listed = api.get("/starters", project=str(project.pk))
     assert listed.status_code == 200, listed.content
     [starter] = [s for s in listed.json()["items"] if s["id"] == STARTER]
-    assert starter["version"] == "1.0.0"
+    assert starter["version"] == "1.1.0"
     roles = {
         LAB + "analyst": [project.memberships.get(user=world.users["editor"]).pk],
         LAB + "reviewer": [project.memberships.get(user=world.users["runner"]).pk],

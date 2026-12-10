@@ -2,6 +2,7 @@
 deliver them to the requester (ADRs 0302, 0305)."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from scan_fixtures import clean_blob
 from service_reviews import CORE, REQUEST, serve
 from test_plugin_migrations import database, django, iki, migrate, sync
 from test_signatures import begin, evidence, ready, second_factor_provider, signed
+from test_states import set_
 
 from iki_server.entities import requests, services, states
 from iki_server.entities.models import Entity, ProjectLink, Revision
@@ -30,6 +32,7 @@ PLUGIN = PLUGINS / "plate_assays"
 PREFIX = "iki/plate_assays."
 RESULT = PREFIX + "AssayResult"
 REQUESTED = PREFIX + "RequestedAssayResult"
+STARTER = PREFIX + "dose_response"
 
 
 def test_both_plate_review_flows_deliver_the_signed_result(tmp_path: Path, database: str) -> None:
@@ -57,7 +60,11 @@ def _check_drawn_flows(world: World) -> None:
     assert drawn.status_code == 200, drawn.content
     review = drawn.json()["review"]
     flows = {f["flow"]: f["field"] for f in review["flows"]}
-    assert set(flows) == {"research", "regulated_qc"}
+    assert set(flows) == {"accepted", "research", "regulated_qc"}
+    assert flows["accepted"]["initial"] == "recorded"
+    assert [(e["from"], e["to"]) for e in flows["accepted"]["transitions"]] == [
+        ("recorded", "accepted")
+    ]
     assert flows["research"]["transitions"] == [
         {"from": "recorded", "to": "signed_off", "conditional": True}
     ]
@@ -108,6 +115,7 @@ def _sign(world: World, who: str, record: Entity, to: str, reason: str = "") -> 
 def exercise_reviews() -> None:
     world = build_world()
     _check_drawn_flows(world)
+    _exercise_one_person_acceptance(world)
     ready(world, second_factor_provider())
     for principal, held in {
         "editor": ("analyst", "reviewer", "qa"),
@@ -246,6 +254,46 @@ def exercise_reviews() -> None:
         ProjectLink.objects.get(entity=qc, via_request=qc_request).project_id
         == request.owner_project_id
     )
+
+
+def _exercise_one_person_acceptance(world: World) -> None:
+    project = Project.objects.create(team=world.team, name="One-person assay project")
+    world = replace(world, project=project)
+    editor = world.users["editor"]
+    membership = ProjectMembership.objects.create(
+        project=project, user=editor, role=ProjectRole.ADMIN
+    )
+    api = Api(world.browser("editor"))
+    found = api.get("/starters", project=str(project.pk))
+    assert found.status_code == 200, found.content
+    starter = next(s for s in found.json()["items"] if s["id"] == STARTER)
+    body = {
+        "version": starter["version"],
+        "project": str(project.pk),
+        "flow": "accepted",
+        "role_assignments": {"iki/lab_roles.analyst": [str(membership.pk)]},
+    }
+    preview = api.post(f"/starters/{STARTER}/preview", body)
+    assert preview.status_code == 200, preview.content
+    applied = api.post(f"/starters/{STARTER}/apply", {**body, "plan": preview.json()["plan"]})
+    assert applied.status_code == 200, applied.content
+
+    sample = services.create(editor, "iki/inventory.Tube", project, {"name": "Assay tube"}).entity
+    fields = {
+        "sample": str(sample.pk),
+        "read": _read_evidence(world, str(sample.pk)),
+        "fit_version": "4PL-OLS/1",
+        "fit_status": "unreportable",
+    }
+    saved = services.create(editor, RESULT, project, fields, by_run=True)
+    fit = Entity.objects.get(pk=saved.entity.pk)
+    assert pins.pin_of(fit) == pins.Pin(CORE, "accepted")
+    set_(world, "editor", str(fit.pk), "review", "accepted")
+    fit.refresh_from_db()
+    assert states.values_of(fit)["review"] == "accepted"
+    assert not Signature.objects.filter(entity=fit).exists()
+    with pytest.raises(Refused, match="locked"):
+        services.update(editor, fit, {"notes": "Later change"}, expected_revision=fit.revision)
 
 
 def _read_evidence(world: World, sample_id: str) -> str:

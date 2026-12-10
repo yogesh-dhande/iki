@@ -359,14 +359,29 @@ def _members(
     people = {
         s: {memberships[k].user_id for k in assignments.get(bound[s], ())} for s in plan.slots
     }
-    if not procedures.can_staff(plan, people):
-        apart = sorted({bound[s] for s in plan.distinct_slots})
-        names = [lab_roles.label(r) for r in apart]
+    authors = None
+    if plan.apart_from_creator or plan.makers:
+        authors = set(
+            permissions.members_with(project, ProjectRole.EDITOR)
+            .filter(kind=Kind.PERSON)
+            .values_list("pk", flat=True)
+        )
+    if not procedures.can_staff(plan, people, authors=authors):
+        label = procedure.flows[flow].label
+        if plan.apart_from_creator:
+            message = (
+                f"{label} needs someone to record the work and different people for the "
+                "steps that require independent review. Choose different people for those "
+                "steps or add another project member with Editor access."
+            )
+        else:
+            message = (
+                f"The people you chose can't complete every step of {label}. "
+                "Choose project members who can fill each role and sign independently "
+                "where required."
+            )
         raise Refused(
-            "Choose enough different people that "
-            + ", ".join(names[:-1])
-            + f" and {names[-1]} can each be someone else: "
-            + "the procedure has each sign independently of the others.",
+            message,
             field="role_assignments",
         )
     return memberships
