@@ -225,7 +225,7 @@ display:
 | Key                     | Meaning                                                                                                                                                                                |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`                  | PascalCase. Elsewhere the type is `plugin.Name`; in the same plugin, `Name` is enough.                                                                                                 |
-| `label`, `label_plural` | What people see. Default: the name split into words, and that plus "s".                                                                                                                |
+| `label`, `label_plural` | What people see. Default: the name split into words, and that plus "s". A label ending in s, x, z, ch, sh or a consonant and "y" says its plural.                                      |
 | `schema_version`        | A whole number from 1. Dependencies and actions name the versions they work with.                                                                                                      |
 | `extends`               | A parent type. Entities of this type are also entities of the parent, with its fields.                                                                                                 |
 | `abstract`              | Only subtypes have entities. Abstract types have no `hrid`; every concrete type must have one.                                                                                         |
@@ -1770,7 +1770,7 @@ method: { type: ref, to: PurificationMethod }
 | Key                     | Meaning                                                                                                   |
 | ----------------------- | --------------------------------------------------------------------------------------------------------- |
 | `name`                  | PascalCase. A field refers to the list by it, as `to: PurificationMethod` or `to: iki/lots.PurityMethod`. |
-| `label`, `label_plural` | What people call an option, and the list. Default: the name split into words, and that plus "s".          |
+| `label`, `label_plural` | What people call an option, and the list. Default: the name in words, and that plus "s", as for a type.   |
 | `description`           | What the list is for, shown on its page.                                                                  |
 | `schema_version`        | A whole number from 1, increased whenever the fields change, as a type's is.                              |
 | `fields`                | Its options' facts besides their own four, such as a method's SOP. See below.                             |

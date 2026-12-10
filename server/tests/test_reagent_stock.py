@@ -93,6 +93,7 @@ roles:
 apiVersion: iki/v1
 kind: EntityType
 name: Supply
+label_plural: Supplies
 schema_version: 1
 hrid: { prefix: CSUP }
 stock_catalogue:
@@ -111,6 +112,7 @@ fields:
 apiVersion: iki/v1
 kind: EntityType
 name: Box
+label_plural: Boxes
 schema_version: 1
 hrid: { prefix: SBX }
 amount: { unit: "1", material: supply }

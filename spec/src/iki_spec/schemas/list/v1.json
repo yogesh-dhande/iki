@@ -23,7 +23,7 @@
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label"
     },
     "label_plural": {
-      "description": "What people see for the list, such as `Sample matrices`. Defaults to the label with an `s`.",
+      "description": "What people see for the list, such as `Sample matrices`. Defaults to the label with an `s`; a label that ends in a consonant and `y`, or in `s`, `x`, `z`, `ch` or `sh`, must say its own, such as `Sample matrices` or `Buffer categories`.",
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label"
     },
     "description": {

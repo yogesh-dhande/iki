@@ -24,8 +24,9 @@ worker.Dockerfile       # Iki's worker image plus the plugins and their environm
 
 ## How a change reaches a deployment
 
-1. **Change it in a pull request.** For example, pin a plugin's new commit
-   in `deployments/staging/plugins.lock.yaml`. CI runs `iki deploy build`,
+1. **Change it in a pull request.** For example, add a plugin's entry to
+   `deployments/staging/plugins.lock.yaml` to install it, or pin its new
+   commit there to upgrade it. CI runs `iki deploy build`,
    which fetches every plugin at its commit and checks them together: their
    manifests, this deployment's settings for them, and that their migrations
    are complete. A failure is reported on the pull request.

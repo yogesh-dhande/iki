@@ -343,6 +343,7 @@ LAB_TYPES = """\
 apiVersion: iki/v1
 kind: EntityType
 name: Batch
+label_plural: Batches
 schema_version: 1
 extends: acme/lab.Reagent
 hrid: { prefix: SCB }

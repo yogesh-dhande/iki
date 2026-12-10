@@ -90,12 +90,13 @@ export const VIEWERS: Record<string, Viewer> = {
   },
 };
 
-/** Why a file the scan holds, or hasn't finished, isn't shown, as its page words it. */
-export function heldMessage(scan: Scan): ReactNode {
+/** Why a file the scan holds, or hasn't finished, isn't shown, as its page words it. Its
+ * size, where known, is said beside the scan limit. */
+export function heldMessage(scan: Scan, size?: number): ReactNode {
   if (scan.state === "pending") {
     return "Scanning… It’s shown once the deployment’s malware scan finds it clean.";
   }
-  const why = heldBecause(scan);
+  const why = heldBecause(size === undefined ? scan : { ...scan, size });
   if (scan.state === "infected") {
     return (
       <>
@@ -144,7 +145,7 @@ export function FilePreview({ file }: { file: PreviewFile }) {
   if (!file.scan.usable) {
     return (
       <NoPreview file={file} download={false}>
-        {heldMessage(file.scan)}
+        {heldMessage(file.scan, file.size)}
       </NoPreview>
     );
   }

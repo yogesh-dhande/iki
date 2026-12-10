@@ -1610,6 +1610,28 @@ def per_residue(field: Field) -> bool:
     return bool(kinds & {"number", "integer"}) and kinds <= {"number", "integer", "null"}
 
 
+_SIBILANT_ENDINGS = ("s", "x", "z", "ch", "sh")
+
+
+def needs_own_plural(label: str) -> str | None:
+    """The plural a label needs said, where adding "s" would get it wrong: "Sequencing
+    library" → "Sequencing libraries", "Batch" → "Batches". None where "s" is right, or
+    may be ("Assay", "PCR plate"). A label ending in a sibilant or a consonant and "y" is
+    flagged even where its plural is irregular ("Analysis" → "Analyses"): the suggestion
+    is the regular one, and the author says the right one."""
+    word = label.rstrip()
+    last = word.rsplit(" ", 1)[-1]
+    # An initialism or a code ("DNA", "LC-MS") takes "s" as written: no spelling rule fits it.
+    if not last.isalpha() or (last.isupper() and len(last) > 1):
+        return None
+    lower = last.lower()
+    if len(lower) > 1 and lower.endswith("y") and lower[-2] not in "aeiou":
+        return word[:-1] + "ies"
+    if lower.endswith(_SIBILANT_ENDINGS):
+        return word + "es"
+    return None
+
+
 def _words(name: str) -> str:
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name)
 
@@ -2224,6 +2246,7 @@ class _Semantics:
                 hint=f"Add `hrid: {{ prefix: {_suggest_prefix(entity_type.name)} }}`, which "
                 f"gives IDs like {_suggest_prefix(entity_type.name)}-000001.",
             )
+        self.label_plural(entity_type, source)
         inherited: dict[str, EntityType] = {}
         for ancestor in reversed(self.ancestors(entity_type)):
             for name in ancestor.fields:
@@ -2983,6 +3006,26 @@ class _Semantics:
             )
             return guards
         return {**guards, guard.name: guard}
+
+    def label_plural(self, entity_type: EntityType, source: Document) -> None:
+        """A type's plural names its collection: "All sequencing libraries", "2 batches".
+        Left out, it's the label with an "s", which is wrong for a label like "Sequencing
+        library" or "Batch": those say theirs. An earlier version, built for an upgrade,
+        is read as it was."""
+        body = source.data if isinstance(source.data, dict) else {}
+        if self.historical or body.get("label_plural"):
+            return
+        plural = needs_own_plural(entity_type.label)
+        if plural is None:
+            return
+        self.add(
+            "label-plural-needed",
+            f"“{entity_type.label}” would be counted as “{entity_type.label}s”, which isn't its "
+            "plural.",
+            source,
+            ("label",) if body.get("label") else ("name",),
+            hint=f"Add `label_plural: {plural}`.",
+        )
 
     # Lab lists (ADR 0270, ADR 0295) ---------------------------------------------------------
 

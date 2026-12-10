@@ -1123,7 +1123,7 @@ describe("settings", () => {
     await user.upload(within(importing).getByLabelText("Bundle"), bundle);
     expect(
       await within(importing).findByText(
-        "staging-2026-11.iki-bundle.tar.gz is larger than the 100 MiB upload limit.",
+        "staging-2026-11.iki-bundle.tar.gz is 150 MiB, larger than the 100 MiB upload limit.",
       ),
     ).toBeVisible();
     expect(calls("POST", `/api/v1/projects/${PROJECT.id}/imports`)).toEqual([]);

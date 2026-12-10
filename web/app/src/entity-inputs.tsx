@@ -77,7 +77,14 @@ import { browserZone } from "./time-zone";
 import { nameableQuery } from "./people";
 import { registriesQuery } from "./registries";
 import { SearchPicker, type Matches } from "./search-picker";
-import { discardDraftUpload, progressLabel, upload, uploadError, type Progress } from "./uploads";
+import {
+  discardDraftUpload,
+  progressLabel,
+  sizeAgainstLimit,
+  upload,
+  uploadError,
+  type Progress,
+} from "./uploads";
 import { Button } from "./ui";
 
 export interface InputProps {
@@ -1234,9 +1241,8 @@ function FileInput({
   async function send(file: File, acquiredAt = "") {
     setProblem(null);
     if (maxSize != null && file.size > maxSize) {
-      setProblem(
-        `${file.name} is ${formatSize(file.size)}: choose one up to ${formatSize(maxSize)}.`,
-      );
+      const said = sizeAgainstLimit(file.size, maxSize);
+      setProblem(`${file.name} is ${said.size}: choose one up to ${said.limit}.`);
       onChange(emptyDraft(field));
       return;
     }

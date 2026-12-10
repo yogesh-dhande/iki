@@ -8,8 +8,8 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { iki } from "./api";
-import { formatSize } from "./entities";
 import { FILE_SCAN_STATE } from "./status-words";
+import { sizeAgainstLimit } from "./uploads";
 
 export type Quarantined = Schemas["QuarantineOut"];
 export type HeldCopy = Schemas["HeldCopyOut"];
@@ -120,6 +120,8 @@ export function heldBecause(scan: {
   usable?: boolean;
   /** The scan limit when it was decided, where the decision recorded it. */
   max_bytes?: number | null;
+  /** The file's size, where the place asking knows it: it's said beside the limit. */
+  size?: number;
 }): HeldBecause {
   const reason = scan.reason;
   if (scan.state === "infected") {
@@ -130,18 +132,23 @@ export function heldBecause(scan: {
     };
   }
   if (reason === "too_large") {
-    const limit = scan.max_bytes
-      ? `the ${formatSize(scan.max_bytes)} scan limit`
-      : "the deployment’s scan limit";
+    let larger = "It’s larger than the deployment’s scan limit.";
+    if (scan.max_bytes) {
+      const said = sizeAgainstLimit(scan.size ?? scan.max_bytes, scan.max_bytes);
+      larger =
+        scan.size === undefined
+          ? `It’s larger than the ${said.limit} scan limit.`
+          : `It’s ${said.size}, larger than the ${said.limit} scan limit.`;
+    }
     if (scan.usable) {
       return {
         label: "Too large to scan",
-        detail: `It’s larger than ${limit}. This deployment allowed it under its recorded size exception.`,
+        detail: `${larger} This deployment allowed it under its recorded size exception.`,
       };
     }
     return {
       label: "Too large to scan",
-      detail: `It’s larger than ${limit}.`,
+      detail: larger,
       next: "Ask your deployment administrator to review the scan limit. Iki rechecks the file automatically when the limit rises or the policy changes.",
     };
   }
