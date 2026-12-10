@@ -532,6 +532,7 @@ LOT = """\
 apiVersion: iki/v1
 kind: EntityType
 name: Batch
+label_plural: Batches
 schema_version: 1
 hrid: { prefix: BTC }
 fields:

@@ -4,7 +4,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { queryClient } from "./api";
@@ -358,6 +358,25 @@ describe("where an import starts", () => {
         media_type: "text/tab-separated-values",
       });
     });
+  });
+
+  it("says what a QuantStudio run file is and what to export from it, and sends nothing", async () => {
+    withTypes();
+    answer("GET /api/v1/projects", page([KINASE]));
+    await renderApp(`/projects/kinase-atlas/entities/import/?type=${PROTEIN.name}`);
+    const input = screen.getByLabelText("Upload a workbook");
+    // Chosen with "All files": the picker offers spreadsheets first.
+    const eds = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "quantstudio5.eds");
+    fireEvent.change(input, { target: { files: [eds] } });
+    expect(
+      await screen.findByText(
+        "quantstudio5.eds is a QuantStudio run file (.eds), the instrument software’s archive " +
+          "of a whole run, so it isn’t a spreadsheet. In QuantStudio Design & Analysis, open " +
+          "the run and choose Export → Results, as .xlsx or .txt, then import that file.",
+      ),
+    ).toBeVisible();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(calls("POST")).toEqual([]);
   });
 
   it("imports a workbook the project has already, picked from its Files", async () => {
@@ -1088,8 +1107,52 @@ describe("an import's steps", () => {
     expect(within(why).getByRole("rowheader", { name: "3" })).toBeTruthy();
     expect(within(why).getByText(/Another record has Name EGFR/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Import kinases.xlsx again" })).toBeTruthy();
+    // Every step before the import was done; the import is the one that failed.
+    expect(stepsSaid()).toEqual([
+      "✓Workbook (done)",
+      "✓Sheet and rows (done)",
+      "✓Columns (done)",
+      "✓Preview (done)",
+      "✕Import (failed)",
+    ]);
+  });
+
+  it("marks the workbook step failed when Iki couldn't read the workbook, and none done", async () => {
+    onImport(
+      sheet({
+        state: "failed",
+        error: "It’s a zip, but not an Excel workbook.",
+        kind: "",
+        sheets: [],
+        sheet: "",
+        columns: [],
+        run: null,
+        can: { discard: true },
+      }),
+    );
+    await renderApp(`/projects/kinase-atlas/entities/import/${ID}/`);
+    expect((await screen.findByRole("alert")).textContent).toContain("not an Excel workbook");
+    expect(stepsSaid()).toEqual([
+      "✕Workbook (failed)",
+      "2Sheet and rows",
+      "3Columns",
+      "4Preview",
+      "5Import",
+    ]);
+    const steps = screen.getByRole("list", { name: "Importing a spreadsheet" });
+    const workbook = within(steps).getByText("Workbook").closest("li");
+    expect(workbook?.getAttribute("aria-current")).toBe("step");
+    expect(workbook?.className).toBe("step-current step-failed");
   });
 });
+
+/** The import's steps, each as it reads: its mark, its name, and whether it's done or failed. */
+function stepsSaid(): string[] {
+  const steps = screen.getByRole("list", { name: "Importing a spreadsheet" });
+  return within(steps)
+    .getAllByRole("listitem")
+    .map((step) => step.textContent);
+}
 
 /** A column as PATCH took it, as the import then says it. */
 function withExamples(c: ColumnChoice): SheetColumn {

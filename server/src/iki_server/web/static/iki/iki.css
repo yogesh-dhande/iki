@@ -292,6 +292,17 @@ main.app-main {
   color: var(--accent);
 }
 
+/* The step a spreadsheet import failed at. */
+.step-failed {
+  color: var(--error);
+}
+
+.step-current.step-failed .step-number {
+  border-color: var(--error);
+  background: var(--error-bg);
+  color: var(--error);
+}
+
 /* --- Forms ----------------------------------------------------------------- */
 
 .field {

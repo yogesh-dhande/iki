@@ -961,6 +961,16 @@ def test_a_plugin_preflight_form_can_recover_if_its_module_doesnt_load(open_as: 
     alert.get_by_role("button", name="Reload the page").click()
     preflight.get_by_role("button", name="Run preflight").wait_for()
     assert alert.is_hidden()
+    # Beside it, the steps an operator follows to install or upgrade a plugin.
+    guide = preflight.get_by_role(
+        "link", name="How a plugin change reaches a deployment (opens in a new tab)"
+    )
+    expect(guide).to_have_attribute(
+        "href",
+        "https://github.com/yogesh-dhande/iki/blob/main/deploy/config-template/README.md"
+        "#how-a-change-reaches-a-deployment",
+    )
+    expect(guide).to_have_attribute("target", "_blank")
     page.context.close()
 
 

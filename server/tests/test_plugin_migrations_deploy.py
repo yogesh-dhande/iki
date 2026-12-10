@@ -636,6 +636,7 @@ BOX = """\
 apiVersion: iki/v1
 kind: EntityType
 name: Box
+label_plural: Boxes
 schema_version: 1
 hrid: { prefix: BOX }
 fields:

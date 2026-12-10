@@ -9,6 +9,8 @@ import {
   fileCap,
   overCap,
   sha256Of,
+  sizeAgainstLimit,
+  sizeUnderCap,
   timing,
   upload,
   uploadError,
@@ -216,7 +218,7 @@ describe("uploading", () => {
     const seen: Progress["phase"][] = [];
     const file = new File(["0123456789"], "plate.csv", { type: "text/csv" });
     await expect(upload(file, PROJECT_ID, (p) => seen.push(p.phase))).rejects.toThrow(
-      "plate.csv is larger than the 5 bytes upload limit.",
+      "plate.csv is 10 bytes, larger than the 5 bytes upload limit.",
     );
     expect(seen).toEqual([]);
     expect(calls("POST", "/api/v1/uploads")).toEqual([]);
@@ -309,7 +311,34 @@ describe("upload limits", () => {
     );
     expect(
       overCap({ name: "staging.iki-bundle.tar.gz", size: 101 * MiB }, bundleCap(UPLOAD_LIMITS)),
-    ).toBe("staging.iki-bundle.tar.gz is larger than the 100 MiB upload limit.");
+    ).toBe("staging.iki-bundle.tar.gz is 101 MiB, larger than the 100 MiB upload limit.");
+  });
+
+  it("say a file one byte over in exact bytes, so it doesn't read as the limit itself", () => {
+    const limit = { max: 100 * MiB, unscannedAbove: undefined };
+    expect(overCap({ name: "plate-07.tif", size: 100 * MiB + 1 }, limit)).toBe(
+      "plate-07.tif is 104,857,601 bytes, larger than the 100 MiB (104,857,600 bytes) upload limit.",
+    );
+    // Within rounding of the limit, but more than a byte over.
+    expect(sizeAgainstLimit(105_277_030, 100 * MiB)).toEqual({
+      size: "105,277,030 bytes",
+      limit: "100 MiB (104,857,600 bytes)",
+    });
+    // Rounding already tells them apart, or they're the same: sizes read as they usually do.
+    expect(sizeAgainstLimit(150 * MiB, 100 * MiB)).toEqual({ size: "150 MiB", limit: "100 MiB" });
+    expect(sizeAgainstLimit(100 * MiB, 100 * MiB)).toEqual({ size: "100 MiB", limit: "100 MiB" });
+    // A small limit reads to a decimal place, and the same holds there.
+    expect(sizeAgainstLimit(MiB + 10_000, MiB)).toEqual({
+      size: "1,058,576 bytes",
+      limit: "1.0 MiB (1,048,576 bytes)",
+    });
+    expect(sizeAgainstLimit(1, 0)).toEqual({ size: "1 byte", limit: "0 bytes" });
+    // A file within the cap reads as usual; one over it, beside the cap, as precisely.
+    expect(sizeUnderCap(100 * MiB, limit)).toBe("100 MiB");
+    expect(sizeUnderCap(100 * MiB + 1, limit)).toBe("104,857,601 bytes");
+    expect(sizeUnderCap(100 * MiB + 1, { max: undefined, unscannedAbove: undefined })).toBe(
+      "100 MiB",
+    );
   });
 });
 

@@ -12,6 +12,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: Bispecific
 label: Bispecific antibody
+label_plural: Bispecific antibodies
 extends: iki/core.Complex
 schema_version: 2
 description: >-

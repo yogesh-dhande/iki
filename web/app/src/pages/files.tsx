@@ -147,11 +147,11 @@ function Origin({ file }: { file: FileDetail }) {
 
 /** What the malware scan decided, for a file it didn't find clean: why it's held and
  * what happens next, or what let it be used; and for a Quarantine Admin, where to review it. */
-function ScanFacts({ scan }: { scan: FileDetail["scan"] }) {
+function ScanFacts({ scan, size }: { scan: FileDetail["scan"]; size: number }) {
   const review = useQuery(meQuery).data?.can.manage_quarantine ?? false;
   if (scan.state === "pending")
     return <>Scanning… It can be used once the scanner finds it clean.</>;
-  const why = heldBecause(scan);
+  const why = heldBecause({ ...scan, size });
   const finding = why.finding ? (
     <>
       {" "}
@@ -256,7 +256,7 @@ export function FilePage() {
             <dd>
               {/* Said as it changes: a scan that finishes while the page is open. */}
               <div role="status">
-                <ScanFacts scan={file.scan} />
+                <ScanFacts scan={file.scan} size={file.size} />
               </div>
             </dd>
           </>
@@ -507,7 +507,7 @@ function UsedBy({ file }: { file: FileDetail }) {
       {runs.error ? <ProblemAlert problem={problemOf(runs.error)} /> : null}
       {runs.isPending ? <Loading label="Loading runs…" /> : null}
       {runs.isSuccess && used.length === 0 ? (
-        <p className="muted">No run you can read read or made it.</p>
+        <p className="muted">No run you can see used or made this file.</p>
       ) : null}
       {used.length ? (
         <div className="list-table-box">

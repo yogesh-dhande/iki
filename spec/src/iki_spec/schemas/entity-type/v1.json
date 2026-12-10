@@ -23,7 +23,7 @@
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label"
     },
     "label_plural": {
-      "description": "What people see for more than one, such as `Proteins`. Defaults to the label with an `s`. Inheritance: `own`. Not inherited: each type's own.",
+      "description": "What people see for more than one, such as `Proteins`. Defaults to the label with an `s`; a label that ends in a consonant and `y`, or in `s`, `x`, `z`, `ch` or `sh`, must say its own, such as `Sequencing libraries` or `Batches`. Inheritance: `own`. Not inherited: each type's own.",
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label"
     },
     "description": {

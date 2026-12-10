@@ -189,7 +189,7 @@ def test_a_scan_that_couldnt_finish_is_held_and_cant_be_released(
     expect(page.get_by_role("heading", level=2, name=f"{ARCHIVE} Held")).to_be_visible()
     finding = page.get_by_role("region", name="Finding")
     expect(finding).to_contain_text("Too large to scan")
-    expect(finding).to_contain_text("It’s larger than the 100 MiB scan limit.")
+    expect(finding).to_contain_text("It’s 384 GiB, larger than the 100 MiB scan limit.")
     expect(finding).to_contain_text("Scan limit then100 MiB. Larger files are refused.")
     expect(page.get_by_role("region", name="Release")).to_contain_text(
         "It can’t be released. The scanner never inspected it"
@@ -259,8 +259,8 @@ def test_a_held_file_says_so_in_its_list_and_on_its_page(open_as: Any, world: Wo
     page.goto(f"/files/{files['archive'].pk}/")
     facts = page.locator("dt", has_text="Malware scan").locator("xpath=following-sibling::dd[1]")
     expect(facts).to_contain_text(
-        "Held: Too large to scan. It can’t be downloaded or used. It’s larger than the 100 MiB "
-        "scan limit. Ask your deployment administrator to review the scan limit."
+        "Held: Too large to scan. It can’t be downloaded or used. It’s 384 GiB, larger than the "
+        "100 MiB scan limit. Ask your deployment administrator to review the scan limit."
     )
     assert_clean(page)
     page.context.close()

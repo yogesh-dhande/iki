@@ -86,10 +86,37 @@ export function capText(
     .join(" ");
 }
 
+/** A number of bytes, exactly: "104,857,601 bytes". */
+export function exactBytes(bytes: number): string {
+  return bytes === 1 ? "1 byte" : `${bytes.toLocaleString()} bytes`;
+}
+
+/**
+ * A size and the limit it's measured against, each in words precise enough to tell them
+ * apart. Rounded as sizes usually are ("150 MiB" and "100 MiB"), unless rounding makes them
+ * read the same: then the size is in exact bytes and the limit gives its own
+ * ("104,857,601 bytes" and "100 MiB (104,857,600 bytes)"). Every message that sets a file
+ * against an upload or scan limit says them this way.
+ */
+export function sizeAgainstLimit(size: number, limit: number): { size: string; limit: string } {
+  const rounded = { size: formatSize(size), limit: formatSize(limit) };
+  if (size === limit || rounded.size !== rounded.limit) return rounded;
+  return { size: exactBytes(size), limit: `${rounded.limit} (${exactBytes(limit)})` };
+}
+
 /** Why a file can't be uploaded under the cap, or undefined if it can. */
 export function overCap(file: { name: string; size: number }, cap: UploadCap): string | undefined {
   if (cap.max === undefined || file.size <= cap.max) return undefined;
-  return `${file.name} is larger than the ${formatSize(cap.max)} upload limit.`;
+  const said = sizeAgainstLimit(file.size, cap.max);
+  return `${file.name} is ${said.size}, larger than the ${said.limit} upload limit.`;
+}
+
+/** A file's size as the place choosing it shows it: precise enough, beside the cap it's
+ * over, to see that it is. */
+export function sizeUnderCap(size: number, cap: UploadCap | undefined): string {
+  return cap?.max !== undefined && size > cap.max
+    ? sizeAgainstLimit(size, cap.max).size
+    : formatSize(size);
 }
 
 /**

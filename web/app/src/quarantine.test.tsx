@@ -157,6 +157,26 @@ describe("why a file is held, in words", () => {
       detail:
         "It’s larger than the 100 MiB scan limit. This deployment allowed it under its recorded size exception.",
     });
+    // Where the file's size is known, it's said beside the limit: exactly, where rounding
+    // would make a file one byte over read as the limit itself.
+    expect(
+      heldBecause({
+        state: "not_scanned",
+        reason: "too_large",
+        usable: false,
+        max_bytes: 100 * MiB,
+        size: 100 * MiB + 1,
+      }).detail,
+    ).toBe("It’s 104,857,601 bytes, larger than the 100 MiB (104,857,600 bytes) scan limit.");
+    expect(
+      heldBecause({
+        state: "not_scanned",
+        reason: "too_large",
+        usable: false,
+        max_bytes: 100 * MiB,
+        size: 384 * 1024 * MiB,
+      }).detail,
+    ).toBe("It’s 384 GiB, larger than the 100 MiB scan limit.");
   });
 
   it("keeps only the filters it knows in the address", () => {
@@ -427,7 +447,7 @@ describe("a quarantined file’s page", () => {
       "NovaSeq_221103_A01234.tar Held",
     );
     const finding = screen.getByRole("region", { name: "Finding" });
-    expect(finding).toHaveTextContent("It’s larger than the 100 MiB scan limit.");
+    expect(finding).toHaveTextContent("It’s 384 GiB, larger than the 100 MiB scan limit.");
     expect(finding).toHaveTextContent("Scan limit then100 MiB. Larger files are refused.");
     // An auditor too finds its events in the audit log.
     expect(screen.getByRole("link", { name: "every incomplete scan" })).toHaveAttribute(
