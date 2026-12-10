@@ -66,6 +66,9 @@ apart. When a step excludes the creator, the project needs an active person
 with Editor access who can record the work independently of those signers.
 When a step excludes both creator and editors, its signer must also differ
 from anyone signing as a maker. Preview and apply refuse an unstaffable choice.
+The refusal names the parts that must be someone other than whoever records the
+work, and the starter's flows that one person can complete, if it has any. The
+setup screen shows the refusal as the server words it.
 The states each flow passes through are its route.
 
 **The setup API stays.** `GET /api/v1/starters` lists installed starters with their
