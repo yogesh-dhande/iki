@@ -459,19 +459,21 @@ def synced_objects() -> dict[str, list[str]]:
         cursor.execute(
             "SELECT c.relname || ' ' || t.tgname FROM pg_trigger t "
             "JOIN pg_class c ON c.oid = t.tgrelid "
-            "WHERE NOT t.tgisinternal AND (t.tgname LIKE %s OR t.tgname LIKE %s "
-            "OR t.tgname LIKE %s OR t.tgname LIKE %s OR t.tgname LIKE %s OR t.tgname LIKE %s) "
+            "WHERE NOT t.tgisinternal AND t.tgname LIKE ANY(%s) "
             "ORDER BY 1",
             [
-                p.replace("_", r"\_") + "%"
-                for p in (
-                    constraints.TRIGGER_PREFIX,
-                    unique.BARCODE_TRIGGER_PREFIX,
-                    states.TRIGGER_PREFIX,
-                    edges.TRIGGER_PREFIX,
-                    requests.TRIGGER_PREFIX,
-                    targets.TRIGGER_PREFIX,
-                )
+                [
+                    p.replace("_", r"\_") + "%"
+                    for p in (
+                        constraints.TRIGGER_PREFIX,
+                        constraints.UNIQUE_INSERT_PREFIX,
+                        unique.BARCODE_TRIGGER_PREFIX,
+                        states.TRIGGER_PREFIX,
+                        edges.TRIGGER_PREFIX,
+                        requests.TRIGGER_PREFIX,
+                        targets.TRIGGER_PREFIX,
+                    )
+                ]
             ],
         )
         triggers = [row[0] for row in cursor.fetchall()]

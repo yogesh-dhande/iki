@@ -4,12 +4,15 @@ where it was when it's interrupted halfway. ``make check-scale`` runs it;
 
 import hashlib
 import os
+import re
 import time
 from pathlib import Path
+from threading import Event, Thread
 from typing import Any
 
 import pytest
 import requests
+from django.db import connection
 from org_world import World
 from test_api_entities import api_as
 from test_run_imports import IMPORT, stored
@@ -31,6 +34,19 @@ RECORDS = int(os.environ.get("IKI_SCALE_RECORDS", "10000000"))
 # takes: bundled clamd scans up to 2 GiB, and 10M of these lines are 1.7 GiB.
 SCANS_UP_TO = 2**31 - 1
 AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY"
+WRITE_TABLE = re.compile(r'^(?:INSERT INTO|UPDATE|CREATE TEMP TABLE|DELETE FROM) ([\w."]+)')
+
+
+def log_progress(
+    phase: str, staged: int, began: float, *, completed: int = 0, write_step: str = ""
+) -> None:
+    elapsed = time.monotonic() - began
+    print(  # noqa: T201 - the load test's report
+        f"import {phase}, {staged:,}/{RECORDS:,} lines staged "
+        f"({staged / elapsed:,.0f} staged/s overall), "
+        f"{completed:,} records committed, {elapsed:.0f}s elapsed{write_step}",
+        flush=True,
+    )
 
 
 def sequence(n: int) -> str:
@@ -99,7 +115,9 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
     assert path.stat().st_size <= SCANS_UP_TO, "more lines than bundled clamd scans in one file"
     creates = upload(pod, job, path)
     path.unlink()
-    print(f"\nwrote and uploaded {RECORDS:,} lines in {time.monotonic() - began:.0f}s")  # noqa: T201 - its report
+    print(  # noqa: T201 - the load test's report
+        f"\nwrote and uploaded {RECORDS:,} lines in {time.monotonic() - began:.0f}s", flush=True
+    )
 
     answer = pod.report(job, "complete", output=output(creates_file=creates)).json()
     assert answer["run_status"] == "running", answer
@@ -107,40 +125,80 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
 
     # Checking stops halfway, as when its runner's pod is evicted…
     real = imports._check_chunk
+    write_import = imports._write
     half = RECORDS // 2
+    progress = ("checking", 0)
+    stopped = Event()
+    began = time.monotonic()
+    completed = 0
+    write_step = ""
+    last_write = ""
 
-    def evicted(found: RunImport, *args: Any) -> None:
-        if found.staged >= half:
+    def heartbeat() -> None:
+        while not stopped.wait(60):
+            log_progress(*progress, began, completed=completed, write_step=write_step)
+
+    def check(found: RunImport, *args: Any) -> None:
+        nonlocal progress
+        if progress[0] == "checking" and found.staged >= half:
             raise RuntimeError("The pod was evicted.")
         real(found, *args)
+        progress = (progress[0], found.staged)
+
+    def trace_write(execute: Any, query: str, params: Any, many: bool, context: Any) -> Any:
+        nonlocal last_write, write_step
+        matched = WRITE_TABLE.match(str(query))
+        if matched is None:
+            return execute(query, params, many, context)
+        table = matched.group(1).strip('"')
+        write_step = f", writing {table}{last_write}"
+        start = time.monotonic()
+        result = execute(query, params, many, context)
+        seconds = time.monotonic() - start
+        count = context["cursor"].rowcount
+        if count > 0:
+            last_write = f", last wrote {count:,} rows to {table} ({count / seconds:,.0f} rows/s)"
+        write_step = last_write
+        return result
+
+    def finish(found: RunImport, *args: Any) -> None:
+        nonlocal progress
+        progress = ("writing (one transaction)", found.staged)
+        log_progress(*progress, began)
+        write_began = time.monotonic()
+        with connection.execute_wrapper(trace_write):
+            write_import(found, *args)
+        print(f"import write took {time.monotonic() - write_began:.0f}s", flush=True)  # noqa: T201
 
     monkeypatch.setattr(imports, "STEP_FOR", 10**9)
-    monkeypatch.setattr(imports, "_check_chunk", evicted)
-    began = time.monotonic()
-    with pytest.raises(RuntimeError):
-        imports._advance(imported.pk)
-    imported.refresh_from_db()
-    assert half <= imported.staged < half + imports.CHUNK_LINES
-    first = time.monotonic() - began
+    monkeypatch.setattr(imports, "_check_chunk", check)
+    monkeypatch.setattr(imports, "_write", finish)
+    monitor = Thread(target=heartbeat)
+    monitor.start()
+    try:
+        with pytest.raises(RuntimeError, match=r"The pod was evicted\."):
+            imports._advance(imported.pk)
+        imported.refresh_from_db()
+        assert half <= imported.staged < half + imports.CHUNK_LINES
 
-    # …and the next step goes on from there, then writes it all at once.
-    monkeypatch.setattr(imports, "_check_chunk", real)
-    began = time.monotonic()
-    assert imports._advance(imported.pk) is True
-    rest = time.monotonic() - began
-    imported.refresh_from_db()
-    print(  # noqa: T201 - the load test's report
-        f"checked {half:,} in {first:.0f}s, then the rest and wrote it all in {rest:.0f}s "
-        f"({RECORDS / (first + rest):,.0f} a second)"
-    )
-    assert (imported.created, imported.reused) == (RECORDS, 0)
-    assert Job.objects.get(pk=imported.job_id).state == JobState.SUCCEEDED
-    assert (
-        Entity.objects.filter(type="acme/protein.Protein", owner_project__isnull=False).count()
-        == RECORDS
-    )
-    assert RunEffect.objects.filter(run_id=imported.run_id).count() == RECORDS
-    hrids = Entity.objects.filter(
-        type="acme/protein.Protein", owner_project__isnull=False
-    ).order_by("hrid")
-    assert hrids.values_list("hrid", flat=True).first() == "PRT-000001"
+        # The next step resumes from the committed checkpoint, then writes it all at once.
+        progress = ("resuming checks", imported.staged)
+        log_progress(*progress, began)
+        assert imports._advance(imported.pk) is True
+        imported.refresh_from_db()
+        completed = imported.created
+        write_step = ""
+        progress = ("verifying saved records", imported.staged)
+        log_progress(*progress, began, completed=completed)
+        assert (imported.created, imported.reused) == (RECORDS, 0)
+        assert Job.objects.get(pk=imported.job_id).state == JobState.SUCCEEDED
+        records = Entity.objects.filter(type="acme/protein.Protein", owner_project__isnull=False)
+        assert records.count() == RECORDS
+        progress = ("verifying run effects", imported.staged)
+        assert RunEffect.objects.filter(run_id=imported.run_id).count() == RECORDS
+        progress = ("verifying the first HRID", imported.staged)
+        assert records.order_by("hrid").values_list("hrid", flat=True).first() == "PRT-000001"
+        log_progress("finished", imported.staged, began, completed=completed)
+    finally:
+        stopped.set()
+        monitor.join()

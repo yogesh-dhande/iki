@@ -988,12 +988,13 @@ def test_reversing_an_added_field_only_drops_its_column_guards(lab: Path, databa
             for (name,) in query(
                 database,
                 "SELECT tgname FROM pg_trigger WHERE tgrelid = 'acme__lab_sample'::regclass "
-                "AND starts_with(tgname, 'iki_rule__')",
+                "AND (starts_with(tgname, 'iki_rule__') OR starts_with(tgname, 'iki_uniq__'))",
             )
         }
 
     # Each unique field's is its one-field rule's (ADR 0082).
     expected = {"iki_rule__name", "iki_rule__alias", "iki_rule__one_alias_per_name"}
+    expected.update({"iki_uniq__name", "iki_uniq__alias", "iki_uniq__one_alias_per_name"})
     assert guards() == expected
     # A local trigger belongs to the deployment. Dropping the column must still fail and
     # leave Iki's guards intact until the deployment removes that dependency.
@@ -1008,7 +1009,7 @@ def test_reversing_an_added_field_only_drops_its_column_guards(lab: Path, databa
     query(database, "DROP TRIGGER local_alias_guard ON acme__lab_sample")
     migrate(out, database, "acme__lab", "0001")
     assert "alias" not in columns(database, "acme__lab_sample")
-    assert guards() == {"iki_rule__name"}
+    assert guards() == {"iki_rule__name", "iki_uniq__name"}
     migrate(out, database)
     sync(out, database)
     assert guards() == expected

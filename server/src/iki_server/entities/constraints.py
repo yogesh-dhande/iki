@@ -60,6 +60,7 @@ __all__ = [
 
 #: The triggers' names start with this; ``sync_plugins`` drops those no rule needs.
 TRIGGER_PREFIX = "iki_rule__"
+UNIQUE_INSERT_PREFIX = "iki_uniq__"
 
 
 class Clash(Exception):  # noqa: N818 - reads as "the records clash"
@@ -325,8 +326,13 @@ def clash(error: IntegrityError) -> tuple[Constraint | None, bool]:
 # --- At deploy ----------------------------------------------------------------------------------
 
 UNIQUE_TRIGGER = (
-    "CREATE OR REPLACE TRIGGER {name} AFTER INSERT OR UPDATE OF {columns} ON {table} "
+    "CREATE OR REPLACE TRIGGER {name} AFTER UPDATE OF {columns} ON {table} "
     "FOR EACH ROW EXECUTE FUNCTION iki_unique_keep({key}, {compared}, {counted}, {within})"
+)
+UNIQUE_INSERT_TRIGGER = (
+    "CREATE OR REPLACE TRIGGER {name} AFTER INSERT ON {table} "
+    "REFERENCING NEW TABLE AS added FOR EACH STATEMENT "
+    "EXECUTE FUNCTION iki_unique_keep_inserted({key}, {compared}, {counted}, {within})"
 )
 RANGE_TRIGGER = (
     "CREATE OR REPLACE TRIGGER {name} AFTER INSERT OR UPDATE OF {columns} ON {table} "
@@ -341,6 +347,10 @@ def _trigger(c: Constraint) -> str:
     return (TRIGGER_PREFIX + c.rule.name)[:63]
 
 
+def _insert_trigger(c: Constraint) -> str:
+    return (UNIQUE_INSERT_PREFIX + c.rule.name)[:63]
+
+
 def install(cursor: Any, constraints: Iterable[Constraint]) -> list[str]:  # noqa: ANN401 - Django's cursor
     """Triggers keeping each rule's rows, and the rows of records already there. Drops
     the triggers and rows of rules no longer declared. Raises :class:`Clash` when records
@@ -348,11 +358,12 @@ def install(cursor: Any, constraints: Iterable[Constraint]) -> list[str]:  # noq
     wanted_ = list(constraints)
     cursor.execute(
         "SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
-        "WHERE NOT t.tgisinternal AND t.tgname LIKE %s",
-        [TRIGGER_PREFIX.replace("_", r"\_") + "%"],
+        "WHERE NOT t.tgisinternal AND t.tgname LIKE ANY(%s)",
+        [[p.replace("_", r"\_") + "%" for p in (TRIGGER_PREFIX, UNIQUE_INSERT_PREFIX)]],
     )
     current = {(table, name) for table, name in cursor.fetchall()}
     needed = {(c.table, _trigger(c)) for c in wanted_}
+    needed.update((c.table, _insert_trigger(c)) for c in wanted_ if c.rule.kind == "unique")
     for table, name in sorted(current - needed):
         cursor.execute(
             sql.SQL("DROP TRIGGER {} ON {}").format(sql.Identifier(name), sql.Identifier(table))
@@ -388,6 +399,12 @@ def install(cursor: Any, constraints: Iterable[Constraint]) -> list[str]:  # noq
         if c.rule.kind == "unique":
             cursor.execute(
                 sql.SQL(UNIQUE_TRIGGER).format(**common, within=sql.Literal(c.rule.within))
+            )
+            cursor.execute(
+                sql.SQL(UNIQUE_INSERT_TRIGGER).format(
+                    **(common | {"name": sql.Identifier(_insert_trigger(c))}),
+                    within=sql.Literal(c.rule.within),
+                )
             )
         else:
             start, end = (c.column(n) for n in c.rule.no_overlap)

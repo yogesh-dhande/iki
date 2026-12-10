@@ -288,8 +288,7 @@ def _multiset(kind: Kind, value: Any) -> list[Any]:  # noqa: ANN401 - a list
     return sorted(encoded, key=_text)
 
 
-def _text(value: Any) -> str:  # noqa: ANN401 - JSON
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+_text = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode
 
 
 def encode(type_name: str, values: Mapping[str, tuple[str | Kind, Any]]) -> bytes:

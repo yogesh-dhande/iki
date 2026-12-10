@@ -64,7 +64,7 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 | 25   | MCP server: agents read, change entities and start runs; costly runs wait for the person's approval | done   | `8284599` `a55364d` `eca638e`                               |
 | 26   | The Python SDK, `ikisci`                                                                            | done   | `07ff559`                                                   |
 | 27   | Imports (FASTA, GenBank, NCBI), declared secrets, egress allowlists                                 | done   | `d11d031` `63bf076` `ca40dec`                               |
-| 28   | Batches packed into one job; imports of millions of entities, resumable                             | done   | `8cfce68` `da9232a`                                         |
+| 28   | Batches packed into one job; resumable imports of millions of entities with set-based uniqueness    | done   | `8cfce68` `da9232a`                                         |
 | 29   | Result reuse, reproducing a run exactly, seeds                                                      | done   | `6d109e2`                                                   |
 
 ## Stage 5: All compute tiers

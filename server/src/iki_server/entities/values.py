@@ -18,7 +18,8 @@ import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, cached_property
+from types import MappingProxyType
 from typing import Any, cast
 
 from django.apps import apps
@@ -148,6 +149,20 @@ class Shape:
         return {
             n: f for part in self.parts for n, f in part.fields.items() if removed or not f.removed
         }
+
+    @cached_property
+    def current_fields(self) -> Mapping[str, Field]:
+        """Read-only fields for validation, shared by all records of this type."""
+        return MappingProxyType(self.fields())
+
+    @cached_property
+    def reference_fields(self) -> frozenset[str]:
+        return frozenset(
+            name
+            for name, f in self.current_fields.items()
+            if f.type == "ref"
+            or (f.type == "list" and f.items is not None and f.items.type == "ref")
+        )
 
     def entry_fields(self, *, removed: bool = False) -> dict[str, Field]:
         """Those of :meth:`fields` its registry entries hold."""
