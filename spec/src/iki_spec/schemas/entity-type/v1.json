@@ -869,10 +869,29 @@
             }
           },
           "additionalProperties": false
+        },
+        "actions": {
+          "description": "Optional Stock page shortcuts for this catalogue.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "order": {
+              "description": "Place an order for the selected catalogue item.",
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/actionRef"
+            },
+            "receive": {
+              "description": "Receive a delivery against the selected open order.",
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/actionRef"
+            },
+            "receive_unordered": {
+              "description": "Receive stock for the selected catalogue item without an order.",
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/actionRef"
+            }
+          }
         }
       },
       "additionalProperties": false,
-      "description": "Maps a catalogue record to its lots, ledger unit, routine-use reorder threshold, open orders and project alert recipients (ADR 0190). Provisional: a minor release may change its shape (ADR 0293). Inheritance: `nearest`. Inherited: a subtype has its nearest ancestor's, unless it declares its own, which replaces it.",
+      "description": "Maps a catalogue record to its lots, ledger unit, routine-use reorder threshold, open orders, project alert recipients and optional Stock page shortcuts (ADR 0190). Provisional: a minor release may change its shape (ADR 0293). Inheritance: `nearest`. Inherited: a subtype has its nearest ancestor's, unless it declares its own, which replaces it.",
       "x-iki-provisional": true
     },
     "amount": {

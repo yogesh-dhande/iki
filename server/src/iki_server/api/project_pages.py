@@ -6,6 +6,7 @@ from uuid import UUID
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema
 
+from iki_server.amounts import stock
 from iki_server.api import apps, components, costs, entities, projects, requests, searches
 from iki_server.api.common import caller, project
 from iki_server.api.pagination import PageParams
@@ -84,7 +85,7 @@ def project_page(request: HttpRequest, slug: str, response: HttpResponse) -> dic
         "intake": requests._intake_out(found, intake) if intake else None,
         "receives_requests": received,
         "sends_requests": sent,
-        "has_stock": "iki/reagents.StockItem" in types,
+        "has_stock": bool(stock.catalogues()),
         "can_choose_notifications": can_read
         and any(kind.declared for kind in notifications.kinds_for(me)),
     }

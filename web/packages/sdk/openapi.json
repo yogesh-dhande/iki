@@ -27159,6 +27159,16 @@
       },
       "OpenOrder": {
         "properties": {
+          "actions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StockActions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -27214,7 +27224,8 @@
           "item_name",
           "ordered_packs",
           "received_packs",
-          "outstanding_packs"
+          "outstanding_packs",
+          "actions"
         ],
         "title": "OpenOrder",
         "type": "object"
@@ -51933,6 +51944,46 @@
         "title": "StepState",
         "type": "string"
       },
+      "StockActions": {
+        "description": "Qualified action names for a catalogue's stock page shortcuts.",
+        "properties": {
+          "order": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          },
+          "receive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receive"
+          },
+          "receive_unordered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receive Unordered"
+          }
+        },
+        "title": "StockActions",
+        "type": "object"
+      },
       "StockFilters": {
         "properties": {
           "cursor": {
@@ -52101,6 +52152,16 @@
       },
       "StockSummary": {
         "properties": {
+          "actions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StockActions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "available": {
             "title": "Available",
             "type": "string"
@@ -52160,7 +52221,8 @@
           "stored",
           "available",
           "low",
-          "outstanding_packs"
+          "outstanding_packs",
+          "actions"
         ],
         "title": "StockSummary",
         "type": "object"
