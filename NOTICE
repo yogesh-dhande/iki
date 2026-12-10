@@ -94,3 +94,8 @@ JBIG2 decoder (BSD-3-Clause, Copyright 2014 The PDFium Authors) and qcms
 Their licence texts are in the package's standard_fonts, cmaps and wasm
 folders. pdf.js's Liberation fonts (GPL-2.0 with a font exception) aren't
 included.
+
+Iki's persona QC uses redistributable instrument data under several upstream
+terms. The file list, source and licensing notices for each sample are in
+testdata/instruments/MANIFEST.json. The instrument files retain their
+original terms.

@@ -1,0 +1,6 @@
+International Nucleotide Sequence Database Collaboration (INSDC)
+The INSDC policy gives unrestricted access to its public records and imposes
+no restriction on use or redistribution of those records.
+https://www.insdc.org/policy/
+The two FASTQ excerpts are from ENA run SRR8690267, yeast RNA-seq.
+https://www.ebi.ac.uk/ena/browser/view/SRR8690267

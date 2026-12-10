@@ -121,6 +121,8 @@ jobs:
           version: ${{ env.HELM_VERSION }}
       - name: Install (locked)
         run: uv sync --locked
+      - name: Verify instrument corpus provenance and digests
+        run: uv run --no-sync python scripts/instrument_corpus.py verify
       - name: Ruff lint
         run: uv run --no-sync ruff check --output-format=github
       - name: Ruff format
