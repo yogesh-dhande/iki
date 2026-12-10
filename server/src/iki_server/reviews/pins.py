@@ -46,6 +46,7 @@ __all__ = [
     "ProcedureUnfit",
     "at_send",
     "binding",
+    "check_creation_choice",
     "chosen",
     "field_of",
     "flow_field",
@@ -217,6 +218,45 @@ def _entity_id(value: Any) -> Any:  # noqa: ANN401 - a reference as the form giv
     return getattr(value, "pk", value)
 
 
+def _project_pin(project: Project, type_name: str, found: tuple[str, ReviewSpec]) -> Pin:
+    choice = chosen(project, type_name)
+    if choice is None:
+        raise _not_chosen(project, type_name)
+    if (
+        choice.flow == "regulated_qc"
+        and choice.procedure.plugin == "iki/core"
+        and choice.procedure.name == "notebook_review"
+        and registry.is_a(type_name, "iki/core.NotebookEntry")
+        and choice.procedure_id not in sync.declared()
+    ):
+        raise ProcedureNotChosen(
+            "This project uses a retired Regulated QC notebook procedure. A project "
+            "Admin chooses the current procedure in Project settings → Starters."
+        )
+    pin = Pin(choice.procedure_id, choice.flow)
+    review = found[1]
+    if review.opens:
+        unfit = misfits(type_name, installed(pin.procedure), [pin.flow], own=False)
+        if unfit:
+            raise _unfit(unfit)
+    elif choice.entity_type != type_name and review_of(choice.entity_type) != found:
+        unfit = misfits(type_name, installed(pin.procedure), [pin.flow])
+        if unfit:
+            raise _unfit(unfit)
+    return pin
+
+
+def check_creation_choice(project: Project, type_name: str) -> None:
+    """Check a new record's review procedure before its values are available.
+
+    A procedure inherited from a reference needs the actual record, so it is checked
+    when the record is created. Requests are checked as they are sent.
+    """
+    found = review_of(type_name)
+    if found is not None and found[1].by is None and not at_send(type_name):
+        _project_pin(project, type_name, found)
+
+
 def stamp(
     project: Project, type_name: str, given: Mapping[str, Any], *, inherited: Pin | None = None
 ) -> dict[str, Any]:
@@ -252,29 +292,7 @@ def stamp(
         if unfit:
             raise _unfit(unfit)
     else:
-        choice = chosen(project, type_name)
-        if choice is None:
-            raise _not_chosen(project, type_name)
-        if (
-            choice.flow == "regulated_qc"
-            and choice.procedure.plugin == "iki/core"
-            and choice.procedure.name == "notebook_review"
-            and registry.is_a(type_name, "iki/core.NotebookEntry")
-            and choice.procedure_id not in sync.declared()
-        ):
-            raise ProcedureNotChosen(
-                "This project uses a retired Regulated QC notebook procedure. A project "
-                "Admin chooses the current procedure in Project settings → Starters."
-            )
-        pin = Pin(choice.procedure_id, choice.flow)
-        if review.opens:
-            unfit = misfits(type_name, installed(pin.procedure), [pin.flow], own=False)
-            if unfit:
-                raise _unfit(unfit)
-        elif choice.entity_type != type_name and review_of(choice.entity_type) != found:
-            unfit = misfits(type_name, installed(pin.procedure), [pin.flow])
-            if unfit:
-                raise _unfit(unfit)
+        pin = _project_pin(project, type_name, found)
     out: dict[str, Any] = {"review_procedure": pin.procedure, "review_flow": pin.flow}
     if not review.opens:
         out[review.field] = installed(pin.procedure).flows[pin.flow].open

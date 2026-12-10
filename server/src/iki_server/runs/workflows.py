@@ -18,7 +18,7 @@ launch a step twice.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -39,7 +39,7 @@ from iki_server.notifications.services import notify
 from iki_server.org import lab_roles, permissions
 from iki_server.org.models import Project, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.runs import approvals, catalog, included, live, services
+from iki_server.runs import approvals, catalog, included, live, output_reviews, services
 from iki_server.runs import outside as sends
 from iki_server.runs.models import (
     APPROVAL_EXPIRES_AFTER,
@@ -116,9 +116,12 @@ def visible(user: Any) -> QuerySet[WorkflowRun]:  # noqa: ANN401 - User or Anony
     return WorkflowRun.objects.filter(project__in=access.readable_projects(user).values("pk"))
 
 
-def may_start(user: User, of: Workflow, project: Project) -> None:
-    """Raises :class:`PermissionDenied` unless the user may run every step's tier in the
-    project, and :class:`Refused` if one of its actions can't run here."""
+def may_start(
+    user: User, of: Workflow, project: Project, *, carried: Collection[str] = ()
+) -> dict[str, Action]:
+    """The checked actions by step. Raises if the user can't run a step's tier in the
+    project, an action can't run here, or a step still to run needs a review choice."""
+    checked = {}
     for step_id, action in actions(of).items():
         if action is None:
             raise Refused(
@@ -126,6 +129,17 @@ def may_start(user: User, of: Workflow, project: Project) -> None:
             )
         services.may_launch(user, action, project)
         sends.check_approved(project, action)
+        checked[step_id] = action
+    output_reviews.check(
+        project,
+        (
+            effect
+            for step_id, action in checked.items()
+            if step_id not in carried
+            for effect in action.creates
+        ),
+    )
+    return checked
 
 
 def may_cancel(user: User, run: WorkflowRun) -> bool:
@@ -179,8 +193,7 @@ def start(
     :func:`services.launch` does, for the workflow's inputs and params, and for each step's
     tier and action. Its first steps are launched before it returns. `consent` agrees to
     what its steps send to outside APIs, for all of them (ADR 0130)."""
-    may_start(user, of, project)
-    steps = actions(of)
+    steps = may_start(user, of, project)
     errors: dict[str, list[str]] = {}
     entities = services.check_inputs(
         user,
@@ -204,11 +217,7 @@ def start(
         services.link_into_project(user, project, outside)
         spec = {
             "workflow": _as_json(of),
-            "tiers": {
-                i: {"action": a.qualified_name, "tier": a.tier}
-                for i, a in steps.items()
-                if a is not None
-            },
+            "tiers": {i: {"action": a.qualified_name, "tier": a.tier} for i, a in steps.items()},
         }
         agreed = _consent(user, of, project, steps, consent)
         run = _create(user, of, project, spec, entities, values, reason=reason, consent=agreed)
@@ -276,7 +285,7 @@ def may_rerun(user: User, run: WorkflowRun) -> bool:
     if run.status not in (WorkflowStatus.FAILED, WorkflowStatus.CANCELLED):
         return False
     try:
-        may_start(user, spec_of(run), run.project)
+        may_start(user, spec_of(run), run.project, carried=_succeeded_steps(run))
     except (PermissionDenied, Refused):
         return False
     return True
@@ -296,8 +305,8 @@ def rerun(
         )
     of = spec_of(original)
     project = original.project
-    may_start(user, of, project)
-    steps = actions(of)
+    before = _succeeded_steps(original)
+    steps = may_start(user, of, project, carried=before)
     given: dict[str, list[UUID]] = {}
     pins = WorkflowInput.objects.filter(workflow=original)
     if pins.exclude(entity__in=access.visible(user)).exists():
@@ -323,9 +332,6 @@ def rerun(
         raise Invalid(errors)
     if outside:
         raise services.OutsideProject(project, outside)
-    before = {
-        s.step: s for s in WorkflowStep.objects.filter(workflow=original, state=StepState.SUCCEEDED)
-    }
     with transaction.atomic():
         agreed = _consent(user, of, project, steps, consent)
         run = _create(
@@ -342,6 +348,10 @@ def rerun(
         )
         _advance(run)
     return run
+
+
+def _succeeded_steps(run: WorkflowRun) -> dict[str, WorkflowStep]:
+    return {s.step: s for s in WorkflowStep.objects.filter(workflow=run, state=StepState.SUCCEEDED)}
 
 
 def _create(

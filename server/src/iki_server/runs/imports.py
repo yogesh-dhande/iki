@@ -41,6 +41,7 @@ from collections.abc import Generator, Iterable
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import structlog
@@ -383,6 +384,8 @@ def _give_up(imported: RunImport, why: str) -> None:
 
 def _advance(import_id: uuid.UUID) -> bool | Literal["scanning"]:
     """True once finished, False for immediate work, or scanning when it needs a later step."""
+    from iki_server.runs import queue
+
     deadline = time.monotonic() + STEP_FOR
     reader: Reader | None = None
     try:
@@ -431,7 +434,9 @@ def _advance(import_id: uuid.UUID) -> bool | Literal["scanning"]:
                         if reader is not None:
                             reader.close()
                         reader = Reader.of(imported.file, imported.offset)
-                    _check_chunk(imported, run, reader)
+                    outcome = queue.outcome(run, partial(_check_chunk, imported, run, reader))
+                    if outcome[2] is not None:
+                        return _finish(imported, outcome=outcome)
             if time.monotonic() > deadline:
                 return False
     finally:
@@ -972,9 +977,11 @@ def _plainly_a_create(item: Any) -> bool:  # noqa: ANN401 - JSON
 # --- Writing -----------------------------------------------------------------------------------
 
 
-def _finish(imported: RunImport) -> bool:
-    """Writes the import, or ends it cancelled. Holds the import; locks its job and run.
-    Returns True: it has ended (or gone back to checking, after a plugin changed)."""
+def _finish(
+    imported: RunImport, *, outcome: tuple[str, str, dict[str, Any] | None] | None = None
+) -> bool:
+    """Writes the import or ends it cancelled or refused. Holds the import and locks its
+    job and run. Returns True once ended, or False to recheck after a plugin change."""
     from iki_server.runs import queue
 
     job = Job.objects.select_for_update().get(pk=imported.job_id)
@@ -985,6 +992,9 @@ def _finish(imported: RunImport) -> bool:
     )
     if run.cancel_requested_at is not None:
         _end(imported, job, run, JobState.CANCELLED, RunStatus.CANCELLED, None)
+        return True
+    if outcome is not None:
+        _end(imported, job, run, *outcome)
         return True
     if imported.schema != _schema(staged=True):
         # A plugin changed while it was checked: check it all again, against what's
