@@ -1258,6 +1258,81 @@ class NotebookCaptureRow(models.Model):
         ]
 
 
+class StepWorkKind(models.TextChoices):
+    DRAW = "draw", "Stock drawn"
+    RUN = "run", "Analysis launched"
+    BATCH = "batch", "Analyses launched"
+
+
+class NotebookStepWork(models.Model):
+    """Bench work done from a step of a notebook entry (ADR 0335): stock drawn for it or an
+    analysis launched, recorded once against the step whatever its retries.
+
+    A retry sends the same ``key``: the entry has one piece of work per key, so a second
+    submission finds the first and does nothing more. Append-only, as the work it records."""
+
+    APPEND_ONLY = True
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    entity = models.ForeignKey(Entity, on_delete=models.PROTECT, related_name="+")
+    #: The step block in the entry's document, whose ID stays the same across revisions.
+    block_id = models.UUIDField()
+    key = models.UUIDField()
+    kind = models.CharField(max_length=8, choices=StepWorkKind.choices)
+    movement = models.OneToOneField(
+        "iki_amounts.Movement", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    run = models.OneToOneField(
+        "iki_runs.ActionRun", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    batch = models.OneToOneField(
+        "iki_runs.RunBatch", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    #: The agent that did it for them, if one did (ADR 0072).
+    agent = models.ForeignKey(
+        "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    via = models.CharField(max_length=16)
+    client = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_notebook_step_work"
+        db_table_comment = (
+            "Bench work done from a notebook entry's step, once per idempotency key (ADR 0335)."
+        )
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["entity", "block_id"], name="iki_step_work_step"),
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["entity", "key"], name="iki_step_work_key"),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        kind=StepWorkKind.DRAW,
+                        movement__isnull=False,
+                        run__isnull=True,
+                        batch__isnull=True,
+                    )
+                    | Q(
+                        kind=StepWorkKind.RUN,
+                        movement__isnull=True,
+                        run__isnull=False,
+                        batch__isnull=True,
+                    )
+                    | Q(
+                        kind=StepWorkKind.BATCH,
+                        movement__isnull=True,
+                        run__isnull=True,
+                        batch__isnull=False,
+                    )
+                ),
+                name="iki_step_work_one_target",
+            ),
+        ]
+
+
 class NotebookSearchValue(models.Model):
     """A captured result value in the indexed numbered document, read at its row's pin.
 

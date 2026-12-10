@@ -53,6 +53,7 @@ import { NotebookDocument } from "./notebook-document";
 import { NotebookEditor } from "./notebook-editor";
 import { WithReferences } from "./notebook-mention";
 import { useAmendable } from "./notebook-amendments";
+import { StepWorkProvider } from "./notebook-bench";
 import { MethodCard, outcomesOf, ProtocolRunPanel, StepActions } from "./notebook-run";
 import { StartFromDialog } from "./notebook-start";
 
@@ -279,28 +280,39 @@ function WritableEntry({
       ) : showsMethod(entity) ? (
         <MethodCard entity={entity} writing={writing} />
       ) : null}
-      <NotebookEditor
-        draft={draft}
-        controller={controller}
-        projectId={entity.owner_project?.id ?? ""}
-        fileContext={{ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }}
-        title={entity.title}
-        actions={actions}
+      <StepWorkProvider
+        entity={entity}
         types={types}
-        {...(pinned ? { outcomes: pinned.outcomes } : {})}
-        stepActions={(blockId) => {
-          const step = steps.get(blockId);
-          return step ? (
-            <StepActions
-              entryId={entity.id}
-              step={step}
-              instruction={instruction.get(blockId) ?? ""}
-              draft={draft}
-              controller={controller}
-            />
-          ) : null;
-        }}
-      />
+        steps={draft.blocks.some((b) => b.kind === "step")}
+        controller={controller}
+      >
+        <NotebookEditor
+          draft={draft}
+          controller={controller}
+          projectId={entity.owner_project?.id ?? ""}
+          fileContext={{
+            entry: entity.id,
+            draft: true,
+            project: entity.owner_project ?? undefined,
+          }}
+          title={entity.title}
+          actions={actions}
+          types={types}
+          {...(pinned ? { outcomes: pinned.outcomes } : {})}
+          stepActions={(blockId) => {
+            const step = steps.get(blockId);
+            return step ? (
+              <StepActions
+                entryId={entity.id}
+                step={step}
+                instruction={instruction.get(blockId) ?? ""}
+                draft={draft}
+                controller={controller}
+              />
+            ) : null;
+          }}
+        />
+      </StepWorkProvider>
     </>
   );
 }
@@ -387,21 +399,27 @@ function ReadOnlyEntry({
           document={readsDraft ? { draft: draft.data?.edit ?? 0 } : { revision: entity.revision }}
           body={body ?? []}
         >
-          <NotebookDocument
-            body={body ?? []}
-            fileContext={{
-              entry: entity.id,
-              draft: readsDraft && !entity.locked,
-              revision: entity.revision,
-              project: entity.owner_project ?? undefined,
-            }}
-            {...(pinned ? { outcomes: pinned.outcomes } : {})}
-            empty={
-              type?.name === "iki/core.NotebookEntry"
-                ? "Nothing written yet."
-                : "Nothing written in it yet."
-            }
-          />
+          <StepWorkProvider
+            entity={entity}
+            types={types}
+            steps={(body ?? []).some((b) => b.kind === "step")}
+          >
+            <NotebookDocument
+              body={body ?? []}
+              fileContext={{
+                entry: entity.id,
+                draft: readsDraft && !entity.locked,
+                revision: entity.revision,
+                project: entity.owner_project ?? undefined,
+              }}
+              {...(pinned ? { outcomes: pinned.outcomes } : {})}
+              empty={
+                type?.name === "iki/core.NotebookEntry"
+                  ? "Nothing written yet."
+                  : "Nothing written in it yet."
+              }
+            />
+          </StepWorkProvider>
         </WithReferences>
       </section>
     </EntryContext.Provider>

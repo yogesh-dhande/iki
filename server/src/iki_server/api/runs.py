@@ -20,6 +20,7 @@ from ninja import Field, Query, Router, Schema, Status
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import FieldOut, RunRefOut, field_out
+from iki_server.api.notebook_steps import NotebookStepIn, step_of
 from iki_server.api.pagination import PageParams, cursor_after, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
 from iki_server.api.schemas import (
@@ -35,7 +36,7 @@ from iki_server.api.schemas import (
     agent_out,
 )
 from iki_server.audit.models import Via
-from iki_server.entities import access, notebook_amendments, registry, schema
+from iki_server.entities import access, notebook_amendments, notebook_steps, registry, schema
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import Invalid
 from iki_server.files import scan_state, storage
@@ -426,6 +427,12 @@ class RunIn(Schema):
         description="For an action that sends data to outside APIs: each API, by qualified "
         "name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the "
         "launch is refused with 409 `consent_required`, which gives the statements.",
+    )
+    step: NotebookStepIn | None = Field(
+        None,
+        description="The notebook entry's step it's launched from (ADR 0335), in the entry's "
+        "project. It's recorded against the step once per idempotency key: a retry with the "
+        "same key answers with the run already launched, and launches nothing more.",
     )
 
 
@@ -1552,8 +1559,9 @@ def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpRe
     action = _action(name)
     target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
     inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
-    try:
-        run = services.launch(
+
+    def launch() -> ActionRun:
+        return services.launch(
             me,
             action,
             target,
@@ -1565,6 +1573,12 @@ def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpRe
             labels=payload.labels,
             consent=payload.consent,
         )
+
+    try:
+        if payload.step is None:
+            run = launch()
+        else:
+            run, _ = notebook_steps.launch(me, step_of(me, payload.step), target.pk, launch)
     except Invalid as error:
         raise invalid_problem(error) from None
     except services.OutsideProject as error:
@@ -1619,6 +1633,12 @@ class RunBatchIn(Schema):
         max_length=20,
         description="For an action that sends data to outside APIs: each API, by qualified "
         "name, agreeing to what its `statement` says every run sends (ADR 0130).",
+    )
+    step: NotebookStepIn | None = Field(
+        None,
+        description="The notebook entry's step it's launched from (ADR 0335), in the entry's "
+        "project. It's recorded against the step once per idempotency key: a retry with the "
+        "same key answers with the batch already launched, and launches nothing more.",
     )
 
 
@@ -1701,8 +1721,9 @@ def launch_runs(request: HttpRequest, name: str, payload: RunBatchIn) -> Any:  #
     action = _action(name)
     target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
     inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
-    try:
-        launched = services.launch_each(
+
+    def launch() -> list[ActionRun]:
+        return services.launch_each(
             me,
             action,
             target,
@@ -1716,6 +1737,14 @@ def launch_runs(request: HttpRequest, name: str, payload: RunBatchIn) -> Any:  #
             labels=payload.labels,
             consent=payload.consent,
         )
+
+    try:
+        if payload.step is None:
+            launched = launch()
+        else:
+            launched, _ = notebook_steps.launch_each(
+                me, step_of(me, payload.step), target.pk, launch
+            )
     except Invalid as error:
         raise invalid_problem(error) from None
     except services.OutsideProject as error:

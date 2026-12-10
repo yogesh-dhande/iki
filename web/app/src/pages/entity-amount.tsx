@@ -59,6 +59,19 @@ interface Done {
   aliquots: Schemas["RefOut"][];
 }
 
+/** A draw made for a notebook entry's step (ADR 0335): into the entry, recorded against
+ * the step once for its key, which a retry from the same dialog sends again. */
+export interface StepDraw {
+  entry: { id: string; hrid: string };
+  blockId: string;
+  key: string;
+  /** The step's instruction, as the dialog says what it's for. */
+  instruction: string;
+  /** Sends the draw in its turn with the entry's other changes, as it makes a revision of
+   * the entry, and reads the entry again after. */
+  send: <T>(draw: () => Promise<T>) => Promise<T>;
+}
+
 export function movementsQuery(ref: string) {
   return infiniteQueryOptions({
     queryKey: [...ENTITIES, "movements", ref.toUpperCase()],
@@ -246,7 +259,7 @@ function ownFields(aliquotType: EntityType | undefined, kept: Schemas["TypeAmoun
   );
 }
 
-function AmountDialog({
+export function AmountDialog({
   entity,
   kept,
   types,
@@ -254,6 +267,7 @@ function AmountDialog({
   datesJudged,
   aliquotType,
   doing,
+  step,
   onClose,
 }: {
   entity: Entity;
@@ -265,6 +279,8 @@ function AmountDialog({
   datesJudged: boolean;
   aliquotType: EntityType | undefined;
   doing: Doing;
+  /** For a draw made from a notebook entry's step. */
+  step?: StepDraw | undefined;
   onClose: () => void;
 }) {
   const [value, setValue] = useState("");
@@ -298,22 +314,31 @@ function AmountDialog({
       .filter(Boolean);
   const move = useApiMutation(async (header?: Precondition): Promise<Done> => {
     switch (doing) {
-      case "draw":
-        return {
-          moved: unwrap(
+      case "draw": {
+        const body = {
+          amount: quantity,
+          purpose,
+          reason: reason.trim(),
+          confirm: proofBy === "iki_id" ? ikiId(scanned) : scanned.trim(),
+        };
+        const drawn = async () =>
+          unwrap(
             await iki.POST("/api/v1/entities/{ref}/amount/draw", {
               params: { path: { ref } },
-              body: {
-                amount: quantity,
-                purpose,
-                reason: reason.trim(),
-                used_in: usedIn?.id ?? null,
-                confirm: proofBy === "iki_id" ? ikiId(scanned) : scanned.trim(),
-              },
+              body: step
+                ? {
+                    ...body,
+                    step: {
+                      entry: step.entry.id,
+                      block_id: step.blockId,
+                      idempotency_key: step.key,
+                    },
+                  }
+                : { ...body, used_in: usedIn?.id ?? null },
             }),
-          ),
-          aliquots: [],
-        };
+          );
+        return { moved: step ? await step.send(drawn) : await drawn(), aliquots: [] };
+      }
       case "transfer":
         return {
           moved: unwrap(
@@ -397,7 +422,7 @@ function AmountDialog({
       ? problem
       : undefined;
   const titles: Record<Doing, string> = {
-    draw: `Draw from ${entity.hrid}`,
+    draw: step ? `Draw from ${entity.hrid} for this step` : `Draw from ${entity.hrid}`,
     transfer: `Transfer from ${entity.hrid}`,
     split: `Split ${entity.hrid} into aliquots`,
     adjust: observed
@@ -436,7 +461,9 @@ function AmountDialog({
               say(
                 aliquots.length
                   ? `Split ${entity.hrid} into ${aliquots.map((a) => a.hrid).join(", ")}: ${left} left.`
-                  : `${entity.hrid} has ${left} now.`,
+                  : step
+                    ? `Recorded the draw against the step in ${step.entry.hrid}. ${entity.hrid} has ${left} now.`
+                    : `${entity.hrid} has ${left} now.`,
               );
             },
           });
@@ -492,7 +519,12 @@ function AmountDialog({
         />
       ) : null}
       {doing === "draw" && datesJudged ? <CalendarNote calendar={entity.calendar} /> : null}
-      {doing === "draw" ? (
+      {doing === "draw" && step ? (
+        <p className="muted">
+          For the step “{step.instruction}” in {step.entry.hrid}: it’s recorded against the step and
+          in the entry’s material drawn, once, even if you press Draw again after a timeout.
+        </p>
+      ) : doing === "draw" ? (
         <RecordPicker
           label="Used in"
           types={types}

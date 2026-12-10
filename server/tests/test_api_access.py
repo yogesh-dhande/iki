@@ -3468,6 +3468,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 409)),
     ),
     ("GET", "/notebook-entries/{ref}/protocol-run", notebook("/protocol-run"), readers(200)),
+    ("GET", "/notebook-entries/{ref}/step-work", notebook("/step-work"), readers(200)),
     (
         "PUT",
         "/notebook-entries/{ref}/protocol-run/steps/{block_id}",

@@ -10804,6 +10804,28 @@ a.amendment-pill {
   margin-top: 0.4rem;
 }
 
+/* What a step did at the bench (ADR 0335): stock drawn and analyses started, each once. */
+.nb-step-work {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+}
+
+.nb-step-work-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.nb-step-work-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .nb-step-quote {
   margin: 0 0 0.75rem;
   padding: 0.35rem 0.75rem;
