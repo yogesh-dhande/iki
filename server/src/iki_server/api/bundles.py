@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from django.db.models import Model, QuerySet
+from django.db.models import Model, Prefetch, QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from ninja.responses import Status
@@ -24,6 +24,7 @@ from iki_server.bundles.models import (
     ImportState,
 )
 from iki_server.entities import access
+from iki_server.files import scan_state
 from iki_server.files import services as files
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
@@ -380,9 +381,7 @@ class ImportEntityParams(ImportMemberParams):
 def _import(request: HttpRequest, import_id: UUID) -> BundleImport:
     me = caller(request)
     made = (
-        BundleImport.objects.select_related(
-            "project__team", "requested_by", "applied_by", "upload__scan_result__release"
-        )
+        BundleImport.objects.select_related("project__team", "requested_by", "applied_by", "upload")
         .filter(pk=import_id)
         .first()
     )
@@ -411,9 +410,9 @@ def _member_page[M: Model](
 
 
 def _imported(made: BundleImport) -> BundleImport:
-    return BundleImport.objects.select_related(
-        "requested_by", "applied_by", "upload__scan_result__release"
-    ).get(pk=made.pk)
+    return BundleImport.objects.select_related("requested_by", "applied_by", "upload").get(
+        pk=made.pk
+    )
 
 
 @router.post(
@@ -473,8 +472,16 @@ def list_imports(
     """Newest first."""
     me = caller(request)
     target = project(me, project_id, Action.PROJECT_IMPORT)
-    found = BundleImport.objects.filter(project=target).select_related(
-        "requested_by", "applied_by", "upload__scan_result__release"
+    found = (
+        BundleImport.objects.filter(project=target)
+        .select_related("requested_by", "applied_by", "upload")
+        .prefetch_related(
+            Prefetch(
+                "upload__scan_decisions",
+                queryset=scan_state.current_decisions().select_related("release"),
+                to_attr="_current_scan",
+            )
+        )
     )
     return page(found, params, newest_first=True)
 

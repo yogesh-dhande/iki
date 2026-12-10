@@ -1099,9 +1099,34 @@ describe("settings", () => {
     expect(within(importing).getByLabelText("Bundle")).toHaveAccessibleDescription(
       /from another deployment’s Export card/,
     );
+    // Larger ones than the deployment scans are refused, as files are.
+    await waitFor(() => {
+      expect(within(importing).getByLabelText("Bundle")).toHaveAccessibleDescription(
+        /Export card\. You can upload bundles up to 100 MiB\.$/,
+      );
+    });
     const link = await within(importing).findByRole("link", { name: planned().name });
     expect(link).toHaveAttribute("href", `/projects/kinase-atlas/imports/${planned().id}/`);
     expect(within(importing).getByText("staging")).toBeVisible();
+  });
+
+  it("refuses a bundle larger than the deployment scans before reading it", async () => {
+    signedIn();
+    importer();
+    answer("POST /api/v1/entities/search", page([]));
+    answer(`GET /api/v1/projects/${PROJECT.id}/bundles`, page([]));
+    answer(`GET /api/v1/projects/${PROJECT.id}/imports`, page([]));
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const importing = card("Import");
+    const bundle = new File([], "staging-2026-11.iki-bundle.tar.gz", { type: "application/gzip" });
+    Object.defineProperty(bundle, "size", { value: 150 * 1024 * 1024 });
+    await user.upload(within(importing).getByLabelText("Bundle"), bundle);
+    expect(
+      await within(importing).findByText(
+        "staging-2026-11.iki-bundle.tar.gz is larger than the 100 MiB upload limit.",
+      ),
+    ).toBeVisible();
+    expect(calls("POST", `/api/v1/projects/${PROJECT.id}/imports`)).toEqual([]);
   });
 
   it("lists every import and export, the older ones a page at a time", async () => {

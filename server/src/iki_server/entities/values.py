@@ -31,7 +31,7 @@ from iki_server.api.problems import Problem
 from iki_server.core.sizes import human_size
 from iki_server.entities import registry, sequence_features
 from iki_server.entities.models import Entity
-from iki_server.files.scan_state import status_from_decision
+from iki_server.files.scan_state import status_for
 from iki_server.storage.codes import RESERVED_VENDOR_MESSAGE, has_iki_prefix
 from iki_spec import naming, units
 from iki_spec.model import (
@@ -549,10 +549,10 @@ class Refs:
         """A readable and usable file's media type and size."""
         if self.files is None:
             return None
-        found = self.files.filter(pk=file_id).select_related("blob__scan_result__release").first()
+        found = self.files.filter(pk=file_id).select_related("blob").first()
         if found is None:
             return None
-        scan = status_from_decision(getattr(found.blob, "scan_result", None))
+        scan = status_for(found.blob)
         if not (self.scanning and scan.state == "pending"):
             try:
                 scan.require_usable()

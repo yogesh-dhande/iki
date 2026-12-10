@@ -1557,7 +1557,7 @@
                       "description": null,
                       "check": "record.fit_status != null && record.fit_version != null",
                       "when": null,
-                      "message": "Sign a recorded fit, with its method.",
+                      "message": "Record the fit and its method before completing review.",
                       "standing": false,
                       "added_by": null
                     }
@@ -1578,6 +1578,77 @@
                 {
                   "from": "recorded",
                   "to": "signed_off",
+                  "conditional": true
+                }
+              ]
+            }
+          },
+          {
+            "procedure": "iki/core.result_review@1",
+            "procedure_label": "Result review",
+            "version": 1,
+            "composed": null,
+            "flow": "accepted",
+            "label": "Accept without sign-off",
+            "summary": "Someone accepts the fit as recorded, which locks it. No one signs it, so an accepted fit can’t be used to release a lot. For research fits that don’t need an independent check.",
+            "starter": "iki/plate_assays.dose_response",
+            "suggested": false,
+            "chosen": false,
+            "default": false,
+            "pinned": false,
+            "field": {
+              "name": "review",
+              "label": "Review",
+              "initial": "recorded",
+              "states": [
+                {
+                  "name": "recorded",
+                  "label": "Recorded",
+                  "description": "The work is recorded and can be edited.",
+                  "set_by": [],
+                  "locks": false,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [],
+                  "signatures": []
+                },
+                {
+                  "name": "accepted",
+                  "label": "Accepted",
+                  "description": "The work is accepted as recorded, without a signature, and locked.",
+                  "set_by": ["iki/lab_roles.analyst", "iki/lab_roles.reviewer"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"recorded\"",
+                      "when": null,
+                      "message": "A record moves to Accepted only from Recorded.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "recorded_fit",
+                      "description": null,
+                      "check": "record.fit_status != null && record.fit_version != null",
+                      "when": null,
+                      "message": "Record the fit and its method before completing review.",
+                      "standing": false,
+                      "added_by": null
+                    }
+                  ],
+                  "signatures": []
+                }
+              ],
+              "transitions": [
+                {
+                  "from": "recorded",
+                  "to": "accepted",
                   "conditional": true
                 }
               ]
@@ -1656,7 +1727,7 @@
                       "description": null,
                       "check": "record.fit_status != null && record.fit_version != null",
                       "when": null,
-                      "message": "Sign a recorded fit, with its method.",
+                      "message": "Record the fit and its method before completing review.",
                       "standing": false,
                       "added_by": null
                     }
@@ -1705,7 +1776,7 @@
                       "description": null,
                       "check": "record.fit_status != null && record.fit_version != null",
                       "when": null,
-                      "message": "Sign a recorded fit, with its method.",
+                      "message": "Record the fit and its method before completing review.",
                       "standing": false,
                       "added_by": null
                     }
@@ -1754,7 +1825,7 @@
                       "description": null,
                       "check": "record.fit_status != null && record.fit_version != null",
                       "when": null,
-                      "message": "Sign a recorded fit, with its method.",
+                      "message": "Record the fit and its method before completing review.",
                       "standing": false,
                       "added_by": null
                     }

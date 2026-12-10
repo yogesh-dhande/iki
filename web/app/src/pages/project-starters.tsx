@@ -7,7 +7,7 @@
  * changes before applying them. Its other members read what's installed and what's applied.
  */
 
-import { isApiError } from "@ikisci/sdk";
+import { isApiError, type Problem } from "@ikisci/sdk";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useMemo, useState, type SubmitEvent } from "react";
@@ -34,6 +34,7 @@ import {
   Badge,
   Button,
   CheckboxesField,
+  ErrorSummary,
   Loading,
   ProblemAlert,
   RadioField,
@@ -512,7 +513,7 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
           </p>
         ) : null}
 
-        <ProblemAlert problem={problem} />
+        <ErrorSummary message={refusal(problem)} />
         {previewed && changes ? (
           <StaleNote
             changes={changes}
@@ -558,6 +559,16 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
       </form>
     </section>
   );
+}
+
+/** What Iki refused a setup with, in its own words. Its errors point at the setup's role
+ * assignments, which this form chooses as a whole, so there's no one field to highlight:
+ * "Check the highlighted fields" would point at nothing, such as a flow the project's
+ * members can't staff. */
+function refusal(problem: Problem | undefined): string | undefined {
+  if (!problem) return undefined;
+  const details = [...new Set((problem.errors ?? []).map((e) => e.detail))];
+  return details.length ? details.join(" ") : problem.detail;
 }
 
 /** The flow and role grants the admin is about to apply. */

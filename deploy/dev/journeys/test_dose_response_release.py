@@ -1,4 +1,5 @@
-"""A dose-response result from a plate reader file, released under Regulated QC.
+"""A dose-response result from a plate reader file, released under Regulated QC, and one
+a scientist working alone accepts without sign-off.
 
 Alice runs a QC plate assay group. She sets the group's assay results to follow Regulated
 QC from its Starters page: she records and submits, bob reviews, carol releases. The plate
@@ -10,7 +11,13 @@ the deposited IC50. She signs its submission, bob his independent review, and ca
 QA release, each signing in again at Keycloak with an authenticator code; the result is
 then locked, released, and carries the three signatures.
 
-On a dev cluster of your own (make dev-up), run it with
+In a project of her own, alice works alone. She chooses Research for its assay results,
+with herself as its reviewer, and Iki says why one person can't: Research's reviewer isn't
+whoever records the fit. She chooses Accept without sign-off instead, which says an
+accepted fit can't be used to release a lot, fits apigenin's dose response from the same
+plate, and accepts the fit herself. It's locked, and no one has signed it.
+
+On a dev cluster of your own (make dev-up), run them with
 
     deploy/dev/journeys.sh -k dose_response
 """
@@ -21,11 +28,13 @@ from typing import Any
 from deploy.dev import sso
 from deploy.dev.journeys.lab import (
     Lab,
+    Person,
     SignIn,
     created,
     hrid_of,
     pick,
     run_action,
+    set_state,
     sign,
     start_run,
     step,
@@ -86,19 +95,10 @@ def apply_regulated_qc(page: Page, project: dict[str, Any]) -> None:
     toast(page, "Applied Dose-response plate assay with the Regulated QC flow.")
 
 
-def test_fit_a_plate_readers_dose_response_and_release_it_under_regulated_qc(
-    lab: Lab, sign_in: SignIn
-) -> None:
-    project = lab.project("QC plate assays", members={"bob": "editor", "carol": "viewer"})
-    plate = arrange_plate(lab, project)
-    apigenin = public_plate.SERIES["apigenin"]
-    deposited = sum(apigenin["potencies_uM"]) / len(apigenin["potencies_uM"])
-    alice = sign_in("alice", project)
-    page = alice.page
-
-    with step("Alice sets the group's assay results to follow Regulated QC"):
-        apply_regulated_qc(page, project)
-
+def fit_apigenin(alice: Person, plate: str) -> str:
+    """Alice attaches the reader's export to the plate, previews how its wells join the
+    layout, commits them, and fits apigenin's dose response from the committed read: the
+    assay result's HRID."""
     with step("Alice attaches the reader's export to the plate, as Iki's plate matrix"):
         page = alice.record(plate)
         page.get_by_role("link", name="Edit", exact=True).click()
@@ -148,6 +148,24 @@ def test_fit_a_plate_readers_dose_response_and_release_it_under_regulated_qc(
         start_run(page)
         [result] = created(page, "AR")
 
+    return result
+
+
+def test_fit_a_plate_readers_dose_response_and_release_it_under_regulated_qc(
+    lab: Lab, sign_in: SignIn
+) -> None:
+    project = lab.project("QC plate assays", members={"bob": "editor", "carol": "viewer"})
+    plate = arrange_plate(lab, project)
+    apigenin = public_plate.SERIES["apigenin"]
+    deposited = sum(apigenin["potencies_uM"]) / len(apigenin["potencies_uM"])
+    alice = sign_in("alice", project)
+    page = alice.page
+
+    with step("Alice sets the group's assay results to follow Regulated QC"):
+        apply_regulated_qc(page, project)
+
+    result = fit_apigenin(alice, plate)
+
     with step("Alice reads the fit: apigenin's IC50 within the tested range, as deposited"):
         curve = tab(alice, result, "Curve").get_by_role("region", name="Dose response")
         expect(curve.get_by_role("heading", name="IC50")).to_be_visible()
@@ -181,3 +199,89 @@ def test_fit_a_plate_readers_dose_response_and_release_it_under_regulated_qc(
         expect(
             page.get_by_role("list", name="Signatures given").get_by_role("listitem")
         ).to_have_count(3)
+
+
+def test_a_scientist_working_alone_accepts_a_fit_without_sign_off(
+    lab: Lab, sign_in: SignIn
+) -> None:
+    # The lab's people are alice, bob and carol: here alice is the project's only member,
+    # as a scientist with an install of their own is.
+    project = lab.project("Kinase hit follow-up")
+    plate = arrange_plate(lab, project)
+    alice = sign_in("alice", project)
+    page = alice.open(f"/projects/{project['slug']}/settings/starters/")
+    card = page.get_by_role("region", name="Dose-response plate assay")
+    flows = card.get_by_role("group", name="Review flow")
+
+    with step("Alice chooses Research with herself as its reviewer, and Iki says why not"):
+        flows.get_by_role("radio", name=re.compile(r"^Research")).check()
+        card.get_by_role("group", name="Reviewer", exact=True).get_by_role(
+            "checkbox", name="Alice Scientist", exact=True
+        ).check()
+        card.get_by_role("button", name="Preview").click()
+        expect(card.get_by_role("alert")).to_have_text(
+            "In Research, whoever signs as Reviewer must be someone other than the person who "
+            "records the work. Choose someone else for Reviewer, or add another project member "
+            "with Editor access to record the work. If one person does the work, choose Accept "
+            "without sign-off."
+        )
+        expect(card.get_by_role("status", name="What applying will do")).to_have_count(0)
+
+    with step("Alice chooses Accept without sign-off, which one person can complete"):
+        # Described as the plugin describes it: an accepted fit isn't release evidence.
+        accept = flows.get_by_role(
+            "radio",
+            name=re.compile(
+                r"^Accept without sign-off: .*an accepted fit can’t be used to release a lot\."
+            ),
+        )
+        accept.check()
+        card.get_by_role("group", name="Analyst", exact=True).get_by_role(
+            "checkbox", name="Alice Scientist", exact=True
+        ).check()
+        card.get_by_role("button", name="Preview").click()
+        expect(card.get_by_role("status", name="What applying will do")).to_contain_text(
+            "follow the Accept without sign-off flow"
+        )
+        expect(card.get_by_role("alert")).to_have_count(0)
+        card.get_by_role("button", name="Apply").click()
+        toast(page, "Applied Dose-response plate assay with the Accept without sign-off flow.")
+        expect(card.get_by_text("Applied: Accept without sign-off, version 1.1.0")).to_be_visible()
+
+    result = fit_apigenin(alice, plate)
+
+    with step("Alice accepts the fit herself, without a signature"):
+        page = alice.record(result)
+        states = page.get_by_role("list", name="State fields")
+        expect(
+            states.get_by_text(
+                "Reviewed under Result review, Accept without sign-off (version 1).", exact=True
+            )
+        ).to_be_visible()
+        expect(page.get_by_role("button", name=re.compile(r"^Sign: "))).to_have_count(0)
+        page.get_by_role("button", name="Set Review", exact=True).click()
+        dialog = page.get_by_role("alertdialog", name=f"Set Review of {result}")
+        expect(
+            dialog.get_by_role(
+                "radio",
+                name="Accepted: Locks it: its other values can’t change while it’s in it.",
+                exact=True,
+            )
+        ).to_be_enabled()
+        dialog.get_by_role("button", name="Cancel").click()
+        set_state(page, result, "Review", "Accepted")
+
+    with step("Alice sees the fit accepted and locked, and signed by no one"):
+        assert hrid_of(page) == result
+        pills = page.locator(".record-pills")
+        for badge in ("Accepted", "Locked"):
+            expect(pills.get_by_text(badge, exact=True)).to_be_visible()
+        expect(pills.get_by_text("Signed", exact=True)).to_have_count(0)
+        expect(
+            page.get_by_text(
+                "Locked, as its Review is Accepted: its other values can’t change, nor can it "
+                "be archived.",
+                exact=True,
+            )
+        ).to_be_visible()
+        expect(page.get_by_role("list", name="Signatures given")).to_have_count(0)

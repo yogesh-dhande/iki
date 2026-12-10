@@ -181,6 +181,8 @@ def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path
     assert env["IKI_FILES_ENDPOINT_URL"] == "https://files.lab.example.org"
     assert env["IKI_FILES_PUBLIC_ENDPOINT_URL"] == "https://files.lab.example.org"
     assert env["IKI_FILES_CA_BUNDLE"] == "/etc/iki/files-ca/ca.crt"
+    assert env["IKI_FILES_SCAN_MAX_SIZE"] == "104857600B"
+    assert env["IKI_FILES_SCAN_OVERSIZE_POLICY"] == "refuse"
     assert env["IKI_DB_SSLMODE"] == "verify-full"
     assert web["spec"]["replicas"] == 1
     ingress = next(d for d in docs if d["kind"] == "Ingress")
@@ -200,6 +202,24 @@ def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path
     assert not [
         d for d in docs if d["kind"] == "PodDisruptionBudget" and "web" in d["metadata"]["name"]
     ]
+
+
+def test_installer_keeps_the_explicit_large_file_choice(tmp_path: Path) -> None:
+    chosen = settings(tmp_path, "--scan-max-bytes", "536870912", "--scan-oversize-policy", "allow")
+    assert install.Settings.from_args(chosen.arguments()) == chosen
+    assert install.Settings(**chosen.record()) == chosen
+    values = install.iki_values(chosen, RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=False)
+    docs = helm_template(values, tmp_path)
+    for name in ("iki-web", "iki-tasks"):
+        pod = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == name)
+        env = {
+            e["name"]: e.get("value")
+            for e in pod["spec"]["template"]["spec"]["containers"][0]["env"]
+        }
+        assert env["IKI_FILES_SCAN_MAX_SIZE"] == "536870912B"
+        assert env["IKI_FILES_SCAN_OVERSIZE_POLICY"] == "allow"
+    with pytest.raises(SystemExit):
+        settings(tmp_path, "--scan-max-bytes", "2147483648")
 
 
 def test_external_values_use_the_operators_networks_and_ca(tmp_path: Path) -> None:

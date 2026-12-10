@@ -1,7 +1,7 @@
 apiVersion: iki/v1
 kind: EntityType
 name: AssayResult
-schema_version: 5
+schema_version: 6
 label: Assay result
 hrid: { prefix: AR }
 description: >-
@@ -64,13 +64,13 @@ fields:
 # Reviewed under the procedure its project chose, pinned as the fit is recorded (ADR 0302).
 review:
   needs:
-    final: [signed_off, released]
+    final: [accepted, signed_off, released]
     locks: signed
   guards:
     recorded_fit:
-      on: [signed]
+      on: [signed, final]
       check: record.fit_status != null && record.fit_version != null
-      message: Sign a recorded fit, with its method.
+      message: Record the fit and its method before completing review.
   statements:
     signed_off: I checked the measurements, exclusions and reported fit.
 display: { title: "{{ endpoint_kind or hrid }} · {{ fit_status or 'recorded' }}" }

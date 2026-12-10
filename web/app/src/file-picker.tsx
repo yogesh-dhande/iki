@@ -10,7 +10,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { formatSize } from "./entities";
 import { FileTable } from "./file-table";
-import { UploadStep } from "./file-upload";
+import { UploadLimit, UploadStep } from "./file-upload";
 import { NO_FILTER, type FileFilter, type FileRow, type Takes } from "./files";
 import { useMedia, type MediaFormats } from "./media";
 import { Button } from "./ui";
@@ -95,8 +95,9 @@ function PickerBody({
         </Heading>
         <UploadStep
           files={pending}
-          onUpload={(acquiredAt) => {
-            onUpload(pending, acquiredAt);
+          maxSize={takes.maxSize}
+          onUpload={(permitted, acquiredAt) => {
+            onUpload(permitted, acquiredAt);
             onClose();
           }}
           onBack={() => {
@@ -122,6 +123,12 @@ function PickerBody({
         ]
           .filter(Boolean)
           .join(" ")}
+        {onUpload ? (
+          <>
+            {" "}
+            <UploadLimit fieldMax={takes.maxSize} />
+          </>
+        ) : null}
       </p>
       <FileTable
         projectId={projectId}

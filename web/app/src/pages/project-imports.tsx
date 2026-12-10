@@ -17,9 +17,18 @@ import { useId, useRef, useState } from "react";
 
 import { whileWorking } from "../activity";
 import { iki, problemOf, queryClient, type Project } from "../api";
-import { UploadStatus } from "../file-upload";
+import { UploadLimit, UploadStatus } from "../file-upload";
 import { Badge, Button, Loading, ProblemAlert, Time, useMessages } from "../ui";
-import { progressLabel, sendParts, sha256Of, uploadError, type Progress } from "../uploads";
+import {
+  bundleCap,
+  checkCap,
+  progressLabel,
+  sendParts,
+  sha256Of,
+  startAnswer,
+  uploadError,
+  type Progress,
+} from "../uploads";
 import { BUNDLE_IMPORT_STATE } from "../status-words";
 
 export type Import = Schemas["ImportOut"];
@@ -176,6 +185,8 @@ async function sendBundle(
   onProgress: (progress: Progress) => void,
   signal?: AbortSignal,
 ): Promise<Import> {
+  // Bundles keep their own size limit, which the server checks; this is the scan's.
+  await checkCap(file, bundleCap);
   onProgress({ phase: "hashing", done: 0, total: file.size });
   const hash = await sha256Of(
     file,
@@ -184,8 +195,8 @@ async function sendBundle(
     },
     signal,
   );
-  const started = unwrap(
-    await iki.POST("/api/v1/projects/{project_id}/imports", {
+  const started = await startAnswer(
+    iki.POST("/api/v1/projects/{project_id}/imports", {
       params: { path: { project_id: projectId } },
       body: { name: file.name, size: file.size, sha256: hash },
     }),
@@ -306,7 +317,8 @@ export function Imports({ project }: { project: Project }) {
             </p>
           ) : (
             <p className="field-help" id={`${id}-help`}>
-              A .iki-bundle.tar.gz file, from another deployment’s Export card.
+              A .iki-bundle.tar.gz file, from another deployment’s Export card.{" "}
+              <UploadLimit cap={bundleCap} noun="bundles" />
             </p>
           )}
         </div>

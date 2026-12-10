@@ -39,6 +39,12 @@ than adding a new dose-response type between the base and its four concrete
 classes. A new type would break the result types that `qc_release` already
 consumes, and gain nothing today.
 
+The dose-response starter also offers **Accept without sign-off** for research
+fits. Acceptance locks a recorded fit with its method and requires no
+signature. A single project member can record and accept the fit. QC Release
+requires a signed fit under Research or Regulated QC, subject to the release
+case's own evidence requirements.
+
 **A lab's own method lives in the lab's plugin.** That plugin depends on
 `iki/plate_assays`. It creates Research or QC assay results under its own
 method name, such as `acme/5PL-WLS/1`, and sets the review flow of the class it

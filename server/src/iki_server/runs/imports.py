@@ -323,7 +323,7 @@ def recover() -> int:
             RunImport.objects.select_for_update(skip_locked=True, of=("self",))
             .filter(~Q(phase=ImportPhase.ENDED), updated_at__lt=timezone.now() - STALLED_AFTER)
             .annotate(
-                waiting=Q(file__blob__scan_result__isnull=True)
+                waiting=Q(file__blob__scan_decisions__isnull=True)
                 | Q(run__cancel_requested_at__isnull=False)
             )[:100]
         )

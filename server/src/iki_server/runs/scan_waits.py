@@ -25,7 +25,7 @@ from django.utils import timezone
 from iki_server.audit import log as audit
 from iki_server.core import sweeps
 from iki_server.files import scan_state
-from iki_server.files.models import BlobScan, File
+from iki_server.files.models import File
 from iki_server.files.scan_state import ScanStatus, statuses_for_blobs
 from iki_server.runs import live
 from iki_server.runs.models import ActionRun, Job, JobState
@@ -90,7 +90,7 @@ def recover(limit: int = AT_MOST) -> int:
     rest are found, in one query."""
     ids = list(
         _waiting()
-        .filter(~Exists(_files().filter(blob__scan_result__isnull=True)) | Exists(_held()))
+        .filter(~Exists(_files().filter(blob__scan_decisions__isnull=True)) | Exists(_held()))
         .order_by("scan_wait_started_at")
         .values_list("pk", flat=True)[:limit]
     )
@@ -104,7 +104,8 @@ def _files() -> QuerySet[File]:
 
 def _held() -> QuerySet[File]:
     """Those of them that a decision holds."""
-    return _files().filter(blob__scan_result__in=BlobScan.objects.exclude(scan_state.USABLE))
+    held = scan_state.current_decisions().exclude(scan_state.usable_decision())
+    return _files().filter(blob_id__in=held.filter(blob__isnull=False).values("blob_id"))
 
 
 def _check_each(ids: list[uuid.UUID]) -> int:

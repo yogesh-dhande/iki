@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { answer, calls, CLEAN_SCAN, respond } from "./test-server";
+import { queryClient } from "./api";
+import { answer, calls, CLEAN_SCAN, problem, respond, UPLOAD_LIMITS } from "./test-server";
 import {
+  bundleCap,
+  capText,
   discardDraftUpload,
+  fileCap,
+  overCap,
   sha256Of,
   timing,
   upload,
   uploadError,
+  uploadLimitsQuery,
   type Progress,
 } from "./uploads";
 
@@ -205,6 +211,43 @@ describe("uploading", () => {
     });
   });
 
+  it("refuses a file over the upload limit before reading any of it", async () => {
+    answer("GET /api/v1/uploads/limits", { ...UPLOAD_LIMITS, max_upload_bytes: 5 });
+    const seen: Progress["phase"][] = [];
+    const file = new File(["0123456789"], "plate.csv", { type: "text/csv" });
+    await expect(upload(file, PROJECT_ID, (p) => seen.push(p.phase))).rejects.toThrow(
+      "plate.csv is larger than the 5 bytes upload limit.",
+    );
+    expect(seen).toEqual([]);
+    expect(calls("POST", "/api/v1/uploads")).toEqual([]);
+  });
+
+  it("checks the limit again before refusing, in case it was raised", async () => {
+    // Read while the limit was lower; raised since.
+    queryClient.setQueryData(uploadLimitsQuery.queryKey, { ...UPLOAD_LIMITS, max_upload_bytes: 5 });
+    answer(
+      "POST /api/v1/uploads",
+      respond(201, started({ state: "ready", parts: [], file: FILE })),
+    );
+    const file = new File(["0123456789"], "plate.csv", { type: "text/csv" });
+    await expect(upload(file, PROJECT_ID, () => undefined)).resolves.toMatchObject({
+      name: "plate.csv",
+    });
+    expect(calls("GET", "/api/v1/uploads/limits")).toHaveLength(1);
+  });
+
+  it("says when it couldn’t check the upload limit, and sends nothing", async () => {
+    answer("GET /api/v1/uploads/limits", () =>
+      problem(429, "rate_limited", "Too many requests. Try again in a moment."),
+    );
+    const file = new File(["0123456789"], "plate.csv", { type: "text/csv" });
+    const failure: unknown = await upload(file, PROJECT_ID, () => undefined).catch(
+      (error: unknown) => error,
+    );
+    expect(uploadError(failure)).toBe("Couldn’t check the upload limit. Try again.");
+    expect(calls("POST", "/api/v1/uploads")).toEqual([]);
+  });
+
   it("says what the server said when it refuses to start", async () => {
     answer(
       "POST /api/v1/uploads",
@@ -222,6 +265,51 @@ describe("uploading", () => {
       (error: unknown) => error,
     );
     expect(uploadError(failure)).toBe("Files can be at most 5 GiB here.");
+    // Its limit changed since the page read it: the page reads it again.
+    expect(queryClient.getQueryState(uploadLimitsQuery.queryKey)?.isInvalidated).toBe(true);
+  });
+});
+
+describe("upload limits", () => {
+  const MiB = 1024 * 1024;
+  const ALLOW = {
+    max_upload_bytes: 100 * 1024 * MiB,
+    max_scan_bytes: 100 * MiB,
+    oversize_policy: "allow" as const,
+  };
+
+  it("are the deployment's, or a field's own where it's lower", () => {
+    expect(fileCap(UPLOAD_LIMITS)).toEqual({ max: 100 * MiB, unscannedAbove: undefined });
+    expect(fileCap(UPLOAD_LIMITS, 10 * MiB).max).toBe(10 * MiB);
+    expect(fileCap(ALLOW)).toEqual({ max: 100 * 1024 * MiB, unscannedAbove: 100 * MiB });
+    // A field that takes no more than is scanned never takes one unscanned.
+    expect(fileCap(ALLOW, 50 * MiB)).toEqual({ max: 50 * MiB, unscannedAbove: undefined });
+  });
+
+  it("are said once, and not where a field's own rule already says less", () => {
+    expect(capText(fileCap(UPLOAD_LIMITS))).toBe("You can upload files up to 100 MiB.");
+    expect(capText(fileCap(UPLOAD_LIMITS, 10 * MiB), { fieldMax: 10 * MiB })).toBe("");
+    expect(capText(fileCap(UPLOAD_LIMITS, 1024 * MiB), { fieldMax: 1024 * MiB })).toBe(
+      "You can upload files up to 100 MiB.",
+    );
+    expect(capText(fileCap(ALLOW))).toBe(
+      "You can upload files up to 100 GiB. Files larger than 100 MiB are added without a malware scan.",
+    );
+  });
+
+  it("hold bundles to the scan limit only where larger files are refused", () => {
+    expect(capText(bundleCap(UPLOAD_LIMITS), { noun: "bundles" })).toBe(
+      "You can upload bundles up to 100 MiB.",
+    );
+    expect(capText(bundleCap(ALLOW), { noun: "bundles" })).toBe(
+      "Bundles larger than 100 MiB are added without a malware scan.",
+    );
+    expect(overCap({ name: "staging.iki-bundle.tar.gz", size: 101 * MiB }, bundleCap(ALLOW))).toBe(
+      undefined,
+    );
+    expect(
+      overCap({ name: "staging.iki-bundle.tar.gz", size: 101 * MiB }, bundleCap(UPLOAD_LIMITS)),
+    ).toBe("staging.iki-bundle.tar.gz is larger than the 100 MiB upload limit.");
   });
 });
 

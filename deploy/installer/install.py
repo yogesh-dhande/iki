@@ -542,6 +542,8 @@ class Settings:
     #: The laptop's managed Linux guest this machine is, for iki-personal (ADR 0376): lima
     #: or wsl. None on a machine of its own.
     managed_guest: str | None = None
+    scan_max_bytes: int = preflight.DEFAULT_SCAN_MAX_BYTES
+    scan_oversize_policy: str = "refuse"
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> Settings:
@@ -572,6 +574,8 @@ class Settings:
             registry_mirrors=tuple(sorted(args.registry_mirror)),
             loopback_port=port,
             managed_guest=getattr(args, "managed_guest", None) if port is not None else None,
+            scan_max_bytes=args.scan_max_bytes,
+            scan_oversize_policy=args.scan_oversize_policy,
         )
 
     def arguments(self, **files: Path | None) -> argparse.Namespace:
@@ -599,6 +603,8 @@ class Settings:
             object_credentials_file=None,
             database_network=list(self.database_networks),
             object_network=list(self.object_networks),
+            scan_max_bytes=self.scan_max_bytes,
+            scan_oversize_policy=self.scan_oversize_policy,
             acme_server=self.acme_server or LETS_ENCRYPT,
             acme_email=self.acme_email,
             registry_mirror=[tuple(m) for m in self.registry_mirrors],
@@ -639,13 +645,16 @@ class Settings:
         return "personal" if self.loopback else self.hostname.split(".", 1)[0]
 
     def record(self) -> dict[str, Any]:
-        """The settings as the installation record keeps them: a network installation's
-        record reads as it did before loopback existed, so its fingerprint still matches."""
+        """Omit defaults added after the first installer so old fingerprints still match."""
         record = asdict(self)
         if self.loopback_port is None:
             del record["loopback_port"]
         if self.managed_guest is None:
             del record["managed_guest"]
+        if self.scan_max_bytes == preflight.DEFAULT_SCAN_MAX_BYTES:
+            del record["scan_max_bytes"]
+        if self.scan_oversize_policy == "refuse":
+            del record["scan_oversize_policy"]
         return record
 
     @property
@@ -1515,6 +1524,13 @@ def iki_values(
             "secretAccessKeyKey": "secret-access-key",
         },
     }
+    if settings.scan_max_bytes != preflight.DEFAULT_SCAN_MAX_BYTES or (
+        settings.scan_oversize_policy != "refuse"
+    ):
+        files["scanner"] = {
+            "maxBytes": settings.scan_max_bytes,
+            "oversizePolicy": settings.scan_oversize_policy,
+        }
     if file_ca:
         files["caSecret"] = {"name": "iki-files-ca", "key": "ca.crt"}
     ingress: dict[str, Any] = {"enabled": True, "className": "traefik", "tlsSecret": TLS_SECRET}
@@ -1851,6 +1867,9 @@ class Installer(ClusterTools):
         self.say(
             f"{'Resuming' if resuming else 'Installing'} Iki {self.release['tag']} at "
             f"{self.settings.origin} (installation {state.installation_id})"
+        )
+        self.say(
+            preflight.scan_summary(self.settings.scan_max_bytes, self.settings.scan_oversize_policy)
         )
         steps = self.steps()
         for number, step in enumerate(steps, 1):

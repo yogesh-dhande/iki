@@ -24,6 +24,7 @@ import { usePageTitle } from "../layout";
 import {
   COPY_KINDS,
   heldBecause,
+  OVERSIZE_POLICY,
   QUARANTINE,
   quarantinedQuery,
   quarantineFilterOf,
@@ -45,6 +46,7 @@ import {
   TextField,
   useMessages,
 } from "../ui";
+import { uploadLimitsQuery } from "../uploads";
 import { SearchBox, ToolbarSelect } from "./entity-filters";
 import { NotFound } from "./errors";
 import { QUARANTINE_STATE } from "../status-words";
@@ -66,9 +68,23 @@ function nameOf(item: Quarantined): string {
   return item.files[0]?.name ?? `SHA-256 ${item.sha256.slice(0, 12)}…`;
 }
 
-/** Held, in the colour of what's wrong; released, quiet. */
+/** Held, in the colour of what's wrong; released or replaced, quiet. */
 function toneOf(item: Quarantined): string {
-  return item.release ? "badge badge-muted" : "badge badge-bad";
+  return item.release || item.superseded_by ? "badge badge-muted" : "badge badge-bad";
+}
+
+/** Where an operator sets the scan limit and policy (ADR 0216). */
+const INSTALLER_SCANNING =
+  "https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#choose-file-scanning-for-your-data";
+const HELM_SCANNING =
+  "https://github.com/yogesh-dhande/iki/blob/main/deploy/config-template/README.md#setting-it-up";
+
+/** A decision's scan limit and policy, as it recorded them: "100 MiB. Larger files are
+ * refused." Older decisions recorded none. */
+function recordedLimit(item: Quarantined): string | undefined {
+  if (item.max_bytes == null) return undefined;
+  const policy = item.oversize_policy ? OVERSIZE_POLICY[item.oversize_policy] : undefined;
+  return `${formatSize(item.max_bytes)}${policy ? `. ${policy}` : ""}.`;
 }
 
 function Header() {
@@ -93,8 +109,58 @@ export function QuarantinePage() {
         download it, attach it to a record or give it to a run. Release a malware finding once
         you’ve confirmed it’s a false positive; the finding stays with the file, beside your reason.
       </p>
+      <ScanSetup />
       <QuarantineList />
     </>
+  );
+}
+
+/** The deployment's scan limit and what happens to larger files, as it's set up now, and
+ * where an operator changes them. */
+function ScanSetup() {
+  const limits = useQuery(uploadLimitsQuery);
+  return (
+    <section className="card" aria-label="File scanning">
+      <h2 className="section-title">File scanning</h2>
+      {limits.isError ? (
+        <p>
+          Couldn’t check the scan limit.{" "}
+          <Button variant="quiet" onClick={() => void limits.refetch()}>
+            Try again
+          </Button>
+        </p>
+      ) : limits.data ? (
+        <dl className="summary">
+          <dt>Scan limit</dt>
+          <dd>{formatSize(limits.data.max_scan_bytes)}</dd>
+          <dt>Larger files</dt>
+          <dd>
+            {limits.data.oversize_policy === "allow"
+              ? "Added without a malware scan. Iki records the exception with each file."
+              : "Refused when someone uploads or registers them."}
+          </dd>
+        </dl>
+      ) : (
+        <Loading label="Checking the scan limit…" />
+      )}
+      <p className="muted">
+        To take larger files, raise the limit for the bundled ClamAV (below 2 GiB), configure a
+        scanner that handles larger files through Helm, or allow larger files without a malware
+        scan. Iki records each such exception, and rechecks files held for their size whenever the
+        limit rises or the policy changes.
+      </p>
+      <p className="muted">
+        Set them up with the{" "}
+        <a href={INSTALLER_SCANNING} rel="noreferrer">
+          installer
+        </a>{" "}
+        or{" "}
+        <a href={HELM_SCANNING} rel="noreferrer">
+          Helm
+        </a>
+        .
+      </p>
+    </section>
   );
 }
 
@@ -301,7 +367,10 @@ function QuarantinedDetail({ id, readAudit }: { id: string; readAudit: boolean }
       <Header />
       <BackLink />
       <h2>
-        {nameOf(item)} <span className={toneOf(item)}>{item.release ? "Released" : "Held"}</span>
+        {nameOf(item)}{" "}
+        <span className={toneOf(item)}>
+          {item.superseded_by ? "Replaced" : item.release ? "Released" : "Held"}
+        </span>
       </h2>
       <div className="columns">
         <Finding item={item} />
@@ -324,7 +393,7 @@ function Finding({ item }: { item: Quarantined }) {
     <section className="card" aria-label="Finding">
       <h3 className="section-title">Finding</h3>
       <dl className="summary">
-        <dt>Why it’s held</dt>
+        <dt>{item.superseded_by ? "Why it was held" : "Why it’s held"}</dt>
         <dd>
           {why.label}
           <div className="muted">{why.detail}</div>
@@ -348,6 +417,12 @@ function Finding({ item }: { item: Quarantined }) {
         <dd>
           <Exact value={item.scanned_at} />
         </dd>
+        {recordedLimit(item) ? (
+          <>
+            <dt>Scan limit then</dt>
+            <dd>{recordedLimit(item)}</dd>
+          </>
+        ) : null}
         <dt>Size</dt>
         <dd>
           {formatSize(item.size)}{" "}
@@ -416,6 +491,21 @@ function Release({ item }: { item: Quarantined }) {
           </Button>
         </div>
       </>
+    );
+  } else if (item.superseded_by) {
+    body = (
+      <p>
+        There’s nothing to release. A later decision replaced this one after the scan limit or
+        policy changed; this one stays as a record.
+      </p>
+    );
+  } else if (item.reason === "too_large") {
+    body = (
+      <p>
+        It can’t be released. The scanner never inspected it, so there’s no finding to overrule. Iki
+        rechecks it automatically once the deployment’s scan limit covers it or its policy allows
+        larger files.
+      </p>
     );
   } else {
     body = (
@@ -566,7 +656,20 @@ function History({ item, readAudit }: { item: Quarantined; readAudit: boolean })
             )}
             .
           </div>
+          {recordedLimit(item) ? (
+            <div className="muted">Scan limit then: {recordedLimit(item)}</div>
+          ) : null}
         </li>
+        {item.superseded_by ? (
+          <li>
+            <strong>Replaced</strong>
+            <div>
+              Iki checked these bytes again after the scan limit or policy changed, and a new
+              decision replaced this one.
+            </div>
+            <Replacement item={item} id={item.superseded_by} />
+          </li>
+        ) : null}
         {item.release ? (
           <li>
             <strong>Released</strong>{" "}
@@ -596,6 +699,26 @@ function History({ item, readAudit }: { item: Quarantined; readAudit: boolean })
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** Where the decision that replaced this one is: the file's page, which shows its scan now,
+ * for a reviewer who can read it; otherwise the new decision's ID. */
+function Replacement({ item, id }: { item: Quarantined; id: string }) {
+  const readable = item.files.find((copy) => copy.file)?.file;
+  if (readable) {
+    return (
+      <div>
+        <Link to="/files/$id/" params={{ id: readable }}>
+          See the file’s current scan
+        </Link>
+      </div>
+    );
+  }
+  return (
+    <div className="muted">
+      Replaced by decision <CopyValue value={id} label="the decision ID" />
+    </div>
   );
 }
 

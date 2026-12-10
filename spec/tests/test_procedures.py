@@ -205,6 +205,9 @@ def test_staffing_reads_who_must_be_different_people_from_the_declarations() -> 
     assert not procedures.can_staff(plan, {"analyst": {1, 2}, "reviewer": {1, 2}, "qa": {1, 2}})
     research = procedures.staffing(core_review(), "research")
     assert research.slots == ("reviewer",) and research.distinct_slots == ()
+    assert not procedures.can_staff(research, {"reviewer": {1}}, authors={1})
+    assert procedures.can_staff(research, {"reviewer": {1, 2}}, authors={1})
+    assert procedures.can_staff(research, {"reviewer": {1}}, authors={1, 2})
     assert procedures.staffing(core_review(), "record_only").steps == {}
 
 

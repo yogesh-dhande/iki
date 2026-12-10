@@ -9,16 +9,19 @@ below in dedicated training projects.
 Install `iki/plate_assays` with its declared dependencies and bind
 `iki/plate_assays.assay-tools` to a backend worker. As a project admin, open
 **Project settings → Starters** and find **Dose-response plate assay**.
-Choose **Research** for one sign-off by someone who didn't record the fit, or
-**Regulated QC** for the analyst's submission, an independent review and QA
-release. Then choose who holds the lab roles that play each part: Analyst,
-Reviewer and Sample and result QA. The analyst needs at least Editor access.
+Choose **Accept without sign-off** for a research fit you can complete on your
+own. Acceptance locks the fit without a signature. For independent sign-off,
+choose **Research**. For submission, independent review and QA release, choose
+**Regulated QC**. Then choose who holds the lab roles the flow needs.
+The analyst needs at least Editor access.
 Regulated QC requires the organization's identity provider to verify a second
 factor for signatures. [Configure signing assurance](configure-signing-assurance.md)
 before setting up this flow.
 
-A reviewer or QA signer needs at least Viewer access. Regulated QC needs three
-different people. [Deployment configuration](../../deploy/config-template/README.md)
+A reviewer or QA signer needs at least Viewer access. Research needs someone
+to record the fit and someone else to sign off. Regulated QC needs three
+different people. QC Release takes signed fits that meet its evidence requirements.
+[Deployment configuration](../../deploy/config-template/README.md)
 
 If the project runs assays that other projects request, also apply
 **Service deliverables**. It chooses how what the service sends back is
@@ -34,10 +37,12 @@ iki starter list --project "$ASSAY_PROJECT"
 
 FLOW=regulated_qc
 options=(
-  iki/plate_assays.dose_response --version 1.0.0 --project "$ASSAY_PROJECT" --flow "$FLOW"
+  iki/plate_assays.dose_response --version 1.1.0 --project "$ASSAY_PROJECT" --flow "$FLOW"
   --role "iki/lab_roles.analyst=$ANALYST"
-  --role "iki/lab_roles.reviewer=$REVIEWER"
 )
+if [[ "$FLOW" != accepted ]]; then
+  options+=(--role "iki/lab_roles.reviewer=$REVIEWER")
+fi
 if [[ "$FLOW" == regulated_qc ]]; then
   options+=(--role "iki/lab_roles.qa=$QA")
 fi
@@ -65,7 +70,7 @@ Choose the plate's reader file format, attach the export, preview the well
 mapping and commit the measurements. To read the same plate again, attach the
 next export and commit it as another read.
 Run **Fit a dose-response curve**, select the sample and endpoint, then review
-the curve and sign according to the project’s flow. If the assay is commissioned
+the curve and either accept it or sign according to the project’s flow. If the assay is commissioned
 by another project, configure the service’s request intake and link the plate
 to the submitted request. [Run an assay](../../plugins/plate_assays/README.md#run-an-assay)
 

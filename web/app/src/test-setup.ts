@@ -8,7 +8,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 
 import { resetActivity } from "./activity";
 import { queryClient, resetSignedOut } from "./api";
-import { answer, CORE_FORMATS, page, resetApi, serverFetch } from "./test-server";
+import { answer, CORE_FORMATS, page, resetApi, serverFetch, UPLOAD_LIMITS } from "./test-server";
 
 // jsdom has no Web Worker. Run the same working-table export on the test thread.
 vi.mock("./apps", async (original) => {
@@ -37,6 +37,7 @@ configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
   answer("GET /api/v1/formats", page(CORE_FORMATS));
+  answer("GET /api/v1/uploads/limits", UPLOAD_LIMITS);
   document.head.innerHTML =
     '<meta name="csrf-token" content="test-csrf-token">' +
     '<meta name="iki-organization" content="Example Bio">';

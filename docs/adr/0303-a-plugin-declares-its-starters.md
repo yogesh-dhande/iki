@@ -60,11 +60,16 @@ procedure for Iki's types.
 
 **What the recipe used to restate is derived.** The roles each flow requires are the
 roles bound to the slots its states name. Who must be different people comes from the
-flow's `independent_of` and `maker` declarations (ADR 0301): two slots must be
-different people when one's state excludes the other's signers. Setup checks that the
-chosen people can fill every slot with those pairs distinct, as it checked Hall's
-condition before. The states each flow passes through are its route. None of these is
-written in a starter.
+flow's `independent_of` and `maker` declarations (ADR 0301). Setup looks for a
+way to staff the steps with the chosen people while keeping required signers
+apart. When a step excludes the creator, the project needs an active person
+with Editor access who can record the work independently of those signers.
+When a step excludes both creator and editors, its signer must also differ
+from anyone signing as a maker. Preview and apply refuse an unstaffable choice.
+The refusal names the parts that must be someone other than whoever records the
+work, and the starter's flows that one person can complete, if it has any. The
+setup screen shows the refusal as the server words it.
+The states each flow passes through are its route.
 
 **The setup API stays.** `GET /api/v1/starters` lists installed starters with their
 governed types, procedure, flows (each with its states, required roles, the slots that
