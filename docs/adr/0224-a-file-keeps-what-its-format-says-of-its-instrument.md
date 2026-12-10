@@ -116,7 +116,9 @@ Every file is treated as hostile:
 The file record is append-only. It stores the facts as a JSON object and the
 read groups as a list, and the database checks both types. It also stores a
 search text of the facts' values and the read groups' names, capped at
-64 KiB and indexed with trigrams.
+64 KiB and indexed with trigrams. Facts about what the file holds (an FCS
+file's event and parameter counts, and whether its event data is there) are
+left out, so a search for "27" or "absent" doesn't match every FCS file.
 
 The Files list's `q` matches that text as well as the name. This applies to
 the browser, the API, MCP `find_files` and both SDKs.
