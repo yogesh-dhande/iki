@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { field, KINASE, NO_FACTS, PROTEIN, renderApp, STRUCTURE } from "./entity-fixtures";
 import {
   acquiredText,
+  eventsFact,
   factsLine,
   filterOf,
   readGroupColumns,
@@ -17,6 +18,7 @@ import {
   spanText,
   statedFacts,
   usedByText,
+  type FileFacts,
 } from "./files";
 import {
   answer,
@@ -890,6 +892,119 @@ describe("a project's Files", () => {
     expect(await screen.findByText("No run you can see used or made this file.")).toBeVisible();
   });
 
+  it("shows what an FCS file's first data set declares on one Events row", async () => {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    const aurora = file("8", "cytek-aurora-header.fcs", {
+      media_type: "application/vnd.isac.fcs",
+      facts: {
+        ...NO_FACTS,
+        instrument: { value: "Aurora", stated_in: "FCS keyword $CYT" },
+        event_count: { value: "20000", stated_in: "FCS keyword $TOT" },
+        parameter_count: { value: "27", stated_in: "FCS keyword $PAR" },
+        event_data: { value: "Absent", stated_in: "FCS HEADER DATA offsets" },
+      },
+    });
+    answer(`GET /api/v1/files/${aurora.id}`, {
+      ...aurora,
+      origin: { kind: "upload", run: null, uri: null, version: null },
+      read_groups: [],
+    });
+    answer(`GET /api/v1/files/${aurora.id}/samples`, page([]));
+    answer(`GET /api/v1/files/${aurora.id}/records`, page([]));
+    answer(`GET /api/v1/files/${aurora.id}/runs`, page([]));
+    await renderApp(`/files/${aurora.id}/`);
+    await screen.findByRole("heading", { level: 1, name: "cytek-aurora-header.fcs" });
+    const summary = screen.getByText("Instrument").closest("dl");
+    if (!summary) throw new Error("no summary");
+    const events = within(summary).getByText("Events").nextElementSibling;
+    expect(events).toHaveTextContent(
+      "20,000 events declared · 27 parameters · Event data: not in this file (header only) " +
+        "from FCS keyword $TOT, FCS keyword $PAR and FCS HEADER DATA offsets",
+    );
+    expect(
+      within(summary).getByText(
+        "from FCS keyword $TOT, FCS keyword $PAR and FCS HEADER DATA offsets",
+      ),
+    ).toHaveClass("muted");
+    // It follows the instrument's facts, and is the format's only extra row.
+    expect([...summary.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
+      "Format",
+      "Size",
+      "SHA-256",
+      "Acquired",
+      "Instrument",
+      "Events",
+      "Added",
+      "Came from",
+    ]);
+    expect(within(summary).getByText("FCS").closest("dd")).toHaveTextContent(
+      "FCS application/vnd.isac.fcs",
+    );
+  });
+
+  it("lists a file whose format isn't recognised as such, and filters by its media type", async () => {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    const unknown = file("9", "run-0412.dat", { media_type: "application/octet-stream" });
+    answer("GET /api/v1/files", page([A, unknown]));
+    answer("GET /api/v1/files/count", { total: 2, more_than_total: false });
+    answer(
+      "GET /api/v1/files/formats",
+      page([
+        { id: "iki/core.pdb", label: "PDB", media_type: "chemical/x-pdb", count: 1 },
+        {
+          id: null,
+          label: "application/octet-stream",
+          media_type: "application/octet-stream",
+          count: 1,
+        },
+      ]),
+    );
+    await renderApp("/projects/kinase-atlas/files/");
+    const table = await screen.findByRole("table", { name: "Files in Kinase Atlas" });
+    const row = within(table).getByRole("row", { name: /^run-0412\.dat/ });
+    expect(within(row).getByText("Not recognised")).toHaveAttribute(
+      "title",
+      "application/octet-stream",
+    );
+    expect(within(table).getByRole("row", { name: /^1abc\.pdb/ })).toHaveTextContent("PDB");
+    const formats = screen.getByRole("combobox", { name: "Format" });
+    await waitFor(() => {
+      expect(
+        within(formats)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(["Any", "PDB (1)", "Not recognised: application/octet-stream (1)"]);
+    });
+  });
+
+  it("says a file's format isn't recognised, its media type beside it", async () => {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    const unknown = file("9", "run-0412.dat", { media_type: "application/octet-stream" });
+    answer(`GET /api/v1/files/${unknown.id}`, {
+      ...unknown,
+      origin: { kind: "upload", run: null, uri: null, version: null },
+      read_groups: [],
+    });
+    answer(`GET /api/v1/files/${unknown.id}/samples`, page([]));
+    answer(`GET /api/v1/files/${unknown.id}/records`, page([]));
+    answer(`GET /api/v1/files/${unknown.id}/runs`, page([]));
+    await renderApp(`/files/${unknown.id}/`);
+    await screen.findByRole("heading", { level: 1, name: "run-0412.dat" });
+    const format = screen.getByText("Format").nextElementSibling;
+    expect(format).toHaveTextContent(/^Not recognised application\/octet-stream$/);
+    expect(within(format as HTMLElement).getByText("application/octet-stream")).toHaveClass(
+      "muted",
+    );
+    // Said once: the media type isn't repeated as its name.
+    expect(screen.getAllByText("application/octet-stream")).toHaveLength(1);
+  });
+
   it("shows an alignment's read groups as its header gives them", async () => {
     signedIn();
     answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
@@ -944,6 +1059,56 @@ describe("a list of files says", () => {
     expect(factsLine(facts)).toBe("ABI-3730-XL-1404-021 · USER");
     expect(factsLine(NO_FACTS)).toBe("");
     expect(statedFacts(NO_FACTS)).toEqual([]);
+  });
+
+  it("what an FCS file's first data set declares, in each event data state", () => {
+    const declared: FileFacts = {
+      ...NO_FACTS,
+      event_count: { value: "20000", stated_in: "FCS keyword $TOT" },
+      parameter_count: { value: "27", stated_in: "FCS keyword $PAR" },
+    };
+    const said = (value?: string, facts = declared) =>
+      eventsFact(
+        value ? { ...facts, event_data: { value, stated_in: "FCS HEADER DATA offsets" } } : facts,
+      )?.value;
+    expect(said("Present")).toBe(
+      "20,000 events declared · 27 parameters · Event data: in this file",
+    );
+    expect(said("Absent")).toBe(
+      "20,000 events declared · 27 parameters · Event data: not in this file (header only)",
+    );
+    expect(said("Incomplete")).toBe(
+      "20,000 events declared · 27 parameters · Event data: incomplete (the file ends before its data does)",
+    );
+    // Its offsets couldn't be read, though its keywords could.
+    expect(said()).toBe("20,000 events declared · 27 parameters · Event data: couldn’t be checked");
+    // No events declared: none to be missing.
+    const none = { ...declared, event_count: { value: "0", stated_in: "FCS keyword $TOT" } };
+    expect(said("Absent", none)).toBe("0 events declared · 27 parameters · Event data: none");
+    // One of each; and a count it couldn't read (given twice, differently) is left out.
+    const one = {
+      ...NO_FACTS,
+      event_count: { value: "1", stated_in: "FCS keyword $TOT" },
+      parameter_count: { value: "1", stated_in: "FCS keyword $PAR" },
+    };
+    expect(said("Present", one)).toBe("1 event declared · 1 parameter · Event data: in this file");
+    expect(said("Absent", { ...declared, event_count: null })).toBe(
+      "27 parameters · Event data: not in this file",
+    );
+    const fact = eventsFact({
+      ...declared,
+      event_data: { value: "Present", stated_in: "FCS keywords $BEGINDATA and $ENDDATA" },
+    });
+    expect(fact?.label).toBe("Events");
+    expect(fact?.statedIn).toBe(
+      "FCS keyword $TOT, FCS keyword $PAR and FCS keywords $BEGINDATA and $ENDDATA",
+    );
+    // Files added before Iki read these, and every other format, have no Events row.
+    expect(eventsFact(NO_FACTS)).toBeUndefined();
+    expect(
+      statedFacts({ ...NO_FACTS, instrument: { value: "Aurora", stated_in: "FCS keyword $CYT" } }),
+    ).toHaveLength(1);
+    expect(statedFacts(declared).map((f) => f.label)).toEqual(["Events"]);
   });
 
   it("the read groups' tags, a column for each any of them gives", () => {

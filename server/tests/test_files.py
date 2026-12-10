@@ -169,9 +169,9 @@ def test_upload_recognises_bytes_before_the_name_and_uses_the_registered_reader(
         ("result.fasta", "text/x-fasta", "text/x-fasta"),
         ("result.faa", "text/plain", "chemical/seq-aa-fasta"),
         ("result.fna", "text/plain", "chemical/seq-na-fasta"),
-        ("report.lab-report", "application/x-lab-report", "application/x-lab-report"),
+        ("report.lab-report", "application/x-lab-report", "application/octet-stream"),
         ("structure.pdb", "application/vnd.palm", "chemical/x-pdb"),
-        ("page.html", "application/octet-stream", "text/html"),
+        ("page.html", "application/octet-stream", "application/octet-stream"),
         ("data:report,summary", "application/octet-stream", "application/octet-stream"),
     ],
 )
@@ -187,6 +187,17 @@ def test_an_empty_upload_uses_the_same_registry_fallbacks(
     finished = api.get(f"/uploads/{body['id']}").json()
     assert finished["state"] == "ready" and finished["file"]["scan"]["usable"]
     assert finished["media_type"] == finished["file"]["media_type"] == expected
+
+
+def test_browser_media_type_without_a_format_is_stored_as_unknown(world: World, s3: Any) -> None:
+    added = add(
+        api_as(world),
+        world,
+        b"unclassified file",
+        name="camera.raw",
+        media_type="image/x-panasonic-rw",
+    )
+    assert added["media_type"] == added["file"]["media_type"] == "application/octet-stream"
 
 
 @pytest.mark.parametrize(

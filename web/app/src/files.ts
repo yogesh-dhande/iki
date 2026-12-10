@@ -205,14 +205,78 @@ export const FACTS: readonly (readonly [keyof FileFacts, string])[] = [
   ["protocol", "Protocol"],
 ];
 
-/** The facts a file states, each with its label, leaving out what it doesn't state. */
-export function statedFacts(
-  facts: FileFacts,
-): { key: keyof FileFacts; label: string; value: string; statedIn: string }[] {
-  return FACTS.flatMap(([key, label]) => {
+/** One row of a file page's facts: its label, its value, and where in the file it was read. */
+export interface StatedFact {
+  key: string;
+  label: string;
+  value: string;
+  statedIn: string;
+}
+
+/** The facts a file states, each with its label, leaving out what it doesn't state. An FCS
+ * file's declared counts and event data share one Events row, after the instrument's. */
+export function statedFacts(facts: FileFacts): StatedFact[] {
+  const rows: StatedFact[] = FACTS.flatMap(([key, label]) => {
     const fact = facts[key];
     return fact ? [{ key, label, value: fact.value, statedIn: fact.stated_in }] : [];
   });
+  const events = eventsFact(facts);
+  return events ? [...rows, events] : rows;
+}
+
+/** "20,000", or the value as stated if it isn't a whole number. */
+function count(value: string): string {
+  return /^\d+$/.test(value) ? BigInt(value).toLocaleString() : value;
+}
+
+function counted(value: string, one: string, many: string): string {
+  return `${count(value)} ${/^0*1$/.test(value) ? one : many}`;
+}
+
+/** "a", "a and b", "a, b and c". */
+function and(items: readonly string[]): string {
+  return items.length > 1
+    ? `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`
+    : (items[0] ?? "");
+}
+
+/** Whether the first FCS data set's DATA segment is in the file, as a scientist would say
+ * it. An absent segment with events declared is a header-only file, such as one exported
+ * without its events or cut down to share. */
+function eventDataText(status: string | undefined, declared: string | undefined): string {
+  switch (status) {
+    case "Present":
+      return "in this file";
+    case "Absent":
+      if (declared === undefined) return "not in this file";
+      return /[1-9]/.test(declared) ? "not in this file (header only)" : "none";
+    case "Incomplete":
+      return "incomplete (the file ends before its data does)";
+    case undefined:
+      return "couldn’t be checked";
+    default:
+      return status;
+  }
+}
+
+/** "20,000 events declared · 27 parameters · Event data: not in this file (header only)":
+ * what an FCS file's first data set declares, and whether its events are there to analyse.
+ * Undefined for any other file, and for files added before Iki read these. */
+export function eventsFact(facts: FileFacts): StatedFact | undefined {
+  const { event_count: events, parameter_count: parameters, event_data: data } = facts;
+  if (!events && !parameters && !data) return undefined;
+  const value = [
+    events ? `${counted(events.value, "event", "events")} declared` : "",
+    parameters ? counted(parameters.value, "parameter", "parameters") : "",
+    `Event data: ${eventDataText(data?.value, events?.value)}`,
+  ].filter(Boolean);
+  const sources = [events, parameters, data].flatMap((fact) => (fact ? [fact.stated_in] : []));
+  return {
+    key: "events",
+    label: "Events",
+    value: value.join(" · "),
+    statedIn: and([...new Set(sources)]),
+  };
 }
 
 /** "Aurora · N0354 · Admin": a Files list row's instrument, serial number and operator,

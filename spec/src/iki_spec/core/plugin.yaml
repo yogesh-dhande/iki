@@ -161,6 +161,11 @@ formats:
     extensions: [.czi]
     signatures: [{ hex: "5a495352415746494c45" }]
     reader: czi
+  nd2:
+    label: Nikon ND2
+    media_types: [application/x-nd2]
+    extensions: [.nd2]
+    signatures: [{ hex: "dacebe0a" }]
   tiff:
     label: TIFF
     media_types: [image/tiff]

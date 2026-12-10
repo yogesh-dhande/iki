@@ -1,7 +1,8 @@
 # ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
 """A project's Files (ADR 0177) in real browsers: found by part of a name, format and when
 their data was acquired, and by the instrument and operator a file states (ADR 0224); a
-file's page with what it states and its read groups; Used by links to the records and
+file's page with what it states and its read groups, and an instrument corpus FCS and ND2
+file's page as an upload leaves them; Used by links to the records and
 revisions that held a file; uploading files with when their data was acquired, and the
 upload limit, which keeps a file over it behind while the others go; the file picker in an
 entity form. Each passes axe in both themes and fits a phone's width."""
@@ -32,14 +33,21 @@ from test_browser import (  # noqa: F401 - fixtures
 )
 from test_project_files import add
 
+from iki_server.entities import registry
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity
-from iki_server.files import scan_state
+from iki_server.files import acquired, scan_state
+from iki_server.files import metadata as stated
 from iki_server.files.models import File
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
 ABIF = Path(__file__).parent / "data" / "abif"
+ROOT = Path(__file__).parents[2]
+#: The instrument corpus (testdata/instruments/MANIFEST.json): fcsparser's Cytek Aurora
+#: header, which declares 20,000 events and holds none, and a Nikon ND2 image.
+AURORA = ROOT / "server/tests/data/fcs/cytek-aurora-header.fcs"
+ND2 = ROOT / "testdata/instruments/files/nikon-arabidopsis.nd2"
 # Small enough to upload a file over it quickly. Larger files are refused, as by default.
 SCAN_LIMIT = 64 * 1024
 NO_SIDEWAYS_SCROLL = "document.documentElement.scrollWidth - window.innerWidth <= 1"
@@ -95,6 +103,33 @@ def a_plate(world: World) -> dict[str, File]:
         "coa": add(world.project, "coa-lot-12.pdf", "application/pdf", size=88_064, by=admin),
         "pdb": add(world.project, "1abc.pdb", "chemical/x-pdb", size=40_960, by=admin),
     }
+
+
+def as_added(world: World, s3_endpoint: str, bucket: str, path: Path) -> File:
+    """A corpus file as an upload leaves it: its format recognised from its bytes, with no
+    type from the browser, and what that format's reader finds in it kept."""
+    formats = registry.file_formats()
+    data = path.read_bytes()
+    fmt = formats.recognize(path.name, data[: formats.signature_bytes])
+    assert fmt is not None, path
+    found = acquired.FileMetadata()
+    if fmt.reader is not None:
+        found = acquired.read_metadata(fmt.reader, acquired.BytesSource(data))
+    facts = stated.stored(found.facts)
+    when = found.acquired
+    file: File = _stored_file(
+        world,
+        s3_endpoint,
+        bucket,
+        path,
+        fmt.canonical,
+        acquired_on=when.on if when else None,
+        acquired_at=when.at if when else "",
+        acquired_from=when.source if when else "",
+        facts=facts,
+        stated_text=stated.search_text(facts, []),
+    )
+    return file
 
 
 def held(world: World, file: File) -> Entity:
@@ -582,4 +617,54 @@ def test_a_file_uploaded_to_a_form_and_removed_before_saving_is_shown_as_unused(
     stored = File.objects.get(name="4hjo-draft.pdb")
     assert stored.upload.draft
     assert stored.upload.discarded_at is not None
+    assert_clean(page)
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_an_fcs_file_says_its_events_are_missing_and_an_nd2_image_offers_its_download(
+    open_as: Any, world: World, color_scheme: str, _s3_endpoint: str, _s3_bucket: str
+) -> None:
+    aurora = as_added(world, _s3_endpoint, _s3_bucket, AURORA)
+    nd2 = as_added(world, _s3_endpoint, _s3_bucket, ND2)
+    assert (aurora.media_type, nd2.media_type) == ("application/vnd.isac.fcs", "application/x-nd2")
+
+    # The FCS header declares its data set's events; the file doesn't hold them.
+    page = open_as("admin", f"/files/{aurora.pk}/", color_scheme)
+    page.get_by_role("heading", level=1, name=AURORA.name).wait_for()
+    facts = page.locator(".file-facts")
+    expect(facts).to_contain_text("FCS application/vnd.isac.fcs")
+    expect(facts).to_contain_text("Aurora from FCS keyword $CYT")
+    events = facts.locator("dt", has_text=re.compile("^Events$")).locator("+ dd")
+    expect(events).to_have_text(
+        "20,000 events declared · 27 parameters · Event data: not in this file (header only) "
+        "from FCS keyword $TOT, FCS keyword $PAR and FCS HEADER DATA offsets"
+    )
+    preview = page.get_by_role("region", name="Preview")
+    expect(preview).to_contain_text(
+        "FCS file: preview isn’t available yet; download it to open it in FlowJo or FCS Express."
+    )
+    expect(preview.get_by_role("link", name=f"Download {AURORA.name}")).to_have_attribute(
+        "href", f"/api/v1/files/{aurora.pk}/content"
+    )
+    assert_clean(page)
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    page.set_viewport_size({"width": 1440, "height": 900})
+
+    # A Nikon image: named for its format, and downloaded to open in the lab's software.
+    page.goto(f"/files/{nd2.pk}/")
+    page.get_by_role("heading", level=1, name=ND2.name).wait_for()
+    expect(page.locator(".file-facts")).to_contain_text("Nikon ND2 application/x-nd2")
+    expect(page.locator(".file-facts")).not_to_contain_text("Events")
+    preview = page.get_by_role("region", name="Preview")
+    expect(preview).to_contain_text(
+        "Nikon ND2 image: preview isn’t available yet; download it to open it in NIS-Elements "
+        "or Fiji."
+    )
+    download = preview.get_by_role("link", name=f"Download {ND2.name}")
+    expect(download).to_have_attribute("href", f"/api/v1/files/{nd2.pk}/content")
+    with page.expect_download() as downloading:
+        download.click()
+    assert downloading.value.suggested_filename == ND2.name
+    assert downloading.value.path().read_bytes() == ND2.read_bytes()
     assert_clean(page)

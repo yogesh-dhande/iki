@@ -17,7 +17,6 @@ about its hash.
 from __future__ import annotations
 
 import datetime as dt
-import mimetypes
 import re
 import unicodedata
 from collections.abc import Iterator
@@ -65,7 +64,6 @@ _MEDIA_TYPE = re.compile(MEDIA_TYPE)
 MEDIA_KIND = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,126}")
 _ACQUIRED = re.compile(ACQUIRED)
 _OCTET_STREAM = "application/octet-stream"
-_STANDARD_TYPES = mimetypes.MimeTypes()
 #: How a file's acquisition is known when whoever added it said, rather than its format.
 GIVEN = "given"
 
@@ -151,11 +149,7 @@ def _recognize(name: str, media_type: str, source: acquired.Readable) -> str:
         match = formats.recognize(name, prefix, media_type)
     except ValueError as error:
         raise Refused(str(error), field="media_type") from None
-    if match is not None:
-        media_type = match.canonical
-    elif media_type == _OCTET_STREAM:
-        media_type = _STANDARD_TYPES.guess_type(f"./{name}")[0] or _OCTET_STREAM
-    return media_type
+    return match.canonical if match is not None else _OCTET_STREAM
 
 
 def _stated(metadata: acquired.FileMetadata) -> dict[str, Any]:

@@ -155,6 +155,9 @@ def test_a_cytek_aurora_file_says_its_cytometer_serial_and_operator() -> None:
         "instrument": ("Aurora", "FCS keyword $CYT"),
         "serial": ("N0354", "FCS keyword $CYTSN"),
         "operator": ("Admin", "FCS keyword $OP"),
+        "event_count": ("20000", "FCS keyword $TOT"),
+        "parameter_count": ("27", "FCS keyword $PAR"),
+        "event_data": ("Absent", "FCS HEADER DATA offsets"),
     }
     assert found.acquired is not None
     assert found.acquired.at == "2020-07-22T18:39:40.59"
@@ -168,33 +171,52 @@ def test_a_cyflow_cube_8_file_says_who_ran_it_though_its_time_is_malformed() -> 
         "instrument": "Cube_15",
         "serial": "0131011431",
         "operator": "USER",
+        "event_count": "725",
+        "parameter_count": "10",
+        "event_data": "Present",
     }
     assert found.acquired is None
 
 
 def test_fcs_20_has_no_serial_keyword() -> None:
     data = make_fcs("FCS2.0", canto_pairs(date="14-MAR-2026", btim="09:21:07"))
-    assert facts("a.fcs", data) == {"instrument": "FACSCanto II", "operator": "jdoe"}
+    found = facts("a.fcs", data)
+    assert "serial" not in found
+    assert found["instrument"] == "FACSCanto II"
+    assert found["operator"] == "jdoe"
 
 
 def test_fcs_keywords_given_twice_differently_are_unknown() -> None:
-    data = make_fcs("FCS3.1", canto_pairs(extra=[("$OP", "asmith"), ("$CYT", "FACSCanto II")]))
-    assert facts("a.fcs", data) == {"instrument": "FACSCanto II", "serial": "V96300123"}
+    data = make_fcs("FCS3.1", canto_pairs(extra=[("$OP", "asmith"), ("$TOT", "2000")]))
+    found = facts("a.fcs", data)
+    assert "operator" not in found and "event_count" not in found
+    assert found["instrument"] == "FACSCanto II"
+    assert found["parameter_count"] == "3"
 
 
 def test_fcs_values_without_a_readable_name_are_unknown() -> None:
     pairs = [(k, v) for k, v in canto_pairs() if k not in ("$CYT", "$OP")]
     data = make_fcs("FCS3.1", [*pairs, ("$CYT", "   "), ("$OP", "j\x01doe")])
-    assert facts("a.fcs", data) == {"serial": "V96300123"}
+    found = facts("a.fcs", data)
+    assert "instrument" not in found and "operator" not in found
+    assert found["serial"] == "V96300123"
     long = make_fcs("FCS3.1", [*pairs, ("$CYT", "C" * 300)])
     assert "instrument" not in facts("a.fcs", long)
 
 
 def test_fcs_without_the_keywords_states_nothing() -> None:
-    pairs = [(k, v) for k, v in canto_pairs() if k not in ("$CYT", "$CYTSN", "$OP")]
+    pairs = [(k, v) for k, v in canto_pairs() if k not in ("$CYT", "$CYTSN", "$OP", "$TOT", "$PAR")]
     found = read("a.fcs", make_fcs("FCS3.1", pairs))
     assert found.facts == {}
     assert found.acquired is not None
+
+
+def test_fcs_uses_text_data_offsets_when_header_offsets_are_zero() -> None:
+    original = make_fcs("FCS3.1", canto_pairs(), b"some event bytes")
+    data = original[:26] + b"       0       0" + original[42:]
+    found = read("a.fcs", data)
+    assert found.facts["event_data"] == Fact("Present", "FCS keywords $BEGINDATA and $ENDDATA")
+    assert facts("a.fcs", data[:-1])["event_data"] == "Incomplete"
 
 
 # mzML.

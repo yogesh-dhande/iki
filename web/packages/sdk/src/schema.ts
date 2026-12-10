@@ -5638,8 +5638,9 @@ export interface paths {
         put?: never;
         /**
          * Import a spreadsheet
-         * @description Starts importing a workbook the project has (an XLSX workbook, or a CSV file) as
-         *     records of a type. Iki reads it, then suggests how its columns map. Needs an Editor.
+         * @description Starts importing an Excel workbook (.xlsx or .xlsm), CSV, TSV or delimited text
+         *     file the project has as records of a type. Iki checks the file's registered format,
+         *     reads it and suggests how its columns map. Needs an Editor.
          */
         post: operations["iki_server_api_spreadsheets_start_import"];
         delete?: never;
@@ -14336,6 +14337,10 @@ export interface components {
          *     the file doesn't say, or doesn't say clearly.
          */
         FileFactsOut: {
+            /** @description The event count stated by the first FCS data set. */
+            event_count?: components["schemas"]["StatedOut"] | null;
+            /** @description Whether the first FCS DATA segment is present, absent or incomplete. */
+            event_data?: components["schemas"]["StatedOut"] | null;
             /** @description The instrument's model, such as Aurora or Orbitrap Eclipse. */
             instrument: components["schemas"]["StatedOut"] | null;
             /** @description The name the instrument was given, such as an AB1 trace's MCHN. */
@@ -14344,6 +14349,8 @@ export interface components {
             manufacturer: components["schemas"]["StatedOut"] | null;
             /** @description Who operated the instrument. */
             operator: components["schemas"]["StatedOut"] | null;
+            /** @description The parameter count stated by the first FCS data set. */
+            parameter_count?: components["schemas"]["StatedOut"] | null;
             plate_id?: components["schemas"]["StatedOut"] | null;
             /** @description The instrument's protocol, such as a plate reader's test. */
             protocol: components["schemas"]["StatedOut"] | null;

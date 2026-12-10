@@ -34,6 +34,9 @@ FACTS: dict[str, str] = {
     "sample_id": "Sample ID",
     "plate_id": "Plate ID",
     "run_name": "Run name",
+    "event_count": "Event count",
+    "parameter_count": "Parameter count",
+    "event_data": "Event data",
 }
 #: The longest value kept: longer is no instrument's name, so it's left out.
 MAX_VALUE = 255

@@ -1670,6 +1670,7 @@ pub const CORE_FILE_EXTENSIONS: &[(&str, &str)] = &[
     (".lmd", "application/vnd.isac.fcs"),
     (".log", "text/plain"),
     (".mol", "chemical/x-mdl-molfile"),
+    (".nd2", "application/x-nd2"),
     (".pdb", "chemical/x-pdb"),
     (".pdf", "application/pdf"),
     (".png", "image/png"),

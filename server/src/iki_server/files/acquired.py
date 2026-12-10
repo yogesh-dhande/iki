@@ -63,7 +63,7 @@ from importlib import resources
 from typing import Protocol
 
 from iki_server.files import metadata
-from iki_server.files.metadata import Element, Fact, Facts
+from iki_server.files.metadata import MAX_VALUE, Element, Fact, Facts
 
 __all__ = ["READERS", "SOURCES", "Acquired", "BytesSource", "Fact", "FileMetadata", "Readable"]
 
@@ -512,11 +512,39 @@ def _fcs_date(keywords: dict[str, list[str]]) -> Acquired:
     return _acquired("fcs", year, month, day, (hour, minute, second), clock.group(4) or "")
 
 
-def _fcs_facts(version: bytes, keywords: dict[str, list[str]]) -> dict[str, Fact]:
-    """``$CYT`` (the type of flow cytometer), ``$CYTSN`` (its serial number, from FCS 3.0)
-    and ``$OP`` (the name of its operator), as FCS 3.1's optional keywords define them
-    (Spidlen et al., Cytometry A 77A:97, 2010, https://doi.org/10.1002/cyto.a.20825; FCS
-    3.2 keeps them, https://doi.org/10.1002/cyto.a.24225)."""
+def _fcs_number(keywords: dict[str, list[str]], keyword: str) -> str | None:
+    value = _guard(lambda: _one(keywords, keyword))
+    return (
+        value
+        if value and len(value) <= MAX_VALUE and value.isascii() and value.isdecimal()
+        else None
+    )
+
+
+def _fcs_data(
+    header: bytes, keywords: dict[str, list[str]], size: int, text_start: int, text_end: int
+) -> Fact:
+    """Check the first DATA segment's inclusive offsets without reading its bytes."""
+    start, end = _offset_field(header[26:34]), _offset_field(header[34:42])
+    source = "FCS HEADER DATA offsets"
+    if start == end == 0 and header[:6] != b"FCS2.0":
+        first = _fcs_number(keywords, "$BEGINDATA")
+        last = _fcs_number(keywords, "$ENDDATA")
+        if first is None or last is None:
+            raise _UnreadableError
+        start, end = int(first), int(last)
+        source = "FCS keywords $BEGINDATA and $ENDDATA"
+    if start == end == 0:
+        return Fact("Absent", source)
+    if start < _FCS_HEADER or end < start or (start <= text_end and end >= text_start):
+        raise _UnreadableError
+    if start >= size:
+        return Fact("Absent", source)
+    return Fact("Present" if end < size else "Incomplete", source)
+
+
+def _fcs_facts(version: bytes, keywords: dict[str, list[str]]) -> Facts:
+    """Read the instrument facts and declared counts from the first FCS data set."""
     facts = Facts()
     named = [("instrument", "$CYT"), ("serial", "$CYTSN"), ("operator", "$OP")]
     for key, keyword in named:
@@ -524,7 +552,9 @@ def _fcs_facts(version: bytes, keywords: dict[str, list[str]]) -> dict[str, Fact
             continue
         value = _guard(functools.partial(_one, keywords, keyword))
         facts.add(key, value, f"FCS keyword {keyword}")
-    return facts.found()
+    for key, keyword in [("event_count", "$TOT"), ("parameter_count", "$PAR")]:
+        facts.add(key, _fcs_number(keywords, keyword), f"FCS keyword {keyword}")
+    return facts
 
 
 def _fcs(file: _File) -> FileMetadata:
@@ -535,9 +565,13 @@ def _fcs(file: _File) -> FileMetadata:
     if start < _FCS_HEADER or end < start or end - start + 1 > _BUDGET // 2:
         raise _UnreadableError
     keywords = _fcs_keywords(file.exact(start, end - start + 1))
+    facts = _fcs_facts(header[:6], keywords)
+    data = _guard(lambda: _fcs_data(header, keywords, file.size, start, end))
+    if data is not None:
+        facts.add("event_data", data.value, data.stated_in)
     return FileMetadata(
         acquired=_guard(lambda: _fcs_date(keywords)),
-        facts=_fcs_facts(header[:6], keywords),
+        facts=facts.found(),
     )
 
 

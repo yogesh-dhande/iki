@@ -100,6 +100,10 @@ logger = structlog.get_logger("iki.spreadsheets")
 
 #: Iki's core action whose runs write imports (ADR 0178).
 ACTION = "iki/core.import_spreadsheet"
+#: The registered formats the workbook picker and reader support.
+WORKBOOK_FORMATS = frozenset(
+    {"iki/core.xlsx", "iki/core.xlsm", "iki/core.csv", "iki/core.tsv", "iki/core.text"}
+)
 #: How long a preview's task works before it hands on to the next.
 STEP_FOR = 30.0
 #: Rows checked per transaction.
@@ -219,6 +223,13 @@ def start(user: User, project: Project, file_id: uuid.UUID, type_name: str) -> S
             field="file",
         )
     scan_state.require_usable(file.blob)
+    fmt = registry.file_formats().by_media_type(file.media_type)
+    if fmt is None or fmt.id not in WORKBOOK_FORMATS:
+        reason = f"This file is in {fmt.label} format." if fmt else "Its format is unknown."
+        guidance = "Choose an Excel workbook (.xlsx or .xlsm), CSV, or delimited text file."
+        if fmt and fmt.id == "iki/core.fastq":
+            guidance = "Register the FASTQ file as part of a read set."
+        raise Refused(f"{reason} {guidance}", field="file")
     with transaction.atomic():
         made = SpreadsheetImport.objects.create(
             project=project,

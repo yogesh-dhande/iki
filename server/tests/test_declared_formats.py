@@ -12,6 +12,7 @@ import pytest
 from api_client import Api
 from org_world import World, build_world
 from PIL import Image
+from scripts.instrument_corpus import ROOT
 from test_browser_previews import gel_png, two_page_pdf
 from test_file_acquired import czi_metadata_xml, make_bam, make_czi, make_sam
 from test_files import add, run_tasks, send, start
@@ -23,6 +24,7 @@ from workbook_files import xlsx
 
 from iki_server.entities import registry
 from iki_server.runs.models import ActionRun
+from iki_server.spreadsheets.services import WORKBOOK_FORMATS
 from iki_spec.model import FileFormat
 
 __all__ = ["keep_connection", "registration_store"]
@@ -34,7 +36,6 @@ OCTET_STREAM = "application/octet-stream"
 CSV = b"Label,Notes\nSample 7,Measured\n"
 TSV = CSV.replace(b",", b"\t")
 FASTQ = b"@read-1\nACGT\n+\nIIII\n"
-WORKBOOK_FORMATS = frozenset({"csv", "tsv", "text", "xlsx", "xlsm"})
 
 
 def image(kind: str) -> bytes:
@@ -110,6 +111,7 @@ CORE_EXAMPLES: dict[str, bytes | Callable[[], bytes]] = {
     "jcamp_dx": data("previews/pktab1.jdx"),
     "hdf5": data("formats/one-value.h5"),
     "czi": lambda: make_czi(czi_metadata_xml()),
+    "nd2": (ROOT / "testdata/instruments/files/nikon-arabidopsis.nd2").read_bytes,
     "tiff": data("previews/ome_pyramid.ome.tif"),
     "jpeg": lambda: image("JPEG"),
     "png": lambda: gel_png(2, 2),
@@ -161,7 +163,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         return
     formats = list(registry.file_formats().formats.values())
     if "sheet_format" in metafunc.fixturenames:
-        formats = [f for f in formats if f.id.removeprefix("iki/core.") in WORKBOOK_FORMATS]
+        formats = [f for f in formats if f.id in WORKBOOK_FORMATS]
     metafunc.parametrize("format", formats, ids=lambda f: f.id)
 
 

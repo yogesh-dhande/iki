@@ -216,6 +216,7 @@ export function FilePage() {
   const media = useMedia();
   const found = useQuery(fileQuery(id));
   const file = found.data;
+  const format = file ? media.called(file.media_type) : undefined;
   usePageTitle(file ? file.name : "File");
   if (found.error) {
     return (
@@ -263,7 +264,8 @@ export function FilePage() {
         ) : null}
         <dt>Format</dt>
         <dd>
-          {media.named(file.media_type)} <span className="muted">{file.media_type}</span>
+          {format ? <>{format} </> : null}
+          <span className="muted">{file.media_type}</span>
         </dd>
         <dt>Size</dt>
         <dd>

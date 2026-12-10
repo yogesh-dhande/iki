@@ -107,6 +107,16 @@ class FileFactsOut(Schema):
     sample_id: StatedOut | None = None
     plate_id: StatedOut | None = None
     run_name: StatedOut | None = None
+    event_count: StatedOut | None = Field(
+        default=None, description="The event count stated by the first FCS data set."
+    )
+    parameter_count: StatedOut | None = Field(
+        default=None, description="The parameter count stated by the first FCS data set."
+    )
+    event_data: StatedOut | None = Field(
+        default=None,
+        description="Whether the first FCS DATA segment is present, absent or incomplete.",
+    )
 
 
 class HeldCopyOut(Schema):

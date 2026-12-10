@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from api_client import Api, problem
 from org_world import World, build_world
+from scripts.instrument_corpus import repo_file, samples
 from test_files import add, run_tasks
 from test_oauth import bearer, signed_in_token
 from workbook_files import XLSX_TYPE, Date, csv_text, xlsx
@@ -98,6 +99,36 @@ def started(
     run_tasks()
     body: dict[str, Any] = api.get(f"/spreadsheet-imports/{made.json()['id']}").json()
     return body
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "guidance"),
+    [
+        ("cytek-aurora-header.fcs", "FCS format", "Choose an Excel workbook"),
+        ("SRR8690267_1.fastq", "FASTQ format", "as part of a read set"),
+        ("quantstudio5.eds", "format is unknown", "Choose an Excel workbook"),
+    ],
+)
+def test_non_workbook_formats_are_refused_before_reading(
+    world: World, name: str, label: str, guidance: str
+) -> None:
+    sample = next(item for item in samples() if item.name == name)
+    api = api_as(world)
+    added = add(
+        api,
+        world,
+        repo_file(sample.path).read_bytes(),
+        name=name,
+        media_type="application/octet-stream",
+    )
+    file_id = added["file"]["id"]
+    response = api.post(
+        f"/projects/{world.project.pk}/spreadsheet-imports", {"file": file_id, "type": SAMPLE}
+    )
+    errors = problem(response, 422, "validation_failed")["errors"]
+    assert errors[0]["pointer"] == "#/file"
+    assert label in errors[0]["detail"] and guidance in errors[0]["detail"]
+    assert not SpreadsheetImport.objects.filter(file_id=file_id).exists()
 
 
 @pytest.mark.parametrize("type_name", ["iki/core.App", "iki/core.View"])

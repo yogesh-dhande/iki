@@ -1,7 +1,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/proteomics
-version: 0.6.2
+version: 0.6.3
 title: Proteomics
 description: Review peptide and protein identifications and quantities from search reports while retaining their raw MS files.
 license: Apache-2.0
@@ -10,3 +10,10 @@ dependencies:
   iki/lab_roles: {}
   iki/protein:
     types: { Protein: ">=1" }
+formats:
+  thermo_raw:
+    label: Thermo RAW
+    media_types: [application/x-thermo-raw]
+    # Several unrelated formats use .raw. Match the Finnigan header instead.
+    extensions: []
+    signatures: [{ hex: "01a1460069006e006e006900670061006e00" }]
