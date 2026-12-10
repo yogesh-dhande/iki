@@ -478,20 +478,22 @@ def exercise() -> None:
             return next(row for row in rows if row["id"] == str(lot.pk))
 
         def expire(lot: Entity) -> Revision:
-            return states.set_state(
-                world.users["admin"],
-                lot,
-                "disposition",
+            signed(
+                world,
+                "admin",
+                str(lot.pk),
                 "expired",
-                expected_revision=lot.revision,
+                field="disposition",
+                reason="Expiry date reached",
             )
+            return lot.revisions.get(state_to="expired")
 
         one = amounts.Given(Decimal(1), "1")
         with patch("iki_server.org.calendar.now", return_value=midnight - timedelta(seconds=1)):
             assert stock_row(lot)["time_zone"] == zone
             assert stock_row(lot)["today"] == "2026-12-09"
             assert not stock_row(lot)["expired"] and stock_row(lot)["available"] == "200"
-            with pytest.raises(states.GuardRefused, match="haven't come"):
+            with pytest.raises(Refused, match="haven't come"):
                 expire(lot)
             draw = amounts.draw(editor, lot, one)
             assert draw.draw_calendar == {"time_zone": zone, "today": "2026-12-09"}

@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from iki_server.entities import checking
-from iki_server.org.calendar import Evaluation
+from iki_server.org.calendar import DEFAULT_ZONE, Evaluation, reads_today
 from iki_server.org.models import Project
 from iki_server.plugins.preflight_projection import fill_default
 from iki_server.plugins.preflight_types import Finding, Record
@@ -146,12 +146,18 @@ def row_findings(
     )
     targets = referenced or {}
     batch = Evaluation()
-    zones = {
-        str(pk): zone
-        for pk, zone in Project.objects.filter(
-            pk__in={row.project for row in rows if row.project is not None}
-        ).values_list("pk", "time_zone")
-    }
+    date_rules = {rule.key for rule in rules.values() if reads_today(rule.check, rule.when)}
+    zones = (
+        {
+            str(pk): zone
+            for pk, zone in Project.objects.filter(
+                pk__in={row.project for row in rows if row.project is not None}
+            ).values_list("pk", "time_zone")
+        }
+        if date_rules
+        else {}
+    )
+    clock = batch.date_in(DEFAULT_ZONE).variables()
     for rule in rules.values():
         assert rule.check is not None  # noqa: S101 - checked_cel_rules selected these
         expressions = [(rule.check, cel.CONDITION)]
@@ -184,7 +190,11 @@ def row_findings(
                     contexts.append(
                         {
                             "record": record,
-                            **batch.date_in(zones.get(row.project or "")).variables(),
+                            **(
+                                batch.date_in(zones.get(row.project or "")).variables()
+                                if rule.key in date_rules
+                                else clock
+                            ),
                         }
                     )
             try:
