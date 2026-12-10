@@ -25,7 +25,7 @@ import {
   type FileSort,
   type Takes,
 } from "./files";
-import { formatsQuery } from "./media";
+import { formatsQuery, UNRECOGNISED } from "./media";
 import { scanFlag } from "./quarantine";
 import { SearchBox, ToolbarSelect } from "./pages/entity-filters";
 import { Badge, Button, Loading, ProblemAlert, RelativeTime } from "./ui";
@@ -129,7 +129,7 @@ export function FileTable({
     { value: "", label: "Any" },
     ...(formats.data ?? []).map((f) => ({
       value: f.media_type,
-      label: `${f.label} (${f.count.toLocaleString()})`,
+      label: `${media && !media.get(f.media_type) ? `${UNRECOGNISED}: ${f.media_type}` : f.label} (${f.count.toLocaleString()})`,
     })),
     ...(chosenFormat && !(formats.data ?? []).some((f) => f.media_type === chosenFormat)
       ? [{ value: chosenFormat, label: filter.format.map((f) => media?.named(f) ?? f).join(", ") }]
@@ -336,7 +336,7 @@ export function FileTable({
                 <FileRowView
                   key={file.id}
                   file={file}
-                  formatLabel={media?.named(file.media_type) ?? file.media_type}
+                  formatLabel={media?.called(file.media_type) ?? file.media_type}
                   pick={pick}
                   projectName={
                     across && !projectId

@@ -124,6 +124,12 @@ the browser, the API, MCP `find_files` and both SDKs.
 Each row in the list carries the facts. The file's page, `GET /files/{id}`,
 MCP `get_file` and the SDKs' `files.get` also carry the read groups.
 
+The file's page shows each fact on its own row, with where it was read. An FCS
+file's declared counts and event data status share one Events row, such as
+"20,000 events declared · 27 parameters · Event data: not in this file (header
+only)". Events declared with no DATA segment read as header only. A file added
+before Iki read these facts has no Events row.
+
 A bundle ([ADR 0177](0177-a-projects-files-are-found-by-name-and-say-what-uses-them.md))
 carries both. On import they are checked as a reader's would be, and the
 search text is rebuilt from them.

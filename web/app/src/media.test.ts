@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MediaFormats, type FileFormat } from "./media";
+import { MediaFormats, UNRECOGNISED, type FileFormat } from "./media";
 import { CORE_FORMATS } from "./test-server";
 
 const media = new MediaFormats(CORE_FORMATS);
@@ -20,6 +20,16 @@ describe("media", () => {
   it("treats an unregistered browser guess as unknown", async () => {
     const raw = new File(["unclassified file"], "camera.raw", { type: "image/x-panasonic-rw" });
     await expect(media.identify(raw, [])).resolves.toBe("application/octet-stream");
+  });
+
+  it("calls a stored file's format by its label, or not recognised", () => {
+    expect(media.called("application/x-nd2")).toBe("Nikon ND2");
+    expect(media.called("application/vnd.isac.fcs")).toBe("FCS");
+    expect(media.called("application/octet-stream")).toBe(UNRECOGNISED);
+    // An older record's type that no installed format declares.
+    expect(media.called("image/x-panasonic-rw")).toBe("Not recognised");
+    // Until the installed formats arrive, nothing is called unrecognised.
+    expect(new MediaFormats([]).called("application/pdf")).toBeUndefined();
   });
 
   it("keeps the browser's type for other files, or says it's unknown", () => {

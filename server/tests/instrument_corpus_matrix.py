@@ -86,10 +86,10 @@ def format_labels(client: Client) -> dict[str, str]:
 
 
 def file_preview(page: Page, *, media_type: str, labels: dict[str, str]) -> str:
-    # The app displays its download fallback while the format catalogue loads.
-    label = labels.get(media_type)
+    # The page names the format once the format catalogue loads; the preview waits for it.
+    label = labels.get(media_type, "Not recognised")
     expect(page.locator('.file-facts dt:text-is("Format") + dd')).to_have_text(
-        f"{label} {media_type}" if label else media_type, timeout=35_000
+        f"{label} {media_type}", timeout=35_000
     )
     section = page.locator("section.preview")
     ready = section.locator(", ".join([*PREVIEWS, ".preview-none p"]))
@@ -99,7 +99,10 @@ def file_preview(page: Page, *, media_type: str, labels: dict[str, str]) -> str:
         if section.locator(selector).first.is_visible():
             return label
     text = section.locator(".preview-none p").first.inner_text()
-    return "Download only" if "doesn’t show" in text else f"Download only. {text}"
+    fallback = (
+        "preview isn’t available yet" in text or "doesn’t recognise this file’s format" in text
+    )
+    return "Download only" if fallback else f"Download only. {text}"
 
 
 def record_import(client: Client, project: str, item: Seeded) -> str:

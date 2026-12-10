@@ -7,6 +7,10 @@ import { everyPage, iki } from "./api";
 
 export type FileFormat = Schemas["InstalledFormatOut"];
 
+/** What a file's page and list call a format no installed format declares, its media type
+ * shown beside it in small text: usually application/octet-stream. */
+export const UNRECOGNISED = "Not recognised";
+
 /** "a", "a or b", "a, b or c". */
 function or(items: readonly string[]): string {
   return items.length > 1
@@ -36,6 +40,13 @@ export class MediaFormats {
   get(type: string): FileFormat | undefined {
     const normalized = type.split(";", 1)[0]?.trim().toLowerCase();
     return normalized ? this.byType.get(normalized) : undefined;
+  }
+
+  /** A stored file's format: its label, or {@link UNRECOGNISED} when no installed format
+   * declares its media type. Undefined until the installed formats arrive. */
+  called(type: string): string | undefined {
+    if (!this.formats.length) return undefined;
+    return this.get(type)?.label ?? UNRECOGNISED;
   }
 
   named(type: string): string {

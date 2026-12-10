@@ -18,7 +18,7 @@ import {
 } from "react";
 
 import { formatSize } from "../entities";
-import { useMedia } from "../media";
+import { useMedia, type FileFormat } from "../media";
 import { heldBecause, type Scan } from "../quarantine";
 import { Loading } from "../ui";
 import { NoPreview } from "./no-preview";
@@ -90,6 +90,27 @@ export const VIEWERS: Record<string, Viewer> = {
   },
 };
 
+/** What a lab opens a format Iki has no viewer for in, by format ID: its maker's software
+ * first, then a free one. Every other such format is named by its label. */
+const OPENS_IN: Record<string, { noun: string; software: string }> = {
+  "iki/core.fcs": { noun: "FCS file", software: "FlowJo or FCS Express" },
+  "iki/core.czi": { noun: "Zeiss CZI image", software: "ZEN or Fiji" },
+  "iki/core.nd2": { noun: "Nikon ND2 image", software: "NIS-Elements or Fiji" },
+};
+
+/** Why there's no preview, for a format Iki has no viewer for: "Nikon ND2 image: preview
+ * isn’t available yet; download it to open it in NIS-Elements or Fiji." */
+export function noViewerMessage(format: FileFormat | undefined): string {
+  if (!format) {
+    return "Iki doesn’t recognise this file’s format, so it can’t preview it. Download it to open it in the software that wrote it.";
+  }
+  const opens = Object.hasOwn(OPENS_IN, format.id) ? OPENS_IN[format.id] : undefined;
+  const noun =
+    opens?.noun ?? `${format.label.charAt(0).toUpperCase()}${format.label.slice(1)} file`;
+  const where = opens ? ` in ${opens.software}` : "";
+  return `${noun}: preview isn’t available yet; download it to open it${where}.`;
+}
+
 /** Why a file the scan holds, or hasn't finished, isn't shown, as its page words it. */
 export function heldMessage(scan: Scan): ReactNode {
   if (scan.state === "pending") {
@@ -113,11 +134,14 @@ export function heldMessage(scan: Scan): ReactNode {
   );
 }
 
-/** The viewer for a file's format, or undefined. */
+/** The viewer for a file's format, or undefined; and whether the installed formats have
+ * arrived to say which. */
 export function useViewer(file: PreviewFile): {
   viewer: Viewer | undefined;
   name: string;
   label: string;
+  format: FileFormat | undefined;
+  known: boolean;
 } {
   const media = useMedia();
   const format = media.get(file.media_type);
@@ -126,11 +150,13 @@ export function useViewer(file: PreviewFile): {
     viewer: Object.hasOwn(VIEWERS, name) ? VIEWERS[name] : undefined,
     name,
     label: format?.label ?? file.media_type,
+    format,
+    known: media.formats.length > 0,
   };
 }
 
 export function FilePreview({ file }: { file: PreviewFile }) {
-  const { viewer, name, label } = useViewer(file);
+  const { viewer, name, label, format, known } = useViewer(file);
   // One link cache and one worker per preview of a file, ended with it.
   const stored = useMemo(() => new StoredBytes(file), [file]);
   const [reader] = useState(() => new PreviewReader());
@@ -149,11 +175,9 @@ export function FilePreview({ file }: { file: PreviewFile }) {
     );
   }
   if (!viewer) {
-    return (
-      <NoPreview file={file}>
-        Iki doesn’t show {label} files in the browser. Download it to open it.
-      </NoPreview>
-    );
+    // Until the installed formats arrive, a format can't be called unrecognised.
+    if (!known) return <Loading label="Loading the preview…" />;
+    return <NoPreview file={file}>{noViewerMessage(format)}</NoPreview>;
   }
   if (file.size === 0)
     return <NoPreview file={file}>It’s empty: it has no bytes to show.</NoPreview>;

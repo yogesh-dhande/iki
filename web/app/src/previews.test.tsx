@@ -359,11 +359,53 @@ describe("a file's page", () => {
   it("offers the download for a format Iki doesn't show", async () => {
     await onFile(PLATE, { name: "notes.json", media_type: "application/json" });
     await renderApp(`/files/${ID}/`);
-    expect(await screen.findByText(/doesn’t show JSON files in the browser/)).toBeVisible();
+    expect(
+      await screen.findByText("JSON file: preview isn’t available yet; download it to open it."),
+    ).toBeVisible();
     expect(screen.getByRole("link", { name: "Download notes.json" })).toHaveAttribute(
       "href",
       `/api/v1/files/${ID}/content`,
     );
+    expect(calls("GET", `/api/v1/files/${ID}/content-url`)).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      "arabidopsis-root.nd2",
+      "application/x-nd2",
+      "Nikon ND2 image: preview isn’t available yet; download it to open it in NIS-Elements or Fiji.",
+    ],
+    [
+      "drosophila-wing.czi",
+      "application/x-czi",
+      "Zeiss CZI image: preview isn’t available yet; download it to open it in ZEN or Fiji.",
+    ],
+    [
+      "Tube_003.fcs",
+      "application/vnd.isac.fcs",
+      "FCS file: preview isn’t available yet; download it to open it in FlowJo or FCS Express.",
+    ],
+  ])("names the vendor format of %s and where to open it", async (name, type, says) => {
+    await onFile(PLATE, { name, media_type: type });
+    await renderApp(`/files/${ID}/`);
+    expect(await screen.findByText(says)).toBeVisible();
+    expect(screen.getByRole("link", { name: `Download ${name}` })).toHaveAttribute(
+      "href",
+      `/api/v1/files/${ID}/content`,
+    );
+    expect(calls("GET", `/api/v1/files/${ID}/content-url`)).toHaveLength(0);
+  });
+
+  it("says a format it doesn't recognise isn't recognised, and still offers the download", async () => {
+    await onFile(PLATE, { name: "run-0412.dat", media_type: "application/octet-stream" });
+    await renderApp(`/files/${ID}/`);
+    expect(
+      await screen.findByText(
+        "Iki doesn’t recognise this file’s format, so it can’t preview it. Download it to open it in the software that wrote it.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Preview" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Download run-0412.dat" })).toBeVisible();
     expect(calls("GET", `/api/v1/files/${ID}/content-url`)).toHaveLength(0);
   });
 
