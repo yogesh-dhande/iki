@@ -115,6 +115,33 @@ test-wasm: ## Build the shared WASM and the plugin modules declared in this chec
 test-pr: ## Run the server tests selected for a PR against origin/main
 	scripts/ci/test-pr.sh $(PYTEST_PARALLEL)
 
+.PHONY: test-contracts
+test-contracts: ## Run the light CI contract tests (run make test-wasm first)
+	IKI_GATE=1 uv run --locked pytest $(PYTEST_PARALLEL) \
+	  server/tests/test_api_access.py \
+	  server/tests/test_token_reach.py \
+	  deploy/live/test_live_runs.py \
+	  server/tests/test_org_access.py::test_every_org_audit_and_settings_url_is_in_the_matrix \
+	  server/tests/test_principals.py \
+	  server/tests/test_permissions.py::test_every_principal_is_in_the_matrix \
+	  server/tests/test_permissions.py::test_every_action_has_a_scope \
+	  server/tests/test_worker_idor.py::test_every_job_route_is_fuzzed \
+	  server/tests/test_api.py::test_every_change_to_something_with_a_revision_names_it_and_says_so \
+	  server/tests/test_api.py::test_each_precondition_declares_its_refusals_and_each_revision_its_etag \
+	  server/tests/test_api.py::test_every_collection_is_a_page \
+	  server/tests/test_api.py::test_role_names_cover_every_project_role \
+	  server/tests/test_web_app.py::test_the_published_openapi_document_is_current \
+	  server/tests/test_web_app.py::test_the_worker_protocol_document_is_current \
+	  server/tests/test_core.py::test_every_encrypted_field_is_one_rotation_re_encrypts \
+	  server/tests/test_core.py::test_models_and_migrations_are_in_sync \
+	  server/tests/test_core_plugin.py \
+	  server/tests/test_first_party_plugins.py::test_first_party_fixtures_include_declared_dependencies_in_build_order \
+	  server/tests/test_first_party_plugins.py::test_it_is_valid_and_its_migrations_are_current \
+	  server/tests/test_migration_anchors.py::test_the_anchor_of_the_release_in_development_follows_all_of_ikis_migrations \
+	  server/tests/test_migration_anchors.py::test_every_anchor_is_a_migration_after_the_one_before \
+	  server/tests/test_migration_anchors.py::test_the_operations_module_is_the_published_list \
+	  server/tests/test_migration_anchors.py::test_every_first_party_plugin_migration_reads_back_to_itself
+
 .PHONY: test-lab-py312
 test-lab-py312: ## Import and test the lab packages on Python 3.12 (run make test-wasm first)
 	scripts/check-imports-py312 --all

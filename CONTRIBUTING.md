@@ -85,6 +85,9 @@ retry the commit.
   Server build inputs also trigger the native arm64 server image check. For
   documentation-only changes, CI runs Prettier and `docs/tests`, plus the
   server build checks when the change touches their inputs.
+  Every PR with code changes also runs `make test-contracts` to catch missing
+  API and permission coverage, stale OpenAPI documents or migrations, and
+  image inputs missing from the live-test change detector before merge.
 - **Main after merge.** CI runs the applicable light checks. Code changes
   also run the Python shards, shard timings and summary, and both
   `make dev-ci` and `make dev-product-ci` on the pushed commit. A newer
