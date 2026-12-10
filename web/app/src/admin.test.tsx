@@ -57,6 +57,7 @@ describe("the admin area", () => {
           ["People", "/admin/people/"],
           ["Apps", "/admin/apps/"],
           ["Email", "/admin/email/"],
+          ["Time zone", "/admin/time-zone/"],
         ],
       ],
       [

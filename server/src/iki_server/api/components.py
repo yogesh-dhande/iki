@@ -24,7 +24,9 @@ from iki_server.components import places
 from iki_server.components import views as component_views
 from iki_server.components.installed import components
 from iki_server.entities import search
+from iki_server.entities.guards import draws_of
 from iki_server.entities.values import ids_in, shape
+from iki_server.org.calendar import Evaluation
 from iki_server.org.permissions import Action
 from iki_spec.model import Component
 
@@ -187,7 +189,14 @@ class ComponentPersonOut(Schema):
 
 
 class ComponentEntityOut(Schema):
-    calendar: CalendarDateOut | None = None
+    calendar: CalendarDateOut | None = Field(
+        None, description="The owning project’s date for current rule checks."
+    )
+    draws: list[CalendarDateOut] = Field(
+        default_factory=list,
+        description="Each draw recorded as used in it, oldest first: the project date it was "
+        "recorded on, and the time zone.",
+    )
     id: UUID
     hrid: str
     title: str
@@ -265,7 +274,9 @@ def _refinement(refine: RefineIn | None) -> places.Refinement | None:
     )
 
 
-def _projected(component: Component, full: dict[str, Any]) -> dict[str, Any]:
+def _projected(
+    component: Component, full: dict[str, Any], draws: dict[UUID, list[dict[str, str]]]
+) -> dict[str, Any]:
     """An entity as a component may have it: only the fields it reads, and what they
     refer to."""
     assert component.entities is not None  # noqa: S101 - only components with entities
@@ -285,6 +296,7 @@ def _projected(component: Component, full: dict[str, Any]) -> dict[str, Any]:
         "revision": full["revision"],
         "project": full["owner_project"],
         "calendar": full["calendar"],
+        "draws": draws.get(UUID(str(full["id"])), []),
         "values": values,
         "refs": {i: ref for i, ref in full["refs"].items() if i in ids["ref"]},
         "people": {
@@ -338,7 +350,8 @@ def component_entities(
                 code="component_misdeclared",
             ) from None
         rows, cursor = search.page(found, wanted, payload.cursor, limit)
+        draws = draws_of([r.pk for r in rows], Evaluation())
         return {
-            "items": [_projected(component, e) for e in entities_out(me, rows)],
+            "items": [_projected(component, e, draws) for e in entities_out(me, rows)],
             "next_cursor": cursor,
         }

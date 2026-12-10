@@ -414,6 +414,10 @@ const composedFixtures = [
   [/^\/api\/v1\/projects\/([^/]+)\/overview$/, projectOverviewFixture],
   [/^\/api\/v1\/projects\/([^/]+)\/records-page$/, projectRecordsFixture],
   [/^\/api\/v1\/runs\/([^/]+)\/page$/, runPageFixture],
+  // The zones pickers offer, and the one new projects start in (DA-S-5), unless a test
+  // says otherwise.
+  [/^\/api\/v1\/(time-zones)$/, () => TIME_ZONES],
+  [/^\/api\/v1\/deployment\/(calendar)$/, () => ({ time_zone: "America/Los_Angeles" })],
   // Every record has a discussion, empty until a test says otherwise (ADR 0362).
   [/^\/api\/v1\/entities\/([^/]+)\/comment-threads$/, () => page([])],
   [/^\/api\/v1\/entities\/([^/]+)\/comment-audit$/, () => page([])],
@@ -452,6 +456,17 @@ export const serverFetch: typeof fetch = async (input, init) => {
 };
 
 // --- Fixtures --------------------------------------------------------------------
+
+/** Some of the zones the server offers, in its order: UTC, then by name. */
+export const TIME_ZONES = [
+  "UTC",
+  "America/Los_Angeles",
+  "America/New_York",
+  "Asia/Kolkata",
+  "Asia/Tokyo",
+  "Europe/Berlin",
+  "Europe/London",
+];
 
 export const CLEAN_SCAN: Schemas["FileScanOut"] = {
   state: "clean",

@@ -63,6 +63,34 @@ function date(iso) {
   return element;
 }
 
+// A zone as Iki's pages name it: "Asia/Tokyo (UTC+9)", at noon UTC on a date.
+function zoneLabel(zone, day) {
+  if (zone === "UTC") return zone;
+  try {
+    const name = new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "shortOffset" })
+      .formatToParts(new Date(`${day}T12:00:00Z`))
+      .find((part) => part.type === "timeZoneName")?.value;
+    return name ? `${zone} (UTC${name.replace(/^(GMT|UTC)/, "") || "+0"})` : zone;
+  } catch {
+    return zone;
+  }
+}
+
+// A project date and its zone, as Iki recorded it: "9 Dec 2026 in Asia/Tokyo (UTC+9)".
+function onCalendar(calendar) {
+  return [date(calendar.today), ` in ${zoneLabel(calendar.time_zone, calendar.today)}`];
+}
+
+// The project's date today, as Iki judges the pull's window (DA-S-5): midnight in the
+// project's time zone, not UTC. Only a record Iki gave no calendar falls back to this
+// browser's own date.
+function todayOf(item) {
+  if (item.calendar?.today) return item.calendar.today;
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 function statusOf(values, today) {
   if (values.status === "missed") return "missed";
   if (values.status === "pulled") {
@@ -85,6 +113,12 @@ function options(select, choices) {
     }),
   );
   if (choices.some(([value]) => value === previous)) select.value = previous;
+}
+
+function muted(text) {
+  const element = node("span", text);
+  element.className = "muted";
+  return element;
 }
 
 function button(label, onClick) {
@@ -180,7 +214,15 @@ class PullSchedule extends HTMLElement {
       node("dt", "Due"),
       node("dd", date(values.due_on)),
       node("dt", "Window"),
-      node("dd", date(values.opens_on), " – ", date(values.closes_on)),
+      node(
+        "dd",
+        date(values.opens_on),
+        " – ",
+        date(values.closes_on),
+        ...(item.calendar
+          ? [" ", muted(`in ${zoneLabel(item.calendar.time_zone, item.calendar.today)}`)]
+          : []),
+      ),
       node("dt", "Tube"),
       node("dd", tube),
     );
@@ -195,7 +237,15 @@ class PullSchedule extends HTMLElement {
       detail.append(node("dt", "Tests"), node("dd", values.tests.join(", ")));
     }
     if (values.status === "pulled") {
-      detail.append(node("dt", "Actual pull"), node("dd", date(values.pulled_on)));
+      // The draw's own project date and zone, as the ledger recorded it.
+      const drawn = item.draws?.[0];
+      detail.append(
+        node("dt", "Actual pull"),
+        node(
+          "dd",
+          ...(drawn ? ["Draw recorded on ", ...onCalendar(drawn)] : [date(values.pulled_on)]),
+        ),
+      );
       if (values.window_note)
         detail.append(node("dt", "Deviation"), node("dd", values.window_note));
     }
@@ -209,11 +259,10 @@ class PullSchedule extends HTMLElement {
 
   #draw() {
     const { items, loading, more, limited, error } = this.#data;
-    const today = new Date().toISOString().slice(0, 10);
     const condition = this.#condition.value;
     const status = this.#status.value;
     const rows = items.flatMap((item) => {
-      const found = statusOf(item.values, today);
+      const found = statusOf(item.values, todayOf(item));
       if ((condition && condition !== item.values.condition) || (status && status !== found))
         return [];
       return [this.#row(item, found)];

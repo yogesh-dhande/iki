@@ -24,6 +24,47 @@ def _zones() -> frozenset[str]:
     return frozenset(available_timezones())
 
 
+#: The regions IANA names its zones by: "Asia/Tokyo". The rest of the database's names
+#: (US/Pacific, EST5EDT, Etc/GMT+5, whose sign is the reverse of what it reads as) stay
+#: valid, but pickers don't offer them.
+_REGIONS = frozenset(
+    {
+        "Africa",
+        "America",
+        "Antarctica",
+        "Arctic",
+        "Asia",
+        "Atlantic",
+        "Australia",
+        "Europe",
+        "Indian",
+        "Pacific",
+    }
+)
+
+
+@cache
+def zone_names() -> tuple[str, ...]:
+    """The zones a picker offers, in order: UTC, then each region's, by name."""
+    return (
+        DEFAULT_ZONE,
+        *sorted(name for name in _zones() if name.partition("/")[0] in _REGIONS),
+    )
+
+
+def zone_label(name: str, at: datetime | None = None) -> str:
+    """A zone as people read it, with its offset from UTC at ``at`` (by default now), as
+    the web app's zoneLabel shows it: "Asia/Tokyo (UTC+9)", "Asia/Kolkata (UTC+5:30)".
+    UTC is just "UTC"."""
+    if name == DEFAULT_ZONE:
+        return name
+    offset = (now() if at is None else at).astimezone(ZoneInfo(name)).utcoffset()
+    minutes = int(offset.total_seconds() // 60) if offset is not None else 0
+    sign = "-" if minutes < 0 else "+"
+    hours, rest = divmod(abs(minutes), 60)
+    return f"{name} (UTC{sign}{hours}{f':{rest:02d}' if rest else ''})"
+
+
 def validate_zone(value: str) -> None:
     if len(value) > ZONE_LENGTH or value not in _zones():
         raise ValidationError(ZONE_ERROR)

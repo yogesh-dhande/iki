@@ -1466,7 +1466,10 @@ class ComponentEntitiesOut(TypedDict):
 
 
 class ComponentEntityOut(TypedDict):
+    #: The owning project’s date for current rule checks.
     calendar: NotRequired[CalendarDateOut | None]
+    #: Each draw recorded as used in it, oldest first: the project date it was recorded on, and the time zone.
+    draws: NotRequired[list[CalendarDateOut]]
     hrid: str
     id: str
     #: Display names for the people those fields name, by ID.
@@ -3374,6 +3377,8 @@ class GuardOut(TypedDict):
 class GuardRefusedProblem(TypedDict):
     """`guard_refused` (409): A plugin's guard (ADR 0128) refused the state."""
     code: Literal['guard_refused']
+    #: Each rule that read `today`, with the project date and time zone it used.
+    date_rules: NotRequired[list[DateRuleOut]]
     #: What went wrong, for people.
     detail: str
     #: What's wrong, and where: a body field or a parameter.
@@ -7277,6 +7282,8 @@ class PreviewRowParams(TypedDict):
 
 class ProblemError(TypedDict):
     """One thing wrong with the request: a body field, by its JSON Pointer, or a query or path parameter, by its name. Each has one of the two."""
+    #: For a rule that read `today`: the project date and time zone it used.
+    date_rule: NotRequired[DateRuleOut]
     #: What's wrong there, for people.
     detail: str
     #: The rule holds the record for review rather than refusing it: saving with a `hold_reason` keeps it.
@@ -11547,6 +11554,8 @@ class UsingRunOut(TypedDict):
 class ValidationFailedProblem(TypedDict):
     """`validation_failed` (422): Some fields or parameters are invalid: `errors` says which, and why."""
     code: Literal['validation_failed']
+    #: Each rule that read `today`, with the project date and time zone it used.
+    date_rules: NotRequired[list[DateRuleOut]]
     #: What went wrong, for people.
     detail: str
     errors: list[ProblemError]

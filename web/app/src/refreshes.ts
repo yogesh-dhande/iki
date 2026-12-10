@@ -15,6 +15,7 @@ import type { QueryKey } from "@tanstack/react-query";
 
 import { NOTIFICATIONS, TEAMS, WEBHOOKS } from "./api";
 import { dashboardKey } from "./apps";
+import { DEPLOYMENT_CALENDAR } from "./calendar";
 import { COMMENTS } from "./comments";
 import { COMPUTE } from "./compute";
 import { ENTITIES, NOTEBOOK, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
@@ -183,6 +184,8 @@ export const REFRESHES = {
   "PUT /api/v1/teams/{team_id}/members/{user_id}/role": () => [TEAMS],
   "POST /api/v1/projects": () => [PROJECTS, ME],
   "PATCH /api/v1/projects/{project_id}": () => [ENTITIES, PROJECTS],
+  // The zone new projects start in (DA-S-5): no project's own changes.
+  "PATCH /api/v1/deployment/calendar": () => [DEPLOYMENT_CALENDAR],
   "PUT /api/v1/projects/{project_id}/members/users/{user_id}": () => [ENTITIES, PROJECTS, ME],
   "PUT /api/v1/projects/{project_id}/members/teams/{team_id}": () => [ENTITIES, PROJECTS, ME],
   "DELETE /api/v1/projects/{project_id}/members/{membership_id}": () => [ENTITIES, PROJECTS, ME],

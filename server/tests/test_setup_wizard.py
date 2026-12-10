@@ -135,6 +135,34 @@ def test_wizard_requires_an_iana_time_zone(client: Browser, zone: str) -> None:
     assert Installation.get().organization_name == ""
 
 
+def test_wizard_suggests_the_browsers_time_zone_and_keeps_the_choice(client: Browser) -> None:
+    """The first visit offers the zone iki.js read from the administrator's browser, each zone
+    named with its offset; a rejected submission keeps the zone chosen."""
+    client.submit("/setup/", {"token": setup_link_token()})
+    client.cookies["iki_time_zone"] = "Asia/Kolkata"
+    page = client.get("/setup/organization/").content.decode()
+    assert '<label for="id_time_zone">Deployment time zone</label>' in page
+    assert "New projects start in this time zone." in page
+    assert '<option value="Asia/Kolkata" selected>Asia/Kolkata (UTC+5:30)</option>' in page
+    assert '<option value="UTC">UTC</option>' in page
+    assert 'value="US/Pacific"' not in page
+    rejected = client.submit(
+        "/setup/organization/", {"organization_name": " ", "time_zone": "Europe/Berlin"}
+    )
+    assert rejected.status_code == 400
+    assert '<option value="Europe/Berlin" selected>' in rejected.content.decode()
+
+
+def test_wizard_suggests_the_hosts_time_zone_without_a_browsers(
+    client: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    client.submit("/setup/", {"token": setup_link_token()})
+    client.cookies["iki_time_zone"] = "Mars/Olympus"
+    page = client.get("/setup/organization/").content.decode()
+    assert '<option value="America/Los_Angeles" selected>' in page
+
+
 def test_wizard_pages_need_a_grant(client: Browser) -> None:
     for page in ("organization", "identity-provider", "verify", "complete"):
         assert path_of(client.get(f"/setup/{page}/")) == "/setup/"

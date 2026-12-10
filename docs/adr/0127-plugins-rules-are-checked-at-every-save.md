@@ -190,6 +190,17 @@ decision's evidence and audit data. Stock uses the same calendar as withdrawal
 eligibility. An action that declares `project_calendar` receives the project
 calendar pinned at launch and keeps it in run provenance.
 
+People see which calendar decided. Pickers offer one list of IANA zones,
+`GET /api/v1/time-zones`: UTC, then each region's zones. Legacy aliases such as
+`US/Pacific` and `Etc/GMT+5` stay valid where a zone is set, but aren't offered.
+Setup and the web app name each zone with its current offset, such as
+"Asia/Tokyo (UTC+9)". Setup suggests the administrator's browser zone, then the
+host's. Records whose types have dates show the project date and zone beside
+their states and draws. Refusals from date rules carry `date_rules` in the
+problem, or `date_rule` on each broken rule's error, and history shows the date
+used for each decision. Components receive each record's `calendar` and the
+calendars of the draws recorded as used in it, as `draws`.
+
 ## Alternatives considered
 
 - **Python in plugins.** It can do anything, which is the problem: not

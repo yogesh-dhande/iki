@@ -31,6 +31,13 @@ def _list(items: dict[str, Any]) -> dict[str, Any]:
     return {"type": "array", "items": items}
 
 
+#: The project dates the rules that decided were checked against (DA-S-5).
+_DATE_RULES = {
+    **_list(_ref("DateRuleOut")),
+    "description": "Each rule that read `today`, with the project date and time zone it used.",
+}
+
+
 @dataclass(frozen=True)
 class Code:
     """One problem code."""
@@ -120,7 +127,7 @@ CODES: dict[str, Code] = {
     "validation_failed": Code(
         422,
         "Some fields or parameters are invalid: `errors` says which, and why.",
-        {"errors": _ERRORS},
+        {"errors": _ERRORS, "date_rules": _DATE_RULES},
         ("errors",),
     ),
     "rate_limited": Code(
@@ -275,7 +282,10 @@ CODES: dict[str, Code] = {
     "guard_refused": Code(
         409,
         "A plugin's guard (ADR 0128) refused the state.",
-        {"guard": {"type": "string", "description": "The guard that refused it."}},
+        {
+            "guard": {"type": "string", "description": "The guard that refused it."},
+            "date_rules": _DATE_RULES,
+        },
         ("guard",),
     ),
     "signatures_required": Code(409, "The state needs signatures it doesn't have yet."),

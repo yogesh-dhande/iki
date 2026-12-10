@@ -13,6 +13,7 @@ import { useState, type ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 
 import { iki, problemOf, type Project } from "../api";
+import { CalendarNote } from "../calendar";
 import { ENTITIES } from "../entities";
 import { usePageTitle } from "../layout";
 import { actionsQuery } from "../runs";
@@ -263,6 +264,8 @@ function Stock({ project }: { project: Project }) {
     actions?.some((a) => a.name === name && a.available && project.can.run.includes(a.tier)) ===
       true;
   const items = stock.data?.pages.flatMap((p) => p.items) ?? [];
+  // The project's date that usable stock and expiry were judged on (DA-S-5).
+  const checked = items[0];
   const selected = items.find((i) => i.id === shown);
   const lines = orders.data?.pages.flatMap((p) => p.items) ?? [];
   const receiving = lines.some((line) => canRun(line.actions?.receive));
@@ -281,6 +284,10 @@ function Stock({ project }: { project: Project }) {
             }}
           />
         </div>
+        <CalendarNote
+          lead="Stock checked for"
+          calendar={checked ? { today: checked.today, time_zone: checked.time_zone } : null}
+        />
         <Rows
           query={stock}
           count={items.length}

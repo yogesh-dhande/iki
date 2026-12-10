@@ -16,6 +16,7 @@ ORGANIZATION = [
     "People",
     "Apps",
     "Email",
+    "Time zone",
 ]
 DATA = ["Registries", "Plugins", "Outside APIs", "Webhooks"]
 COMPLIANCE = ["Audit log", "Electronic signatures", "Legal holds"]
@@ -176,6 +177,7 @@ def test_every_page_of_the_area_is_under_admin() -> None:
         "outside-apis",
         "quarantine",
         "review-procedures",
+        "time-zone",
         "webhooks",
     }
 

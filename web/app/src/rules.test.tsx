@@ -704,6 +704,65 @@ describe("guards", () => {
     await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
     expect(await within(dialog).findByText(FOUR_EYES)).toBeInTheDocument();
   });
+
+  it("says the project date and zone a date rule refused a state on", async () => {
+    const NOT_EXPIRED = "The lot can't be marked expired before its expiry date.";
+    onLab();
+    answer(
+      "GET /api/v1/entity-types",
+      page([PROTEIN, { ...LOT, fields: [...LOT.fields, STATUS] }]),
+    );
+    answer(
+      "GET /api/v1/entities/LOT-000001",
+      lot({
+        values: { name: "Lot 7", purity: 97.5, status: "in_review" },
+        can: {
+          edit: true,
+          correct: false,
+          edit_amount: false,
+          draw: false,
+          sign: [],
+          states: {
+            status: [
+              {
+                name: "approved",
+                label: "Approved",
+                locks: true,
+                reason: null,
+                allowed: true,
+                why_not: null,
+                guard: null,
+                signed: false,
+              },
+            ],
+          },
+        },
+      }),
+    );
+    answer(
+      `POST /api/v1/entities/${LOT_ID}/states/status`,
+      problem(409, "guard_refused", NOT_EXPIRED, undefined, {
+        guard: "acme/lab.not_expired",
+        date_rules: [
+          { rule: "acme/lab.not_expired", time_zone: "Asia/Tokyo", today: "2026-12-09" },
+        ],
+      }),
+    );
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const states = await screen.findByRole("region", { name: "States" });
+    await user.click(within(states).getByRole("button", { name: "Set Status" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of LOT-000001" });
+    await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
+    expect(await within(dialog).findByText(NOT_EXPIRED)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText((_, node) =>
+        Boolean(
+          node?.classList.contains("date-used") &&
+          node.textContent === "Date used for this decision: 9 Dec 2026 in Asia/Tokyo (UTC+9)",
+        ),
+      ),
+    ).toBeVisible();
+  });
 });
 
 describe("finding what rules caught", () => {

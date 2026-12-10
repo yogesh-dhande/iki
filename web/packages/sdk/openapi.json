@@ -7026,7 +7026,16 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The owning project’s date for current rule checks."
+          },
+          "draws": {
+            "description": "Each draw recorded as used in it, oldest first: the project date it was recorded on, and the time zone.",
+            "items": {
+              "$ref": "#/components/schemas/CalendarDateOut"
+            },
+            "title": "Draws",
+            "type": "array"
           },
           "hrid": {
             "title": "Hrid",
@@ -15901,6 +15910,13 @@
               "guard_refused"
             ],
             "type": "string"
+          },
+          "date_rules": {
+            "description": "Each rule that read `today`, with the project date and time zone it used.",
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "type": "array"
           },
           "detail": {
             "description": "What went wrong, for people.",
@@ -34821,6 +34837,10 @@
       "ProblemError": {
         "description": "One thing wrong with the request: a body field, by its JSON Pointer, or a query or path parameter, by its name. Each has one of the two.",
         "properties": {
+          "date_rule": {
+            "$ref": "#/components/schemas/DateRuleOut",
+            "description": "For a rule that read `today`: the project date and time zone it used."
+          },
           "detail": {
             "description": "What's wrong there, for people.",
             "type": "string"
@@ -55141,6 +55161,13 @@
               "validation_failed"
             ],
             "type": "string"
+          },
+          "date_rules": {
+            "description": "Each rule that read `today`, with the project date and time zone it used.",
+            "items": {
+              "$ref": "#/components/schemas/DateRuleOut"
+            },
+            "type": "array"
           },
           "detail": {
             "description": "What went wrong, for people.",
@@ -120999,6 +121026,90 @@
         "summary": "Appoint or remove a Team Admin",
         "tags": [
           "teams"
+        ]
+      }
+    },
+    "/api/v1/time-zones": {
+      "get": {
+        "description": "The IANA time zones pickers offer, in order: UTC, then each region's by name. Any\nIANA name is accepted where a time zone is set; these are the ones people choose from.",
+        "operationId": "iki_server_api_projects_time_zones",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Time zones a project can use",
+        "tags": [
+          "projects"
         ]
       }
     },

@@ -28,7 +28,7 @@ from iki_server.api.schemas import (
 from iki_server.audit import log as audit
 from iki_server.entities.models import Entity
 from iki_server.org import lab_roles, permissions, registries, services
-from iki_server.org.calendar import ZONE_ERROR, validate_zone
+from iki_server.org.calendar import ZONE_ERROR, validate_zone, zone_names
 from iki_server.org.models import (
     PROJECT_ROLE_DESCRIPTIONS,
     Project,
@@ -58,6 +58,14 @@ def _valid_zone(value: str) -> str:
             errors=[{"pointer": "#/time_zone", "detail": ZONE_ERROR}],
         ) from None
     return value
+
+
+@router.get("/time-zones", response=list[str], summary="Time zones a project can use")
+def time_zones(request: HttpRequest) -> list[str]:
+    """The IANA time zones pickers offer, in order: UTC, then each region's by name. Any
+    IANA name is accepted where a time zone is set; these are the ones people choose from."""
+    caller(request)
+    return list(zone_names())
 
 
 @router.get("/deployment/calendar", response=DeploymentCalendar)

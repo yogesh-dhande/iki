@@ -641,6 +641,15 @@ def exercise() -> None:
             assert stock_row(lot)["expired"] and stock_row(lot)["available"] == "0"
             with pytest.raises(amounts.Wrong, match="expiry"):
                 amounts.draw(editor, lot, one)
+            # Through the API, the refusal says the date and zone that refused it.
+            drawn = api_as(world).post(
+                f"/entities/{lot.pk}/amount/draw", {"amount": {"value": "1", "unit": "1"}}
+            )
+            assert drawn.status_code == 422, drawn.content
+            assert {"time_zone": zone, "today": cutoff} in [
+                {"time_zone": r["time_zone"], "today": r["today"]}
+                for r in drawn.json()["date_rules"]
+            ]
             expired_revision = expire(lot)
             assert len(expired_revision.date_rules) == 1
             assert expired_revision.date_rules[0]["time_zone"] == zone

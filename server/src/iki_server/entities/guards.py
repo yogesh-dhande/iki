@@ -213,7 +213,7 @@ def _actor(user: User, roles: frozenset[str], plugin: str) -> dict[str, Any]:
     }
 
 
-def _draws(ids: Iterable[UUID], batch: Evaluation) -> dict[UUID, list[dict[str, str]]]:
+def draws_of(ids: Iterable[UUID], batch: Evaluation) -> dict[UUID, list[dict[str, str]]]:
     """When each of the records was drawn from, in order: one query for a page."""
     from iki_server.amounts.models import Movement, MovementKind
 
@@ -308,7 +308,7 @@ def refusals_of(
     notebook_authors = notebooks.authors_at(a.entity for _, a, _, r in work if r.edits)
     names = {t: FieldNames.for_type(t) for t in {ask.entity.type for _, ask, _, _ in work}}
     batch = Evaluation()
-    drawn = _draws({ask.entity.pk for _, ask, _, r in work if r.draws}, batch)
+    drawn = draws_of({ask.entity.pk for _, ask, _, r in work if r.draws}, batch)
     # The records referring to them (ADR 0320), from every project, and which of them each
     # message can name.
     named = list({ask.entity.pk: ask.entity for _, ask, _, r in work if r.referrers}.values())

@@ -128,8 +128,8 @@ function reference(item, field, revision) {
 	const title = (item.refs?.[item.values[field]])?.hrid ?? "Unavailable reference";
 	return revision == null ? title : `${title} · revision ${revision}`;
 }
-function scheduledStatus(dueOn, now) {
-	const today = now.toISOString().slice(0, 10);
+function scheduledStatus(dueOn, today) {
+	if (!today) return "Scheduled";
 	if (dueOn < today) return marked("Overdue", "danger");
 	if (dueOn === today) return marked("Due today", "warning");
 	return "Scheduled";
@@ -241,10 +241,10 @@ var EquipmentService = class extends EquipmentRecords {
 		}
 		return entries.length ? [details(entries)] : [];
 	}
-	buildRow(item, now) {
+	buildRow(item) {
 		const v = item.values;
 		let review = LABELS[v.review] ?? "Unrecorded";
-		if (v.review === "scheduled") review = v.performed_at ? "Awaiting sign-off" : scheduledStatus(v.due_on, now);
+		if (v.review === "scheduled") review = v.performed_at ? "Awaiting sign-off" : scheduledStatus(v.due_on, item.calendar?.today);
 		const entries = [
 			["Scheduled date", date(v.due_on)],
 			["Review", review],

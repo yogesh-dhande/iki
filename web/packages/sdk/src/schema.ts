@@ -7707,6 +7707,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/time-zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Time zones a project can use
+         * @description The IANA time zones pickers offer, in order: UTC, then each region's by name. Any
+         *     IANA name is accepted where a time zone is set; these are the ones people choose from.
+         */
+        get: operations["iki_server_api_projects_time_zones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/triggers": {
         parameters: {
             query?: never;
@@ -11380,7 +11401,13 @@ export interface components {
         };
         /** ComponentEntityOut */
         ComponentEntityOut: {
+            /** @description The owning project’s date for current rule checks. */
             calendar?: components["schemas"]["CalendarDateOut"] | null;
+            /**
+             * Draws
+             * @description Each draw recorded as used in it, oldest first: the project date it was recorded on, and the time zone.
+             */
+            draws?: components["schemas"]["CalendarDateOut"][];
             /** Hrid */
             hrid: string;
             /**
@@ -15362,6 +15389,8 @@ export interface components {
              * @enum {string}
              */
             code: "guard_refused";
+            /** @description Each rule that read `today`, with the project date and time zone it used. */
+            date_rules?: components["schemas"]["DateRuleOut"][];
             /** @description What went wrong, for people. */
             detail: string;
             /** @description What's wrong, and where: a body field or a parameter. */
@@ -23106,6 +23135,8 @@ export interface components {
         Problem503: components["schemas"]["Plain503Problem"];
         /** @description One thing wrong with the request: a body field, by its JSON Pointer, or a query or path parameter, by its name. Each has one of the two. */
         ProblemError: {
+            /** @description For a rule that read `today`: the project date and time zone it used. */
+            date_rule?: components["schemas"]["DateRuleOut"];
             /** @description What's wrong there, for people. */
             detail: string;
             /** @description The rule holds the record for review rather than refusing it: saving with a `hold_reason` keeps it. */
@@ -31978,6 +32009,8 @@ export interface components {
              * @enum {string}
              */
             code: "validation_failed";
+            /** @description Each rule that read `today`, with the project date and time zone it used. */
+            date_rules?: components["schemas"]["DateRuleOut"][];
             /** @description What went wrong, for people. */
             detail: string;
             errors: components["schemas"]["ProblemError"][];
@@ -68418,6 +68451,58 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_projects_time_zones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */

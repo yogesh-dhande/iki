@@ -45,6 +45,15 @@ export interface Person {
   name: string;
 }
 
+/** A project's date and its time zone (DA-S-5): what Iki judges a record's dates by, a
+ * lot's expiry, a pull's window, midnight there, not in UTC. */
+export interface CalendarDate {
+  /** An IANA time zone: "Asia/Tokyo". */
+  time_zone: string;
+  /** The date there: "2026-12-10". */
+  today: string;
+}
+
 /** The entity whose page a tab is on, or that an app's panel names, as the person viewing
  * it may read it: the API's entity, of which these are the fields components read. */
 export interface Entity {
@@ -65,6 +74,8 @@ export interface Entity {
   people?: Record<string, Person>;
   /** Its calculations (ADR 0310) waiting to be worked out again, as its page says them. */
   needs_recalculation?: Recalculation[];
+  /** Its project's date now, by which its rules judge its dates. */
+  calendar?: CalendarDate | null;
 }
 
 /** A calculation an entity waits for: the run working it out, or why none is, and, while
@@ -101,6 +112,12 @@ export interface ShownEntity {
   refs: Record<string, Ref>;
   /** Display names of people named by the declared fields, keyed by person ID. */
   people?: Record<string, Person>;
+  /** Its project's date now, by which its rules judge its dates: when a window opens, or
+   * a service is due. */
+  calendar?: CalendarDate | null;
+  /** Each draw recorded as used in it, oldest first: the project date and zone the ledger
+   * recorded it on. */
+  draws?: CalendarDate[];
 }
 
 /** A search's condition, as the API takes it. */
