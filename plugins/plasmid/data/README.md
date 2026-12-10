@@ -69,8 +69,7 @@ nobody can check against a record is a part nobody can trust.
 ## Licence
 
 The International Nucleotide Sequence Database Collaboration provides unrestricted
-access to its records and permits use and redistribution without imposing licensing
-requirements. NCBI likewise places no restrictions on use or distribution of GenBank
+access to its public records. NCBI places no restrictions on use or distribution of GenBank
 data and notes that submitters may assert independent intellectual property rights.
-[INSDC data policy](https://www.insdc.org/policy/),
-[GenBank data usage](https://www.ncbi.nlm.nih.gov/genbank/#genbank-data-usage)
+[INSDC mission](https://www.insdc.org/about-insdc/#vf-tabs__section-mission-vision),
+[NCBI molecular data usage](https://www.ncbi.nlm.nih.gov/home/about/policies/#molecular-data-usage)

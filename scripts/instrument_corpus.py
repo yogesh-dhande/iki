@@ -44,6 +44,7 @@ class Sample:
     license_sha256: str
     attribution: str
     changes: str
+    sidecar_sha256: str | None = None
 
     @property
     def name(self) -> str:
@@ -86,10 +87,13 @@ def verify(entries: Sequence[Sample]) -> None:
             )
         ):
             raise ValueError(f"{sample.name}: provenance or instrument details are missing.")
-        for path, expected in (
+        files = [
             (sample.path, sample.sha256),
             (sample.license_file, sample.license_sha256),
-        ):
+        ]
+        if sample.sidecar_sha256 is not None:
+            files.append((sample.path + ".license", sample.sidecar_sha256))
+        for path, expected in files:
             local = repo_file(path)
             if local.stat().st_size == 0:
                 raise ValueError(f"{path}: file is empty.")

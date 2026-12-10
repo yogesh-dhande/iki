@@ -24,14 +24,18 @@ SMOKE = ("mars-384-qc.csv", "SRR8690267_1.fastq")
 def test_all_instrument_files_match_their_manifest() -> None:
     entries = samples()
     verify(entries)
-    stored = set((ROOT / "testdata/instruments/files").iterdir())
-    assert stored == {ROOT / sample.path for sample in entries} & stored
+    directory = ROOT / "testdata/instruments/files"
+    data = {ROOT / sample.path for sample in entries if (ROOT / sample.path).parent == directory}
+    sidecars = {ROOT / (sample.path + ".license") for sample in entries if sample.sidecar_sha256}
+    assert set(directory.iterdir()) == data | sidecars
     with pytest.raises(ValueError, match="unapproved redistribution licence"):
         verify([replace(entries[0], license="public")])
     with pytest.raises(ValueError, match="SHA-256"):
         verify([replace(entries[0], sha256="0" * 64)])
     with pytest.raises(ValueError, match="SHA-256"):
         verify([replace(entries[0], license_sha256="0" * 64)])
+    with pytest.raises(ValueError, match=r"\.license: SHA-256"):
+        verify([replace(next(s for s in entries if s.sidecar_sha256), sidecar_sha256="0" * 64)])
 
 
 @pytest.mark.django_db(transaction=True)

@@ -73,8 +73,9 @@
       "license_url": "https://raw.githubusercontent.com/cgevans/qslib/962bd2295b29ab7ba3a869f8261509bf1c8be3c1/LICENSE.txt",
       "license_file": "testdata/instruments/licenses/qslib-LICENSE.txt",
       "license_sha256": "57fb42fbcd0b037ce528ed8f72f1ec095d67bc6825ecf1448ff39be1fe68a4b4",
-      "attribution": "Constantine Evans and qslib contributors",
-      "changes": "Unmodified bytes."
+      "attribution": "Copyright 2021-2022 Constantine Evans",
+      "changes": "Unmodified bytes.",
+      "sidecar_sha256": "a92dd1c6341616719c0d77079216cf4892547bfb377b48c090c2079be1630a91"
     },
     {
       "path": "testdata/instruments/files/quantstudio-qc.xlsx",
@@ -130,7 +131,7 @@
       "description": "Capillary trace with four dye channels, called bases and per-base quality values.",
       "source": "https://raw.githubusercontent.com/biopython/biopython/86e9ea56dbd67f51565fc9566e4f87a888f94454/Tests/Abi/3730.ab1",
       "license": "LicenseRef-Biopython",
-      "license_url": "https://raw.githubusercontent.com/biopython/biopython/86e9ea56dbd67f51565fc9566e4f87a888f94454/LICENSE.rst",
+      "license_url": "https://raw.githubusercontent.com/biopython/biopython/d7e4b8b19399668b09442a5b35765d9186b5f665/LICENSE.rst",
       "license_file": "server/tests/data/abif/BIOPYTHON-LICENSE.rst",
       "license_sha256": "11d1ebcaad2eb9f0f09a3df1deb4aca99a4da366ae9ae70f828c7447a24de453",
       "attribution": "Biopython contributors",
@@ -145,7 +146,7 @@
       "description": "Older trace with ambiguous bases and all zero quality values.",
       "source": "https://raw.githubusercontent.com/biopython/biopython/86e9ea56dbd67f51565fc9566e4f87a888f94454/Tests/Abi/310.ab1",
       "license": "LicenseRef-Biopython",
-      "license_url": "https://raw.githubusercontent.com/biopython/biopython/86e9ea56dbd67f51565fc9566e4f87a888f94454/LICENSE.rst",
+      "license_url": "https://raw.githubusercontent.com/biopython/biopython/d7e4b8b19399668b09442a5b35765d9186b5f665/LICENSE.rst",
       "license_file": "server/tests/data/abif/BIOPYTHON-LICENSE.rst",
       "license_sha256": "11d1ebcaad2eb9f0f09a3df1deb4aca99a4da366ae9ae70f828c7447a24de453",
       "attribution": "Biopython contributors",
@@ -160,9 +161,9 @@
       "description": "Mate 1 of public yeast RNA-seq reads with instrument read names and Phred+33 qualities.",
       "source": "https://www.ebi.ac.uk/ena/browser/view/SRR8690267",
       "license": "LicenseRef-INSDC",
-      "license_url": "https://www.insdc.org/policy/",
+      "license_url": "https://www.ncbi.nlm.nih.gov/home/about/policies/#molecular-data-usage",
       "license_file": "testdata/instruments/licenses/INSDC-NOTICE.txt",
-      "license_sha256": "61ce91091695d526771b8ec092381d03e9b29c3afe87f689ffe1c9d45f191145",
+      "license_sha256": "9b4ade5f01db17551560dcc8d0ccb68b6a7840814a97f1738e33b52e6dc29b24",
       "attribution": "ENA SRR8690267 and the study authors (doi:10.1186/s13104-019-4286-0)",
       "changes": "Decompressed first four complete records of the archive mate."
     },
@@ -175,9 +176,9 @@
       "description": "Mate 2 of public yeast RNA-seq reads with instrument read names and Phred+33 qualities.",
       "source": "https://www.ebi.ac.uk/ena/browser/view/SRR8690267",
       "license": "LicenseRef-INSDC",
-      "license_url": "https://www.insdc.org/policy/",
+      "license_url": "https://www.ncbi.nlm.nih.gov/home/about/policies/#molecular-data-usage",
       "license_file": "testdata/instruments/licenses/INSDC-NOTICE.txt",
-      "license_sha256": "61ce91091695d526771b8ec092381d03e9b29c3afe87f689ffe1c9d45f191145",
+      "license_sha256": "9b4ade5f01db17551560dcc8d0ccb68b6a7840814a97f1738e33b52e6dc29b24",
       "attribution": "ENA SRR8690267 and the study authors (doi:10.1186/s13104-019-4286-0)",
       "changes": "Decompressed first four complete records of the archive mate."
     },
@@ -221,9 +222,9 @@
       "source": "https://raw.githubusercontent.com/MultiQC/test-data/4159d29d23f07e6820f2aa4ef8d295623d8a3890/data/modules/bclconvert/3.6.3/single_bclconvert_run/Demultiplex_Stats.csv",
       "license": "MIT",
       "license_url": "https://raw.githubusercontent.com/MultiQC/test-data/4159d29d23f07e6820f2aa4ef8d295623d8a3890/LICENSE",
-      "license_file": "testdata/instruments/licenses/BclConvert-LICENSE.txt",
+      "license_file": "testdata/instruments/licenses/MultiQC-test-data-LICENSE.txt",
       "license_sha256": "dab889a673a33d063d0a7d1e0a959b2cd9f6d73caebaf7d836bdcc6bcd6cc9be",
-      "attribution": "MultiQC test-data contributors",
+      "attribution": "Copyright (c) 2015 Phil Ewels, MultiQC test data",
       "changes": "Unmodified bytes."
     },
     {
@@ -267,8 +268,8 @@
       "license": "MIT",
       "license_url": "https://raw.githubusercontent.com/usegalaxy-au/tools-au/fc05e754bcc2bc14555f4953103e0e8720707b39/LICENSE",
       "license_file": "testdata/instruments/licenses/Galaxy-LICENSE.txt",
-      "license_sha256": "ed124d8818712f867c6a3f81988af892a93f18528d94c04178cbc0619c190e15",
-      "attribution": "Galaxy Australia tools contributors",
+      "license_sha256": "db4c079a58b58e427da9222fd9cb6eb82baa04f991b353c652c3390f4ec8d69c",
+      "attribution": "Copyright (c) 2022 usegalaxy-au and Copyright (c) 2014 galaxy-iuc (GalaxyP)",
       "changes": "Unmodified bytes."
     },
     {
@@ -328,7 +329,7 @@
       "license_url": "https://ome-model.readthedocs.io/en/stable/ome-tiff/data.html",
       "license_file": "testdata/instruments/licenses/CC-BY-4.0.txt",
       "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
-      "attribution": "Open Microscopy Environment, OME-TIFF sample images",
+      "attribution": "© OME Consortium",
       "changes": "Unmodified bytes."
     },
     {
@@ -373,7 +374,7 @@
       "license_url": "https://researchdata.tuwien.ac.at/records/gt4jh-jm042",
       "license_file": "testdata/instruments/licenses/CC-BY-4.0.txt",
       "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
-      "attribution": "Jolan Oskar Schabauer, Erich Streit, Azra Korjenic, Jitka Peterkova, Jiri Zach and Abdulah Sulejmanovski",
+      "attribution": "Jolan Oskar Schabauer, Erich Streit, Azra Korjenic, Jitka Peterkova, Jiri Zach and Abdulah Sulejmanovski. Cite Schabauer et al. (2026), Horticulturae 12(4), 501. https://doi.org/10.3390/horticulturae12040501",
       "changes": "Archive member raw_data/evaporation/brick_chips_rh30.csv, header and first 100 readings."
     },
     {
@@ -388,7 +389,7 @@
       "license_url": "https://researchdata.tuwien.ac.at/records/gt4jh-jm042",
       "license_file": "testdata/instruments/licenses/CC-BY-4.0.txt",
       "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
-      "attribution": "Jolan Oskar Schabauer, Erich Streit, Azra Korjenic, Jitka Peterkova, Jiri Zach and Abdulah Sulejmanovski",
+      "attribution": "Jolan Oskar Schabauer, Erich Streit, Azra Korjenic, Jitka Peterkova, Jiri Zach and Abdulah Sulejmanovski. Cite Schabauer et al. (2026), Horticulturae 12(4), 501. https://doi.org/10.3390/horticulturae12040501",
       "changes": "Unmodified archive member raw_data/physical_chemical/ph.csv."
     }
   ]
