@@ -93,7 +93,11 @@ def test_an_independent_reviewer_needs_someone_else_to_record_the_work(world: Wo
     world.project.memberships.exclude(user=world.users["admin"]).update(role=ProjectRole.VIEWER)
     separately = problem(api.post(f"{path}/preview", body), 409, "refused")
     assert separately["errors"][0]["pointer"] == "#/role_assignments"
-    assert "Research needs someone to record the work and different people" in separately["detail"]
+    assert separately["detail"] == (
+        "In Research, whoever signs as Reviewer must be someone other than the person who "
+        "records the work. Choose someone else for Reviewer, or add another project member "
+        "with Editor access to record the work."
+    )
     stale = api.post(f"{path}/apply", {**body, "plan": plan.json()["plan"]})
     assert problem(stale, 409, "refused")["detail"] == separately["detail"]
     assert not Choice.objects.exists()
@@ -147,7 +151,9 @@ def test_regulated_qc_needs_three_people_who_can_each_be_someone_else(world: Wor
         world, "regulated_qc", **{ANALYST: ("editor",), REVIEWER: ("editor",), QA: ("admin",)}
     )
     body = problem(api.post(f"/starters/{STARTER}/preview", same), 409, "refused")
-    assert "Regulated QC needs someone to record the work and different people" in body["detail"]
+    assert body["detail"].startswith(
+        "The people you chose can’t sign every step of Regulated QC independently."
+    )
     enough = setup(
         world,
         "regulated_qc",

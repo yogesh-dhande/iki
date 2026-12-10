@@ -1590,7 +1590,7 @@
             "composed": null,
             "flow": "accepted",
             "label": "Accept without sign-off",
-            "summary": "Accept the fit as recorded and lock it without a signature. Use this for research fits that do not need independent review or serve as release evidence.",
+            "summary": "Someone accepts the fit as recorded, which locks it. No one signs it, so an accepted fit can’t be used to release a lot. For research fits that don’t need an independent check.",
             "starter": "iki/plate_assays.dose_response",
             "suggested": false,
             "chosen": false,

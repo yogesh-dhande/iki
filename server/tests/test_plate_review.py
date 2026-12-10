@@ -273,6 +273,21 @@ def _exercise_one_person_acceptance(world: World) -> None:
         "flow": "accepted",
         "role_assignments": {"iki/lab_roles.analyst": [str(membership.pk)]},
     }
+    # Research needs a reviewer other than whoever records the fit: the project's only
+    # member can't be both, and is told which flow one person can complete.
+    research = {
+        **body,
+        "flow": "research",
+        "role_assignments": {"iki/lab_roles.reviewer": [str(membership.pk)]},
+    }
+    refused = api.post(f"/starters/{STARTER}/preview", research)
+    assert refused.status_code == 409, refused.content
+    assert refused.json()["detail"] == (
+        "In Research, whoever signs as Reviewer must be someone other than the person who "
+        "records the work. Choose someone else for Reviewer, or add another project member "
+        "with Editor access to record the work. If one person does the work, choose Accept "
+        "without sign-off."
+    )
     preview = api.post(f"/starters/{STARTER}/preview", body)
     assert preview.status_code == 200, preview.content
     applied = api.post(f"/starters/{STARTER}/apply", {**body, "plan": preview.json()["plan"]})

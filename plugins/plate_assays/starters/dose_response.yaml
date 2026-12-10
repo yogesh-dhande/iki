@@ -9,7 +9,10 @@ procedure: iki/core.result_review@1
 flows: [research, accepted, regulated_qc]
 suggested: research
 summaries:
-  accepted: Accept the fit as recorded and lock it without a signature. Use this for research fits that do not need independent review or serve as release evidence.
+  accepted: >-
+    Someone accepts the fit as recorded, which locks it. No one signs it, so an accepted
+    fit can’t be used to release a lot. For research fits that don’t need an independent
+    check.
 slots:
   analyst: { minimum: editor }
   reviewer: { minimum: viewer }

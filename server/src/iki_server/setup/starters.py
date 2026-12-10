@@ -367,24 +367,61 @@ def _members(
             .values_list("pk", flat=True)
         )
     if not procedures.can_staff(plan, people, authors=authors):
-        label = procedure.flows[flow].label
-        if plan.apart_from_creator:
-            message = (
-                f"{label} needs someone to record the work and different people for the "
-                "steps that require independent review. Choose different people for those "
-                "steps or add another project member with Editor access."
-            )
-        else:
-            message = (
-                f"The people you chose can't complete every step of {label}. "
-                "Choose project members who can fill each role and sign independently "
-                "where required."
-            )
         raise Refused(
-            message,
+            _unstaffed(starter, procedure, flow, plan, apart=procedures.can_staff(plan, people)),
             field="role_assignments",
         )
     return memberships
+
+
+def _unstaffed(
+    starter: Starter,
+    procedure: ReviewProcedure,
+    flow: str,
+    plan: procedures.Staffing,
+    *,
+    apart: bool,
+) -> str:
+    """Why the people chosen can't complete ``flow``, and what to choose instead. ``apart``:
+    whether they can sign the steps the procedure keeps apart from each other, so that what
+    they can't do is be someone other than whoever records the work, or record it."""
+    label = procedure.flows[flow].label
+    if not apart:
+        return (
+            f"The people you chose can’t sign every step of {label} independently. Choose "
+            "enough different people that each step’s signer can be someone other than the "
+            "signers it must be independent of."
+        )
+
+    def parts(steps: frozenset[str]) -> list[str]:
+        return [
+            procedure.slots[s].label
+            for s in plan.slots
+            if any(s in plan.steps[step] for step in steps)
+        ]
+
+    if not plan.apart_from_creator:
+        makers = " and ".join(parts(plan.makers))
+        return (
+            f"In {label}, whoever signs as {makers} also records the work, so needs Editor "
+            f"access or higher. Choose a member with Editor access for {makers}."
+        )
+    independent = parts(plan.apart_from_creator)
+    said = (
+        f"In {label}, whoever signs as {' or '.join(independent)} must be someone other than "
+        f"the person who records the work. Choose someone else for {' and '.join(independent)}, "
+        "or add another project member with Editor access to record the work."
+    )
+    alone = [
+        procedure.flows[f].label
+        for f in starter.flows
+        if f != flow
+        and not (other := _staffing(starter, procedure, f)).apart
+        and not other.apart_from_creator
+    ]
+    if alone:
+        said += f" If one person does the work, choose {' or '.join(alone)}."
+    return said
 
 
 @dataclass
