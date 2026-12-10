@@ -412,10 +412,13 @@ class _Reading:
     records: set[UUID] = field(default_factory=set)
 
 
-def manifests(runs: Sequence[ActionRun]) -> dict[UUID, Manifest | Unavailable]:
+def manifests(
+    runs: Sequence[ActionRun], *, with_inclusions: set[UUID] | None = None
+) -> dict[UUID, Manifest | Unavailable]:
     """:func:`manifest` for each of ``runs``, as a lease reads a pack's (ADR 0055), in as
     many queries however many runs there are and however many documents they read. Each
-    run's is its own: its manifest, or why it's unavailable."""
+    run's is its own: its manifest, or why it's unavailable. A lease can supply which runs
+    have inclusions, found while it reads the jobs it claimed."""
     from iki_server.entities import requests
     from iki_server.entities.services import values_and_entries_at
     from iki_server.runs import input_files
@@ -431,9 +434,10 @@ def manifests(runs: Sequence[ActionRun]) -> dict[UUID, Manifest | Unavailable]:
     if not reading:
         return out
     ids = [run.pk for run in reading]
+    pinned_ids = ids if with_inclusions is None else [pk for pk in ids if pk in with_inclusions]
     pinned: dict[UUID, list[RunInclusion]] = defaultdict(list)
     for pin in (
-        RunInclusion.objects.filter(run_id__in=ids)
+        RunInclusion.objects.filter(run_id__in=pinned_ids)
         .select_related("entity")
         .order_by("run_id", "input", "position", "field", "index")
     ):

@@ -515,8 +515,34 @@ def test_a_single_file_free_lease_skips_unused_database_work(world: World) -> No
     assert "pack" not in document and not document["files"]
     statements = [query["sql"] for query in captured]
     assert not any('FROM "iki_slurm_job"' in sql for sql in statements)
+    assert not any(sql.startswith('SELECT "iki_run_inclusion".') for sql in statements)
     assert not any('WHERE "iki_job"."packed_into_id" =' in sql for sql in statements)
     assert not any('UPDATE "iki_job" SET "input_files"' in sql for sql in statements)
+
+
+def test_the_shortlist_expands_a_projects_head_when_its_next_job_also_ranks(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(queue, "TRIES", 2)
+    registered = Worker.objects.get(pk=worker(world).credential)
+    projects = [world.project, world.project]
+    for name in ("Second", "Third"):
+        other = Project.objects.create(team=world.team, name=name)
+        ProjectMembership.objects.create(
+            project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+        )
+        projects.append(other)
+    job_ids = []
+    for priority, project in zip((10, 9, 8, 7), projects, strict=True):
+        job = Job.objects.get(run_id=queued(world, project)["id"])
+        Job.objects.filter(pk=job.pk).update(priority=priority)
+        job_ids.append(job.pk)
+
+    shortlist = queue._shortlist(queue.worker_candidates(registered), registered.tier)
+    assert shortlist is not None
+    with connection.cursor() as cursor:
+        cursor.execute(shortlist.sql, shortlist.params)
+        assert cursor.fetchall() == [(pk,) for pk in job_ids[:2]]
 
 
 def test_the_command_reads_the_revision_the_run_was_launched_on(world: World) -> None:
@@ -533,6 +559,24 @@ def test_the_command_reads_the_revision_the_run_was_launched_on(world: World) ->
     (entity_in,) = pod.lease().json()["inputs"]["protein"]
     assert entity_in["revision"] == 1
     assert entity_in["values"]["host"] is None
+
+
+@pytest.mark.parametrize(
+    ("resources", "eligible"),
+    [
+        ({}, True),
+        ({"gpu_memory": None}, True),
+        ({"gpu_memory": 0}, True),
+        ({"gpu_memory": 1}, False),
+    ],
+)
+def test_absent_and_zero_requirements_fit_without_a_gpu(
+    world: World, resources: dict[str, Any], eligible: bool
+) -> None:
+    registered = Worker.objects.get(pk=worker(world).credential)
+    jobs = Job.objects.filter(run_id=queued(world)["id"])
+    jobs.update(resources=resources)
+    assert queue.worker_candidates(registered).filter(pk__in=jobs).exists() is eligible
 
 
 def test_workers_lease_only_what_fits_on_their_tier(world: World) -> None:

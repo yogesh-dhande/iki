@@ -243,8 +243,13 @@ def checked(run: ActionRun, document: Mapping[str, Any]) -> Checked:
     if not permissions.can(user, TIER_PERMISSIONS[run.tier], run.project):
         raise Rejected("not_allowed", f"{user.name} can no longer run this action in its project.")
     inputs: dict[str, dict[UUID, int]] = {}
-    for row in RunInput.objects.filter(run=run).order_by("name", "position"):
-        inputs.setdefault(row.name, {})[row.entity_id] = row.revision
+    pinned = (
+        RunInput.objects.filter(run=run)
+        .order_by("name", "position")
+        .values_list("name", "entity_id", "revision")
+    )
+    for name, entity_id, revision in pinned:
+        inputs.setdefault(name, {})[entity_id] = revision
     check = Check(run, action_from_dict(run.spec), inputs)
     for problem in [
         *outputs.created_refs_in_updates(check.action, document.get("updates") or {}, INSTALLED),
