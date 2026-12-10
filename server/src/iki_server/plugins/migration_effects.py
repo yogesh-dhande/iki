@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from itertools import groupby
 from typing import TYPE_CHECKING
@@ -14,6 +15,14 @@ from iki_spec.migration_policy import Kind
 
 if TYPE_CHECKING:
     from django.db.migrations.operations.base import Operation
+
+_PART_NAME = re.compile(r"(\d+)_part\d+_(?:schema|data)_(.+)")
+
+
+def generated_change_name(name: str) -> str:
+    """Return the final migration name for a generated fragment or whole change."""
+    part = _PART_NAME.fullmatch(name)
+    return f"{part[1]}_{part[2]}" if part else name
 
 
 def _sql_strings(parts: migrations.RunSQL) -> Iterable[str]:
@@ -56,6 +65,8 @@ def operation_kind(operation: Operation) -> Kind:
 
 
 def _check_field(field: models.Field[object, object]) -> None:
+    if getattr(field, "auto_now", False) or getattr(field, "auto_now_add", False):
+        raise ValueError("A schema migration cannot fill existing rows with the current time.")
     for value in (field.default, field.db_default):
         if value is NOT_PROVIDED or isinstance(value, models.Value):
             continue
@@ -83,10 +94,13 @@ def split_generated(migrations_to_write: list[migrations.Migration]) -> None:
             (kind, list(group)) for kind, group in groupby(migration.operations, operation_kind)
         ]
         if len(groups) > 1:
+            number, _, description = migration.name.partition("_")
             dependencies = migration.dependencies
             for index, (kind, operations) in enumerate(groups[:-1], 1):
+                # Django resolves migration targets by prefix. Preserve the full final name
+                # as an unambiguous target and keep the same number for the whole change.
                 part = migrations.Migration(
-                    f"{migration.name}_{index:02d}_{kind}",
+                    f"{number}_part{index:02d}_{kind}_{description}",
                     migration.app_label,
                 )
                 part.dependencies = dependencies  # type: ignore[misc]

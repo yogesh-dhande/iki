@@ -306,7 +306,6 @@ def _autodetector() -> type:
 
         def _with_history_rules(self, app_label: str, operations: Sequence[Any]) -> list[Any]:
             out: list[Any] = []
-            recorded_renames: list[RecordRename] = []
             #: Removed state fields' removals, after what their records' states move to.
             retiring: list[Any] = []
             for op in operations:
@@ -361,7 +360,7 @@ def _autodetector() -> type:
                 ):
                     out.append(RenameStateField(op.model_name, op.old_name, op.new_name))
                 if isinstance(op, migrations.RenameField) and _is_history(op.model_name):
-                    recorded_renames.append(
+                    out.append(
                         RecordRename(
                             op.model_name,
                             op.old_name,
@@ -388,7 +387,7 @@ def _autodetector() -> type:
                     out.append(
                         RenameEntityType(f"{plugin}.{op.old_name}", f"{plugin}.{op.new_name}")
                     )
-            return out + retiring + recorded_renames
+            return out + retiring
 
         def _is_state(self, state: ProjectState, app_label: str, model: str, name: str) -> bool:
             if _is_history(model):

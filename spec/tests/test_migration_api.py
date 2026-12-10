@@ -332,6 +332,10 @@ def test_the_spec_prints_the_table() -> None:
             "deterministic schema default",
         ),
         (
+            'iki.AddField("sample", "added_at", iki.DateTimeField(auto_now_add=True))',
+            "cannot fill existing rows with the current time",
+        ),
+        (
             'iki.RunSQL("ALTER TABLE sample ADD COLUMN seed real DEFAULT random()", hints={"iki_migration_kind": "schema"})',
             "deterministic schema expression",
         ),

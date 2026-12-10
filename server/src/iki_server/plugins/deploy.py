@@ -82,6 +82,7 @@ from iki_server.entities.models import Entity, ProjectLink, Tombstone, UniqueVal
 from iki_server.graph import edges
 from iki_server.org import holds
 from iki_server.plugins import baseline, integrity, preflight, preflight_records, sync
+from iki_server.plugins.migration_effects import generated_change_name
 from iki_server.plugins.models import PluginMigration, PluginPurge, PluginState
 from iki_server.plugins.operations import (
     AppendOnly,
@@ -750,12 +751,14 @@ def rename_problems(migration: Migration, loader: MigrationLoader) -> list[str]:
     operations = list(_database_operations(migration.operations))
     if not any(isinstance(op, RecordRename) for op in operations):
         return []
-    stem = re.sub(r"_\d{2}_(schema|data)$", "", migration.name)
-    fragments = re.compile(rf"{re.escape(stem)}_\d{{2}}_(schema|data)$")
+    change_name = generated_change_name(migration.name)
+    migration_key = migration.app_label, migration.name
     schema_migrations = [
         loader.graph.nodes[key]
-        for key in loader.graph.forwards_plan((migration.app_label, migration.name))
-        if key[0] == migration.app_label and fragments.fullmatch(key[1])
+        for key in loader.graph.forwards_plan(migration_key)
+        if key[0] == migration.app_label
+        and key != migration_key
+        and generated_change_name(key[1]) == change_name
     ]
     schema_migrations.extend(
         loader.graph.nodes[key]
