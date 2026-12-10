@@ -23,7 +23,7 @@ from first_party_dependencies import PLUGINS, build_order
 from org_world import World, build_world
 from scan_fixtures import clean_blob
 from test_api_entities import api_as
-from test_plugin_migrations import database, django, iki, migrate, sync
+from test_plugin_migrations import build, database, django, iki, made, migrate, sync
 from test_signatures import ready, signed
 
 from iki_server.amounts import services as amounts
@@ -69,6 +69,127 @@ def test_supplier_receipts_keep_the_order_inventory_and_storage_consistent(
         "import django; django.setup(); from test_reagent_stock import exercise; exercise()",
     )
     assert exercised.returncode == 0, exercised.stdout + exercised.stderr
+
+
+def test_a_lab_catalogue_enables_stock_and_supplies_its_shortcuts(
+    tmp_path: Path, database: str
+) -> None:
+    lab = tmp_path / "supplies"
+    (lab / "types").mkdir(parents=True)
+    (lab / "actions").mkdir()
+    (lab / "environments").mkdir()
+    (lab / "plugin.yaml").write_text("""\
+apiVersion: iki/v1
+kind: Plugin
+name: acme/supplies
+version: 1.0.0
+iki: ">=0.1"
+roles:
+  buyer: { label: Buyer }
+""")
+    (lab / "types" / "stock.yaml").write_text("""\
+apiVersion: iki/v1
+kind: EntityType
+name: Supply
+schema_version: 1
+hrid: { prefix: SUP }
+stock_catalogue:
+  name: name
+  unit: unit
+  threshold: threshold
+  notify: { roles: [buyer] }
+  lots: { type: Box, item: supply, number: serial, expiry: expires_on }
+  orders: { type: Purchase, item: supply, reference: reference, ordered: packs, received: received }
+  actions: { order: record_purchase, receive: check_in_boxes }
+fields:
+  name: { type: string, required: true }
+  unit: { type: enum, format: ucum, values: ["1"], required: true, immutable: true }
+  threshold: { type: int, min: 0 }
+---
+apiVersion: iki/v1
+kind: EntityType
+name: Box
+schema_version: 1
+hrid: { prefix: SBX }
+amount: { unit: "1", material: supply }
+fields:
+  supply: { type: ref, to: Supply, required: true, immutable: true }
+  serial: { type: string }
+  expires_on: { type: date }
+---
+apiVersion: iki/v1
+kind: EntityType
+name: Purchase
+schema_version: 1
+hrid: { prefix: SPU }
+fields:
+  supply: { type: ref, to: Supply, required: true, immutable: true }
+  reference: { type: string }
+  packs: { type: int, required: true, immutable: true, min: 1 }
+  received: { type: int, computed: true, min: 0 }
+""")
+    (lab / "environments" / "tools.yaml").write_text("""\
+apiVersion: iki/v1
+kind: Environment
+name: tools
+tiers: [backend]
+resources: { cpu: 0.25, memory: 128Mi }
+python: { version: "3.12", requirements: requirements.txt }
+""")
+    for name, input_type in (("record_purchase", "Supply"), ("check_in_boxes", "Purchase")):
+        (lab / "actions" / f"{name}.yaml").write_text(f"""\
+apiVersion: iki/v1
+kind: Action
+name: {name}
+inputs:
+  record: {{ type: {input_type}, schema_version: ">=1" }}
+runs_on: {{ tier: backend, environment: tools }}
+command: [python, ./stock.py]
+""")
+    (lab / "stock.py").touch()
+    (lab / "requirements.txt").touch()
+    made(lab, "--no-input", cwd=tmp_path)
+    installed = build(tmp_path, lab.name)
+    migrate(installed, database)
+    sync(installed, database)
+    checked = django(
+        installed,
+        database,
+        "-c",
+        "import django; django.setup(); from test_reagent_stock import lab_stock; lab_stock()",
+    )
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+
+
+def lab_stock() -> None:
+    world = build_world()
+    api = api_as(world, "viewer")
+    header = api.get(f"/projects/{world.project.slug}/page")
+    assert header.status_code == 200, header.content
+    assert header.json()["has_stock"] is True  # The project has no stock records yet.
+
+    editor = world.users["editor"]
+    stock_item = services.create(
+        editor, "acme/supplies.Supply", world.project, {"name": "Filters", "unit": "1"}
+    ).entity
+    order = services.create(
+        editor,
+        "acme/supplies.Purchase",
+        world.project,
+        {"supply": str(stock_item.pk), "reference": "PO 42", "packs": 3},
+    ).entity
+    base = f"/projects/{world.project.pk}/stock"
+    expected = {
+        "order": "acme/supplies.record_purchase",
+        "receive": "acme/supplies.check_in_boxes",
+        "receive_unordered": None,
+    }
+    for endpoint, record in (("items", stock_item), ("orders", order)):
+        response = api.get(f"{base}/{endpoint}")
+        assert response.status_code == 200, response.content
+        (row,) = response.json()["items"]
+        assert row["id"] == str(record.pk)
+        assert row["actions"] == expected
 
 
 def prepare(world: World, name: str, inputs: dict[str, Entity], params: dict[str, Any]) -> Attempt:
@@ -179,12 +300,18 @@ def exercise() -> None:
     )
     api = api_as(world, "viewer")
     base = f"/projects/{world.project.pk}/stock"
+    shortcuts = {
+        "order": PREFIX + "place_order",
+        "receive": PREFIX + "receive_delivery",
+        "receive_unordered": PREFIX + "receive_stock",
+    }
 
     def summary(physical: int, stored: int, available: int, outstanding: int) -> None:
         page = api.get(base + "/items")
         assert page.status_code == 200, page.content
         (row,) = page.json()["items"]
         assert row["id"] == str(item.pk)
+        assert row["actions"] == shortcuts
         assert [Decimal(row[key]) for key in ("physical", "stored", "available")] == [
             physical,
             stored,
@@ -195,6 +322,7 @@ def exercise() -> None:
         assert pending.status_code == 200, pending.content
         assert sum(line["outstanding_packs"] for line in pending.json()["items"]) == outstanding
         assert all(line["item_id"] == str(item.pk) for line in pending.json()["items"])
+        assert all(line["actions"] == shortcuts for line in pending.json()["items"])
         assert row["low"] == (available <= 100)
         filtered = api.get(base + "/items", low_only="true").json()["items"]
         assert [i["id"] for i in filtered] == ([str(item.pk)] if available <= 100 else [])
