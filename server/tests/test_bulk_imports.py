@@ -763,12 +763,17 @@ def test_one_external_key_preserves_both_registrations(
         "origin": {"source": "catalog", "id": "inline"},
     }
     if defaulted:
-        fields = shape(type_name).part_of("lims_id").fields
+        form = shape(type_name)
+        assert not form.current_fields["lims_id"].has_default
+        fields = form.part_of("lims_id").fields
         monkeypatch.setitem(
             fields,
             "lims_id",
             dataclasses.replace(fields["lims_id"], default="LIMS-1", has_default=True),
         )
+        # Rebuild validation's snapshot with the test default and restore it on teardown.
+        monkeypatch.delitem(vars(form), "current_fields")
+        assert form.current_fields["lims_id"].default == "LIMS-1"
     run, _ = started(
         world,
         lambda f: lines(
