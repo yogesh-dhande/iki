@@ -131,7 +131,11 @@ def test_no_plugin_takes_a_prefix_of_cores(tmp_path: Path) -> None:
         "`acme/lab.Album` uses `APP`, the HRID prefix of iki/core.App.",
         "`acme/lab.Batch` uses `BAT`, the HRID prefix of Iki's batches of runs.",
     ]
-    hint = next(p.hint for p in result.problems if "Batch" in p.message)
+    hint = next(
+        p.hint
+        for p in result.problems
+        if p.code == "duplicate-hrid-prefix" and "Batch" in p.message
+    )
     assert hint is not None and "hrids: { acme/lab.Batch: ABAT }" in hint
 
 

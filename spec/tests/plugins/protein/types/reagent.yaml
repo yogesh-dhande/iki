@@ -29,6 +29,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: PrimaryAntibody
 label: Primary antibody
+label_plural: Primary antibodies
 extends: Reagent
 schema_version: 1
 description: An antibody that binds the target itself.
@@ -40,6 +41,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: SecondaryAntibody
 label: Secondary antibody
+label_plural: Secondary antibodies
 extends: Reagent
 schema_version: 1
 description: An antibody that binds another species' antibodies, to detect a primary.

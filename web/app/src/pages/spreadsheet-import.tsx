@@ -107,24 +107,38 @@ const STEPS: { step: Step; label: string }[] = [
   { step: "import", label: "Import" },
 ];
 
-/** Where the person is: the steps before it done, it current. */
-export function ImportSteps({ current }: { current: Step }) {
+/** Where the person is: the steps before it done, it current, or, where the import
+ * `failed` there, failed. */
+export function ImportSteps({ current, failed = false }: { current: Step; failed?: boolean }) {
   const at = STEPS.findIndex((s) => s.step === current);
   return (
     <ol className="steps sheet-steps" aria-label="Importing a spreadsheet">
-      {STEPS.map((s, index) => (
-        <li
-          key={s.step}
-          className={index === at ? "step-current" : index < at ? "step-done" : undefined}
-          aria-current={index === at ? "step" : undefined}
-        >
-          <span className="step-number" aria-hidden="true">
-            {index < at ? "✓" : index + 1}
-          </span>
-          {s.label}
-          {index < at ? <span className="visually-hidden"> (done)</span> : null}
-        </li>
-      ))}
+      {STEPS.map((s, index) => {
+        const done = index < at;
+        const here = index === at;
+        return (
+          <li
+            key={s.step}
+            className={
+              here
+                ? failed
+                  ? "step-current step-failed"
+                  : "step-current"
+                : done
+                  ? "step-done"
+                  : undefined
+            }
+            aria-current={here ? "step" : undefined}
+          >
+            <span className="step-number" aria-hidden="true">
+              {done ? "✓" : here && failed ? "✕" : index + 1}
+            </span>
+            {s.label}
+            {done ? <span className="visually-hidden"> (done)</span> : null}
+            {here && failed ? <span className="visually-hidden"> (failed)</span> : null}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -157,6 +171,20 @@ function Scroll({
 
 /** The largest workbook Iki reads (ADR 0178). */
 export const WORKBOOK_MAX_SIZE = 100 * 1024 * 1024;
+
+/**
+ * A file an instrument's software keeps a whole run in, which is no spreadsheet: what it is,
+ * and what to export from that software to import instead. Known by its name, before any of
+ * it is sent; the server says the same of one it's asked to read.
+ */
+export function instrumentRun(name: string): string | undefined {
+  if (!name.toLowerCase().endsWith(".eds")) return undefined;
+  return (
+    `${name} is a QuantStudio run file (.eds), the instrument software’s archive of a whole ` +
+    "run, so it isn’t a spreadsheet. In QuantStudio Design & Analysis, open the run and " +
+    "choose Export → Results, as .xlsx or .txt, then import that file."
+  );
+}
 
 /**
  * The workbook, uploaded to the project or chosen from its Files (ADR 0177), and the type
@@ -197,6 +225,11 @@ export function ChooseWorkbook({
 
   async function send(chosen: File, acquiredAt = "") {
     if (!typed()) return;
+    const run = instrumentRun(chosen.name);
+    if (run) {
+      setError(run);
+      return;
+    }
     setFile(chosen);
     setError(undefined);
     const controller = new AbortController();
@@ -1984,12 +2017,16 @@ export function SpreadsheetImportPage() {
   // Nothing's checked while a choice is refused or held back: the page shows it, not what's
   // saved.
   const unsettled = saves.unsaved.some((u) => u.state !== "saving") || saves.conflict !== null;
+  // A workbook Iki couldn't read failed at the first step, with none of the rest begun; one
+  // that failed once read, as it was imported.
   const current =
     made.state === "mapping" || made.state === "reading"
       ? step
       : made.state === "previewing" || made.state === "previewed"
         ? "preview"
-        : "import";
+        : made.state === "failed" && !made.run && made.sheets.length === 0
+          ? "workbook"
+          : "import";
   const back = (to: "rows" | "columns") => {
     // Back from the preview: it's started afresh once anything changes.
     setStep(to);
@@ -2016,7 +2053,7 @@ export function SpreadsheetImportPage() {
           ) : null
         }
       />
-      <ImportSteps current={current} />
+      <ImportSteps current={current} failed={made.state === "failed"} />
       <ImportMoved made={saved} saves={saves} />
       {made.state === "reading" ? <Loading label={`Reading ${made.file.name}…`} /> : null}
       {made.state === "failed" && !made.run ? (

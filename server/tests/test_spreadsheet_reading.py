@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts.instrument_corpus import ROOT
 from workbook_files import Date, Formula, csv_text, xlsx
 
 from iki_server.spreadsheets import cells, mapping, workbooks
@@ -174,6 +175,16 @@ def test_a_binary_workbook_is_refused(tmp_path: Path) -> None:
         z.writestr("[Content_Types].xml", "<Types/>")
         z.writestr("xl/workbook.bin", b"\x83\x01\x00")
     assert ".xlsb" in refused(tmp_path, out.getvalue(), "inventory.xlsb")
+
+
+def test_a_quantstudio_run_file_says_what_to_export_from_it(tmp_path: Path) -> None:
+    # An .eds is a zip of the run as QuantStudio keeps it, not a workbook (QC4-004).
+    eds = (ROOT / "testdata/instruments/files/quantstudio5.eds").read_bytes()
+    message = refused(tmp_path, eds, "quantstudio5.eds")
+    assert message == workbooks.QUANTSTUDIO_EDS
+    assert "QuantStudio run file (.eds)" in message
+    assert "Export → Results, as .xlsx or .txt" in message
+    assert "save it as an Excel" not in message
 
 
 def test_a_sheet_over_the_row_limit_is_refused(

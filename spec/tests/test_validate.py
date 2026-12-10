@@ -27,6 +27,7 @@ from iki_spec.validate import (
     check_settings_values,
     load_plugin,
     looks_secret,
+    needs_own_plural,
     pattern_problems,
     satisfies,
 )
@@ -49,6 +50,16 @@ kind: EntityType
 name: Assay
 schema_version: 1
 hrid: { prefix: ASY }
+"""
+
+# A second type: one whose plural isn't its label and an "s" says its own.
+BATCH = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Batch
+label_plural: Batches
+schema_version: 1
+hrid: { prefix: BTC }
 """
 
 
@@ -409,6 +420,61 @@ def test_concrete_types_need_hrids_and_abstract_ones_cant_have_them(tmp_path: Pa
     assert codes(result) == ["hrid-on-abstract"]
 
 
+@pytest.mark.parametrize(
+    ("label", "plural"),
+    [
+        ("Sequencing library", "Sequencing libraries"),
+        ("Antibody", "Antibodies"),
+        ("Batch", "Batches"),
+        ("Box", "Boxes"),
+        ("Gel band mass", "Gel band masses"),
+        ("Flask", None),
+        ("Freezer rack", None),
+        ("Assay", None),
+        ("Primer pair", None),
+        ("Key", None),
+        # An initialism, a code or a number takes "s" as written.
+        ("FACS", None),
+        ("DNA", None),
+        ("LC-MS", None),
+    ],
+)
+def test_a_plural_an_s_gets_wrong_is_named(label: str, plural: str | None) -> None:
+    assert needs_own_plural(label) == plural
+
+
+def test_a_type_whose_plural_isnt_its_label_and_an_s_says_its_own(tmp_path: Path) -> None:
+    """A type's page and counts read "Sequencing librarys" (QC4-010): a label an "s"
+    can't make plural is refused until its manifest says the plural."""
+    library = TYPE.replace("name: Assay\n", "name: Assay\nlabel: Sequencing library\n")
+    result = make(tmp_path, library)
+    [problem] = problems(result)
+    assert (problem.code, problem.message, problem.hint, problem.path) == (
+        "label-plural-needed",
+        "“Sequencing library” would be counted as “Sequencing librarys”, which isn't its plural.",
+        "Add `label_plural: Sequencing libraries`.",
+        ("label",),
+    )
+    assert problem.severity == Severity.ERROR
+    declared = make(tmp_path, library + "label_plural: Sequencing libraries\n")
+    assert declared.problems == []
+    assert declared.plugin is not None
+    assert declared.plugin.types["acme/lab.Assay"].label_plural == "Sequencing libraries"
+    # A type with no label is named by its name, and so is the problem.
+    box = TYPE.replace("Assay", "Box").replace("ASY", "BOX")
+    assert [(p.code, p.path) for p in problems(make(tmp_path, box))] == [
+        ("label-plural-needed", ("name",))
+    ]
+    # A lab list's options are counted by its plural too.
+    category = "apiVersion: iki/v1\nkind: List\nname: Category\nschema_version: 1\n"
+    assert codes(make(tmp_path, {"types/category.yaml": category})) == ["label-plural-needed"]
+    # An earlier version, built for an upgrade, is read as it was.
+    root = tmp_path / "acme"
+    (root / "types" / "assay.yaml").write_text(library)
+    (root / "types" / "category.yaml").unlink(missing_ok=True)
+    assert load_plugin(root, historical=True).problems == []
+
+
 def test_hrid_prefixes_are_unique(tmp_path: Path) -> None:
     result = make(tmp_path, TYPE + "---\n" + TYPE.replace("Assay", "Other"))
     assert only(result, "duplicate-hrid-prefix") == (
@@ -448,7 +514,7 @@ def test_ref_columns_dont_collide(tmp_path: Path) -> None:
 
 def test_a_reference_can_name_several_types(tmp_path: Path) -> None:
     """ADR 0136: one of several types, each with its subtypes."""
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    batch = BATCH
     result = make(tmp_path, fields("part: { type: ref, to: [Assay, Batch] }\n") + "---\n" + batch)
     assert codes(result) == []
     assert result.plugin is not None
@@ -509,7 +575,7 @@ def test_an_enums_labels_name_its_values(tmp_path: Path) -> None:
 
 def test_a_list_can_have_rows_of_typed_fields(tmp_path: Path) -> None:
     """ADR 0137: each row's fields, and per role its count and what it refers to."""
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    batch = BATCH
     result = make(tmp_path, fields(ROWS) + "---\n" + batch)
     assert codes(result) == []
     assert result.plugin is not None
@@ -528,7 +594,7 @@ def test_a_list_can_have_rows_of_typed_fields(tmp_path: Path) -> None:
 
 
 def test_rows_roles_name_the_rows_fields(tmp_path: Path) -> None:
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    batch = BATCH
 
     def problems(change: tuple[str, str]) -> list[str]:
         return codes(make(tmp_path, fields(ROWS.replace(*change)) + "---\n" + batch))
@@ -602,7 +668,7 @@ parts:
 def test_a_rows_role_can_be_a_string_and_then_its_roles_are_all_it_takes(tmp_path: Path) -> None:
     """ADR 0164: a role held by a string, whose roles, if it has any, are every role a row
     may have; without any, a row may have any role its pattern takes."""
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    batch = BATCH
     result = make(tmp_path, fields(STRING_ROWS) + "---\n" + batch)
     assert codes(result) == []
     assert result.plugin is not None
@@ -638,7 +704,7 @@ refines:
 def test_a_subtype_refines_its_parents_rows_roles(tmp_path: Path) -> None:
     """ADR 0164: a subtype says which roles its inherited rows take, and they're all its
     rows may have, each no wider than its parent's."""
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    batch = BATCH
     base = fields(STRING_ROWS.split("    roles:")[0]).replace(
         "hrid: { prefix: ASY }\n", "abstract: true\n"
     )
@@ -722,6 +788,7 @@ PARTS = """\
 apiVersion: iki/v1
 kind: EntityType
 name: Assembly
+label_plural: Assemblies
 abstract: true
 schema_version: 1
 identity: [parts]
@@ -766,14 +833,10 @@ def test_a_subtype_adds_cells_to_its_inherited_rows(tmp_path: Path) -> None:
     """ADR 0325: a subtype adds cells to the rows it inherits, and to their identity, and
     narrows an inherited cell; its records' rows have every cell, the identity it reads its
     parent's cells and its own, and a role may name one of them."""
-    batch = (
-        TYPE.replace("Assay", "Batch")
-        .replace("ASY", "BTC")
-        .replace(
-            "hrid:",
-            "identity: [name]\n"
-            "fields: { name: { type: string, required: true, immutable: true } }\nhrid:",
-        )
+    batch = BATCH.replace(
+        "hrid:",
+        "identity: [name]\n"
+        "fields: { name: { type: string, required: true, immutable: true } }\nhrid:",
     )
 
     def made(linked: str) -> Result:
@@ -974,7 +1037,7 @@ rules:
 def test_an_input_includes_a_rows_references(tmp_path: Path) -> None:
     """ADR 0161: `parts.part` includes each row's reference; a cell that isn't one, or a
     field that isn't rows, can't be."""
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    batch = BATCH
 
     def action(include: str) -> list[str]:
         text = f"""\
@@ -1027,7 +1090,7 @@ def test_settings_cant_be_rows(tmp_path: Path) -> None:
 
 def test_a_reference_to_several_types_names_each_once(tmp_path: Path) -> None:
     base = TYPE.replace("Assay", "Thing").replace("hrid: { prefix: ASY }\n", "abstract: true\n")
-    sub = TYPE.replace("Assay", "Batch").replace("ASY", "BTC") + "extends: Thing\n"
+    sub = BATCH + "extends: Thing\n"
     result = make(
         tmp_path,
         fields("part: { type: ref, to: [Thing, Batch] }\n") + "---\n" + base + "---\n" + sub,
@@ -1046,7 +1109,7 @@ def test_a_reference_to_several_types_names_each_once(tmp_path: Path) -> None:
 
 
 def test_a_registry_field_refers_to_entries_whichever_type(tmp_path: Path) -> None:
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    batch = BATCH
     result = make(
         tmp_path,
         IDENTIFIED + "  made_of: { type: ref, to: [Assay, Batch], registry: fact }\n---\n" + batch,
@@ -1432,7 +1495,7 @@ def test_an_identity_can_be_a_set_of_parts(tmp_path: Path) -> None:
     """ADR 0138: a list of references, values or rows is a multiset, a row by its
     identity fields, each a value compared exactly."""
     # Its parts are entries too: an entry refers only to entries.
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC") + (
+    batch = BATCH + (
         "identity: [code]\nfields:\n  code: { type: string, required: true, immutable: true }\n"
     )
     rows = ROWS.replace("    by: role", "    identity: [part, role]\n    by: role").replace(
@@ -1465,7 +1528,7 @@ def test_an_identity_can_be_a_set_of_parts(tmp_path: Path) -> None:
             TYPE + "identity: [parts]\n" + fields(with_float)[len(TYPE) :] + "---\n" + batch,
         )
     ) == ["identity-type"]
-    record = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    record = BATCH
     a_record = TYPE + "identity: [parts]\n" + fields(rows)[len(TYPE) :] + "---\n" + record
     assert codes(make(tmp_path, a_record)) == ["registry-refers-to-record"]
     files = "parts: { type: list, items: { type: file }, required: true, immutable: true }\n"
@@ -1584,7 +1647,7 @@ def test_registry_fields_need_an_identity(tmp_path: Path) -> None:
 
 
 def test_an_entry_refers_only_to_entries(tmp_path: Path) -> None:
-    batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")
+    batch = BATCH
     result = make(
         tmp_path,
         IDENTIFIED + "  batch: { type: ref, to: Batch, registry: derived }\n---\n" + batch,
@@ -4118,6 +4181,7 @@ fields:
 apiVersion: iki/v1
 kind: EntityType
 name: Box
+label_plural: Boxes
 schema_version: 1
 hrid: { prefix: BOX }
 storage:

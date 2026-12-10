@@ -255,6 +255,27 @@ def test_admin_pages_share_the_main_pages_head_and_its_search(world: World) -> N
     assert head.search(html)[0] == head.search(main)[0]  # type: ignore[index]
 
 
+def test_the_plugins_pages_link_how_an_operator_installs_or_upgrades_a_plugin(
+    world: World,
+) -> None:
+    """Admin → Plugins ends at the lockfile: beside its schema preflight, it says who changes
+    the deployment and links the steps (QC4-009), on the list and on a plugin's page."""
+    guide = (
+        '<a href="https://github.com/yogesh-dhande/iki/blob/main/deploy/config-template/'
+        'README.md#how-a-change-reaches-a-deployment" target="_blank" rel="noreferrer">'
+        "How a plugin change reaches a deployment"
+        '<span class="visually-hidden"> (opens in a new tab)</span></a>'
+    )
+    admin = world.browser("org_admin")
+    listing = admin.get("/admin/plugins/").content.decode()
+    preflight = listing[listing.index('aria-labelledby="preflight-title"') :]
+    assert "install or upgrade a plugin in a reviewed pull request to its lockfile" in preflight
+    assert guide in preflight
+    first = re.search(r'<a class="row-title" href="([^"]+)"', listing)
+    assert first is not None
+    assert guide in admin.get(first[1]).content.decode()
+
+
 def test_the_frame_has_the_account_and_the_narrow_screens_menu(world: World) -> None:
     """The account at the foot of its sidebar is the main sidebar's: its mark on the swatch
     its ID picks, opening the person's pages and Sign out."""

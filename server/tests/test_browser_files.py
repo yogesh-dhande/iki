@@ -531,8 +531,13 @@ def test_a_file_over_the_upload_limit_stays_behind_while_the_others_upload(
     )
     dialog = page.get_by_role("dialog", name="Upload files to Kinase Atlas")
     expect(dialog.get_by_text("You can upload files up to 64 KiB.")).to_be_visible()
+    # One byte over: exact bytes, so the file doesn't read as the limit itself.
+    expect(dialog.get_by_text("65,537 bytes", exact=True)).to_be_visible()
     expect(
-        dialog.get_by_text("NovaSeq_221103_R1.fastq.gz is larger than the 64 KiB upload limit.")
+        dialog.get_by_text(
+            "NovaSeq_221103_R1.fastq.gz is 65,537 bytes, larger than the 64 KiB (65,536 bytes) "
+            "upload limit."
+        )
     ).to_be_visible()
     assert_clean(page)
     page.set_viewport_size({"width": 390, "height": 844})

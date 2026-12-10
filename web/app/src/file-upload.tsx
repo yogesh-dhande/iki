@@ -18,6 +18,7 @@ import {
   fileCap,
   LIMITS_UNKNOWN,
   overCap,
+  sizeUnderCap,
   upload,
   uploadError,
   uploadLimitsQuery,
@@ -166,7 +167,7 @@ export function UploadStep({
           return (
             <li key={`${String(i)} ${file.name}`}>
               <span className="file-upload-name">{file.name}</span>{" "}
-              <span className="muted">{formatSize(file.size)}</span>
+              <span className="muted">{sizeUnderCap(file.size, cap)}</span>
               {problem ? <p className="field-error">{problem}</p> : null}
             </li>
           );

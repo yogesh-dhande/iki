@@ -2,6 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: Box
 label: Box
+label_plural: Boxes
 schema_version: 1
 description: A cryobox of tubes, its grid set as it's made (ADR 0180).
 hrid: { prefix: BOX }

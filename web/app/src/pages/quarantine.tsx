@@ -46,7 +46,7 @@ import {
   TextField,
   useMessages,
 } from "../ui";
-import { uploadLimitsQuery } from "../uploads";
+import { sizeAgainstLimit, uploadLimitsQuery } from "../uploads";
 import { SearchBox, ToolbarSelect } from "./entity-filters";
 import { NotFound } from "./errors";
 import { QUARANTINE_STATE } from "../status-words";
@@ -80,11 +80,19 @@ const HELM_SCANNING =
   "https://github.com/yogesh-dhande/iki/blob/main/deploy/config-template/README.md#setting-it-up";
 
 /** A decision's scan limit and policy, as it recorded them: "100 MiB. Larger files are
- * refused." Older decisions recorded none. */
+ * refused." Exact where the file's size would otherwise read the same. Older decisions
+ * recorded none. */
 function recordedLimit(item: Quarantined): string | undefined {
   if (item.max_bytes == null) return undefined;
   const policy = item.oversize_policy ? OVERSIZE_POLICY[item.oversize_policy] : undefined;
-  return `${formatSize(item.max_bytes)}${policy ? `. ${policy}` : ""}.`;
+  return `${sizeAgainstLimit(item.size, item.max_bytes).limit}${policy ? `. ${policy}` : ""}.`;
+}
+
+/** The held file's size, precise enough beside its recorded scan limit to tell them apart. */
+function heldSize(item: Quarantined): string {
+  return item.max_bytes == null
+    ? formatSize(item.size)
+    : sizeAgainstLimit(item.size, item.max_bytes).size;
 }
 
 function Header() {
@@ -287,7 +295,7 @@ function Row({ item }: { item: Quarantined }) {
           </Link>
         </span>
         <span className="cell-meta">
-          {formatSize(item.size)}
+          {heldSize(item)}
           {more > 0 ? ` · and ${more.toLocaleString()} more ${more === 1 ? "file" : "files"}` : ""}
         </span>
       </td>

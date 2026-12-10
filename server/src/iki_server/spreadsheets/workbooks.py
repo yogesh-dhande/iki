@@ -359,6 +359,15 @@ def _width(row: list[Cell]) -> int:
     return 0
 
 
+#: A QuantStudio run file: a zip of the run as Applied Biosystems' software keeps it
+#: (``apldbio/sds/…``), with no table in it to import. What to export from it instead.
+QUANTSTUDIO_EDS = (
+    "It's a QuantStudio run file (.eds), the instrument software's archive of a whole run, "
+    "so it isn't a spreadsheet. In QuantStudio Design & Analysis, open the run and choose "
+    "Export → Results, as .xlsx or .txt, then import that file."
+)
+
+
 def _check_zip(path: Path) -> None:
     """Reads every part of the zip through, counting, so a zip bomb or a DTD is refused
     before calamine parses anything."""
@@ -371,6 +380,8 @@ def _check_zip(path: Path) -> None:
         if len(parts) > MAX_PARTS:
             raise Unreadable(f"It has over {MAX_PARTS:,} parts: it isn't a workbook.")
         names = {p.filename for p in parts}
+        if any(name.startswith("apldbio/sds/") for name in names):
+            raise Unreadable(QUANTSTUDIO_EDS)
         if "xl/workbook.xml" not in names and "xl/workbook.bin" not in names:
             raise Unreadable(
                 "It's a zip, but not an Excel workbook: save it as an Excel Workbook (.xlsx)."

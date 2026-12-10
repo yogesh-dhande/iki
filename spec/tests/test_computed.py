@@ -46,6 +46,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: Assay
 label: Buffer batch
+label_plural: Buffer batches
 schema_version: 1
 hrid: { prefix: BUF }
 fields:

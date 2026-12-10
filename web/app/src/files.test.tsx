@@ -270,7 +270,7 @@ describe("a file field", () => {
     );
     expect(
       await within(reads).findByText(
-        "NovaSeq_221103_R1.fastq.gz is larger than the 100 MiB upload limit.",
+        "NovaSeq_221103_R1.fastq.gz is 150 MiB, larger than the 100 MiB upload limit.",
       ),
     ).toBeVisible();
     expect(calls("POST", "/api/v1/uploads")).toEqual([]);
@@ -453,7 +453,7 @@ describe("a project's Files", () => {
     expect(await within(dialog).findByText("You can upload files up to 100 MiB.")).toBeVisible();
     expect(
       within(dialog).getByText(
-        "NovaSeq_221103_R1.fastq.gz is larger than the 100 MiB upload limit.",
+        "NovaSeq_221103_R1.fastq.gz is 150 MiB, larger than the 100 MiB upload limit.",
       ),
     ).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "Upload 1 file" }));
@@ -461,6 +461,30 @@ describe("a project's Files", () => {
     expect(calls("POST", "/api/v1/uploads").map((c) => c.body)).toEqual([
       expect.objectContaining({ name: "plate-7.csv" }),
     ]);
+  });
+
+  it("says a file one byte over the upload limit in exact bytes, beside the limit's own", async () => {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    answerFiles([A]);
+    const { user } = await renderApp("/projects/kinase-atlas/files/");
+    await screen.findByRole("table", { name: "Files in Kinase Atlas" });
+    await user.upload(
+      screen.getByLabelText("Upload files"),
+      sized("Freezer-B_inventory.tar.gz", 100 * MiB + 1),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Upload a file to Kinase Atlas" });
+    expect(await within(dialog).findByText("104,857,601 bytes")).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        "Freezer-B_inventory.tar.gz is 104,857,601 bytes, larger than the 100 MiB (104,857,600 bytes) upload limit.",
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Upload it" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("says files above the scan limit are added unscanned where the deployment allows it", async () => {
@@ -560,12 +584,13 @@ describe("a project's Files", () => {
     released: false,
   };
 
-  function onHeldFile(scan: Schemas["FileScanOut"]) {
+  function onHeldFile(scan: Schemas["FileScanOut"], size = A.size) {
     answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer(`GET /api/v1/files/${A.id}`, {
       ...A,
       name: "EnVision_plate-07.xlsm",
+      size,
       scan,
       origin: { kind: "upload", run: null, uri: null, version: null },
       read_groups: [],
@@ -614,24 +639,25 @@ describe("a project's Files", () => {
 
   it("says a file too large to scan is held, under what limit, and what happens next", async () => {
     signedIn();
-    onHeldFile(TOO_LARGE);
+    // One byte over: its size is said exactly, so it doesn't read as the limit itself.
+    onHeldFile(TOO_LARGE, 100 * MiB + 1);
     await renderApp(`/files/${A.id}/`);
     const scan = (await screen.findByText("Malware scan", { selector: "dt" }))
       .nextElementSibling as HTMLElement;
     expect(scan).toHaveTextContent(
-      "Held: Too large to scan. It can’t be downloaded or used. It’s larger than the 100 MiB scan limit. Ask your deployment administrator to review the scan limit. Iki rechecks the file automatically when the limit rises or the policy changes.",
+      "Held: Too large to scan. It can’t be downloaded or used. It’s 104,857,601 bytes, larger than the 100 MiB (104,857,600 bytes) scan limit. Ask your deployment administrator to review the scan limit. Iki rechecks the file automatically when the limit rises or the policy changes.",
     );
     expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
   });
 
   it("says a file the deployment allowed unscanned was never scanned, and why", async () => {
     signedIn();
-    onHeldFile({ ...TOO_LARGE, usable: true, oversize_policy: "allow" });
+    onHeldFile({ ...TOO_LARGE, usable: true, oversize_policy: "allow" }, 250 * MiB);
     await renderApp(`/files/${A.id}/`);
     const scan = (await screen.findByText("Malware scan", { selector: "dt" }))
       .nextElementSibling as HTMLElement;
     expect(scan).toHaveTextContent(
-      "Not scanned. It’s larger than the 100 MiB scan limit. This deployment allowed it under its recorded size exception.",
+      "Not scanned. It’s 250 MiB, larger than the 100 MiB scan limit. This deployment allowed it under its recorded size exception.",
     );
     expect(screen.getByRole("link", { name: "Download" })).toBeVisible();
   });
@@ -861,6 +887,9 @@ describe("a project's Files", () => {
     // What it doesn't state has no row, and a file without read groups no table of them.
     expect(within(summary).queryByText("Serial number")).toBeNull();
     expect(screen.queryByRole("heading", { name: /Read groups/ })).toBeNull();
+    // Nothing uses it yet: each list says so, in plain words.
+    expect(await screen.findByText("No record you can read holds it.")).toBeVisible();
+    expect(await screen.findByText("No run you can see used or made this file.")).toBeVisible();
   });
 
   it("shows what an FCS file's first data set declares on one Events row", async () => {
