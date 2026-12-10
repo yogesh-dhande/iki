@@ -466,6 +466,7 @@ def exercise() -> None:
                 f"Date boundary {zone}",
                 received_on="2026-12-01",
                 expires_on=cutoff,
+                certificate=str(coa.pk),
             )
         )
         lot = stock_lots.exclude(pk__in=existing).get()
