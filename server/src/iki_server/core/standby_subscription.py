@@ -106,6 +106,9 @@ def start_seed(
         total, ready = cursor.fetchone()
         if not total or ready != total:
             raise ValueError("Configure the seed subscription with copy_data=false.")
+        # A promoted writer may still carry its former standby's execution receipts.
+        # A new seed's ledger must start from the migration rows at its restored cutoff.
+        cursor.execute("DROP TABLE IF EXISTS public.iki_standby_migration")
         cursor.execute("SELECT pg_replication_origin_advance(%s, %s::pg_lsn)", [origin, origin_lsn])
         cursor.execute(sql.SQL("ALTER SUBSCRIPTION {} ENABLE").format(sql.Identifier(subscription)))
 

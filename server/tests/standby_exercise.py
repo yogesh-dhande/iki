@@ -119,10 +119,13 @@ def main() -> None:
     # include it, rather than trying to repair the damaged subscriber in place.
     with connection.cursor() as cursor:
         cursor.execute("UPDATE acme__lab_sample SET count = 9.5")
+        cursor.execute("CREATE TABLE iki_standby_migration (old_receipt text)")
     _seed("replacement", "iki_test_reseed", inputs["publisher"])
     assert not _compare("replacement")
     standby_subscription.detach("iki_test_reseed", using="replacement")
     with connections["replacement"].cursor() as cursor:
+        cursor.execute("SELECT to_regclass('public.iki_standby_migration')")
+        assert cursor.fetchone() == (None,)
         cursor.execute("SELECT 1 FROM pg_subscription WHERE subname = 'iki_test_reseed'")
         assert cursor.fetchone() is None
         cursor.execute("UPDATE acme__lab_sample SET count = 10.5 RETURNING count")
