@@ -108,10 +108,15 @@ def test_an_author_draws_stock_for_a_step_and_launches_its_analysis(
     page.get_by_role("button", name="Start run").click()
     page.wait_for_url(re.compile(r"/runs/RUN-\d+/$"))
     run = ActionRun.objects.get()
+    page.get_by_text(f"Started {run.hrid}.").wait_for()
     assert NotebookStepWork.objects.get(entity_id=entry.pk, kind="run").run_id == run.pk
+    assert_clean(page)
+    page.context.close()
 
-    page.goto(f"/entities/{entry.hrid}/")
+    # Back in the entry, the step lists the run it launched.
+    page = open_as("editor", f"/entities/{entry.hrid}/", color_scheme)
     doc = document(page, entry.title)
+    steps = doc.get_by_role("group", name=re.compile(r"^Protocol step"))
     expect(steps.nth(1).get_by_role("list", name="Done for this step")).to_contain_text(
         f"Started {run.hrid}"
     )
@@ -149,8 +154,8 @@ def test_a_reader_sees_what_each_step_did_and_records_nothing(open_as: Any, worl
     )
     page = open_as("viewer", f"/entities/{entry.hrid}/")
     doc = document(page, entry.title)
-    steps = doc.get_by_role("group", name=re.compile(r"^Protocol step"))
-    expect(steps.nth(0).get_by_role("list", name="Done for this step")).to_contain_text(
+    # A reader's entry is the document as written, each step with what it did.
+    expect(doc.get_by_role("list", name="Done for this step")).to_contain_text(
         f"Drew 15 μL from {lysate.hrid}"
     )
     expect(doc.get_by_role("button", name=re.compile("^Bench work"))).to_have_count(0)
