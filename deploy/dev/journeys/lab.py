@@ -12,6 +12,7 @@ a colleague's membership), with the same helpers the seed uses (deploy/dev/sso.p
 import json
 import os
 import re
+import secrets
 import sys
 import time
 from collections import Counter
@@ -57,7 +58,7 @@ USERS = {"alice": "Alice Scientist", "bob": "Bob Admin", "carol": "Carol Quality
 
 def stamp() -> str:
     """A suffix that keeps this run's names apart from earlier runs' on the same cluster."""
-    return datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    return f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
 
 
 def _port(name: str, default: int) -> int:
@@ -326,6 +327,26 @@ def totp(username: str) -> str:
 
 def password() -> str:
     return sso.secret("keycloak-dev", "IKI_DEV_USER_PASSWORD")
+
+
+def checkpoint_notebook(
+    author: requests.Session,
+    url: str,
+    draft: dict[str, Any],
+    *,
+    kind: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    pinned = sso.api_call(
+        author,
+        "POST",
+        url + "/checkpoints",
+        {"edit": draft["edit"], "kind": kind, "reason": reason},
+        extra=sso.seen(draft["revision"]),
+    )
+    assert pinned.status_code == 200, pinned.text
+    result: dict[str, Any] = pinned.json()
+    return result
 
 
 # --- What people do on many pages --------------------------------------------------------

@@ -8,6 +8,8 @@ grant (authorization code with PKCE), connects to Iki's MCP server and records t
 M13/pUC multiple cloning site as a DNA sequence in that project. Alice sees on the
 record's Audit trail that she made it by an AI assistant through that app, and the
 project's Recent changes say the app did it for her.
+The app cannot write to another project Alice administers. She revokes it from her
+Authorized apps, and the same token can no longer use MCP.
 
 The app's side (registering, exchanging the code, calling MCP) is plain HTTP, as an agent
 does; the people's side is in their browsers.
@@ -28,6 +30,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 import requests
+from deploy.dev import sso
 from deploy.dev.journeys.lab import IKI, Lab, SignIn, stamp, step
 from playwright.sync_api import expect
 
@@ -120,8 +123,8 @@ class Assistant:
         assert exchanged.status_code == 200, exchanged.text[:300]
         self.token = exchanged.json()["access_token"]
 
-    def rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        answer = requests.post(
+    def send(self, method: str, params: dict[str, Any]) -> requests.Response:
+        return requests.post(
             f"{IKI}/mcp",
             json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
             headers={
@@ -133,6 +136,9 @@ class Assistant:
             allow_redirects=False,
             timeout=60,
         )
+
+    def rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        answer = self.send(method, params)
         assert answer.status_code == 200, (method, answer.status_code, answer.text[:300])
         if method == "initialize":
             self.session = answer.headers["Mcp-Session-Id"]
@@ -152,6 +158,7 @@ def test_an_assistant_records_a_sequence_for_a_scientist_over_mcp(
     lab: Lab, sign_in: SignIn, request: pytest.FixtureRequest
 ) -> None:
     project = lab.project("Vector construction")
+    other = lab.project("Vector references")
     loopback = Loopback()
     request.addfinalizer(loopback.close)
     assistant = Assistant(f"Lab notebook assistant {stamp()}", loopback.url)
@@ -248,3 +255,29 @@ def test_an_assistant_records_a_sequence_for_a_scientist_over_mcp(
         expect(page.get_by_role("list", name="Recent changes")).to_contain_text(
             f"{assistant.name} for Alice Scientist created {sequence}"
         )
+
+    with step("The assistant cannot record the same sequence in Alice's other project"):
+        attempted = "Cloning site for the reference notebook"
+        arguments = {
+            "type": "iki/dna.DNASequence",
+            "project": other["id"],
+            "values": {"name": attempted, "bases": MCS},
+            "reason": "Record the cloning site in the reference notebook.",
+        }
+        refused = assistant.rpc("tools/call", {"name": "create_entity", "arguments": arguments})
+        assert refused.get("isError") is True, refused
+        assert not sso.every(lab.api("alice"), f"/entities?project={other['id']}")
+
+    with step("Alice sees the grant is limited to one project and revokes it"):
+        apps = alice.open("/account/apps/")
+        grant = apps.get_by_role("listitem").filter(
+            has=apps.get_by_text(assistant.name, exact=True)
+        )
+        expect(grant.get_by_text(project["name"], exact=True)).to_be_visible()
+        grant.get_by_role("button", name="Revoke", exact=True).click()
+        expect(page.get_by_text(f"Revoked {assistant.name}’s access.")).to_be_visible()
+        expect(grant).to_have_count(0)
+
+    with step("The assistant's existing token can no longer use MCP"):
+        unauthorized = assistant.send("tools/call", {"name": "list_projects", "arguments": {}})
+        assert unauthorized.status_code == 401, unauthorized.text[:300]
