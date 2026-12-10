@@ -1,7 +1,7 @@
 # Plate assays
 
 Read absorbance or normalized activity measurements onto a 96- or 384-well
-plate in a named reader format, calculate a relative IC50 or EC50, and sign
+plate in a named reader format, calculate a relative IC50 or EC50, and review
 the result. The result and its source readings have stable
 record IDs that another experiment can reference.
 
@@ -15,10 +15,10 @@ Install `iki/plate_assays` with its declared dependencies and bind
 `iki/plate_assays.assay-tools` to a backend worker. Fits are reviewed under
 core's result review (`iki/core.result_review@1`). In the assay project, apply
 the **Dose-response plate assay** starter (`iki/plate_assays.dose_response`) in
-Project settings → Starters to choose Research (suggested) or Regulated QC, and
-grant the shared lab roles (Analyst, Reviewer, Sample and result QA) to its
-members. The analyst needs Editor access. Reviewers and QA need at least Viewer
-access. The lab can then
+Project settings → Starters to choose Accept without sign-off, Research
+(suggested), or Regulated QC. Give members the roles the chosen flow needs.
+The analyst needs Editor access. Reviewers and QA need at least Viewer access.
+The lab can then
 use its own plate layouts, materials and reader files. For a training run
 with published apigenin and daidzein activity measurements, load the
 [Tox21 tutorial](../../examples/dose_response/README.md) in its own projects.
@@ -28,8 +28,9 @@ procedures, with a reason, for every project that hasn't chosen. Until one of
 them chooses, a fit can't be recorded: the run is refused with 409
 `procedure_not_chosen`. Each result keeps the flow it was recorded under.
 
-| Flow                                                                                    | Who signs                                                                                                                     |
+| Flow                                                                                    | Who can complete it                                                                                                           |
 | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Accept without sign-off                                                                 | An analyst or reviewer accepts the fit, which locks it without a signature.                                                   |
 | Research                                                                                | A reviewer who didn't create or edit the result signs it off.                                                                 |
 | Regulated QC                                                                            | Whoever made it signs its submission, an independent reviewer signs its review and someone in QA who did neither releases it. |
 | [Run a first dose-response plate assay](../../docs/guides/first-dose-response-assay.md) |
@@ -62,11 +63,13 @@ them chooses, a fit can't be recorded: the run is refused with 409
    `A4: bubble noted at acquisition`. Open the result's **Curve** tab to inspect
    each reading, the excluded wells, parameters, endpoint and approximate
    95% confidence limits. [Source potencies and worked flavonoid fits](data/curve-example.md)
-4. Under Research, a reviewer signs off the recorded result. Under Regulated QC,
+4. Under Accept without sign-off, choose **Accepted** to lock the fit. QC Release
+   requires signed assay evidence. Under Research, a reviewer signs off the recorded
+   result. Under Regulated QC,
    the analyst submits it, an independent reviewer signs it and a different
    member of QA releases it. Open a signature to verify the revision signed. A
-   requested result is delivered to the asking project when its final signature
-   is complete. It's reviewed under the assay project's choice for fits, which
+   requested result is delivered to the asking project when it reaches its final
+   review state. It's reviewed under the assay project's choice for fits, which
    the project also applies to its own.
 
 The fit uses the individual measurements in their source units for the selected sample.

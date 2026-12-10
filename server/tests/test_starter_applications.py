@@ -235,7 +235,9 @@ def test_rejects_unusable_role_choices_and_a_stale_version_without_writes(setup:
     with pytest.raises(services.Refused, match="Editor"):
         attempt({**roles, ANALYST: roles[QA]})
     # Three unique candidates overall still cannot cover the three distinct signatures.
-    with pytest.raises(services.Refused, match="can each be someone else"):
+    with pytest.raises(
+        services.Refused, match="can’t sign every step of Regulated QC independently"
+    ):
         attempt(
             {ANALYST: roles[ANALYST], REVIEWER: roles[ANALYST] * 5, QA: roles[QA] + roles[REVIEWER]}
         )

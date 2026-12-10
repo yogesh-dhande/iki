@@ -20,8 +20,7 @@ FLOWS = {
     "regulated_qc": ("QC plate assays", "QC plate assay requester"),
 }
 #: The plate assay's own starter, and the one its requests' service applies (ADR 0303).
-STARTERS = ("iki/plate_assays.dose_response", "iki/requests.delivery_review")
-VERSION = "1.0.0"
+STARTERS = {"iki/plate_assays.dose_response": "1.1.0", "iki/requests.delivery_review": "1.0.0"}
 PLATE = "iki/plate_assays."
 LAB = "iki/lab_roles."
 REQUEST = "iki/requests.Request"
@@ -113,10 +112,10 @@ def configure(
     qa: str | None,
 ) -> None:
     catalogue = {s["id"]: s for s in pages(api, "/starters", project=core)}
-    for name in STARTERS:
+    for name, version in STARTERS.items():
         starter = catalogue.get(name)
-        if not starter or starter["version"] != VERSION:
-            raise ValueError(f"Install {name} {VERSION} before loading this tutorial.")
+        if not starter or starter["version"] != version:
+            raise ValueError(f"Install {name} {version} before loading this tutorial.")
         if starter["applied"] and starter["applied"]["flow"] != flow:
             raise ValueError(
                 "The training project's review flow has changed. Leave its settings intact."
@@ -141,11 +140,11 @@ def configure(
             json={"roles": sorted(held | {LAB + "coordinator"})},
         )
     roles = {role: [members[person]["id"]] for role, person in assignments.items()}
-    for name in STARTERS:
+    for name, version in STARTERS.items():
         choice = {
             "project": core,
             "flow": flow,
-            "version": VERSION,
+            "version": version,
             "role_assignments": roles,
         }
         plan = api.request("POST", f"/starters/{name}/preview", json=choice)
