@@ -9,7 +9,7 @@ can read their project.
 
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
@@ -50,6 +50,7 @@ from iki_server.runs import (
     input_files,
     launches,
     output_refs,
+    output_reviews,
     outside,
     provisioner,
     quotas,
@@ -357,6 +358,31 @@ def list_actions(request: HttpRequest, filters: Query[ActionFilters]) -> dict[st
 def get_action(request: HttpRequest, name: str) -> dict[str, Any]:
     caller(request)
     return _action_out(_action(name))
+
+
+class OutputReviewBlockerOut(Schema):
+    type: str = Field(description="The qualified name of the action's output type.")
+    detail: str = Field(description="What review choice the project needs and where to set it.")
+
+
+class OutputReviewOut(Schema):
+    blockers: list[OutputReviewBlockerOut] = Field(
+        description="One problem per output type needing a review choice. Empty when none does."
+    )
+
+
+@router.get(
+    "/actions/{qualified:name}/output-review",
+    response=OutputReviewOut,
+    summary="An action's output review readiness in a project",
+)
+def output_review(
+    request: HttpRequest, name: str, project_id: Annotated[UUID, Query(alias="project")]
+) -> dict[str, list[output_reviews.Blocker]]:
+    """Check whether a project's review setup lets an action create its declared output types.
+    Launch checks again against the current setup."""
+    target = project(caller(request), project_id, permissions.Action.PROJECT_READ)
+    return {"blockers": output_reviews.blockers(target, _action(name).creates)}
 
 
 # --- Runs --------------------------------------------------------------------------------------
@@ -1518,7 +1544,8 @@ def invalid_problem(error: Invalid) -> Problem:
 def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpResponse) -> Any:  # noqa: ANN401
     """Queue a run. Everything is checked first: your role for the action's tier, that it can
     run on this deployment, its inputs (entities you can read, of the right types, not archived,
-    and editable by you where it changes them) and its params. Give the operator's reason if
+    and editable by you where it changes them), its params, and the project's review choices
+    for the records the action creates. Give the operator's reason if
     an input it changes has been unlocked. Iki records that reason on the revision. Inputs from
     other projects need `add_to_project`."""
     me = caller(request)

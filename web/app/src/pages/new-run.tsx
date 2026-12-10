@@ -9,9 +9,9 @@
  */
 
 import { unwrap } from "@ikisci/sdk";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useId, useRef, useState, type RefObject, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
 import {
@@ -60,6 +60,7 @@ import {
 } from "../ui";
 import { useProject } from "../project";
 import { listed } from "../requests";
+import { outputReviewQuery, type OutputReviewBlocker } from "../starters";
 
 const AND = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -360,6 +361,54 @@ function Given({
   );
 }
 
+/**
+ * The records a run would create that its project has no review procedure for yet (ADR 0042,
+ * ADR 0302). Iki refuses such a run before any of it runs, so the form says so above Start,
+ * with each output type's setup, and where an Admin chooses it.
+ */
+function ReviewUnready({
+  id,
+  blockers,
+  project,
+  batch,
+  noticeRef,
+}: {
+  id: string;
+  blockers: OutputReviewBlocker[];
+  project: Project;
+  batch: boolean;
+  noticeRef: RefObject<HTMLElement | null>;
+}) {
+  return (
+    <section
+      className="alert alert-warning"
+      aria-labelledby={`${id}-title`}
+      tabIndex={-1}
+      ref={noticeRef}
+    >
+      <h3 className="alert-title" id={`${id}-title`}>
+        {batch
+          ? "These runs can’t start until their results have a review procedure."
+          : "This run can’t start until its results have a review procedure."}
+      </h3>
+      <div id={`${id}-details`}>
+        {blockers.map((blocker) => (
+          <p key={blocker.type}>{blocker.detail}</p>
+        ))}
+      </div>
+      <p>
+        {project.can.manage && !project.archived ? (
+          <Link to="/projects/$slug/settings/starters/" params={{ slug: project.slug }}>
+            Open Starters
+          </Link>
+        ) : (
+          `Ask a project Admin to choose ${blockers.length === 1 ? "a review procedure" : "review procedures"}.`
+        )}
+      </p>
+    </section>
+  );
+}
+
 function RunForm({
   project,
   action,
@@ -444,6 +493,17 @@ function RunForm({
   const selfHosted = action.tier === "self_hosted";
   const batch = each?.cardinality === "one" && entities.length > 1;
   const tooMany = each?.cardinality === "many" && each.max !== null && entities.length > each.max;
+  // What the run creates that the project can't review yet, as Iki would refuse it: read
+  // before Start, and as Start's refusal says if setup changed since.
+  const client = useQueryClient();
+  const review = outputReviewQuery(action.name, project.id);
+  const unready = useQuery({ ...review, enabled: action.creates.length > 0 }).data ?? [];
+  const reviewNoticeId = useId();
+  const reviewNotice = useRef<HTMLElement>(null);
+  const [refusedForReview, setRefusedForReview] = useState(0);
+  useEffect(() => {
+    if (refusedForReview) reviewNotice.current?.focus();
+  }, [refusedForReview]);
 
   const launch = useApiMutation(async (body: Launch) => {
     const common = {
@@ -488,7 +548,12 @@ function RunForm({
       batch: undefined,
     };
   });
-  const form = useForm(launch.error, launch.isPending);
+  // A refusal for review setup is said in its notice above Start, not in the form's alert.
+  const launchProblem = launch.error ? problemOf(launch.error) : undefined;
+  const form = useForm(
+    launchProblem?.code === "output_review_unready" ? null : launch.error,
+    launch.isPending,
+  );
   const uploads = useUploadWait(
     Object.values(drafts),
     batch ? `start the ${String(entities.length)} runs` : "start the run",
@@ -498,7 +563,7 @@ function RunForm({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (uploads.waiting) return;
+    if (uploads.waiting || unready.length) return;
     const errors: Record<string, string> = {};
     const inputs: Record<string, string | string[]> = {};
     for (const input of others) {
@@ -549,6 +614,12 @@ function RunForm({
     launch.mutate(body, {
       onError: (error) => {
         const problem = problemOf(error);
+        if (problem.code === "output_review_unready") {
+          // Setup changed since the form read it: the notice says what Start now needs.
+          client.setQueryData(review.queryKey, problem.output_review_blockers);
+          setOutside(null);
+          setRefusedForReview((n) => n + 1);
+        }
         if (problem.code === "inputs_outside_project") {
           // Each by whose it is, where the form knows: one entry's records share its ID.
           const whose = new Map<string, string>();
@@ -639,7 +710,7 @@ function RunForm({
           </li>
         ) : null}
         {changes.length ? <li>It changes {changes.join("; ")}.</li> : null}
-        {makes.length ? <li>It makes new {AND.format(makes)}.</li> : null}
+        {makes.length ? <li>It creates {AND.format(makes)}.</li> : null}
         {action.network.length ? (
           <li>It can reach {action.network.join(", ")} on the internet.</li>
         ) : action.apis.length ? null : (
@@ -759,14 +830,30 @@ function RunForm({
         onAgree={setAgreed}
         error={form.errors["consent"]}
       />
+      {unready.length ? (
+        <ReviewUnready
+          id={reviewNoticeId}
+          blockers={unready}
+          project={project}
+          batch={batch}
+          noticeRef={reviewNotice}
+        />
+      ) : null}
       <div className="actions">
         <Button
           type="submit"
           variant="primary"
           busy={launch.isPending}
           busyText="Starting…"
-          disabled={sending.blocked || uploads.waiting}
-          describedBy={uploads.describedBy}
+          disabled={sending.blocked || uploads.waiting || unready.length > 0}
+          describedBy={
+            [
+              unready.length ? `${reviewNoticeId}-title ${reviewNoticeId}-details` : undefined,
+              uploads.describedBy,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
         >
           {batch ? `Start ${String(entities.length)} runs` : "Start run"}
         </Button>
@@ -786,8 +873,10 @@ function RunForm({
         confirmVariant="primary"
         busy={launch.isPending}
         problem={
-          launch.error && problemOf(launch.error).code !== "inputs_outside_project"
-            ? problemOf(launch.error)
+          launchProblem &&
+          launchProblem.code !== "inputs_outside_project" &&
+          launchProblem.code !== "output_review_unready"
+            ? launchProblem
             : undefined
         }
         onCancel={() => {

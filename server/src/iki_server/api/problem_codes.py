@@ -195,6 +195,13 @@ CODES: dict[str, Code] = {
         "chooses one that fits in its starters (ADR 0301).",
         {"errors": _ERRORS},
     ),
+    "output_review_unready": Code(
+        409,
+        "One or more of the action's output types need a review choice. A project Admin "
+        "sets it in Project settings → Starters.",
+        {"output_review_blockers": _list(_ref("OutputReviewBlockerOut"))},
+        ("output_review_blockers",),
+    ),
     "review_assignment_refused": Code(
         409, "The review assignment cannot be changed, as `detail` says.", {"errors": _ERRORS}
     ),

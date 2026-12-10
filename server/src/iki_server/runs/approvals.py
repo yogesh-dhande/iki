@@ -36,7 +36,7 @@ from iki_server.notifications.services import notify
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
-from iki_server.runs import budgets, catalog, endings, live, outside, queue, quotas
+from iki_server.runs import budgets, catalog, endings, live, output_reviews, outside, queue, quotas
 from iki_server.runs.models import (
     ActionRun,
     ApprovalState,
@@ -200,8 +200,11 @@ def approve(user: User, approval: RunApproval) -> list[ActionRun]:
         action = catalog.action(runs[0].action) if runs else None
         if action is not None:
             budgets.check_launch(runs[0].project, action, len(runs))
-        # What they send to outside APIs: still approved there, and agreed to by approving.
         launched = action_from_dict(runs[0].spec) if runs else None
+        # The project may have changed its review choices while these runs were held.
+        if launched is not None and runs[0].reproduces_id is None:
+            output_reviews.check(runs[0].project, launched.creates)
+        # What they send to outside APIs: still approved there, and agreed to by approving.
         if launched is not None and launched.apis:
             outside.check_approved(runs[0].project, launched)
             agreed = outside.record_consent(
