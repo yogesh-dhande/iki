@@ -1,0 +1,166 @@
+"""Seed or detach the native subscription under recovery database credentials."""
+
+import time
+from uuid import UUID
+
+from django.db import DEFAULT_DB_ALIAS, connections, transaction
+from psycopg import Cursor, Error, sql
+from psycopg.conninfo import conninfo_to_dict
+
+from iki_server.core.recovery_standby import pg_lsn
+
+
+def create_seed(
+    subscription: str,
+    *,
+    slot: str,
+    publication: str,
+    conninfo: str,
+    using: str = DEFAULT_DB_ALIAS,
+) -> None:
+    """Create a disabled subscription without slot creation or table copies."""
+    try:
+        options = conninfo_to_dict(conninfo)
+    except Error:
+        raise ValueError("Supply a valid publisher connection string on stdin.") from None
+    if options.get("sslmode") != "verify-full" or not options.get("password"):
+        raise ValueError("The publisher connection needs hostname verification and a password.")
+    database = connections[using]
+    with transaction.atomic(using=using):
+        database.ensure_connection()
+        # Keep the connection string out of Django's SQL tracing and PostgreSQL's
+        # parameter and DDL audit logs. Refuse to send it if the role cannot set these.
+        with Cursor(database.connection) as cursor:
+            cursor.execute("SET LOCAL log_parameter_max_length = 0")
+            cursor.execute("SET LOCAL log_parameter_max_length_on_error = 0")
+            cursor.execute("SELECT current_setting('pgaudit.log', true)")
+            audit = cursor.fetchone()
+            if audit is not None and audit[0] is not None:
+                cursor.execute("SET LOCAL pgaudit.log = 'none'")
+            cursor.execute("SELECT set_config('iki.recovery_seed_conninfo', %s, true)", [conninfo])
+            cursor.execute("SELECT set_config('iki.recovery_seed_name', %s, true)", [subscription])
+            cursor.execute("SELECT set_config('iki.recovery_seed_pub', %s, true)", [publication])
+            cursor.execute("SELECT set_config('iki.recovery_seed_slot', %s, true)", [slot])
+            cursor.execute("""
+                DO $seed$
+                BEGIN
+                    EXECUTE format(
+                        'CREATE SUBSCRIPTION %I CONNECTION %L PUBLICATION %I '
+                        'WITH (enabled=false, create_slot=false, copy_data=false, slot_name=%L, '
+                        'synchronous_commit=on, disable_on_error=true, run_as_owner=false)',
+                        current_setting('iki.recovery_seed_name'),
+                        current_setting('iki.recovery_seed_conninfo'),
+                        current_setting('iki.recovery_seed_pub'),
+                        current_setting('iki.recovery_seed_slot')
+                    );
+                EXCEPTION WHEN OTHERS THEN
+                    RAISE EXCEPTION 'The recovery subscription could not be created.'
+                        USING ERRCODE = SQLSTATE;
+                END $seed$
+            """)
+
+
+def start_seed(
+    subscription: str,
+    *,
+    before: UUID,
+    after: UUID,
+    slot: str,
+    origin_lsn: str,
+    using: str = DEFAULT_DB_ALIAS,
+) -> None:
+    """Attach a restore at the recorded quiet point and let native replication resume."""
+    if before == after or pg_lsn(origin_lsn) <= 0:
+        raise ValueError("The seed requires distinct markers and a positive source WAL position.")
+    with transaction.atomic(using=using), connections[using].cursor() as cursor:
+        cursor.execute(
+            "SELECT oid, subenabled, subslotname FROM pg_subscription WHERE subname = %s"
+            " AND subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            [subscription],
+        )
+        subscriber = cursor.fetchone()
+        if subscriber is None or subscriber[2] != slot:
+            raise ValueError("Create the disabled standby subscription against the original slot.")
+        oid, enabled, _ = subscriber
+        origin = f"pg_{oid}"
+        cursor.execute("SELECT pg_replication_origin_progress(%s, true)::text", [origin])
+        existing = cursor.fetchone()[0]
+        if enabled:
+            if existing is not None and pg_lsn(existing) >= pg_lsn(origin_lsn):
+                return
+            raise ValueError("The existing active subscription does not match this seed.")
+        if existing is not None and pg_lsn(existing) not in (0, pg_lsn(origin_lsn)):
+            raise ValueError("The standby subscription has already applied a different seed.")
+        cursor.execute(
+            "SELECT id FROM iki_recovery_seed_marker WHERE id = ANY(%s::uuid[])",
+            [[before, after]],
+        )
+        found = {row[0] for row in cursor.fetchall()}
+        if found != {before}:
+            raise ValueError("The restored database does not contain the quiet-window boundary.")
+        cursor.execute(
+            "SELECT count(*), count(*) FILTER (WHERE srsubstate = 'r')"
+            " FROM pg_subscription_rel WHERE srsubid = %s",
+            [oid],
+        )
+        total, ready = cursor.fetchone()
+        if not total or ready != total:
+            raise ValueError("Configure the seed subscription with copy_data=false.")
+        cursor.execute("SELECT pg_replication_origin_advance(%s, %s::pg_lsn)", [origin, origin_lsn])
+        cursor.execute(sql.SQL("ALTER SUBSCRIPTION {} ENABLE").format(sql.Identifier(subscription)))
+
+
+def pause(subscription: str, *, using: str = DEFAULT_DB_ALIAS, timeout_seconds: float = 30) -> bool:
+    """Disable apply and wait until the named subscription has no live worker."""
+    database = connections[using]
+    if not database.get_autocommit():
+        raise ValueError("Pause a standby subscription outside a transaction.")
+    with database.cursor() as cursor:
+        cursor.execute(
+            "SELECT oid FROM pg_subscription WHERE subname = %s"
+            " AND subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            [subscription],
+        )
+        present = cursor.fetchone()
+        if present is None:
+            return False
+        identifier = sql.Identifier(subscription)
+        cursor.execute(sql.SQL("ALTER SUBSCRIPTION {} DISABLE").format(identifier))
+        deadline = time.monotonic() + timeout_seconds
+        while True:
+            cursor.execute(
+                "SELECT EXISTS (SELECT FROM pg_stat_subscription"
+                " WHERE subid = %s AND pid IS NOT NULL)",
+                [present[0]],
+            )
+            if not cursor.fetchone()[0]:
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("The standby apply workers have not stopped.")
+            time.sleep(min(0.25, remaining))
+
+
+def resume(subscription: str, *, using: str = DEFAULT_DB_ALIAS, refresh: bool = False) -> None:
+    identifier = sql.Identifier(subscription)
+    with connections[using].cursor() as cursor:
+        cursor.execute(sql.SQL("ALTER SUBSCRIPTION {} ENABLE").format(identifier))
+        if refresh:
+            cursor.execute(
+                sql.SQL("ALTER SUBSCRIPTION {} REFRESH PUBLICATION WITH (copy_data=false)").format(
+                    identifier
+                )
+            )
+
+
+def detach(
+    subscription: str, *, using: str = DEFAULT_DB_ALIAS, timeout_seconds: float = 30
+) -> None:
+    """Remove a standby's ability to ingest data even when its publisher is gone."""
+    if pause(subscription, using=using, timeout_seconds=timeout_seconds):
+        identifier = sql.Identifier(subscription)
+        with connections[using].cursor() as cursor:
+            cursor.execute(
+                sql.SQL("ALTER SUBSCRIPTION {} SET (slot_name = NONE)").format(identifier)
+            )
+            cursor.execute(sql.SQL("DROP SUBSCRIPTION {}").format(identifier))

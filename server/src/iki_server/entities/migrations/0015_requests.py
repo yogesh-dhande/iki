@@ -87,7 +87,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunSQL(GUARD, "DROP FUNCTION IF EXISTS iki_request_guard()"),
+        migrations.RunSQL(
+            GUARD,
+            "DROP FUNCTION IF EXISTS iki_request_guard()",
+            hints={"iki_migration_kind": "schema"},
+        ),
         migrations.AddField(
             model_name="projectlink",
             name="via_request",

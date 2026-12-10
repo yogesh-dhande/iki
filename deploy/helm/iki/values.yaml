@@ -517,6 +517,7 @@ backupHealth:
     restoreDrillDays: 90
   recoveryWindowDays: 0
   recoveryCopy: null
+  authority: null
   serviceAccountAnnotations: {}
   schedule: "*/2 * * * *"
   resources:

@@ -36,6 +36,7 @@ output "helm_values" {
     }
     backupHealth = {
       provider      = "aws"
+      authority     = try(var.standby.authority, null)
       database      = var.name
       region        = var.region
       destination   = module.storage.dr_bucket

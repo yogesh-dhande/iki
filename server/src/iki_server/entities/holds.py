@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
-from django.db import connection, transaction
+from django.db import DEFAULT_DB_ALIAS, connections, transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -333,14 +333,14 @@ def review_version(
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def lock_rule_deploy(*, shared: bool) -> None:
+def lock_rule_deploy(*, shared: bool, using: str = DEFAULT_DB_ALIAS) -> None:
     """Order a hold review against plugin migrations and their rule recheck.
 
     Call before taking record locks or doing plugin DDL. Reviews can run together;
     a deploy waits for them, or they wait for its new rule generation.
     """
     function = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
-    with connection.cursor() as cursor:
+    with connections[using].cursor() as cursor:
         cursor.execute(f"SELECT {function}(hashtextextended(%s, 0))", ["iki_rule_deploy"])
 
 

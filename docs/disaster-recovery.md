@@ -21,6 +21,10 @@ minutes of data there. Its runbook's
 [Recovering from a lost region](../deploy/gcp/production/README.md#recovering-from-a-lost-region)
 has the provider-specific steps. Both clouds use the fencing and verification below.
 
+For the recovery-owned logical standby, follow the [standby runbook](recovery-standby.md)
+and [ADR 0377](adr/0377-recovery-administrators-own-the-database-standby.md).
+That topology becomes the production recovery path after both live proofs pass.
+
 Commands run from the repository's root, with the production runbook's
 helper: `out() { tofu -chdir=deploy/aws/production output -raw "$1"; }`.
 

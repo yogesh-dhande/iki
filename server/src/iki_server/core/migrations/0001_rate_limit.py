@@ -36,5 +36,6 @@ class Migration(migrations.Migration):
         migrations.RunSQL(
             "ALTER TABLE iki_rate_limit SET UNLOGGED",
             reverse_sql="ALTER TABLE iki_rate_limit SET LOGGED",
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

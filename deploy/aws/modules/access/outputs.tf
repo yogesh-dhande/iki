@@ -27,3 +27,8 @@ output "external_dns_role_arn" {
   description = "ExternalDNS's role, or null."
   value       = one(aws_iam_role.external_dns[*].arn)
 }
+
+output "backup_health_role_arn" {
+  description = "The source role that may read its recovery authority record."
+  value       = one(aws_iam_role.backup_health[*].arn)
+}

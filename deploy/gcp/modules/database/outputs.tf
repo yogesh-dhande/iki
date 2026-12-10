@@ -49,3 +49,9 @@ output "machine" {
   description = "The instance's edition and tier, for a restore that makes it outside OpenTofu."
   value       = { edition = var.edition, tier = var.tier }
 }
+
+
+output "standby_service_attachment" {
+  description = "The publisher service attachment for the recovery project's PSC endpoint."
+  value       = var.standby == null ? null : google_sql_database_instance.this.psc_service_attachment_link
+}

@@ -20,7 +20,7 @@ in. They are:
 - Iki's checks of array items, and the core models plugin tables refer to (``ENTITY``,
   ``FILE``, ``USER``).
 
-There's no ``RunPython`` or ``RunSQL``: a plugin migration that changes values gives each
+A plugin migration that changes record values gives each
 record a revision and an audit event, which ``MigrateValues`` does and raw code wouldn't.
 """
 
@@ -780,7 +780,9 @@ class ConvertUnit(migrations.operations.base.Operation):
 
     New values are ``old * scale + offset``, which covers every UCUM
     conversion except the logarithmic ones (such as ``[pH]``). The
-    reverse migration converts back.
+    reverse migration converts back. With a history part this records the
+    conversion for signature verification. RewriteHistoryUnit changes the data
+    representation in a separate schema migration.
     """
 
     reversible = True
@@ -864,38 +866,20 @@ class ConvertUnit(migrations.operations.base.Operation):
                 units=units,
                 conversion=(scale, offset),
             )
+            return
+        self.convert_values(app_label, schema_editor, state, scale, offset)
+
+    def convert_values(
+        self,
+        app_label: str,
+        schema_editor: BaseDatabaseSchemaEditor,
+        state: ProjectState,
+        scale: float,
+        offset: float,
+    ) -> None:
         model = state.apps.get_model(app_label, self.model_name)
         field: Any = model._meta.get_field(self.name)
         table, column = (schema_editor.quote_name(n) for n in (model._meta.db_table, field.column))
-        history = getattr(model, "APPEND_ONLY", False) or model.__name__.endswith("_History")
-        if history:
-            # A recorded change of units changes the column's representation. PostgreSQL
-            # rewrites it with its append-only guards installed throughout (ADR 0148).
-            expression = f"{column} * %s + %s"
-            array = field.get_internal_type() == "ArrayField"
-            if array:
-                # ALTER TYPE's USING expression cannot itself contain a subquery.
-                schema_editor.execute("""
-                    CREATE FUNCTION pg_temp.iki_convert_quantities(double precision[],
-                        double precision, double precision) RETURNS double precision[]
-                    LANGUAGE SQL IMMUTABLE STRICT AS $$
-                    SELECT ARRAY(SELECT x * $2 + $3 FROM unnest($1) WITH ORDINALITY AS v(x, i)
-                                 ORDER BY i) $$
-                """)
-                expression = f"pg_temp.iki_convert_quantities({column}, %s, %s)"
-            schema_editor.connection.check_constraints()
-            column_type = field.db_type(schema_editor.connection)
-            schema_editor.execute(
-                f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {column_type} "
-                f"USING ({expression})",
-                [scale, offset],
-            )
-            if array:
-                schema_editor.execute(
-                    "DROP FUNCTION pg_temp.iki_convert_quantities("
-                    "double precision[], double precision, double precision)"
-                )
-            return
         if field.get_internal_type() == "ArrayField":
             value = (
                 f"ARRAY(SELECT item * %s + %s FROM unnest({column}) "  # noqa: S608 - a quoted name
@@ -920,6 +904,57 @@ class ConvertUnit(migrations.operations.base.Operation):
     @property
     def migration_name_fragment(self) -> str:
         return f"convert_{self.model_name.lower()}_{self.name}"
+
+
+class RewriteHistoryUnit(ConvertUnit):
+    """Rewrite the stored representation while preserving append-only history guards."""
+
+    def __init__(
+        self,
+        model_name: str,
+        name: str,
+        from_unit: str,
+        to_unit: str,
+        scale: float,
+        offset: float = 0.0,
+    ) -> None:
+        super().__init__(model_name, name, from_unit, to_unit, scale, offset)
+
+    def convert_values(
+        self,
+        app_label: str,
+        schema_editor: BaseDatabaseSchemaEditor,
+        state: ProjectState,
+        scale: float,
+        offset: float,
+    ) -> None:
+        model = state.apps.get_model(app_label, self.model_name)
+        field: Any = model._meta.get_field(self.name)
+        table, column = (schema_editor.quote_name(n) for n in (model._meta.db_table, field.column))
+        # Keep the append-only guards installed during the representation change.
+        expression = f"{column} * %s + %s"
+        array = field.get_internal_type() == "ArrayField"
+        if array:
+            # ALTER TYPE's USING expression cannot itself contain a subquery.
+            schema_editor.execute("""
+                CREATE FUNCTION pg_temp.iki_convert_quantities(double precision[],
+                    double precision, double precision) RETURNS double precision[]
+                LANGUAGE SQL IMMUTABLE STRICT AS $$
+                SELECT ARRAY(SELECT x * $2 + $3 FROM unnest($1) WITH ORDINALITY AS v(x, i)
+                             ORDER BY i) $$
+            """)
+            expression = f"pg_temp.iki_convert_quantities({column}, %s, %s)"
+        schema_editor.connection.check_constraints()
+        column_type = field.db_type(schema_editor.connection)
+        schema_editor.execute(
+            f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {column_type} USING ({expression})",
+            [scale, offset],
+        )
+        if array:
+            schema_editor.execute(
+                "DROP FUNCTION pg_temp.iki_convert_quantities("
+                "double precision[], double precision, double precision)"
+            )
 
 
 class RenameEntityType(migrations.operations.base.Operation):
@@ -1191,6 +1226,10 @@ class AppendOnly(migrations.operations.base.Operation):
 
 class Migration(migrations.Migration):
     """A plugin's migration: ``class Migration(iki.Migration)``."""
+
+
+class RunSQL(migrations.RunSQL):
+    """SQL with an explicit schema or data effect for recovery standby replay."""
 
 
 class CreateModel(_Django, migrations.CreateModel):
@@ -1629,6 +1668,8 @@ __all__ = [
     "RenameModel",
     "RenameStateField",
     "RetireStateField",
+    "RewriteHistoryUnit",
+    "RunSQL",
     "SearchVector",
     "StateField",
     "SyncStates",

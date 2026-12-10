@@ -183,3 +183,14 @@ variable "kms_key_arns" {
   default  = {}
   nullable = false
 }
+
+
+variable "standby_wal_keep_mib" {
+  description = "The measured publisher WAL reserve for at least 72 hours."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.standby_wal_keep_mib == null || try(var.standby_wal_keep_mib >= 1 && var.standby_wal_keep_mib <= 2147483647 && floor(var.standby_wal_keep_mib) == var.standby_wal_keep_mib, false)
+    error_message = "Set a finite WAL reserve in whole MiB."
+  }
+}

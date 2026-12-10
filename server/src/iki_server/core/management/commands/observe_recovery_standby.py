@@ -1,0 +1,110 @@
+"""Publish lag and slot observations from the recovery side."""
+
+import time
+from argparse import ArgumentParser
+from collections import deque
+from datetime import datetime, timedelta
+
+from django.core.management.base import BaseCommand, CommandError
+from django.db import DEFAULT_DB_ALIAS, close_old_connections, connections
+from django.db.utils import DatabaseError
+from django.utils import timezone
+
+from iki_server.core import recovery_authority as journal
+from iki_server.core.backup_health import LockedReading, recovery_standby_backups
+from iki_server.core.standby_metrics import observe_growth, sample
+
+
+class Command(BaseCommand):
+    help = "Observe the standby every 30 seconds and publish samples in the recovery journal."
+
+    def add_arguments(self, parser: ArgumentParser) -> None:
+        parser.add_argument("provider", choices=("aws", "gcp"))
+        parser.add_argument("bucket")
+        parser.add_argument("key")
+        parser.add_argument("--region")
+        parser.add_argument("--standby", choices=connections, required=True)
+        parser.add_argument("--slot", required=True)
+        parser.add_argument("--database")
+        parser.add_argument("--vault")
+        parser.add_argument("--database-arn")
+        parser.add_argument("--project")
+        parser.add_argument("--backup-plan")
+        parser.add_argument("--window-days", type=int, default=35)
+        parser.add_argument("--once", action="store_true")
+
+    def handle(
+        self,
+        *,
+        provider: str,
+        bucket: str,
+        key: str,
+        region: str | None,
+        standby: str,
+        slot: str,
+        database: str | None,
+        vault: str | None,
+        database_arn: str | None,
+        project: str | None,
+        backup_plan: str | None,
+        window_days: int,
+        once: bool,
+        **_: object,
+    ) -> None:
+        if standby == DEFAULT_DB_ALIAS or (provider == "aws" and not region):
+            raise CommandError("Configure independent database connections and the bucket Region.")
+        config = {"provider": provider, "bucket": bucket, "key": key, "region": region}
+        if (database or vault) and not (
+            database and vault and (database_arn if provider == "aws" else project and backup_plan)
+        ):
+            raise CommandError("Provide the recovery database, vault and provider backup inputs.")
+        if not 7 <= window_days <= 35:
+            raise CommandError("Configure 7 to 35 days of recovery retention.")
+        protection = {
+            "provider": provider,
+            "region": region,
+            "database": database,
+            "project": project,
+            "recoveryCopy": {"vault": vault, "plan": backup_plan, "databaseArn": database_arn},
+        }
+        window: deque[journal.StandbyReading] = deque()
+        checked_at: datetime | None = None
+        locked = LockedReading()
+        while True:
+            close_old_connections()
+            current, version = journal.read_version(config)
+            if current.state != "promoting":
+                try:
+                    reading = sample(DEFAULT_DB_ALIAS, standby, slot)
+                except DatabaseError:
+                    reading = journal.StandbyReading(observed_at=timezone.now())
+                reading.falling_behind = observe_growth(window, reading)
+                if vault:
+                    now = timezone.now()
+                    if checked_at is None or now - checked_at >= timedelta(minutes=5):
+                        locked = recovery_standby_backups(protection, now)
+                        checked_at = now
+                    reading.locked_at = locked.point
+                    reading.locked_window_days = locked.days
+                    reading.lock_target_days = window_days
+                updates: dict[str, object] = {"reading": reading}
+                if reading.slot == "lost" or reading.apply_errors:
+                    updates.update(
+                        state="degraded",
+                        detail=(
+                            "The source replication slot is lost."
+                            if reading.slot == "lost"
+                            else "The standby subscription reported an apply error."
+                        ),
+                    )
+                try:
+                    journal.store(config, current.model_copy(update=updates), expected=version)
+                except journal.JournalConflictError:
+                    if once:
+                        raise CommandError(
+                            "The recovery authority changed. Retry sampling."
+                        ) from None
+            close_old_connections()
+            if once:
+                return
+            time.sleep(journal.POLL_SECONDS)

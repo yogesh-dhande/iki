@@ -146,6 +146,7 @@ class Token:
         self.path = self.dir / "token"
         self.minted = 0.0
         self.lock = threading.Lock()
+        self.file_lock = threading.Lock()
         self.stopped = threading.Event()
         self.refresher: threading.Thread | None = None
 
@@ -164,8 +165,10 @@ class Token:
                 status = result.returncode
                 token = result.stdout.strip().splitlines()[-1:] if result.returncode == 0 else []
                 if token and TOKEN.fullmatch(token[0]):
-                    write_private(self.path, token[0])
-                    self.minted = time.monotonic()
+                    with self.file_lock:
+                        if not self.stopped.is_set():
+                            write_private(self.path, token[0])
+                            self.minted = time.monotonic()
                     return
                 if attempt < attempts - 1:
                     time.sleep(wait)
@@ -197,7 +200,8 @@ class Token:
 
     def stop(self) -> None:
         self.stopped.set()
-        shutil.rmtree(self.dir, ignore_errors=True)
+        with self.file_lock:
+            shutil.rmtree(self.dir, ignore_errors=True)
 
 
 def write_private(path: Path, text: str) -> None:

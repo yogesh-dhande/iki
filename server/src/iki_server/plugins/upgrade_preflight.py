@@ -372,7 +372,7 @@ def _plan_and_plugins(report: DeploymentPreflightReport) -> None:
     report.migration_plan.extend(_step(migration, "plugin_forward") for migration in forwards)
     report.migration_plan.append(UpgradeStep(phase="plugin_sync", app="iki_plugins"))
     for migration in forwards:
-        if problems := deploy.rename_problems(migration):
+        if problems := deploy.rename_problems(migration, executor.loader):
             raise deploy.DeployError("\n".join(problems))
     if conflicts := executor.loader.detect_conflicts():
         raise deploy.DeployError(f"Conflicting migration tips: {conflicts}. Build a merged graph.")

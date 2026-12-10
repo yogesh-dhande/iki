@@ -23,7 +23,7 @@ from functools import cache
 from importlib import resources
 from pathlib import Path
 
-from iki_spec import naming, releases
+from iki_spec import migration_policy, naming, releases
 from iki_spec.problems import Location, Problem
 
 #: The one module of Iki's a plugin migration imports.
@@ -368,6 +368,7 @@ class _Migration:
                 f"`Migration` should be `class Migration({ALIAS}.Migration)`.",
                 cls,
             )
+        self._operations(cls)
         dependencies: ast.expr | None = None
         for statement in cls.body:
             if (
@@ -410,6 +411,59 @@ class _Migration:
                     else None
                 ),
             )
+
+    def _operations(self, cls: ast.ClassDef) -> None:
+        for statement in cls.body:
+            if isinstance(statement, ast.Assign):
+                targets = statement.targets
+            elif isinstance(statement, ast.AnnAssign):
+                targets = [statement.target]
+            else:
+                continue
+            value = statement.value
+            if value is not None and any(
+                isinstance(target, ast.Name) and target.id == "operations" for target in targets
+            ):
+                self._check_operations(value)
+
+    def _check_operations(self, operations: ast.expr) -> None:
+        if not isinstance(operations, ast.List | ast.Tuple):
+            self.add(
+                "migration-shape",
+                "List each operation explicitly so Iki can check schema and data changes.",
+                operations,
+            )
+            return
+        kinds: list[migration_policy.Kind] = []
+        for operation in operations.elts:
+            if not isinstance(operation, ast.Call):
+                self.add("migration-shape", "Write each migration operation explicitly.", operation)
+                continue
+            dotted = _dotted(operation.func) or ""
+            name = self.imported.get(dotted, dotted.rsplit(".", 1)[-1])
+            if not self._is_operations_name(operation.func, name):
+                # Invalid imports already receive the more specific operation API diagnostic.
+                if not self.problems:
+                    self.add(
+                        "migration-shape",
+                        "Use an explicit Iki migration operation so its effects can be checked.",
+                        operation,
+                    )
+                continue
+            try:
+                kind = migration_policy.operation_kind(name, _sql_kind(operation))
+                kinds.append(kind)
+                migration_policy.verify_field_default(operation, name)
+                if name == "RunSQL":
+                    migration_policy.verify_sql(
+                        kind, migration_policy.literal_sql(_sql_arguments(operation))
+                    )
+            except ValueError as error:
+                self.add("migration-effect", str(error), operation)
+        try:
+            migration_policy.require_single_kind(kinds)
+        except ValueError as error:
+            self.add("migration-effect", str(error), operations)
 
     def _is_operations_name(self, node: ast.expr, name: str) -> bool:
         dotted = _dotted(node)
@@ -489,6 +543,37 @@ class _Migration:
         )
 
 
+def _sql_kind(call: ast.Call) -> object:
+    node = next((kw.value for kw in call.keywords if kw.arg == "hints"), None)
+    if not isinstance(node, ast.Dict):
+        return None
+    return next(
+        (
+            value.value
+            for key, value in zip(node.keys, node.values, strict=True)
+            if isinstance(key, ast.Constant)
+            and key.value == migration_policy.KIND_HINT
+            and isinstance(value, ast.Constant)
+        ),
+        None,
+    )
+
+
+def _sql_arguments(call: ast.Call) -> list[ast.expr]:
+    arguments = [
+        *call.args[:2],
+        *(kw.value for kw in call.keywords if kw.arg in {"sql", "reverse_sql"}),
+    ]
+    for keyword in call.keywords:
+        if keyword.arg == "state_operations" and not (
+            isinstance(keyword.value, ast.List | ast.Tuple) and not keyword.value.elts
+        ):
+            raise ValueError("Declare Django state changes as separate schema operations.")
+    if not arguments:
+        raise ValueError("Give RunSQL a forward SQL statement.")
+    return arguments
+
+
 def _version(release: tuple[int, ...]) -> str:
     return ".".join(map(str, release))
 
@@ -510,7 +595,7 @@ _RENAMED = {
 _NONE = {
     "swappable_dependency": "Iki's anchors cover the user model",
     "RunPython": "change stored values with MigrateValues, which gives each record a revision",
-    "RunSQL": "change stored values with MigrateValues, which gives each record a revision",
+    "RunSQL": "use iki.RunSQL with an explicit schema or data kind",
 }
 
 

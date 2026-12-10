@@ -485,6 +485,13 @@ if DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
     raise environ.ImproperlyConfigured("IKI_DATABASE_URL must point at PostgreSQL")
 # Django's backend, giving pooled connections back however a thread ends.
 DATABASES["default"]["ENGINE"] = "iki_server.core.postgresql"
+if env.str("IKI_RECOVERY_DATABASE_URL", default=""):
+    DATABASES["recovery"] = {
+        **DATABASES["default"],
+        **env.db_url("IKI_RECOVERY_DATABASE_URL"),
+        "ENGINE": "iki_server.core.postgresql",
+        "OPTIONS": {**DATABASES["default"]["OPTIONS"], "pool": False},
+    }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

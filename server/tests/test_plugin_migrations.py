@@ -2759,3 +2759,72 @@ def test_an_upgrade_needs_a_commit_and_a_database(versioned: Path, _postgres_url
     assert result.returncode == 0, result.stdout + result.stderr
     assert "acme/lab wasn't at main (" in result.stdout
     assert "it was `lab`, from before plugins had namespaces (ADR 0113)" in result.stdout
+
+
+@pytest.mark.skipif(
+    not os.environ.get("IKI_TEST_RECOVERY_DATABASE_URL"),
+    reason="The dev recovery exercise supplies two PostgreSQL instances",
+)
+def test_release_across_recovery_standby(lab: Path, database: str) -> None:
+    """Copy a quiet cutoff, migrate both sides, verify, then exercise failure and detach."""
+    made("lab", "--no-input", cwd=lab.parent)
+    out = build(lab.parent, "lab")
+    migrate(out, database)
+    orm(
+        out,
+        database,
+        """
+        from iki_plugin_acme__lab.models import Sample, Sample_History
+        sample = Sample.objects.create(
+            type="acme/lab.Sample", hrid="SMP-000001", owner_project=project,
+            name="S1", mass=1.5, count=3, old="not in the live schema after upgrade",
+            temperature=20.0,
+        )
+        Sample_History.objects.create(
+            entity_id=sample.pk, revision=1, name="S1", mass=1.5, count=3,
+            old="preserved history", temperature=20.0,
+        )
+        result = None
+        """,
+    )
+
+    write_sample(
+        lab,
+        ("  name: {", "  title: {"),
+        ("count: { type: int }", "count: { type: float }"),
+        ("old: { type: string }", "old: { type: string, removed: true }"),
+    )
+    made("lab", "--name", "changed", cwd=lab.parent, answers="y\n")
+    (lab / "migrations" / "0003_backfill.py").write_text(
+        textwrap.dedent("""
+            from iki_server.plugins import operations as iki
+
+            class Migration(iki.Migration):
+                dependencies = [("acme__lab", "0002_changed")]
+                operations = [
+                    iki.RunSQL(
+                        "UPDATE acme__lab_sample SET count = 4.5",
+                        reverse_sql=iki.RunSQL.noop,
+                        hints={"iki_migration_kind": "data"},
+                    )
+                ]
+        """)
+    )
+    candidate = build_to(lab.parent, "candidate", "lab")
+    recovery_host = os.environ["IKI_TEST_RECOVERY_DATABASE_URL"]
+    with (
+        private_database(recovery_host) as recovery,
+        private_database(recovery_host) as historical,
+        private_database(recovery_host) as replacement,
+    ):
+        payload = json.dumps(
+            {
+                "recovery": recovery,
+                "historical": historical,
+                "replacement": replacement,
+                "publisher": os.environ["IKI_TEST_STANDBY_SOURCE_CONNINFO"]
+                + f" dbname={urlsplit(database).path.removeprefix('/')}",
+            }
+        )
+        result = django(candidate, database, str(TESTS / "standby_exercise.py"), payload)
+        assert result.returncode == 0, result.stdout + result.stderr

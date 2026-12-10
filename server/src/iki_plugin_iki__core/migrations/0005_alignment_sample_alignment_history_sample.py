@@ -32,14 +32,21 @@ class Migration(migrations.Migration):
             """,
             state_operations=[
                 migrations.AddField(
-                    model_name="alignment", name="sample",
-                    field=models.ForeignKey(null=True, on_delete=models.PROTECT,
-                                            related_name="+", to="iki_entities.entity"),
+                    model_name="alignment",
+                    name="sample",
+                    field=models.ForeignKey(
+                        null=True,
+                        on_delete=models.PROTECT,
+                        related_name="+",
+                        to="iki_entities.entity",
+                    ),
                 ),
                 migrations.AddField(
-                    model_name="alignment_history", name="sample",
+                    model_name="alignment_history",
+                    name="sample",
                     field=models.UUIDField(db_column="sample_id", null=True),
                 ),
             ],
+            hints={"iki_migration_kind": "schema", "iki_core_schema_block": True},
         ),
     ]

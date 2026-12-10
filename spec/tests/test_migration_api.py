@@ -309,3 +309,71 @@ def test_the_spec_prints_the_table() -> None:
         assert printed == anchor.after, "Copy the anchor's row from migration_api.json."
     listed = set(re.findall(r"`iki\.([A-Za-z_]+)`", text.split("## Migrations", 1)[1]))
     assert set(migration_api.names()) <= listed
+
+
+@pytest.mark.parametrize(
+    ("operations", "message"),
+    [
+        ('iki.RunSQL("UPDATE sample SET label = title")', "requires hints"),
+        (
+            'iki.RunSQL("UPDATE sample SET label = title", hints={"iki_migration_kind": "schema"})',
+            "has another effect",
+        ),
+        (
+            'iki.RunSQL("ALTER TABLE sample DROP COLUMN label", hints={"iki_migration_kind": "data"})',
+            "has another effect",
+        ),
+        (
+            'iki.RemoveField("sample", "label"), iki.RunSQL("UPDATE sample SET title = name", hints={"iki_migration_kind": "data"})',
+            "changes schema and data",
+        ),
+        (
+            'iki.AddField("sample", "added_at", iki.DateTimeField(default=datetime.datetime.now))',
+            "deterministic schema default",
+        ),
+        (
+            'iki.RunSQL("ALTER TABLE sample ADD COLUMN seed real DEFAULT random()", hints={"iki_migration_kind": "schema"})',
+            "deterministic schema expression",
+        ),
+        (
+            'iki.RunSQL("/* rewrite */ ALTER TABLE sample ADD COLUMN t timestamptz DEFAULT now()", hints={"iki_migration_kind": "schema"})',
+            "deterministic schema expression",
+        ),
+        (
+            'iki.RunSQL("ALTER TABLE sample ADD COLUMN seed uuid DEFAULT gen_random_uuid()", hints={"iki_migration_kind": "schema"})',
+            "deterministic schema expression",
+        ),
+        (
+            'iki.RunSQL("ALTER TABLE sample ALTER COLUMN n TYPE real USING volatile_transform(n)", hints={"iki_migration_kind": "schema"})',
+            "deterministic schema expression",
+        ),
+        (
+            'iki.RunSQL("ALTER TABLE sample ALTER COLUMN label TYPE text USING current_user", hints={"iki_migration_kind": "schema"})',
+            "deterministic schema expression",
+        ),
+        (
+            'iki.RunSQL("ALTER TABLE sample ALTER COLUMN value TYPE timestamptz USING value::timestamptz", hints={"iki_migration_kind": "schema"})',
+            "deterministic schema expression",
+        ),
+        (
+            'iki.RunSQL("ALTER TABLE sample ALTER COLUMN n TYPE integer USING n::integer", hints={"iki_migration_kind": "schema"})',
+            None,
+        ),
+        (
+            'iki.RunSQL("UPDATE sample SET label = title", hints={"iki_migration_kind": "data"})',
+            None,
+        ),
+    ],
+)
+def test_validate_schema_and_data_migration_effects(
+    tmp_path: Path, operations: str, message: str | None
+) -> None:
+    source = GOOD.split("    operations = [", 1)[0] + f"    operations = [{operations}]\n"
+    directory = plugin(tmp_path, source)
+    found = problems(directory)
+    if message is None:
+        assert found == []
+    else:
+        assert len(found) == 1
+        assert found[0][0] == "migration-effect"
+        assert message in found[0][1]

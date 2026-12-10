@@ -36,5 +36,9 @@ class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0015_requests")]
 
     operations = [
-        migrations.RunSQL(FUNCTION, "DROP FUNCTION IF EXISTS iki_reference_types() CASCADE"),
+        migrations.RunSQL(
+            FUNCTION,
+            "DROP FUNCTION IF EXISTS iki_reference_types() CASCADE",
+            hints={"iki_migration_kind": "schema"},
+        ),
     ]

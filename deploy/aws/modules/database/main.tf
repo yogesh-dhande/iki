@@ -182,7 +182,7 @@ resource "aws_vpc_security_group_ingress_rule" "clients" {
 # The database's parameters, which its read replica in the DR region (the database-replica
 # module) is given too, so the two never differ.
 locals {
-  parameters = [
+  parameters = concat([
     # TLS 1.2 or later for every connection. Both are RDS's defaults already, and RDS reads
     # them back as pending-reboot whatever they were set with: asked for as immediate, every
     # plan would change the group again (and teardown's, which may change only deletion
@@ -198,7 +198,11 @@ locals {
     { name = "pgaudit.log", value = "ddl,role", apply_method = "immediate" },
     { name = "pgaudit.log_parameter", value = "0", apply_method = "immediate" },
     { name = "log_statement", value = "ddl", apply_method = "immediate" },
-  ]
+    ], var.standby_wal_keep_mib == null ? [] : [
+    { name = "rds.logical_replication", value = "1", apply_method = "pending-reboot" },
+    { name = "max_slot_wal_keep_size", value = tostring(var.standby_wal_keep_mib), apply_method = "immediate" },
+    { name = "password_encryption", value = "scram-sha-256", apply_method = "immediate" },
+  ])
 }
 
 resource "aws_db_parameter_group" "this" {

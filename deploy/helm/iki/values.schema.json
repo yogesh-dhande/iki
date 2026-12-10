@@ -137,6 +137,17 @@
           "additionalProperties": false
         },
         "recoveryWindowDays": { "type": "integer", "minimum": 0, "maximum": 35 },
+        "authority": {
+          "type": ["object", "null"],
+          "required": ["bucket", "key", "generation"],
+          "properties": {
+            "bucket": { "type": "string", "minLength": 1 },
+            "key": { "type": "string", "minLength": 1 },
+            "generation": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "region": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
         "recoveryCopy": {
           "type": ["object", "null"],
           "required": ["bucket", "vault", "intervalSeconds"],

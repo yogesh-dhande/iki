@@ -130,21 +130,9 @@ def _apart(name: str, column: str) -> django.contrib.postgres.constraints.Exclus
 
 
 class Migration(migrations.Migration):
-    dependencies = [
-        ("iki_entities", "0034_hrid_draw"),
-    ]
+    dependencies = [("iki_entities", "0035_range_alike_02_data")]
 
     operations = [
-        migrations.AddField(
-            model_name="rangevalue",
-            name="alike",
-            field=models.CharField(default="", max_length=600),
-            preserve_default=False,
-        ),
-        # Each range kept before is alike only itself, as its rule had no `unless_same`.
-        migrations.RunSQL(
-            "UPDATE iki_range_value SET alike = entity_id::text", migrations.RunSQL.noop
-        ),
         migrations.RemoveConstraint(model_name="rangevalue", name="iki_range_value_apart"),
         migrations.RemoveConstraint(model_name="rangevalue", name="iki_range_value_span_apart"),
         migrations.AddConstraint(
@@ -155,5 +143,5 @@ class Migration(migrations.Migration):
             model_name="rangevalue",
             constraint=_apart("iki_range_value_span_apart", "span"),
         ),
-        migrations.RunSQL(KEEP, KEPT),
+        migrations.RunSQL(KEEP, KEPT, hints={"iki_migration_kind": "schema"}),
     ]

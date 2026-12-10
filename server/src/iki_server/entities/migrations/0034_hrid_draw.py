@@ -38,4 +38,4 @@ REMOVE = "DROP FUNCTION iki_hrid_draw(text);"
 class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0033_guard_lapse")]
 
-    operations = [migrations.RunSQL(DRAW, REMOVE)]
+    operations = [migrations.RunSQL(DRAW, REMOVE, hints={"iki_migration_kind": "schema"})]

@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
-from django.db import connection
+from django.db import DEFAULT_DB_ALIAS, connection, connections
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -68,8 +68,8 @@ def digest(value: Any) -> str:  # noqa: ANN401 - JSON evidence and database cata
 
 
 @contextmanager
-def read_snapshot(timeout: int) -> Iterator[None]:
-    with snapshot(), connection.cursor() as cursor:
+def read_snapshot(timeout: int, *, using: str = DEFAULT_DB_ALIAS) -> Iterator[None]:
+    with snapshot(using), connections[using].cursor() as cursor:
         cursor.execute(
             "SELECT set_config('statement_timeout', %s, true), "
             "set_config('lock_timeout', '5s', true)",
@@ -137,8 +137,8 @@ def require_fence(*, isolated: bool = True) -> None:
         )
 
 
-def _definition(oid: int, *, binary_text_cast: bool) -> str:
-    with connection.cursor() as cursor:
+def _definition(oid: int, *, binary_text_cast: bool, using: str = DEFAULT_DB_ALIAS) -> str:
+    with connections[using].cursor() as cursor:
         cursor.execute(
             "SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, "
             "a.attidentity, a.attgenerated, pg_get_expr(d.adbin, a.attrelid), "
@@ -206,12 +206,14 @@ def _definition(oid: int, *, binary_text_cast: bool) -> str:
     return digest([binary_text_cast, columns, constraints, indexes, triggers, relation])
 
 
-def _table(name: str, oid: int, *, binary_text_cast: bool) -> TableEvidence:
+def table_evidence(
+    name: str, oid: int, *, binary_text_cast: bool, using: str = DEFAULT_DB_ALIAS
+) -> TableEvidence:
     # Sorting composite output pairs each SQL NULL with its field and keeps row order,
     # collation and tuple identifiers out of the comparison.
     hasher = hashlib.sha256()
     rows = 0
-    postgres = cast("DatabaseWrapper", connection)
+    postgres = cast("DatabaseWrapper", connections[using])
     with postgres.chunked_cursor() as cursor:
         cursor.execute(
             sql.SQL('SELECT ROW(item.*)::text COLLATE "C" FROM ONLY {} AS item ORDER BY 1')
@@ -227,7 +229,7 @@ def _table(name: str, oid: int, *, binary_text_cast: bool) -> TableEvidence:
     return TableEvidence(
         rows=rows,
         sha256=hasher.hexdigest(),
-        definition=_definition(oid, binary_text_cast=binary_text_cast),
+        definition=_definition(oid, binary_text_cast=binary_text_cast, using=using),
     )
 
 
@@ -339,7 +341,7 @@ def capture() -> DatabaseState:
         if kind == "S":
             sequences[name] = _sequence(name, oid)
         else:
-            tables[name] = _table(name, oid, binary_text_cast=binary_text_cast)
+            tables[name] = table_evidence(name, oid, binary_text_cast=binary_text_cast)
     return DatabaseState(
         tables=tables, sequences=sequences, functions=functions, views=views, usage=usage()
     )

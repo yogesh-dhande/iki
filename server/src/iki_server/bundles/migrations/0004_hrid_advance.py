@@ -33,4 +33,4 @@ REMOVE = "DROP FUNCTION iki_hrid_advance(text, bigint);"
 class Migration(migrations.Migration):
     dependencies = [("iki_bundles", "0003_imports_applied")]
 
-    operations = [migrations.RunSQL(ADVANCE, REMOVE)]
+    operations = [migrations.RunSQL(ADVANCE, REMOVE, hints={"iki_migration_kind": "schema"})]

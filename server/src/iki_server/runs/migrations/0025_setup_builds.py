@@ -372,5 +372,6 @@ class Migration(migrations.Migration):
         migrations.RunSQL(
             "CREATE SEQUENCE IF NOT EXISTS iki_hrid_setup AS bigint MINVALUE 1 NO CYCLE",
             reverse_sql=migrations.RunSQL.noop,
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

@@ -50,7 +50,9 @@ def background_writes() -> Iterator[tuple[str, str]]:
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT (SELECT reason FROM iki_recovery_session WHERE ended_at IS NULL),"
-                " (SELECT reason FROM iki_deployment_mode WHERE id = 1)"
+                " (SELECT CASE WHEN deposed_generation <> '' AND deposed_generation = %s"
+                " THEN %s ELSE reason END FROM iki_deployment_mode WHERE id = 1)",
+                [read_only.authority_generation(), read_only.DEPOSED_REASON],
             )
             paused, read_only_reason = cursor.fetchone()
         yield str(settings.IKI_RECOVERY_MODE_REASON or paused or ""), read_only_reason or ""

@@ -90,6 +90,7 @@ from iki_server.plugins.operations import (
     RecomputeIdentities,
     RecordRename,
     RenameEntityType,
+    RewriteHistoryUnit,
 )
 from iki_server.plugins.preflight_types import Report as PreflightReport
 from iki_spec import migration_api, naming, releases
@@ -112,6 +113,7 @@ LOSSLESS = (
     migrations.AlterModelManagers,
     migrations.AlterModelTableComment,
     ConvertUnit,
+    RewriteHistoryUnit,
     RecordRename,
     RenameEntityType,
     AppendOnly,
@@ -189,9 +191,9 @@ def migrate_deployment(
             forwards = MigrationExecutor(connection)
             plan = forwards.migration_plan(forwards.loader.graph.leaf_nodes())
             for migration, _ in plan:
-                if problems := rename_problems(migration):
+                if problems := rename_problems(migration, forwards.loader):
                     raise DeployError("\n".join(problems))
-            _unguard(forwards, plan)
+            unguard(forwards, plan)
             call_command(_Migrate(), interactive=False, verbosity=1, stdout=stdout)
             migrated.extend(op for migration, _ in plan for op in migration.operations)
             if problems := list(integrity.differences(migrated)):
@@ -542,7 +544,7 @@ COLUMN_TRIGGERS = (
 )
 
 
-def _unguard(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) -> list[str]:
+def unguard(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) -> list[str]:
     """Drops the triggers naming columns of the tables ``plan`` changes, in the deploy's
     transaction, and returns those tables. Postgres refuses to change the type of a column a
     trigger names in ``UPDATE OF``, or to drop it; and after a rename, a trigger would read
@@ -567,7 +569,7 @@ def _unguard(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) ->
             if any(op.references_model(name, app) for op in operations)
         }
     )
-    with connection.cursor() as cursor:
+    with executor.connection.cursor() as cursor:
         cursor.execute(
             "SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
             "WHERE NOT t.tgisinternal AND c.relname = ANY(%s) AND t.tgname LIKE ANY(%s) "
@@ -655,7 +657,7 @@ def _roll_back(
 ) -> list[Key]:
     executor, targets, plan, retained = reversal_plan(to_reverse, archive, applied)
     reversing = [(m.app_label, m.name) for m, backwards in plan if backwards]
-    _unguard(executor, plan)
+    unguard(executor, plan)
     executor.migrate(targets, plan=plan)
     for marker in sorted(retained):
         executor.recorder.record_unapplied(*marker)
@@ -743,12 +745,28 @@ def _database_operations(operations: Iterable[Operation]) -> Iterable[Operation]
             yield operation
 
 
-def rename_problems(migration: Migration) -> list[str]:
-    """Each signed rename must describe the columns this migration actually renames."""
+def rename_problems(migration: Migration, loader: MigrationLoader) -> list[str]:
+    """Check signed renames against the schema operations in the same generated change."""
     operations = list(_database_operations(migration.operations))
+    if not any(isinstance(op, RecordRename) for op in operations):
+        return []
+    stem = re.sub(r"_\d{2}_(schema|data)$", "", migration.name)
+    fragments = re.compile(rf"{re.escape(stem)}_\d{{2}}_(schema|data)$")
+    schema_migrations = [
+        loader.graph.nodes[key]
+        for key in loader.graph.forwards_plan((migration.app_label, migration.name))
+        if key[0] == migration.app_label and fragments.fullmatch(key[1])
+    ]
+    schema_migrations.extend(
+        loader.graph.nodes[key]
+        for key in migration.dependencies
+        if key[0] == migration.app_label and key in loader.graph.nodes
+    )
     renames = {
         (op.model_name_lower, op.old_name, op.new_name)
-        for op in operations
+        for op in _database_operations(
+            [*operations, *(op for part in schema_migrations for op in part.operations)]
+        )
         if isinstance(op, migrations.RenameField)
     }
     problems = []
@@ -774,7 +792,7 @@ def _data_loss(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) 
         for migration, _ in plan:
             key = (migration.app_label, migration.name)
             state = executor.loader.project_state(key, at_end=False)
-            blockers.extend(rename_problems(migration))
+            blockers.extend(rename_problems(migration, executor.loader))
             for operation in migration.operations:
                 before = state.clone()
                 operation.state_forwards(migration.app_label, state)

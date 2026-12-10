@@ -58,7 +58,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from django.apps import apps
-from django.db import connection, models
+from django.db import DEFAULT_DB_ALIAS, connection, connections, models
 from django.db.models.functions import Now
 from psycopg import sql
 
@@ -146,13 +146,20 @@ def _start_past_records(cursor: Any, prefix: str, name: str) -> None:  # noqa: A
         cursor.execute("SELECT setval(%s::regclass, %s)", [name, max(numbers)])
 
 
-def sync(analyst_role: str | None = None) -> Report:
-    """Runs every step, in one transaction (the caller's)."""
-    holds.lock_rule_deploy(shared=False)
+def sync(
+    analyst_role: str | None = None,
+    *,
+    using: str = DEFAULT_DB_ALIAS,
+    schema_only: bool = False,
+) -> Report:
+    """Build current schema and, on the writer, update the rows it supports."""
+    if using != DEFAULT_DB_ALIAS and not schema_only:
+        raise ValueError("Write plugin state through the primary database connection.")
+    holds.lock_rule_deploy(shared=False, using=using)
     report = Report()
-    with connection.cursor() as cursor:
+    with connections[using].cursor() as cursor:
         prefixes = sorted(_prefixes())
-        here = hrids.existing(hrids.sequence_name(p) for p in prefixes)
+        here = hrids.existing((hrids.sequence_name(p) for p in prefixes), using=using)
         for prefix in prefixes:
             name = hrids.sequence_name(prefix)
             cursor.execute(
@@ -160,7 +167,7 @@ def sync(analyst_role: str | None = None) -> Report:
                     sql.Identifier(name)
                 )
             )
-            if name not in here:
+            if name not in here and not schema_only:
                 _start_past_records(cursor, prefix, name)
             cursor.execute(
                 sql.SQL("COMMENT ON SEQUENCE {} IS {}").format(
@@ -175,11 +182,14 @@ def sync(analyst_role: str | None = None) -> Report:
         report.barcodes = unique.install_barcodes(cursor, _barcode_types())
         report.labels = lists.install_label_indexes(cursor)
         report.graph = edges.install(
-            cursor, edges.tables((plugin, model, fields) for plugin, model, fields, _ in _tables())
+            cursor,
+            edges.tables((plugin, model, fields) for plugin, model, fields, _ in _tables()),
+            fill=not schema_only,
         )
-        report.procedures = reviews.install_procedures()
+        if not schema_only:
+            report.procedures = reviews.install_procedures()
         report.reviewed = reviews.install(cursor, reviews.tables())
-        report.rules = constraints.install(cursor, constraints.wanted())
+        report.rules = constraints.install(cursor, constraints.wanted(), fill=not schema_only)
         report.narrowed = narrowings.install(cursor, narrowings.wanted())
         report.targets = targets.install(
             cursor,
@@ -188,16 +198,18 @@ def sync(analyst_role: str | None = None) -> Report:
         report.guards = states.install_guards(cursor, states.guarded_tables())
         report.guards += requests.install_guards(cursor, requests.guarded_tables())
         report.views = _views(cursor)
-        report.plugins = _states()
-        report.lists = lists.seed()
-        report.checked = breaches.recheck()
-        # Every record in a state with standing guards (ADR 0320), after the migrations.
-        standing.deployed()
+        if not schema_only:
+            report.plugins = _states()
+            report.lists = lists.seed()
+            report.checked = breaches.recheck()
+            # Every record in a state with standing guards (ADR 0320), after the migrations.
+            standing.deployed()
         if analyst_role:
             for statement in _analyst_grants(analyst_role):
                 cursor.execute(statement)
             report.analyst = analyst_role
-        baseline.keep()
+        if not schema_only:
+            baseline.keep()
     return report
 
 

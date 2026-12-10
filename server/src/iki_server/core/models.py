@@ -112,6 +112,11 @@ class DeploymentMode(models.Model):
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     reason = models.CharField(max_length=1000, blank=True, default="")
+    authority_generation = models.CharField(max_length=128, blank=True, default="")
+    authority_checked_at = models.DateTimeField(null=True)
+    authority_readable = models.BooleanField(default=False)
+    authority_standby = models.JSONField(default=dict)
+    deposed_generation = models.CharField(max_length=128, blank=True, default="")
 
     class Meta:
         db_table = "iki_deployment_mode"
@@ -121,6 +126,29 @@ class DeploymentMode(models.Model):
 
     def __str__(self) -> str:
         return "Deployment"
+
+
+class RecoverySeedMarker(models.Model):
+    """Source-side evidence identifying each published quiet-window transaction."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    recorded_at = models.DateTimeField()
+    source_lsn = models.CharField(max_length=24)
+    source_xid = models.CharField(max_length=24)
+
+    class Meta:
+        db_table = "iki_recovery_seed_marker"
+
+
+class RecoveryHeartbeat(models.Model):
+    """The latest published source-clock observation and sequence allocation watermark."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    recorded_at = models.DateTimeField()
+    sequences = models.JSONField(default=dict)
+
+    class Meta:
+        db_table = "iki_recovery_heartbeat"
 
 
 class UsageJournal(models.Model):

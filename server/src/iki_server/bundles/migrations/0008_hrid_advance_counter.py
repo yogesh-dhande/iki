@@ -59,4 +59,4 @@ $$;
 class Migration(migrations.Migration):
     dependencies = [("iki_bundles", "0007_export_scanned_blobs")]
 
-    operations = [migrations.RunSQL(ADVANCE, UNLOCKED)]
+    operations = [migrations.RunSQL(ADVANCE, UNLOCKED, hints={"iki_migration_kind": "schema"})]

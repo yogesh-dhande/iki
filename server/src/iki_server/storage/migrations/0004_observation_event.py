@@ -188,6 +188,6 @@ class Migration(migrations.Migration):
                 ],
             },
         ),
-        migrations.RunSQL(CHECK_PREVIOUS, REMOVE_CHECK),
+        migrations.RunSQL(CHECK_PREVIOUS, REMOVE_CHECK, hints={"iki_migration_kind": "schema"}),
         AppendOnly(model_name="ObservationEvent"),
     ]

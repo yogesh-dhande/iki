@@ -19,5 +19,9 @@ class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0001_initial")]
 
     operations = [
-        migrations.RunSQL(REFUSE, "DROP FUNCTION iki_refuse_history_change();"),
+        migrations.RunSQL(
+            REFUSE,
+            "DROP FUNCTION iki_refuse_history_change();",
+            hints={"iki_migration_kind": "schema"},
+        ),
     ]

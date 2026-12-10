@@ -9,7 +9,7 @@ locals {
   # Recovering, the promoted replica is this database: its name and key come with it.
   instance = local.adopted ? var.adopt.instance : var.name
   key      = local.adopted ? var.adopt.kms_key : var.kms_key
-  flags = {
+  flags = merge({
     # People sign in with IAM's short-lived tokens, not passwords (iam_principals).
     "cloudsql.iam_authentication" = "on"
     # Who connected, from where, and for how long.
@@ -25,7 +25,11 @@ locals {
     "cloudsql.enable_pgaudit" = "on"
     "pgaudit.log"             = "ddl,role"
     "pgaudit.log_parameter"   = "off"
-  }
+    }, var.standby == null ? {} : {
+    "cloudsql.logical_decoding" = "on"
+    "max_slot_wal_keep_size"    = tostring(var.standby.wal_keep_mib)
+    "password_encryption"       = "scram-sha-256"
+  })
 }
 
 resource "google_sql_database_instance" "this" {
@@ -74,6 +78,13 @@ resource "google_sql_database_instance" "this" {
       ssl_mode                         = "ENCRYPTED_ONLY"
       server_ca_mode                   = "GOOGLE_MANAGED_CAS_CA"
       server_certificate_rotation_mode = "AUTOMATIC_ROTATION_DURING_MAINTENANCE"
+      dynamic "psc_config" {
+        for_each = var.standby == null ? [] : [var.standby]
+        content {
+          psc_enabled               = true
+          allowed_consumer_projects = [psc_config.value.project_id]
+        }
+      }
     }
 
     dynamic "backup_configuration" {

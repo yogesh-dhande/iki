@@ -30,7 +30,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from django.core.exceptions import ImproperlyConfigured
-from django.db import connection
+from django.db import DEFAULT_DB_ALIAS, connection, connections
 from django.db.utils import ProgrammingError
 
 from iki_spec.model import EntityType
@@ -118,9 +118,9 @@ def draw(name: str) -> int:
     return int(number)
 
 
-def existing(names: Iterable[str]) -> set[str]:
+def existing(names: Iterable[str], *, using: str = DEFAULT_DB_ALIAS) -> set[str]:
     """Those of ``names`` that are HRID sequences here."""
-    with connection.cursor() as cursor:
+    with connections[using].cursor() as cursor:
         cursor.execute(
             "SELECT relname FROM pg_class WHERE relkind = 'S' AND relname = ANY(%s)",
             [sorted(set(names))],

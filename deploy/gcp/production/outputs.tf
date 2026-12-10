@@ -46,6 +46,7 @@ output "helm_values" {
     images = { registryAliases = var.restored_images == null ? {} : var.restored_images.aliases }
     backupHealth = {
       provider           = "gcp"
+      authority          = try(var.standby.authority, null)
       project            = var.project_id
       database           = module.database.instance
       rule               = var.turbo_replication ? "turbo" : ""
