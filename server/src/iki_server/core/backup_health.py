@@ -1323,25 +1323,44 @@ def _standby_checks(generation: str, now: datetime, goals: Targets, provider: st
     marker = recovery_authority.StandbyReading.model_validate(report) if report else None
     label = "Recovery standby"
     key = "recovery_standby"
+    applied = marker.applied_at if marker is not None else None
+    lag = _age(now, applied)
+    reading: dict[str, Any] = {
+        "at": applied,
+        "measured": lag,
+        "target": int(goals.replica.total_seconds()),
+    }
     if state == "degraded":
-        checks = [_check(key, label, "failing", "Degraded. Reseed required.", "standby_degraded")]
+        checks = [
+            _check(
+                key, label, "failing", "Degraded. Reseed required.", "standby_degraded", **reading
+            )
+        ]
     elif state == "migrating":
-        checks = [_check(key, label, "warning", "Applying the release. Prior cutoff retained.")]
+        checks = [
+            _check(key, label, "warning", "Applying the release. Prior cutoff retained.", **reading)
+        ]
     elif marker is None or now - marker.observed_at > recovery_authority.STALE_AFTER:
         return [_check(key, label, "unknown", "Standby observations are stale.", "standby_unknown")]
     elif marker.slot == "unknown":
         checks = [_check(key, label, "unknown", "Can't read the standby.", "standby_unknown")]
     else:
-        applied_at = marker.applied_at
-        if applied_at is None or now - applied_at > goals.replica:
+        if lag is None or lag > goals.replica.total_seconds():
             checks = [
-                _check(key, label, "failing", "Replication is outside the RPO.", "standby_rpo")
+                _check(
+                    key,
+                    label,
+                    "failing",
+                    "Replication is outside the RPO.",
+                    "standby_rpo",
+                    **reading,
+                )
             ]
         elif marker.slot == "disconnected":
-            checks = [_check(key, label, "warning", "The subscription is disconnected.")]
+            checks = [_check(key, label, "warning", "The subscription is disconnected.", **reading)]
         else:
             detail = "Current, verifying." if state == "verifying" else "Current."
-            checks = [_check(key, label, "good", detail, at=applied_at)]
+            checks = [_check(key, label, "good", detail, **reading)]
     if marker is not None:
         if code := marker.reserve_alert():
             severity: State = "failing" if code == "standby_wal_critical" else "warning"

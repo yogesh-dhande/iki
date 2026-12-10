@@ -90,6 +90,9 @@ def test_source_reports_current_verification_and_locked_protection(
     checks = {check.key: check for check in health.checks}
     assert checks["recovery_standby"].state == "good"
     assert checks["recovery_standby"].note == "Current, verifying."
+    assert checks["recovery_standby"].at == now
+    assert checks["recovery_standby"].measured is not None
+    assert checks["recovery_standby"].target == 1800
     assert checks["locked_backup"].state == "good"
     assert checks["recovery_window"].state == "good"
     assert {"standby_falling_behind", "standby_wal_critical"} <= {
