@@ -14014,6 +14014,30 @@
             "description": "The immutable scan decision, once recorded.",
             "title": "Decision Id"
           },
+          "max_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Scan ceiling in bytes at the decision.",
+            "title": "Max Bytes"
+          },
+          "oversize_policy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Oversize policy at the decision.",
+            "title": "Oversize Policy"
+          },
           "reason": {
             "description": "The finding or reason the file could not be scanned.",
             "title": "Reason",
@@ -37837,6 +37861,30 @@
             "title": "Id",
             "type": "string"
           },
+          "max_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Scan ceiling in bytes at the decision.",
+            "title": "Max Bytes"
+          },
+          "oversize_policy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Oversize policy at the decision.",
+            "title": "Oversize Policy"
+          },
           "reason": {
             "description": "What was found (the signature's name), or why an inspection could not finish: ``too_large``, ``unsupported_source``, ``clamd_stream_limit``, or the scanner's own reason, such as ``Heuristics.Encrypted.Zip``.",
             "title": "Reason",
@@ -37887,6 +37935,19 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decision that replaced this one.",
+            "title": "Superseded By"
           }
         },
         "required": [
@@ -54478,6 +54539,36 @@
           "sha256"
         ],
         "title": "UploadIn",
+        "type": "object"
+      },
+      "UploadLimitsOut": {
+        "properties": {
+          "max_scan_bytes": {
+            "description": "Largest file the deployment sends to its scanner.",
+            "title": "Max Scan Bytes",
+            "type": "integer"
+          },
+          "max_upload_bytes": {
+            "description": "Largest ordinary file this deployment accepts.",
+            "title": "Max Upload Bytes",
+            "type": "integer"
+          },
+          "oversize_policy": {
+            "description": "Whether larger files may be accepted without a malware scan.",
+            "enum": [
+              "refuse",
+              "allow"
+            ],
+            "title": "Oversize Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_upload_bytes",
+          "max_scan_bytes",
+          "oversize_policy"
+        ],
+        "title": "UploadLimitsOut",
         "type": "object"
       },
       "UploadOut": {
@@ -120926,6 +121017,85 @@
           }
         ],
         "summary": "Start adding a file",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/uploads/limits": {
+      "get": {
+        "operationId": "iki_server_api_files_upload_limits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadLimitsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "File upload and scan limits",
         "tags": [
           "files"
         ]

@@ -56,7 +56,7 @@ import {
 import { exactFirst } from "./exact-first";
 import { FeaturesInput, type FeaturesContext } from "./feature-editor";
 import { FilePicker, takesText } from "./file-picker";
-import { UploadStatus } from "./file-upload";
+import { UploadLimit, UploadStatus } from "./file-upload";
 import { refreshFor } from "./refreshed-when";
 import { optionLabel } from "./filters";
 import { describeHelm, isProblem, useHelmReading } from "./helm";
@@ -1300,7 +1300,7 @@ function FileInput({
   return (
     <fieldset
       className={shownError ? "field field-invalid" : "field"}
-      aria-describedby={describedBy(shownError && `${id}-error`, help && `${id}-help`)}
+      aria-describedby={describedBy(shownError && `${id}-error`, !inList && `${id}-help`)}
       disabled={disabled}
     >
       <legend className={inList ? "visually-hidden" : undefined}>
@@ -1312,11 +1312,14 @@ function FileInput({
           {shownError}
         </p>
       ) : null}
-      {help ? (
+      {inList ? null : (
+        // A list says the upload limit once, for all its files.
         <p className="field-help" id={`${id}-help`}>
           {help}
+          {help ? " " : null}
+          <UploadLimit fieldMax={maxSize} />
         </p>
-      ) : null}
+      )}
       {/* Said when a file is chosen, or once its upload is checked. */}
       <p className="visually-hidden" role="status">
         {chosen ? `Chosen: ${chosen.title}` : ""}
@@ -1492,7 +1495,10 @@ function ListInput(props: InputProps) {
   return (
     <fieldset
       className={shownError ? "field field-invalid" : "field"}
-      aria-describedby={describedBy(shownError && `${id}-error`, help && `${id}-help`)}
+      aria-describedby={describedBy(
+        shownError && `${id}-error`,
+        (help !== undefined || files) && `${id}-help`,
+      )}
     >
       <legend>
         {field.label}
@@ -1503,9 +1509,15 @@ function ListInput(props: InputProps) {
           {shownError}
         </p>
       ) : null}
-      {help ? (
+      {help !== undefined || files ? (
         <p className="field-help" id={`${id}-help`}>
           {help}
+          {files ? (
+            <>
+              {help ? " " : null}
+              <UploadLimit fieldMax={takes.maxSize} />
+            </>
+          ) : null}
         </p>
       ) : null}
       <div className="list-input" ref={list}>

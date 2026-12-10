@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from api_client import Api, problem
+from django.test import override_settings
 from django.utils import timezone
 from org_world import World, build_world
 from test_oauth import bearer, signed_in_token
@@ -96,6 +97,9 @@ def test_review_and_release_only_the_affected_source() -> None:
         "signature_version": "10",
         "scanned_at": scan["scanned_at"],
         "reason": "fixture-finding",
+        "max_bytes": scan["max_bytes"],
+        "oversize_policy": scan["oversize_policy"],
+        "superseded_by": None,
         "sha256": sha,
         "size": 15,
         "releasable": True,
@@ -197,6 +201,7 @@ def test_the_list_filters_by_what_was_found_by_name_and_by_hash() -> None:
     problem(api.get("/quarantine-decisions", released="clean"), 422, "validation_failed")
 
 
+@override_settings(IKI_FILES_SCAN_OVERSIZE_POLICY="allow")
 def test_an_incomplete_inspection_is_held_but_never_released() -> None:
     """It found nothing to call false (ADR 0217): it stays held, and says so."""
     world = build_world()

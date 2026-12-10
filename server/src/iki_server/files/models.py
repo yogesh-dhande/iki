@@ -438,16 +438,19 @@ class Registration(models.Model):
 
 
 class BlobScan(models.Model):
-    """One completed inspection of an immutable source (ADR 0216). No row means pending."""
+    """Append-only inspection evidence. The decision with no successor governs the source."""
 
     APPEND_ONLY = True
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
-    blob = models.OneToOneField(
-        Blob, null=True, on_delete=models.PROTECT, related_name="scan_result"
+    blob = models.ForeignKey(
+        Blob, null=True, on_delete=models.PROTECT, related_name="scan_decisions"
     )
-    upload = models.OneToOneField(
-        Upload, null=True, on_delete=models.PROTECT, related_name="scan_result"
+    upload = models.ForeignKey(
+        Upload, null=True, on_delete=models.PROTECT, related_name="scan_decisions"
+    )
+    supersedes = models.OneToOneField(
+        "self", null=True, on_delete=models.PROTECT, related_name="superseded_by"
     )
     state = models.CharField(max_length=16)
     scanner = models.CharField(max_length=255)
@@ -455,10 +458,27 @@ class BlobScan(models.Model):
     scanned_at = models.DateTimeField(db_default=Now())
     reason = models.CharField(max_length=1024, blank=True)
     allow_unscanned = models.BooleanField(default=False)
+    max_bytes = models.PositiveBigIntegerField(null=True)
+    oversize_policy = models.CharField(max_length=6, blank=True, default="")
 
     class Meta:
         db_table = "iki_blob_scan"
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["blob"], condition=Q(supersedes__isnull=True), name="iki_scan_blob_root"
+            ),
+            models.UniqueConstraint(
+                fields=["upload"], condition=Q(supersedes__isnull=True), name="iki_scan_upload_root"
+            ),
+            models.CheckConstraint(
+                condition=Q(max_bytes__isnull=True, oversize_policy="")
+                | Q(
+                    max_bytes__gt=0,
+                    max_bytes__isnull=False,
+                    oversize_policy__in=("allow", "refuse"),
+                ),
+                name="iki_scan_policy",
+            ),
             models.CheckConstraint(
                 condition=Q(blob__isnull=False, upload__isnull=True)
                 | Q(blob__isnull=True, upload__isnull=False),
@@ -481,7 +501,7 @@ class BlobScan(models.Model):
         indexes: ClassVar[list[models.Index]] = [
             models.Index(
                 fields=["id"],
-                condition=Q(state="infected") | Q(state="not_scanned", allow_unscanned=False),
+                condition=Q(state__in=("infected", "not_scanned")),
                 name="iki_scan_held",
             )
         ]

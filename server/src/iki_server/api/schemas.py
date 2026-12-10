@@ -171,6 +171,8 @@ class FileScanOut(Schema):
     scanned_at: datetime | None = Field(description="When the decision was recorded.")
     reason: str = Field(description="The finding or reason the file could not be scanned.")
     released: bool = Field(description="A Quarantine Admin released this infected decision.")
+    max_bytes: int | None = Field(None, description="Scan ceiling in bytes at the decision.")
+    oversize_policy: str | None = Field(None, description="Oversize policy at the decision.")
 
 
 class MeCan(Schema):

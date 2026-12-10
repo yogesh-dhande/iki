@@ -181,6 +181,34 @@ def _registration_media_type(registration: Registration) -> str:
 # --- Uploading -----------------------------------------------------------------------------------
 
 
+def _upload_limit(kind: UploadKind) -> int:
+    if kind == UploadKind.BUNDLE:
+        return int(settings.IKI_BUNDLE_MAX_BYTES)
+    return int(settings.IKI_FILES_MAX_UPLOAD_BYTES)
+
+
+def _scan_admission_limit() -> int | None:
+    if settings.IKI_FILES_SCAN_OVERSIZE_POLICY == "refuse":
+        return int(settings.IKI_FILES_SCAN_MAX_BYTES)
+    return None
+
+
+def upload_max_bytes() -> int:
+    limit = _upload_limit(UploadKind.FILE)
+    scan_limit = _scan_admission_limit()
+    return min(limit, scan_limit) if scan_limit is not None else limit
+
+
+def _require_scan_size(size: int, *, field: str) -> None:
+    limit = _scan_admission_limit()
+    if limit is not None and size > limit:
+        raise Refused(
+            f"This deployment scans files up to {human_size(limit)}. Ask your administrator "
+            "about adding larger files.",
+            field=field,
+        )
+
+
 def start(
     user: User,
     project: Project,
@@ -199,14 +227,11 @@ def start(
     acquired_at = clean_acquired(acquired_at)
     if not re.fullmatch(r"[0-9a-f]{64}", sha256):
         raise Refused("The SHA-256 must be 64 hexadecimal digits.", field="sha256")
-    if kind == UploadKind.BUNDLE:
-        limit = settings.IKI_BUNDLE_MAX_BYTES
-        if size > limit:
-            raise Refused(f"Bundles can be at most {human_size(limit)} here.", field="size")
-    else:
-        limit = settings.IKI_FILES_MAX_UPLOAD_BYTES
-        if size > limit:
-            raise Refused(f"Files can be at most {human_size(limit)} here.", field="size")
+    limit = _upload_limit(kind)
+    if size > limit:
+        what = "Bundles" if kind == UploadKind.BUNDLE else "Files"
+        raise Refused(f"{what} can be at most {human_size(limit)} here.", field="size")
+    _require_scan_size(size, field="size")
     upload = Upload(
         project=project,
         created_by=user,
@@ -363,13 +388,13 @@ def _pinned_source(blob: Blob) -> bool:
 
 
 def scan_source(source: Blob | Upload) -> scan_state.ScanStatus:
-    """Scan a verified immutable object once. An unavailable scanner leaves it pending."""
+    """Scan a verified immutable object or re-evaluate its earlier size decision."""
     status = scan_state.status_for(source)
-    if status.state != "pending":
+    if not scan_state.needs_scan(status):
         return status
     with _scan_lock(source):
         status = scan_state.status_for(source)
-        if status.state != "pending":
+        if not scan_state.needs_scan(status):
             return status
         if isinstance(source, Blob):
             uri, version = source.storage_uri, source.object_version
@@ -379,6 +404,7 @@ def scan_source(source: Blob | Upload) -> scan_state.ScanStatus:
                     state="not_scanned",
                     scanner=settings.IKI_FILES_SCANNER,
                     reason="unsupported_source",
+                    supersedes_id=status.decision_id,
                 )
         else:
             uri, version = storage.uri(storage.kept_key(source.kind, source.pk)), ""
@@ -393,6 +419,7 @@ def scan_source(source: Blob | Upload) -> scan_state.ScanStatus:
                 signature_version=result.signature_version,
                 reason=result.reason,
                 allow_unscanned=result.allow_unscanned,
+                supersedes_id=status.decision_id,
             )
             if isinstance(source, Upload) and source.state == UploadState.READY and decision.usable:
                 scan_released(source)
@@ -759,6 +786,7 @@ def register(
     acquired_at = clean_acquired(acquired_at)
     for_copy = settings.IKI_FILES_REGISTRATION_POLICY == "copy"
     found = registration_object(uri, version.strip(), for_copy=for_copy)
+    _require_scan_size(found["size"], field="uri")
     pinned = found["version"]
     recovery, warning = _registration_recovery(uri, pinned, for_copy=for_copy)
     if expected_size is not None and expected_size != found["size"]:
@@ -802,7 +830,7 @@ def register(
             # A known version saves a hash/scan, but each alias has its own declaration.
             registration.media_type = _registration_media_type(registration)
             status = scan_state.status_for(blob)
-            if status.state != "pending":
+            if not scan_state.needs_scan(status):
                 _registered(registration, blob, _file_facts(registration, blob, status))
                 return registration
             registration.state = RegistrationState.SCANNING

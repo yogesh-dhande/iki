@@ -26,6 +26,13 @@ The file keeps its infected result and exposes the release as its basis
 for use. A pending inspection or incomplete scan cannot be released as a
 false positive.
 
+For a size hold, the deployment administrator can raise the scan ceiling,
+configure a scanner for larger objects, or enable the audited oversize
+exception. Scan recovery applies that configuration to the original
+object and appends a decision under [ADR 0216](0216-files-wait-for-a-scan.md).
+The hold list follows the current decision. A reviewer opening a superseded
+hold can see its original policy and the ID of its replacement.
+
 Quarantine Admins review in Admin → Security → Quarantine, a group of the
 admin area's own beside Compliance, as GitHub and Slack keep security apart.
 It lists what's held, or what was released, with each source's files, their

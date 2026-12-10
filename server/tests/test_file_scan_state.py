@@ -2,6 +2,7 @@
 
 import pytest
 from django.db import DatabaseError, IntegrityError, transaction
+from django.test import override_settings
 from django.utils import timezone
 from org_world import build_world
 
@@ -86,11 +87,12 @@ def test_release_preserves_the_finding_and_its_actor_and_reason() -> None:
 @pytest.mark.parametrize("allow", [False, True])
 def test_size_policy_is_preserved_on_incomplete_inspections(*, allow: bool) -> None:
     source = registered("v1")
-    decision = scan_state.record_result(
-        source, state="not_scanned", scanner="clamd", reason="too_large", allow_unscanned=allow
-    )
-    assert decision.state == "not_scanned" and decision.usable == allow
-    assert decision.decision_id and scan_state.held().exists() != allow
+    with override_settings(IKI_FILES_SCAN_OVERSIZE_POLICY="allow" if allow else "refuse"):
+        decision = scan_state.record_result(
+            source, state="not_scanned", scanner="clamd", reason="too_large", allow_unscanned=allow
+        )
+        assert decision.state == "not_scanned" and decision.usable == allow
+        assert decision.decision_id and scan_state.held().exists() != allow
     assert AuditEvent.objects.get(action="file.not_scanned").data["allow_unscanned"] == allow
     by = reviewer()
     with pytest.raises(Problem) as error:
@@ -98,6 +100,26 @@ def test_size_policy_is_preserved_on_incomplete_inspections(*, allow: bool) -> N
     assert error.value.status == 409
     with pytest.raises(IntegrityError, match="only an infected scan"), transaction.atomic():
         ScanRelease.objects.create(decision_id=decision.decision_id, actor=by, reason="Review")
+
+
+def test_a_successor_can_only_replace_a_size_decision_for_the_same_source() -> None:
+    first, second = registered("v1"), registered("v2")
+    size_hold = scan_state.record_result(
+        first, state="not_scanned", scanner="clamd", reason="too_large"
+    )
+    finding = scan_state.record_result(
+        second, state="infected", scanner="clamd", signature_version="7", reason="Test.Finding"
+    )
+    for source, previous in [(second, size_hold), (second, finding)]:
+        with pytest.raises(IntegrityError, match="only a size decision"), transaction.atomic():
+            scan_state.record_result(
+                source,
+                state="clean",
+                scanner="clamd",
+                signature_version="8",
+                supersedes_id=previous.decision_id,
+            )
+    assert BlobScan.objects.count() == 2
 
 
 def test_only_the_oversize_policy_can_allow_incomplete_evidence() -> None:

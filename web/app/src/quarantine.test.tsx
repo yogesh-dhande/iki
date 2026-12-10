@@ -11,7 +11,16 @@ import { describe, expect, it } from "vitest";
 
 import { KINASE, renderApp } from "./entity-fixtures";
 import { heldBecause, validateQuarantineSearch } from "./quarantine";
-import { answer, calls, ME, page, problem, signedIn, type Sent } from "./test-server";
+import {
+  answer,
+  calls,
+  ME,
+  page,
+  problem,
+  signedIn,
+  UPLOAD_LIMITS,
+  type Sent,
+} from "./test-server";
 
 type Entry = Schemas["QuarantineOut"];
 
@@ -70,8 +79,10 @@ function macro(overrides: Partial<Entry> = {}): Entry {
   };
 }
 
+const MiB = 1024 * 1024;
+
 /** A sequencing run's archive, larger than the deployment scans. */
-function tarball(): Entry {
+function tarball(overrides: Partial<Entry> = {}): Entry {
   return macro({
     id: TAR_ID,
     sha256: "9".repeat(64),
@@ -80,8 +91,12 @@ function tarball(): Entry {
     scanner: "ClamAV",
     signature_version: "",
     reason: "too_large",
+    max_bytes: 100 * MiB,
+    oversize_policy: "refuse",
+    superseded_by: null,
     releasable: false,
     files: [copy({ name: "NovaSeq_221103_A01234.tar", media_type: "application/x-tar" })],
+    ...overrides,
   });
 }
 
@@ -111,6 +126,36 @@ describe("why a file is held, in words", () => {
     expect(heldBecause({ state: "not_scanned", reason: "adapter_timeout" })).toMatchObject({
       label: "Scan incomplete",
       finding: "adapter_timeout",
+    });
+  });
+
+  it("says a file too large to scan is held under the limit it recorded, and what happens next", () => {
+    const held = heldBecause({
+      state: "not_scanned",
+      reason: "too_large",
+      usable: false,
+      max_bytes: 100 * MiB,
+    });
+    expect(held).toEqual({
+      label: "Too large to scan",
+      detail: "It’s larger than the 100 MiB scan limit.",
+      next: "Ask your deployment administrator to review the scan limit. Iki rechecks the file automatically when the limit rises or the policy changes.",
+    });
+    // A decision from before limits were recorded names none.
+    expect(heldBecause({ state: "not_scanned", reason: "too_large" }).detail).toBe(
+      "It’s larger than the deployment’s scan limit.",
+    );
+    expect(
+      heldBecause({
+        state: "not_scanned",
+        reason: "too_large",
+        usable: true,
+        max_bytes: 100 * MiB,
+      }),
+    ).toEqual({
+      label: "Too large to scan",
+      detail:
+        "It’s larger than the 100 MiB scan limit. This deployment allowed it under its recorded size exception.",
     });
   });
 
@@ -152,6 +197,57 @@ describe("Admin → Quarantine", () => {
     expect(calls("GET", "/api/v1/quarantine-decisions").at(-1)?.query.get("released")).toBe(
       "false",
     );
+  });
+
+  it("says how the deployment scans files now, and where an operator changes it", async () => {
+    onList([tarball()]);
+    await renderApp("/admin/quarantine/");
+    const setup = await screen.findByRole("region", { name: "File scanning" });
+    expect(await within(setup).findByText("100 MiB")).toBeVisible();
+    expect(setup).toHaveTextContent("Larger filesRefused when someone uploads or registers them.");
+    expect(setup).toHaveTextContent(
+      "configure a scanner that handles larger files through Helm, or allow larger files without a malware scan",
+    );
+    expect(within(setup).getByRole("link", { name: "installer" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("docs/installer.md#choose-file-scanning-for-your-data"),
+    );
+    expect(within(setup).getByRole("link", { name: "Helm" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("deploy/config-template/README.md#setting-it-up"),
+    );
+  });
+
+  it("says a deployment that allows larger files adds them unscanned, as exceptions", async () => {
+    onList([]);
+    answer("GET /api/v1/uploads/limits", {
+      ...UPLOAD_LIMITS,
+      max_upload_bytes: 100 * 1024 * MiB,
+      max_scan_bytes: 512 * MiB,
+      oversize_policy: "allow",
+    });
+    await renderApp("/admin/quarantine/");
+    const setup = await screen.findByRole("region", { name: "File scanning" });
+    expect(await within(setup).findByText("512 MiB")).toBeVisible();
+    expect(setup).toHaveTextContent(
+      "Larger filesAdded without a malware scan. Iki records the exception with each file.",
+    );
+  });
+
+  it("says when it couldn’t check the scan setup, and checks again", async () => {
+    onList([]);
+    // Each asking is answered afresh: a Response's body can be read once.
+    answer("GET /api/v1/uploads/limits", () =>
+      problem(429, "rate_limited", "Too many requests. Try again in a moment."),
+    );
+    const { user } = await renderApp("/admin/quarantine/");
+    const setup = await screen.findByRole("region", { name: "File scanning" });
+    expect(await within(setup).findByText(/Couldn’t check the scan limit\./)).toBeVisible();
+    answer("GET /api/v1/uploads/limits", UPLOAD_LIMITS);
+    await user.click(within(setup).getByRole("button", { name: "Try again" }));
+    expect(await within(setup).findByText("100 MiB")).toBeVisible();
+    // What's held is listed all the same.
+    expect(screen.getByText(/Nothing is held/)).toBeVisible();
   });
 
   it("filters by status, what was found and name, and keeps them in the address", async () => {
@@ -324,12 +420,15 @@ describe("a quarantined file’s page", () => {
     await renderApp(`/admin/quarantine/${TAR_ID}/`);
     const release = await screen.findByRole("region", { name: "Release" });
     expect(release).toHaveTextContent(
-      "It can’t be released. The scanner didn’t finish inspecting it",
+      "It can’t be released. The scanner never inspected it, so there’s no finding to overrule. Iki rechecks it automatically once the deployment’s scan limit covers it or its policy allows larger files.",
     );
     expect(screen.queryByRole("button", { name: "Release…" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Finding" })).toHaveTextContent(
-      "It’s larger than the deployment’s maximum scan size",
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+      "NovaSeq_221103_A01234.tar Held",
     );
+    const finding = screen.getByRole("region", { name: "Finding" });
+    expect(finding).toHaveTextContent("It’s larger than the 100 MiB scan limit.");
+    expect(finding).toHaveTextContent("Scan limit then100 MiB. Larger files are refused.");
     // An auditor too finds its events in the audit log.
     expect(screen.getByRole("link", { name: "every incomplete scan" })).toHaveAttribute(
       "href",
@@ -339,6 +438,48 @@ describe("a quarantined file’s page", () => {
     const where = screen.getByRole("region", { name: "Where it is" });
     expect(within(where).queryByRole("link")).toBeNull();
     expect(where).toHaveTextContent("a file’s name opens its page only in a project you can read");
+  });
+
+  it("marks a decision a later check replaced, and sends a reader to the file’s scan now", async () => {
+    signedIn({ can: REVIEWER });
+    const later = "00000000-0000-7000-8000-0000000d0003";
+    answer(
+      `GET /api/v1/quarantine-decisions/${TAR_ID}`,
+      tarball({
+        superseded_by: later,
+        files: [copy({ name: "NovaSeq_221103_A01234.tar", file: FILE_ID })],
+      }),
+    );
+    await renderApp(`/admin/quarantine/${TAR_ID}/`);
+    expect(await screen.findByRole("heading", { level: 2 })).toHaveTextContent(
+      "NovaSeq_221103_A01234.tar Replaced",
+    );
+    const history = screen.getByRole("region", { name: "History" });
+    expect(history).toHaveTextContent(
+      "ClamAV couldn’t finish: too large to scan.Scan limit then: 100 MiB. Larger files are refused.",
+    );
+    expect(history).toHaveTextContent(
+      "ReplacedIki checked these bytes again after the scan limit or policy changed, and a new decision replaced this one.",
+    );
+    expect(
+      within(history).getByRole("link", { name: "See the file’s current scan" }),
+    ).toHaveAttribute("href", `/files/${FILE_ID}/`);
+    expect(screen.getByRole("region", { name: "Finding" })).toHaveTextContent("Why it was held");
+    expect(screen.getByRole("region", { name: "Release" })).toHaveTextContent(
+      "There’s nothing to release. A later decision replaced this one",
+    );
+    expect(screen.queryByRole("button", { name: "Release…" })).toBeNull();
+  });
+
+  it("names the replacing decision to a reviewer who can’t read the file", async () => {
+    signedIn({ can: REVIEWER });
+    const later = "00000000-0000-7000-8000-0000000d0003";
+    answer(`GET /api/v1/quarantine-decisions/${TAR_ID}`, tarball({ superseded_by: later }));
+    await renderApp(`/admin/quarantine/${TAR_ID}/`);
+    const history = await screen.findByRole("region", { name: "History" });
+    expect(await within(history).findByText(/Replaced by decision/)).toBeVisible();
+    expect(within(history).getByText(later)).toBeVisible();
+    expect(within(history).queryByRole("link", { name: /current scan/ })).toBeNull();
   });
 
   it("says a decision isn’t one it holds", async () => {
