@@ -52,6 +52,23 @@ export function reviewChoiceQuery(type: string, projectId: string) {
   });
 }
 
+export type OutputReviewBlocker = Schemas["OutputReviewBlockerOut"];
+
+/** The output types of `action` that `projectId` has no review procedure for yet (ADR 0042):
+ * Iki refuses to start the run until it has. Applying a starter refreshes it. */
+export function outputReviewQuery(action: string, projectId: string) {
+  return queryOptions({
+    queryKey: [...STARTERS, "output-review", projectId, action],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/actions/{name}/output-review", {
+          params: { path: { name: action }, query: { project: projectId } },
+          signal,
+        }),
+      ).blockers,
+  });
+}
+
 export async function previewStarter(id: string, setup: StarterSetup): Promise<StarterPlan> {
   return unwrap(
     await iki.POST("/api/v1/starters/{name}/preview", {

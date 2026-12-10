@@ -3,7 +3,7 @@
  * on one entity or on several at once.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,8 +11,10 @@ import {
   field,
   KINASE,
   NO_FACTS,
+  PROTEIN,
   PROTEIN_ID,
   renderApp,
+  STRUCTURE,
   withTypes,
 } from "./entity-fixtures";
 import { ACTION, batch, run } from "./run-fixtures";
@@ -472,7 +474,7 @@ describe("starting a run", () => {
       await screen.findByRole("combobox", { name: "Action" }),
       "Import proteins",
     );
-    expect(await screen.findByText("It makes new proteins and one protein.")).toBeInTheDocument();
+    expect(await screen.findByText("It creates proteins and one protein.")).toBeInTheDocument();
     expect(screen.getByText("It can reach rest.uniprot.org on the internet.")).toBeInTheDocument();
     // Only the secrets this deployment has set: the others it runs without.
     expect(screen.getByText(/^It gets/)).toHaveTextContent(
@@ -751,5 +753,182 @@ describe("starting a run", () => {
     expect(await screen.findByText("Kinase Atlas has no proteins of its own yet.")).toBeVisible();
     const sent = calls("POST", path).at(-1)?.body as { inputs: Record<string, unknown> };
     expect(sent.inputs).toEqual({ protein: PROTEIN_ID });
+  });
+});
+
+const SUMMARY_TYPE: Schemas["EntityTypeOut"] = {
+  ...STRUCTURE,
+  name: "iki/sequencing.FastqQualitySummary",
+  label: "FASTQ quality summary",
+  label_plural: "FASTQ quality summaries",
+};
+
+/** Summarises a run's FASTQ reads into one quality summary record. */
+const SUMMARISE: Schemas["ActionOut"] = {
+  ...ACTION,
+  name: "iki/sequencing.summarize_fastq_quality",
+  label: "Summarize FASTQ quality",
+  creates: [{ type: SUMMARY_TYPE.name, cardinality: "one", derived_from: [] }],
+};
+
+const NO_SUMMARY_REVIEW = {
+  type: SUMMARY_TYPE.name,
+  detail:
+    "FASTQ quality summary has no review procedure in Kinase Atlas. A project Admin chooses " +
+    "one in Project settings → Starters, from “FASTQ quality summaries”.",
+};
+
+const REVIEW_PATH = `/api/v1/actions/${SUMMARISE.name}/output-review`;
+
+function onSummaries(can: Partial<Schemas["ProjectOut"]["can"]> = {}): void {
+  onProject(can);
+  answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE, SUMMARY_TYPE]));
+  answer("GET /api/v1/actions", page([SUMMARISE]));
+}
+
+describe("what a run creates", () => {
+  it("says what one action creates: one record, several, or none", async () => {
+    onSummaries();
+    const several: Schemas["ActionOut"] = {
+      ...SUMMARISE,
+      name: "iki/sequencing.summarize_each_fastq",
+      label: "Summarize each FASTQ",
+      creates: [
+        { type: SUMMARY_TYPE.name, cardinality: "many", derived_from: [] },
+        { type: PROTEIN.name, cardinality: "one", derived_from: [] },
+      ],
+    };
+    answer("GET /api/v1/actions", page([SUMMARISE, several, COMPUTE]));
+    answer(`GET ${REVIEW_PATH}`, { blockers: [] });
+    answer(`GET /api/v1/actions/${several.name}/output-review`, { blockers: [] });
+    const { user } = await renderApp("/projects/kinase-atlas/runs/new/?entities=PRT-000001");
+    const select = await screen.findByRole("combobox", { name: "Action" });
+
+    await user.selectOptions(select, "Summarize FASTQ quality");
+    expect(await screen.findByText("It creates one FASTQ quality summary.")).toBeInTheDocument();
+    await user.selectOptions(select, "Summarize each FASTQ");
+    expect(
+      await screen.findByText("It creates FASTQ quality summaries and one protein."),
+    ).toBeInTheDocument();
+    await user.selectOptions(select, "Compute properties");
+    expect(await screen.findByText("Weighs a protein from its sequence.")).toBeInTheDocument();
+    expect(screen.queryByText(/^It creates/)).toBeNull();
+    // Only an action that creates records asks whether the project can review them.
+    expect(calls("GET", `/api/v1/actions/${COMPUTE.name}/output-review`)).toHaveLength(0);
+  });
+
+  it("can't start until the project can review what it creates, and says where to choose", async () => {
+    onSummaries();
+    answer(`GET ${REVIEW_PATH}`, { blockers: [NO_SUMMARY_REVIEW] });
+    const { user } = await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=${SUMMARISE.name}`,
+    );
+    const notice = await screen.findByRole("region", {
+      name: "This run can’t start until its results have a review procedure.",
+    });
+    expect(notice).toHaveTextContent(NO_SUMMARY_REVIEW.detail);
+    expect(calls("GET", REVIEW_PATH).at(-1)?.query.get("project")).toBe(KINASE.id);
+    expect(within(notice).getByRole("link", { name: "Open Starters" })).toHaveAttribute(
+      "href",
+      `/projects/${KINASE.slug}/settings/starters/`,
+    );
+    const start = screen.getByRole("button", { name: "Start run" });
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    expect(start).toHaveAccessibleDescription(
+      `This run can’t start until its results have a review procedure. ${NO_SUMMARY_REVIEW.detail}`,
+    );
+    await user.click(start);
+    // Nor by submitting the form another way.
+    const form = start.closest("form");
+    if (form) fireEvent.submit(form);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls("POST", `/api/v1/actions/${SUMMARISE.name}/runs`)).toHaveLength(0);
+  });
+
+  it("asks someone who can't change the project's setup to ask its Admin", async () => {
+    onSummaries({ manage: false });
+    answer(`GET ${REVIEW_PATH}`, { blockers: [NO_SUMMARY_REVIEW] });
+    await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=${SUMMARISE.name}`,
+    );
+    const notice = await screen.findByRole("region", {
+      name: "This run can’t start until its results have a review procedure.",
+    });
+    expect(notice).toHaveTextContent("Ask a project Admin to choose a review procedure.");
+    expect(within(notice).queryByRole("link")).toBeNull();
+  });
+
+  it("shows Start's refusal in the same notice when setup changed since the form read it", async () => {
+    onSummaries();
+    answer(`GET ${REVIEW_PATH}`, { blockers: [] });
+    const path = `/api/v1/actions/${SUMMARISE.name}/runs`;
+    answer(`POST ${path}`, () =>
+      problem(409, "output_review_unready", NO_SUMMARY_REVIEW.detail, undefined, {
+        output_review_blockers: [NO_SUMMARY_REVIEW],
+      }),
+    );
+    const { user } = await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=${SUMMARISE.name}`,
+    );
+    await waitFor(() => {
+      expect(calls("GET", REVIEW_PATH)).toHaveLength(1);
+    });
+    const start = await screen.findByRole("button", { name: "Start run" });
+    expect(start).not.toHaveAttribute("aria-disabled");
+    await user.click(start);
+
+    const notice = await screen.findByRole("region", {
+      name: "This run can’t start until its results have a review procedure.",
+    });
+    expect(notice).toHaveTextContent(NO_SUMMARY_REVIEW.detail);
+    await waitFor(() => {
+      expect(notice).toHaveFocus();
+    });
+    // Said once, in the notice, not again in the form's alert.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Start run" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Start run" }));
+    expect(calls("POST", path)).toHaveLength(1);
+  });
+
+  it("closes the offer to add records when the run then can't start for review setup", async () => {
+    onSummaries();
+    answer(`GET ${REVIEW_PATH}`, { blockers: [] });
+    answer(
+      `POST /api/v1/actions/${SUMMARISE.name}/runs`,
+      (r: { body: { add_to_project: boolean } }) =>
+        r.body.add_to_project
+          ? problem(409, "output_review_unready", NO_SUMMARY_REVIEW.detail, undefined, {
+              output_review_blockers: [NO_SUMMARY_REVIEW],
+            })
+          : problem(409, "inputs_outside_project", "PRT-000001 isn't in Kinase Atlas.", undefined, {
+              entities: [{ id: PROTEIN_ID, hrid: "PRT-000001", type: "iki/protein.Protein" }],
+            }),
+    );
+    const { user } = await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=${SUMMARISE.name}`,
+    );
+    await waitFor(() => {
+      expect(calls("GET", REVIEW_PATH)).toHaveLength(1);
+    });
+    await user.click(await screen.findByRole("button", { name: "Start run" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Add to Kinase Atlas?" });
+    await user.click(within(dialog).getByRole("button", { name: "Add and start run" }));
+
+    const notice = await screen.findByRole("region", {
+      name: "This run can’t start until its results have a review procedure.",
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(notice).toHaveFocus();
+    });
+    // The closed dialog doesn't take focus back to Start.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(notice).toHaveFocus();
   });
 });

@@ -47,8 +47,10 @@ that can't be committed:
 - every declared output type that takes its review procedure from project setup
   can use the project's choice, an ancestor type's choice, or a deployment
   default (ADR 0302). A refusal names each output type that needs a choice
-  and directs the project's Admin to Starters. The run form can read the same
-  blockers from `GET /actions/{name}/output-review?project={id}` before launch.
+  and directs the project's Admin to Starters. The run form reads the same
+  blockers from `GET /actions/{name}/output-review?project={id}`, shows them
+  above Start and keeps Start unavailable until the project has a choice. A
+  refusal at launch, after setup changed, shows in the same place.
 
 This also applies to triggered runs and workflow steps. A workflow checks the
 outputs of all steps it may launch before starting. Launch, approval of held runs,
