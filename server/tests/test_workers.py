@@ -515,6 +515,7 @@ def test_a_single_file_free_lease_skips_unused_database_work(world: World) -> No
     assert "pack" not in document and not document["files"]
     statements = [query["sql"] for query in captured]
     assert not any('FROM "iki_slurm_job"' in sql for sql in statements)
+    assert not any(sql.startswith('SELECT "iki_run_inclusion".') for sql in statements)
     assert not any('WHERE "iki_job"."packed_into_id" =' in sql for sql in statements)
     assert not any('UPDATE "iki_job" SET "input_files"' in sql for sql in statements)
 

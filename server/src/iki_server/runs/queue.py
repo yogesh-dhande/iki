@@ -38,6 +38,7 @@ from django.db import DatabaseError, InterfaceError, connection, transaction
 from django.db.models import (
     Case,
     Count,
+    Exists,
     F,
     OuterRef,
     Q,
@@ -83,6 +84,7 @@ from iki_server.runs.models import (
     JobLog,
     JobState,
     RunApproval,
+    RunInclusion,
     RunOutput,
     RunStatus,
     Worker,
@@ -563,9 +565,25 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
     """Starts a job claimed for `worker`, and the runs packed with it, with what their
     command reads; or, if it can't start after all, undoes its claim and ends it as it
     would have ended queued. Call inside a transaction."""
+    # Preserve the job-before-run lock order used by cancellation. The scalar subquery
+    # locks the claimed job before the outer query can join and lock its run.
+    locked = (
+        Job.objects.select_for_update(of=("self",))
+        .filter(
+            pk=claim.job.pk,
+            state=JobState.LEASED,
+            lease_token=claim.job.lease_token,
+            started_at__isnull=False,
+        )
+        .order_by()
+        .values("pk")[:1]
+    )
+    has_inclusions = Exists(RunInclusion.objects.filter(run_id=OuterRef("run_id")))
     job = (
-        Job.objects.select_for_update()
-        .filter(pk=claim.job.pk, state=JobState.LEASED, lease_token=claim.job.lease_token)
+        Job.objects.filter(pk=Subquery(locked))
+        .select_related("run__requested_by", "run__project__team")
+        .select_for_update(of=("self", "run"))
+        .annotate(has_inclusions=has_inclusions)
         .first()
     )
     if job is None or job.started_at is None:
@@ -576,11 +594,7 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
     with connection.cursor() as cursor:
         cursor.execute("SELECT set_config('jit', 'off', true)")
     now = job.started_at
-    run = (
-        ActionRun.objects.select_for_update(of=("self",))
-        .select_related("requested_by", "project__team")
-        .get(pk=job.run_id)
-    )
+    run = job.run
     if not permissions.can(run.requested_by, TIER_ACTIONS[run.tier], run.project):
         # Its launcher was removed, or lost the role it needs there, since: it doesn't
         # start in their name. Nor does what's packed with it, until it's leased itself.
@@ -603,10 +617,16 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
         Job.objects.select_for_update(of=("self",))
         .filter(pk__in=list(claim.packed), state=JobState.LEASED, packed_into=job)
         .select_related("run__project")
+        .annotate(has_inclusions=has_inclusions)
         .order_by("queued_at", "id")
     )
     # What every run of the pack reads, read at once; each is decided as it would be alone.
-    read = included.manifests([run, *(member.run for member in pack)])
+    read = included.manifests(
+        [run, *(member.run for member in pack)],
+        with_inclusions={
+            member.run_id for member in [job, *pack] if getattr(member, "has_inclusions", True)
+        },
+    )
     lead = read[run.pk]
     if isinstance(lead, included.Unavailable):
         _unclaim(claim)
