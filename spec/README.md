@@ -1634,7 +1634,17 @@ stock_catalogue:
     reference: order_reference
     ordered: ordered_packs
     received: received_packs
+  actions:
+    order: place_order
+    receive: receive_delivery
+    receive_unordered: receive_stock
 ```
+
+Each action is optional. Use a local action name or a qualified name from
+a declared dependency. The action's plugin must be able to reference the
+catalogue item, lot and order types. The `order` and `receive_unordered`
+shortcuts start a run with the selected item. The `receive` shortcut starts
+one with the selected order.
 
 The item's required, immutable enum gives its ledger unit. Its numeric
 threshold has a nonnegative minimum. An item whose threshold is empty isn't
@@ -1650,6 +1660,9 @@ count means zero.
 
 A project reader can page through `GET /api/v1/projects/{project_id}/stock/items`,
 each item's `/stock/items/{item_id}/lots` and the project's `/stock/orders`.
+Item and order rows include their catalogue's `actions` with qualified
+action names. An undeclared shortcut is null, and `actions` is null for a
+catalogue without shortcuts.
 Physical stock is the current ledger balance of its lots. Stored stock
 is in a container and checked in. Available stock must also pass routine
 draw guards and hold, archive and expiry checks. A reader sees a container's

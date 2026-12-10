@@ -20,7 +20,7 @@ from iki_server.entities import access, registry, services
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project
 from iki_server.storage.models import Place
-from iki_spec.model import StockCatalogue
+from iki_spec.model import StockActions, StockCatalogue
 
 BATCH = 100
 ZERO = Decimal(0)
@@ -131,6 +131,7 @@ class StockSummary:
     available: str
     low: bool
     outstanding_packs: int
+    actions: StockActions | None
 
 
 @dataclass
@@ -163,6 +164,7 @@ class OpenOrder:
     ordered_packs: int
     received_packs: int
     outstanding_packs: int
+    actions: StockActions | None
 
 
 @dataclass
@@ -320,6 +322,7 @@ def summaries(project: Project, records: list[Entity]) -> list[StockSummary]:
                 amounts.shown(available),
                 threshold is not None and available <= threshold,
                 pending.get(item.pk, 0),
+                cfg.actions,
             )
         )
     return out
@@ -355,6 +358,7 @@ def order_details(project: Project, records: list[Entity]) -> list[OpenOrder]:
                 ordered,
                 received,
                 ordered - received,
+                catalogues()[item.type].actions,
             )
         )
     return result

@@ -3209,6 +3209,35 @@ class _Semantics:
         at: Path = ("stock_catalogue",)
         for index, role in enumerate(config.notify_roles):
             self.lab_role(role, source, (*at, "notify", "roles", index))
+        if config.actions is not None:
+            types = (entity_type.qualified_name, config.lots.type, config.orders.type)
+            for key, ref in (
+                ("order", config.actions.order),
+                ("receive", config.actions.receive),
+                ("receive_unordered", config.actions.receive_unordered),
+            ):
+                if ref is None:
+                    continue
+                path = (*at, "actions", key)
+                action = self.action(ref, "stock-catalogue-unknown-action", source, path)
+                if action is None or action.plugin == self.plugin.name:
+                    continue  # The catalogue's type references are checked below.
+                action_plugin = self.others[action.plugin].plugin
+                assert action_plugin is not None  # noqa: S101 - action came from this plugin
+                for type_name in types:
+                    plugin = naming.plugin_of(type_name)
+                    if (
+                        type_name not in BUILTIN_TYPES
+                        and plugin != action_plugin.name
+                        and plugin not in action_plugin.dependencies
+                    ):
+                        self.add(
+                            "stock-catalogue-action-scope",
+                            f"`{ref}` can't use `{type_name}` because its plugin doesn't "
+                            f"declare a dependency on `{plugin}`.",
+                            source,
+                            path,
+                        )
 
         def field_of(owner: EntityType, name: str, kinds: set[str], path: Path) -> Field | None:
             found = self.all_fields(owner).get(name)

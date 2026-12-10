@@ -19,6 +19,10 @@ stock_catalogue:
       received: received_packs,
       reference: order_reference,
     }
+  actions:
+    order: place_order
+    receive: receive_delivery
+    receive_unordered: receive_stock
 fields:
   name: { type: string, required: true, max_length: 200, indexed: true }
   supplier:
