@@ -127,7 +127,7 @@ function calculating(call: Sent) {
   for (const block of blocks) {
     if (block.kind === "working_values") reactions = block.working_values["reactions"]?.value ?? 0;
   }
-  const problems: { pointer: string; detail: string }[] = [];
+  const problems: Schemas["NotebookWorkingProblem"][] = [];
   const out = blocks.map((block, i) => {
     if (block.kind !== "working_table") return block;
     return {
@@ -141,9 +141,11 @@ function calculating(call: Sent) {
             const [input, by] = column.formula.split(" * ");
             const value = cells[input ?? ""];
             if (typeof value !== "number") {
+              const label = block.working_table.columns.find((c) => c.name === input)?.label;
               problems.push({
                 pointer: `#/blocks/${String(i)}/working_table/rows/${row.id}/${column.name}`,
-                detail: "Enter a number.",
+                kind: "needs_input",
+                detail: `Enter a number for ${label ?? ""}.`,
               });
               continue;
             }
@@ -163,6 +165,41 @@ function calculating(call: Sent) {
     };
   });
   return { blocks: out, problems };
+}
+
+/** Iki's preview, with these problems in the Total column in place of what it found: a
+ * cell with a problem isn't calculated. */
+function answerProblems(
+  problems: readonly { row: string; kind: Schemas["WorkingProblemKind"]; detail: string }[],
+): void {
+  const rows = new Set(problems.map((p) => p.row));
+  answer(`POST ${PREVIEW}`, (call: Sent) => ({
+    blocks: calculating(call).blocks.map((block) =>
+      block.kind === "working_table"
+        ? {
+            ...block,
+            working_table: {
+              ...block.working_table,
+              rows: block.working_table.rows.map((row) =>
+                rows.has(row.id)
+                  ? {
+                      ...row,
+                      cells: Object.fromEntries(
+                        Object.entries(row.cells).filter(([name]) => name !== "total"),
+                      ),
+                    }
+                  : row,
+              ),
+            },
+          }
+        : block,
+    ),
+    problems: problems.map(({ row, kind, detail }) => ({
+      pointer: `#/blocks/1/working_table/rows/${row}/total`,
+      kind,
+      detail,
+    })),
+  }));
 }
 
 function notebookEntry(): Schemas["EntityOut"] {
@@ -260,6 +297,7 @@ describe("a working table", () => {
     await focused(cell(table, 2, "Amount"));
     // Escape leaves a cell as it was.
     await user.keyboard("99{Escape}");
+    await focused(cell(table, 2, "Amount"), "after escape");
     expect(cell(table, 2, "Amount")).toHaveTextContent("");
     // The first column is a label: it takes text as typed.
     await waitFor(() => {
@@ -267,8 +305,11 @@ describe("a working table", () => {
     });
     expect(cell(table, 2, "Item")).toHaveTextContent("abc");
     // Text that isn't a number is held in a number column, and says so, until it is one.
-    await user.click(cell(table, 3, "Amount"));
+    const ambiguous = cell(table, 3, "Amount");
+    await user.click(ambiguous);
+    await focused(ambiguous);
     await user.keyboard("1,234");
+    expect(within(ambiguous).getByRole("textbox")).toHaveValue("1,234");
     await user.click(cell(table, 1, "Item"));
     // Leaving the cell commits it; under load the held text renders a tick later.
     await waitFor(() => {
@@ -342,40 +383,134 @@ describe("a working table", () => {
     await user.click(cell(table, 2, "Per reaction"));
     await user.keyboard("{Delete}");
     await waitFor(() => {
-      expect(cell(table, 2, "Total")).toHaveAccessibleDescription("Waiting for this row’s values.");
+      expect(cell(table, 2, "Total")).toHaveAccessibleDescription(
+        "Enter a number for Per reaction.",
+      );
     });
+    // Waiting isn't a fault: a dash, not an invalid cell.
+    expect(cell(table, 2, "Total")).not.toHaveAttribute("aria-invalid");
+    expect(cell(table, 2, "Total")).toHaveTextContent(/^—/);
     // The row that can be still was, in the same answer.
     expect(calls("POST", PREVIEW)).toHaveLength(1);
     expect(cell(table, 1, "Total")).toHaveTextContent("24 μL");
     await waitFor(() => {
       expect(savedTable()?.rows[1]?.cells).toEqual({});
     });
-    expect(screen.getByText("1 row needs values to calculate")).toHaveAttribute("role", "status");
+    expect(screen.getByText("1 row needs values to calculate.")).toHaveAttribute("role", "status");
+    // The formula bar says what the selected row waits for, as a note rather than an error.
+    await user.click(cell(table, 2, "Total"));
+    const bar = screen.getByRole("combobox", { name: "Formula for Total" });
+    expect(bar).toHaveAccessibleDescription("Enter a number for Per reaction.");
+    expect(document.getElementById(bar.getAttribute("aria-describedby") ?? "")).toHaveClass(
+      "nb-formula-waiting",
+    );
   });
 
   it("waits for a row's record as it waits for its numbers, rather than calling it wrong", async () => {
     onEntry();
-    answer(`POST ${PREVIEW}`, (call: Sent) => {
-      const answered = calculating(call);
-      return {
-        ...answered,
-        problems: [
-          {
-            pointer: `#/blocks/1/working_table/rows/${ROW_2}/total`,
-            detail: "reagent needs a record in this row.",
-          },
-        ],
-      };
-    });
+    answerProblems([{ row: ROW_2, kind: "needs_input", detail: "Choose a record for Reagent." }]);
     const { user } = await renderApp("/entities/NBK-000001/");
     const table = await grid();
     await user.click(cell(table, 1, "Per reaction"));
     await user.keyboard("3{Enter}");
     await waitFor(() => {
-      expect(cell(table, 2, "Total")).toHaveAccessibleDescription("Waiting for this row’s values.");
+      expect(cell(table, 2, "Total")).toHaveAccessibleDescription("Choose a record for Reagent.");
     });
     expect(cell(table, 2, "Total")).not.toHaveAttribute("aria-invalid");
     expect(cell(table, 1, "Total")).toHaveTextContent("36 μL");
+    expect(screen.getByText("1 row needs values to calculate.")).toBeVisible();
+  });
+
+  it("can't calculate from a chosen record whose field is empty, and says how to fix it", async () => {
+    // Nothing in the table can fill the record's field: it isn't waiting on the row.
+    const missing = "The referenced record has no value for concentration.";
+    onEntry();
+    answerProblems([{ row: ROW_2, kind: "missing_record_value", detail: missing }]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await grid();
+    await user.click(cell(table, 1, "Per reaction"));
+    await user.keyboard("3{Enter}");
+    await waitFor(() => {
+      expect(cell(table, 2, "Total")).toHaveAttribute("aria-invalid", "true");
+    });
+    expect(cell(table, 2, "Total")).toHaveAccessibleDescription(missing);
+    expect(screen.getByText("1 value can’t be calculated.")).toHaveAttribute("role", "status");
+    expect(screen.queryByText(/values to calculate/)).toBeNull();
+    await user.click(cell(table, 2, "Total"));
+    const bar = screen.getByRole("combobox", { name: "Formula for Total" });
+    expect(bar).toHaveAccessibleDescription(
+      `${missing} Fill it in on the record, or choose a different record.`,
+    );
+    expect(document.getElementById(bar.getAttribute("aria-describedby") ?? "")).not.toHaveClass(
+      "nb-formula-waiting",
+    );
+  });
+
+  it("marks a value it can't calculate, and says why where it is", async () => {
+    onEntry();
+    answerProblems([
+      { row: ROW_1, kind: "calculation_fault", detail: "Cannot divide by zero." },
+      {
+        row: ROW_2,
+        kind: "bad_formula",
+        detail: "Calculated columns cannot depend on each other in a cycle.",
+      },
+    ]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await grid();
+    await user.click(cell(table, 1, "Per reaction"));
+    await user.keyboard("3{Enter}");
+    await waitFor(() => {
+      expect(screen.getByText("2 values can’t be calculated.")).toHaveAttribute("role", "status");
+    });
+    expect(cell(table, 1, "Total")).toHaveAttribute("aria-invalid", "true");
+    expect(cell(table, 1, "Total")).toHaveAccessibleDescription("Cannot divide by zero.");
+    expect(cell(table, 2, "Total")).toHaveAttribute("aria-invalid", "true");
+    expect(cell(table, 2, "Total")).toHaveAccessibleDescription(
+      "Calculated columns cannot depend on each other in a cycle.",
+    );
+    await user.click(cell(table, 1, "Total"));
+    expect(screen.getByRole("combobox", { name: "Formula for Total" })).toHaveAccessibleDescription(
+      "Cannot divide by zero.",
+    );
+  });
+
+  it("counts values it can't calculate and rows still to fill in, each by its kind", async () => {
+    onEntry();
+    answerProblems([
+      // The kind decides, never the words: this detail once read as waiting.
+      { row: ROW_1, kind: "missing_record_value", detail: "Enter a number." },
+      { row: ROW_2, kind: "needs_input", detail: "Enter a number for Per reaction." },
+    ]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await grid();
+    await user.click(cell(table, 1, "Per reaction"));
+    await user.keyboard("3{Enter}");
+    await waitFor(() => {
+      expect(
+        screen.getByText("1 value can’t be calculated. 1 row needs values to calculate."),
+      ).toHaveAttribute("role", "status");
+    });
+    expect(cell(table, 1, "Total")).toHaveAttribute("aria-invalid", "true");
+    expect(cell(table, 2, "Total")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("says what's wrong with a column's formula by the formula bar", async () => {
+    const detail = "Reagent holds text, which a formula can't calculate with.";
+    onEntry();
+    answer(`POST ${PREVIEW}`, (call: Sent) => ({
+      blocks: (call.body as Schemas["NotebookWorkingPreview"]).blocks,
+      problems: [{ pointer: "#/blocks/1/working_table/columns", kind: "bad_formula", detail }],
+    }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await grid();
+    await user.click(cell(table, 1, "Per reaction"));
+    await user.keyboard("3{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    await user.click(cell(table, 1, "Total"));
+    expect(screen.getByRole("combobox", { name: "Formula for Total" })).toHaveAccessibleDescription(
+      detail,
+    );
   });
 
   it("offers what a formula can name as it's typed, and says what's wrong with it", async () => {
@@ -561,6 +696,7 @@ describe("a working table", () => {
       problems: [
         {
           pointer: `#/blocks/0/working_table/rows/${ROW_2}/reagent`,
+          kind: "calculation_fault",
           detail: "Choose a record this project can use.",
         },
       ],

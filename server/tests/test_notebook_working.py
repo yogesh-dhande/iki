@@ -361,12 +361,62 @@ def test_working_preview_calculates_every_row_it_can_and_says_where_it_cant(
     assert rows[0]["cells"]["total"] == 2.4
     assert "total" not in rows[1]["cells"]
     assert answered["problems"] == [
-        {"pointer": f"#/blocks/1/working_table/rows/{unfilled}/total", "detail": "Enter a number."}
+        {
+            "pointer": f"#/blocks/1/working_table/rows/{unfilled}/total",
+            "kind": "needs_input",
+            "detail": "Enter a number for Volume.",
+        }
     ]
     # A named value of no use in a formula: the tables that need it say so.
     document[0]["working_values"] = {"class": {"value": 1}}
     answered = response(api.post(url, {"blocks": document}))
     assert {p["pointer"] for p in answered["problems"]} >= {"#/blocks/0/working_values/class"}
+
+
+def test_preview_distinguishes_an_empty_record_field_from_an_empty_row(world: World) -> None:
+    api = Api(world.browser("editor"))
+    sample = make(
+        world,
+        type_name=SAMPLE,
+        protein=proteins(world)["ABL1"]["id"],
+        label="Sample without a concentration",
+    )
+    url = draft_path(make(world, title="Samples to dilute")) + "/working-tables/preview"
+    document = blocks(sample["id"])
+    table = document[1]["working_table"]
+    missing = table["rows"][0]
+    del missing["cells"]["total"]
+    empty = str(uuid4())
+    table["rows"].append({"id": empty, "cells": {"volume": 100}})
+    table["columns"].extend(
+        [
+            {"name": "broken", "label": "Broken", "formula": "unknown + 1"},
+            {"name": "fault", "label": "Fault", "formula": "1 / 0"},
+        ]
+    )
+
+    preview = response(api.post(url, {"blocks": document}))
+    problems = {each["pointer"]: each for each in preview["problems"]}
+    path = f"#/blocks/1/working_table/rows/{missing['id']}"
+    assert problems[f"{path}/total"] == {
+        "pointer": f"{path}/total",
+        "kind": "missing_record_value",
+        "detail": "The referenced record has no value for concentration.",
+    }
+    assert problems[f"#/blocks/1/working_table/rows/{empty}/total"] == {
+        "pointer": f"#/blocks/1/working_table/rows/{empty}/total",
+        "kind": "needs_input",
+        "detail": "Choose a record for Sample.",
+    }
+    assert problems[f"{path}/broken"]["kind"] == "bad_formula"
+    assert problems[f"{path}/fault"]["kind"] == "calculation_fault"
+    assert "total" not in preview["blocks"][1]["working_table"]["rows"][0]["cells"]
+
+    table["columns"][-1]["formula"] = "007"
+    preview = response(api.post(url, {"blocks": document}))
+    assert [(each["pointer"], each["kind"]) for each in preview["problems"]] == [
+        ("#/blocks/1/working_table/columns", "bad_formula")
+    ]
 
 
 # Hen egg-white lysozyme (UniProt P00698, its 129 mature residues): 6 Trp, 3 Tyr and 4

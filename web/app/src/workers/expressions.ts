@@ -36,11 +36,11 @@ loadParsers().then(
     scope.addEventListener("message", (event) => {
       const { request, call } = event.data as {
         request: string;
-        call?: "render" | "rules" | "helm";
+        call?: Parameters<typeof wasm.requestJson>[0];
       };
       try {
         scope.postMessage({
-          json: wasm.requestJson(call === "rules" || call === "helm" ? call : "render", request),
+          json: wasm.requestJson(call ?? "render", request),
         });
       } catch (error) {
         scope.postMessage({ error: error instanceof Error ? error.message : String(error) });

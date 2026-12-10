@@ -170,6 +170,7 @@ interface Exports {
   iki_input: (length: number) => number;
   iki_read: (alphabet: number) => void;
   iki_helm: () => void;
+  iki_working: () => void;
   iki_melting_temperature: () => void;
   iki_render: () => void;
   iki_evaluate_rules: () => void;
@@ -177,7 +178,7 @@ interface Exports {
   iki_output_len: () => number;
 }
 
-type JsonOperation = "render" | "rules" | "helm";
+type JsonOperation = "render" | "rules" | "helm" | "working";
 
 export interface Parsers {
   /** Read UTF-8 FASTA bytes or text. Supply the alphabet if known from the data source. */
@@ -222,7 +223,12 @@ export async function loadParsers(
     return decoder.decode(out);
   }
 
-  const calls = { render: wasm.iki_render, rules: wasm.iki_evaluate_rules, helm: wasm.iki_helm };
+  const calls = {
+    render: wasm.iki_render,
+    rules: wasm.iki_evaluate_rules,
+    helm: wasm.iki_helm,
+    working: wasm.iki_working,
+  };
   function requestJson(operation: JsonOperation, request: string): string {
     return exchange(encoder.encode(request), calls[operation]);
   }

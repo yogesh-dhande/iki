@@ -168,7 +168,7 @@ describe("saving blocks", () => {
     expect(blockProblem({ ...emptyBlock("prose"), prose: [{ text: "x" }] } as Block)).toBeNull();
   });
 
-  it("sends complete blocks, the last saved version of incomplete ones, and skips new empty text", () => {
+  it("sends complete blocks, the last saved version of incomplete ones, and skips new empty text", async () => {
     const [kept, edited] = fromServer([section("b1", "Transfection"), prose("b2", "Seeded")]);
     if (!kept || !edited) throw new Error("two blocks");
     const halfway = { ...kept, heading: "" } as Block;
@@ -189,7 +189,7 @@ describe("saving blocks", () => {
       method: true,
     };
     const lastSaved = new Map([["b1", section("b1", "Transfection")]]);
-    const sent = savable([halfway, typing, blank, checklist], lastSaved);
+    const sent = await savable([halfway, typing, blank, checklist], lastSaved);
     expect(sent.body).toEqual([
       section("b1", "Transfection"),
       prose("b2", "Seeded 2e5 cells"),
@@ -208,7 +208,7 @@ describe("saving blocks", () => {
     expect(fromServer(body).map(serialize)).toEqual(body);
   });
 
-  it("keeps a protocol's steps as Iki gave them, ready to save, among what's sent", () => {
+  it("keeps a protocol's steps as Iki gave them, ready to save, among what's sent", async () => {
     const body: ServerBlock[] = [
       section("b1", "Transfection"),
       { block_id: "s1", kind: "step", instruction: "Add 2 µg pIKI-12 per well", required: true },
@@ -218,7 +218,7 @@ describe("saving blocks", () => {
     const blocks = fromServer(body);
     expect(blocks.map(blockProblem)).toEqual([null, null, null, null]);
     const saved = new Map(body.map((b) => [b.block_id ?? "", b]));
-    expect(savable(blocks, saved).body).toEqual(body);
+    expect((await savable(blocks, saved)).body).toEqual(body);
   });
 });
 

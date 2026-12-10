@@ -194,7 +194,7 @@ interface Pending {
   timer: ReturnType<typeof setTimeout> | undefined;
   request: string;
   /** Templates, plugins' rules (ADR 0127), or HELM (ADR 0144). */
-  call: "render" | "rules" | "helm";
+  call: "render" | "rules" | "helm" | "working";
 }
 
 /** One worker, kept between renderings and replaced when one runs too long. Requests
@@ -217,6 +217,10 @@ class Renderer {
   /** HELM strings read (see `helm.ts`). */
   helm(request: string): Promise<unknown> {
     return this.ask(request, "helm");
+  }
+
+  working(request: string): Promise<unknown> {
+    return this.ask(request, "working");
   }
 
   private ask(request: string, call: Pending["call"]): Promise<unknown> {
@@ -277,11 +281,16 @@ class Renderer {
         values?: Rendered[][];
         results?: unknown;
         readings?: unknown;
+        names?: unknown;
+        formulas?: unknown;
         error?: string;
       };
-      const answer = { rules: found.results, helm: found.readings, render: found.values }[
-        pending.call
-      ];
+      const answer = {
+        rules: found.results,
+        helm: found.readings,
+        render: found.values,
+        working: found.formulas === undefined ? undefined : found,
+      }[pending.call];
       if (answer !== undefined) pending.resolve(answer);
       else pending.reject(new Error(found.error ?? "Expressions failed."));
     }

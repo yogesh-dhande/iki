@@ -295,7 +295,7 @@ export class DraftController {
     if (!kept) return;
     if (kept.edit === read.edit) {
       if (
-        sameSent(savable(kept.blocks, this.lastSaved).body, read.body) &&
+        sameSent(kept.blocks.map(serialize), read.body) &&
         !kept.blocks.some((b) => !b.block_id)
       ) {
         writeBackup(this.storageKey, null);
@@ -519,7 +519,19 @@ export class DraftController {
   }
 
   private async send(): Promise<boolean> {
-    const { body, keys, held } = savable(this.state.blocks, this.lastSaved, this.units);
+    const sentBlocks = this.state.blocks;
+    let ready: Awaited<ReturnType<typeof savable>>;
+    try {
+      ready = await savable(sentBlocks, this.lastSaved, this.units);
+    } catch (error) {
+      return this.failed(error);
+    }
+    if (this.disposed || this.state.conflict || this.stopped()) return false;
+    if (this.state.blocks !== sentBlocks) {
+      this.again = true;
+      return false;
+    }
+    const { body, keys, held } = ready;
     if (sameSent(body, this.base)) {
       this.set({ dirty: false, held, error: null, awaitingReason: false });
       this.keepCopy();
@@ -532,7 +544,6 @@ export class DraftController {
       return false;
     }
     this.set({ saving: true, held });
-    const sentBlocks = this.state.blocks;
     try {
       const saved = unwrap(
         await iki.PUT("/api/v1/notebook-entries/{ref}/draft", {
@@ -558,9 +569,11 @@ export class DraftController {
         return id && b.block_id !== id ? { ...b, block_id: id } : b;
       });
       this.adopt(saved);
-      const still =
-        this.state.blocks !== sentBlocks ||
-        !sameSent(savable(blocks, this.lastSaved, this.units).body, saved.body);
+      const sentWithIds = body.map((block, i) => {
+        const id = saved.body[i]?.block_id;
+        return id ? { ...block, block_id: id } : block;
+      });
+      const still = this.state.blocks !== sentBlocks || !sameSent(sentWithIds, saved.body);
       this.set({ blocks, saving: false, dirty: still, savedAt: Date.now(), error: null });
       // An ordinary save leaves record blocks unpinned: the editor's copy says so too, rather
       // than keeping pins Iki no longer has.
@@ -740,6 +753,8 @@ export class DraftController {
       // With nothing pending, a signing checkpoint still pins what Iki says needs it.
       const pins = (kind === "sign" || kind === "submit") && this.state.signingCheckpoint;
       if (!this.state.pending && !pins) return true;
+      const keysById = new Map(this.state.blocks.map((block) => [block.block_id, block.key]));
+      const keys = this.base.map((block) => keysById.get(block.block_id ?? undefined) ?? "");
       for (let tries = 0; tries < 3; tries++) {
         try {
           const saved = unwrap(
@@ -765,12 +780,12 @@ export class DraftController {
                 checkpointProblem: {
                   message: problem.detail,
                   errors: problem.errors ?? [],
-                  keys: savable(this.state.blocks, this.lastSaved, this.units).keys,
+                  keys,
                 },
               });
               return false;
             }
-            this.refused(problem, savable(this.state.blocks, this.lastSaved, this.units).keys);
+            this.refused(problem, keys);
             return false;
           }
           const current = await this.read();

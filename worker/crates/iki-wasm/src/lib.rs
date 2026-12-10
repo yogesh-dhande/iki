@@ -14,6 +14,7 @@ pub mod helm;
 pub mod oligo;
 pub mod rules;
 pub mod templates;
+mod working;
 
 /// The most a file may be: the web app refuses larger ones before sending them.
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -545,6 +546,14 @@ pub mod exports {
     pub extern "C" fn iki_check() {
         let bytes = INPUT.with_borrow_mut(std::mem::take);
         let json = super::check_json(&bytes);
+        OUTPUT.with_borrow_mut(|output| *output = json);
+    }
+
+    /// Reads notebook working-table formulas and names, and frees the input.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn iki_working() {
+        let bytes = INPUT.with_borrow_mut(std::mem::take);
+        let json = super::working::read_json(&bytes);
         OUTPUT.with_borrow_mut(|output| *output = json);
     }
 
