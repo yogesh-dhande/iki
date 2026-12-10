@@ -92,7 +92,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: Supply
 schema_version: 1
-hrid: { prefix: SUP }
+hrid: { prefix: CSUP }
 stock_catalogue:
   name: name
   unit: unit
@@ -136,13 +136,19 @@ tiers: [backend]
 resources: { cpu: 0.25, memory: 128Mi }
 python: { version: "3.12", requirements: requirements.txt }
 """)
-    for name, input_type in (("record_purchase", "Supply"), ("check_in_boxes", "Purchase")):
+    actions = (
+        ("record_purchase", "Supply", "creates: [{ type: Purchase, derived_from: [record] }]"),
+        ("check_in_boxes", "Purchase", "updates: { record: { fields: [received] } }"),
+    )
+    for name, input_type, effect in actions:
         (lab / "actions" / f"{name}.yaml").write_text(f"""\
 apiVersion: iki/v1
 kind: Action
 name: {name}
 inputs:
   record: {{ type: {input_type}, schema_version: ">=1" }}
+effects:
+  {effect}
 runs_on: {{ tier: backend, environment: tools }}
 command: [python, ./stock.py]
 """)
