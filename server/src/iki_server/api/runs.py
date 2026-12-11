@@ -518,8 +518,9 @@ class RunCan(Schema):
         "code this deployment still has, and you may run its tier in its project."
     )
     run_again: bool = Field(
-        description="It reused another run's results, and you may launch its action in its "
-        "project: launching it with `reuse: false` runs it after all."
+        description="It reused another run's results, or failed with a `retryable` error, and "
+        "you may launch its action in its project: launching it again on its inputs with "
+        "`reuse: false` runs it after all."
     )
 
 
@@ -1410,13 +1411,18 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
                 "reproduce": (run.reused_from_id or run.reproduces_id or run.pk) not in unavailable
                 and _may_reproduce(run, refs, here, may_cancel, available_builds),
                 "run_again": run.pk not in missing_direct
-                and run.reused_from_id is not None
+                and (run.reused_from_id is not None or _retryable(run))
                 and catalog.action(run.action) is not None
                 and may_cancel[(run.project_id, run.tier)],
             },
         }
         for run in runs
     ]
+
+
+def _retryable(run: ActionRun) -> bool:
+    """It failed only because an outside service was unavailable: the same run may succeed."""
+    return run.status == RunStatus.FAILED and bool(run.error and run.error.get("retryable"))
 
 
 def _imported(me: User, run: ActionRun, hidden: set[UUID]) -> dict[str, Any] | None:

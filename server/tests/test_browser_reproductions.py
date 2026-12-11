@@ -1,14 +1,18 @@
 # ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
-"""Reproduce exactly (ADR 0057), in real browsers: a run that fetched a versioned record from
-its source, reproduced, fetches it again at another time. Its page says it reproduced, what
-was compared and what wasn't, and when each run fetched the record. The page passes axe in
-both themes and fits a phone's width."""
+"""Running a run again, in real browsers. Reproduce exactly (ADR 0057): a run that fetched a
+versioned record from its source, reproduced, fetches it again at another time. Its page says
+it reproduced, what was compared and what wasn't, and when each run fetched the record. Try
+again: a run that failed because its source was unavailable says so, and starts again from
+the keyboard. The pages pass axe in both themes and fit a phone's width."""
 
+import re
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from django.utils import timezone
 from org_world import World
+from playwright.sync_api import expect
 from test_browser import (  # noqa: F401 - fixtures
     _orm_beside_playwright,
     assert_clean,
@@ -114,3 +118,46 @@ def test_a_record_fetched_again_reproduces_and_says_when_each_was_fetched(
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)
+
+
+def unavailable(world: World) -> ActionRun:
+    """A fetch from UniProt that failed because UniProt wasn't answering, as a worker reports
+    it (ADR 0043): nothing it wrote was kept."""
+    action = catalog.action("acme/protein.fetch_proteins")
+    assert action is not None
+    run = runs.launch(world.users["admin"], action, world.project, {}, {"accession": "P00519"})
+    error = {
+        "code": "outside_service_unavailable",
+        "message": "UniProt isn't answering right now. Try again in a few minutes.",
+        "service": "UniProt",
+        "retryable": True,
+    }
+    Job.objects.filter(run=run).update(state=JobState.FAILED, error=error)
+    ActionRun.objects.filter(pk=run.pk).update(
+        status=RunStatus.FAILED, error=error, finished_at=timezone.now()
+    )
+    return run
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_run_whose_source_was_unavailable_is_tried_again(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
+    failed = unavailable(world)
+    page = open_as("admin", f"/runs/{failed.hrid}/", color_scheme)
+    alert = page.get_by_role("alert").filter(has_text="was unavailable")
+    expect(alert).to_contain_text("UniProt was unavailable when this ran. It changed no entities.")
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    assert_clean(page)
+    alert.get_by_role("button", name="Try again").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_text(re.compile(r"^Started RUN-\d+\.$"))).to_be_visible()
+    made = ActionRun.objects.exclude(pk=failed.pk).get()
+    expect(page.get_by_text(f"Started {made.hrid}.")).to_be_visible()
+    assert page.url.endswith(f"/runs/{made.hrid}/")
+    assert (made.action, made.params, made.status) == (
+        "acme/protein.fetch_proteins",
+        {"accession": "P00519"},
+        RunStatus.QUEUED,
+    )

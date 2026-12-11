@@ -27364,7 +27364,7 @@ export interface components {
             reproduce: boolean;
             /**
              * Run Again
-             * @description It reused another run's results, and you may launch its action in its project: launching it with `reuse: false` runs it after all.
+             * @description It reused another run's results, or failed with a `retryable` error, and you may launch its action in its project: launching it again on its inputs with `reuse: false` runs it after all.
              */
             run_again: boolean;
         };
