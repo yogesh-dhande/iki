@@ -52,19 +52,32 @@ function lost() {
   letGo();
 }
 
+function install() {
+  if (installed) return;
+  installed = true;
+  // Captured at the window, so a press is seen before anything it's on handles it.
+  window.addEventListener("pointerdown", down, true);
+  window.addEventListener("pointerup", up, true);
+  window.addEventListener("pointercancel", up, true);
+  window.addEventListener("blur", lost);
+}
+
 function subscribe(listener: () => void): () => void {
-  if (!installed) {
-    installed = true;
-    // Captured at the window, so a press is seen before anything it's on handles it.
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
-    window.addEventListener("blur", lost);
-  }
+  install();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
+}
+
+/**
+ * Whether a pointer is down now: between a press and its release, not the task after. What
+ * a press focuses is focused here, before the release that makes its click. Watched from the
+ * first call (or `usePressing`) on.
+ */
+export function isPointerDown(): boolean {
+  install();
+  return pointers.size > 0;
 }
 
 /** Whether a press is on, anywhere on the page, till the task after it's let go. */

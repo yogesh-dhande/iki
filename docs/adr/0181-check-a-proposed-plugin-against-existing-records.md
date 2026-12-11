@@ -25,6 +25,14 @@ build. The check runs in one read-only PostgreSQL snapshot and never runs
 the candidate's migrations. This lets an admin review the effect on live
 records while people continue working.
 
+Preflight validates the compiled manifest before checking its source
+declarations. For those declaration checks, it omits fields set to their
+defaults at every depth, including null optional fields. The compiled
+representation is preserved for the candidate digest.
+Rules from an included field group retain the group's ownership. Preflight
+matches those rules to the installed group version the candidate pins and
+checks their expressions against the including type.
+
 At a successful sync, the migrator keeps the installed manifests and the
 configuration revision together in the database. The revision is the
 lockfile's SHA-256, or a digest of the installed manifests for builds made
