@@ -471,6 +471,11 @@ DATABASES = {
             ),
             "connect_timeout": env.int("IKI_DB_CONNECT_TIMEOUT_SECONDS", default=5),
             "application_name": "iki-server",
+            # No JIT compiling of plans. A permission filter's subqueries make Postgres
+            # estimate a request's few-row query in the millions, past where it compiles
+            # the plan, and compiling took seconds where running it takes milliseconds:
+            # 3 s for the unread count in every page's /api/v1/me on a large project.
+            "options": "-c jit=off",
             # verify-full checks the server certificate and hostname.
             "sslmode": env.str("IKI_DB_SSLMODE", default="verify-full"),
             **(
