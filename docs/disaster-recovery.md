@@ -36,6 +36,28 @@ way it was made. It checks that every migration is applied, every encrypted
 value decrypts, and every file and artifact is in storage at its size. It
 also says how far the data reaches. Run it before anyone signs in.
 
+## Deployment and recovery regions
+
+Both production templates require a primary region (`region`) and a
+different disaster recovery region (`dr_region`). Use these templates only
+if your data placement policy permits at least two regions on the chosen
+cloud. For a single-country requirement, both regions must be in that
+country.
+
+- **AWS** places RDS backup copies, S3 file versions, and Secrets Manager
+  replicas in the recovery region. An enabled RDS read replica also runs there.
+- **Google Cloud** places its standard Cloud SQL backups and the default
+  read replica in the recovery region. Cloud Storage uses a dual-region
+  bucket, and Secret Manager keeps a replica in each region. Review the
+  selected multi-region location for bootstrap state and its key, and for
+  the key of a custom dual-region files bucket.
+
+When restoring service in the recovery region while the original primary
+region is unavailable, choose an approved third region for the recovered
+deployment's new copies. The [AWS procedure](#recovering-from-a-lost-region)
+and the [Google Cloud procedure](../deploy/gcp/production/README.md#recovering-from-a-lost-region)
+show where to set it.
+
 ## Be ready, before you need it
 
 - **A certificate in the DR region.** ACM certificates are regional: issue
