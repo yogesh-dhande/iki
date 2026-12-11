@@ -117,11 +117,28 @@ prints each project's plan:
   the move and aren't missing.
 
 **People.** On your laptop you signed in with a passkey, as
-`alex@home.example.org`. On the server you sign in with the institute's
-single sign-on, as `arivera@example.org`. A reviewed mapping file tells Iki
-that they're the same person, for every project of the move. Anyone who isn't
-matched becomes a placeholder who can't sign in, which an administrator can
-claim later.
+`alex@home.example.org`. Nobody verified that address. On the server you sign
+in with the institute's single sign-on, as `arivera@example.org`. A reviewed
+mapping file tells Iki that they're the same person. Its first line is
+`source,target`, then one line per person:
+
+```csv
+source,target
+alex@home.example.org,arivera@example.org
+```
+
+One mapping covers every project of the move. A line can name someone only
+some projects have.
+
+Each plan says how each person was matched. Anyone who isn't matched becomes
+a placeholder who can't sign in. To fix a line after you've seen the plans,
+give the move the corrected mapping:
+
+```bash
+iki move people 0193a3f2-7c1e-7d42-9a51-3c6f0b2d8e41 --mapping people.csv
+```
+
+Iki plans every project that isn't applied again, and prints the new plans.
 
 ## 4. Review, then apply
 

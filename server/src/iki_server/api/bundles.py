@@ -22,6 +22,7 @@ from iki_server.bundles.models import (
     ImportEntity,
     ImportPerson,
     ImportState,
+    MoveProject,
 )
 from iki_server.entities import access
 from iki_server.files import scan_state
@@ -448,9 +449,21 @@ class ImportOut(Schema):
         "(ADR 0379), if it has one."
     )
 
+    move: UUID | None = Field(
+        description="The move it's one of the projects of (ADR 0380), if it is: its people "
+        "mapping is the move's, changed on the move."
+    )
+
     @staticmethod
     def resolve_people_mapping(made: BundleImport) -> dict[str, Any] | None:
         return made.people_mapping or None
+
+    @staticmethod
+    def resolve_move(made: BundleImport) -> UUID | None:
+        try:
+            return made.move_project.move_id
+        except MoveProject.DoesNotExist:
+            return None
 
     @field_serializer(
         "planned_at",
@@ -591,7 +604,9 @@ class ImportEntityParams(ImportMemberParams):
 def _import(request: HttpRequest, import_id: UUID) -> BundleImport:
     me = caller(request)
     made = (
-        BundleImport.objects.select_related("project__team", "requested_by", "applied_by", "upload")
+        BundleImport.objects.select_related(
+            "project__team", "requested_by", "applied_by", "upload", "move_project"
+        )
         .filter(pk=import_id)
         .first()
     )
@@ -620,9 +635,9 @@ def _member_page[M: Model](
 
 
 def _imported(made: BundleImport) -> BundleImport:
-    return BundleImport.objects.select_related("requested_by", "applied_by", "upload").get(
-        pk=made.pk
-    )
+    return BundleImport.objects.select_related(
+        "requested_by", "applied_by", "upload", "move_project"
+    ).get(pk=made.pk)
 
 
 @router.post(
@@ -684,7 +699,7 @@ def list_imports(
     target = project(me, project_id, Action.PROJECT_IMPORT)
     found = (
         BundleImport.objects.filter(project=target)
-        .select_related("requested_by", "applied_by", "upload")
+        .select_related("requested_by", "applied_by", "upload", "move_project")
         .prefetch_related(
             Prefetch(
                 "upload__scan_decisions",

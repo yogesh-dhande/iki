@@ -40,6 +40,7 @@ from django.utils import timezone
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.bundles import exports, imports, keys, members, reading
+from iki_server.bundles import people as bundle_people
 from iki_server.bundles.models import (
     OPEN_MOVE_STATES,
     BundleExport,
@@ -460,6 +461,7 @@ def receive(
     if source["deployment_id"] == identity.deployment_id():
         raise Refused("It's a move of this deployment's own work: import it elsewhere.")
     names = dict(names or {})
+    mapping = _mapping_of(by, people_mapping)
     with transaction.atomic():
         move = Move.objects.select_for_update().filter(pk=document["id"]).first()
         if move is not None:
@@ -487,13 +489,13 @@ def receive(
             requested_by=by,
             agent=audit.current_agent(),
             via=audit.current_via(),
-            people_mapping=dict(people_mapping or {}),
+            people_mapping=mapping,
         )
         groups = {pk: n for n, group in enumerate(document["order"]) for pk in group}
         uploading = []
         for position, line in enumerate(document["projects"]):
             project = _project_for(by, move, line, team, names.get(line["slug"]))
-            made = _start_import(by, project, line)
+            made = _start_import(by, project, line, mapping)
             MoveProject.objects.create(
                 move=move,
                 source_project=line["id"],
@@ -568,14 +570,32 @@ def _project_for(
         ) from None
 
 
-def _start_import(by: User, project: Project, line: Mapping[str, Any]) -> BundleImport:
-    return imports.start(
+def _mapping_of(by: User, given: Mapping[str, str] | None) -> dict[str, Any]:
+    """The move's reviewed email mapping (ADR 0379), as each of its imports keeps it."""
+    if not given:
+        return {}
+    try:
+        return bundle_people.mapping_of(by, given["csv"], name=given.get("name", ""))
+    except Refused as error:
+        raise Refused(str(error), field="people_mapping/csv") from None
+
+
+def _start_import(
+    by: User, project: Project, line: Mapping[str, Any], mapping: dict[str, Any]
+) -> BundleImport:
+    """An import of one of the move's projects, with the move's mapping: one reviewed mapping
+    says who the source's people are here across the whole move (ADR 0380)."""
+    made = imports.start(
         by,
         project,
         name=line["bundle"]["file"],
         size=line["bundle"]["size"],
         sha256=line["bundle"]["sha256"],
     )
+    if mapping:
+        made.people_mapping = mapping
+        made.save(update_fields=["people_mapping"])
+    return made
 
 
 #: An import whose archive is gone or never arrived: sending it again needs a new import.
@@ -601,7 +621,9 @@ def _resume(by: User, move: Move) -> list[BundleImport]:
         ):
             if made is not None and made.state not in _LOST:
                 imports.discard(by, made)
-            row.bundle_import = _start_import(by, row.project, _line(move, row.source_project))
+            row.bundle_import = _start_import(
+                by, row.project, _line(move, row.source_project), move.people_mapping
+            )
             uploading.append(row.bundle_import)
         elif made.state == ImportState.UPLOADING:
             uploading.append(made)
@@ -624,6 +646,56 @@ def _parsed(text: bytes) -> dict[str, Any]:
     """A manifest, read once: a plan reads it for each of the move's projects."""
     parsed: dict[str, Any] = json.loads(text)
     return parsed
+
+
+def set_mapping(by: User, move: Move, text: str | None, *, name: str = "") -> Move:
+    """Gives the move a reviewed email mapping (ADR 0379), replacing any it had, or takes it
+    away (``text`` None): the mapping of every project's import not applied yet, each planned
+    again with it. So a review of the move's plans before it can't be applied: their token
+    changes."""
+    if not can(by, Action.ORG_MANAGE):
+        raise Refused("Changing who a move's people are needs an Org Admin.")
+    mapping = bundle_people.mapping_of(by, text, name=name) if text is not None else {}
+    with transaction.atomic():
+        locked = Move.objects.select_for_update().get(pk=move.pk)
+        state = state_of(locked)
+        if state in ("applying", "complete", "abandoned"):
+            raise Refused(
+                f"It's {state}: who its people are can be changed only while its plans are "
+                "being made or reviewed."
+            )
+        locked.people_mapping = mapping
+        locked.save(update_fields=["people_mapping"])
+        rows = locked.projects.exclude(state=MoveProjectState.APPLIED).exclude(
+            bundle_import__isnull=True
+        )
+        for made in (
+            BundleImport.objects.select_for_update(of=("self",))
+            .filter(pk__in=rows.values("bundle_import_id"))
+            .select_related("project")
+        ):
+            if made.state in (ImportState.PLANNED, ImportState.FAILED):
+                bundle_people.remap(by, made, mapping)
+            elif made.state in (ImportState.UPLOADING, ImportState.PLANNING):
+                # Its plan, made once its archive is here, or being made now, reads it then:
+                # planning takes the import's lock first.
+                made.people_mapping = mapping
+                made.save(update_fields=["people_mapping"])
+        audit.record(
+            "move.people_mapped",
+            actor=by,
+            target=locked,
+            team=locked.team,
+            data={
+                "move": str(locked.pk),
+                "name": name if mapping else "",
+                "entries": [
+                    {"source": e["source"], "target": e["target"]}
+                    for e in mapping.get("entries", [])
+                ],
+            },
+        )
+    return locked
 
 
 def retry(by: User, move: Move) -> Received:

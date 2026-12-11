@@ -39,7 +39,6 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
@@ -49,7 +48,7 @@ from django.utils import timezone
 from iki_server.accounts import linking
 from iki_server.accounts.models import IdentityProvider, Kind, User
 from iki_server.audit import log as audit
-from iki_server.bundles.models import BundleImport, ImportPerson, ImportState
+from iki_server.bundles.models import BundleImport, ImportPerson, ImportState, MoveProject
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
 
@@ -120,14 +119,34 @@ def _is_id(value: str) -> bool:
     return True
 
 
+def mapping_of(by: User, text: str, *, name: str = "") -> dict[str, Any]:
+    """A reviewed mapping, as an import keeps it: its lines, who gave it, when, and its
+    file's name. Refused, saying where, if its CSV isn't one."""
+    return {
+        "entries": read_mapping(text),
+        "by": str(by.pk),
+        "at": timezone.now().isoformat(),
+        "name": name,
+    }
+
+
 def set_mapping(by: User, made: BundleImport, text: str | None, *, name: str = "") -> BundleImport:
     """Gives the import a reviewed mapping, or takes it away (``text`` None), and plans it
-    again: the new plan has a new ``planned_at``, so a plan reviewed before can't be applied."""
+    again: the new plan has a new ``planned_at``, so a plan reviewed before can't be applied.
+
+    A move's project's import has the move's mapping (ADR 0380), one for all its projects:
+    it's changed on the move, never on one of them."""
     if not can(by, Action.PROJECT_IMPORT, made.project):
         raise Refused(
             f"Importing into {made.project.name} needs an Org Admin who is also its Admin."
         )
-    entries = read_mapping(text) if text is not None else []
+    row = MoveProject.objects.filter(bundle_import=made).first()
+    if row is not None:
+        raise Refused(
+            f"It's one of move {row.move_id}'s projects, which share one mapping: change "
+            f"the move's (iki move people {row.move_id} --mapping FILE)."
+        )
+    mapping = mapping_of(by, text, name=name) if text is not None else {}
     with transaction.atomic():
         locked = BundleImport.objects.select_for_update().get(pk=made.pk)
         if locked.state not in (ImportState.PLANNED, ImportState.FAILED):
@@ -135,32 +154,35 @@ def set_mapping(by: User, made: BundleImport, text: str | None, *, name: str = "
                 f"It's {locked.get_state_display().lower()}: who its people are can be changed "
                 "only while its plan is waiting to be applied."
             )
-        mapping = (
-            {"entries": entries, "by": str(by.pk), "at": timezone.now().isoformat(), "name": name}
-            if entries
-            else {}
-        )
-        if mapping == locked.people_mapping == {}:
-            return locked
-        locked.people_mapping = mapping
-        locked.state = ImportState.PLANNING
-        locked.error = ""
-        locked.save(update_fields=["people_mapping", "state", "error"])
-        audit.record(
-            "bundle.import_people_mapped",
-            actor=by,
-            target=locked,
-            project=locked.project,
-            data={
-                "import": str(locked.pk),
-                "name": name,
-                "entries": [{"source": e["source"], "target": e["target"]} for e in entries],
-            },
-        )
-        from iki_server.bundles.imports import plan_import
-
-        plan_import.enqueue(str(locked.pk))
+        remap(by, locked, mapping)
     return locked
+
+
+def remap(by: User, locked: BundleImport, mapping: dict[str, Any]) -> None:
+    """Gives an import (locked, planned or failed) ``mapping``, or none (``{}``), and plans
+    it again, saying who did in its project's audit log."""
+    if mapping == locked.people_mapping == {}:
+        return
+    locked.people_mapping = mapping
+    locked.state = ImportState.PLANNING
+    locked.error = ""
+    locked.save(update_fields=["people_mapping", "state", "error"])
+    audit.record(
+        "bundle.import_people_mapped",
+        actor=by,
+        target=locked,
+        project=locked.project,
+        data={
+            "import": str(locked.pk),
+            "name": mapping.get("name", ""),
+            "entries": [
+                {"source": e["source"], "target": e["target"]} for e in mapping.get("entries", [])
+            ],
+        },
+    )
+    from iki_server.bundles.imports import plan_import
+
+    plan_import.enqueue(str(locked.pk))
 
 
 # --- The plan ---------------------------------------------------------------------------------
@@ -195,10 +217,21 @@ class People:
     """Plans who each of a bundle's people is here, as :class:`ImportPerson` rows."""
 
     def __init__(
-        self, made: BundleImport, lines: list[dict[str, Any]], kept: dict[uuid.UUID, int]
+        self,
+        made: BundleImport,
+        lines: list[dict[str, Any]],
+        kept: dict[uuid.UUID, int],
+        *,
+        here: bool = False,
     ) -> None:
         self.made = made
-        self.source = made.trusted_as or (made.source or {}).get("deployment", "")
+        #: Whether the bundle is from this deployment, signed with its own key: its people's
+        #: IDs are this database's.
+        self.here = here
+        #: Where it's from, as people know it, for what the plan says.
+        self.source = made.source_label
+        #: Whether it's a move's project's import, whose mapping is the move's (ADR 0380).
+        self.moving = MoveProject.objects.filter(bundle_import=made).exists()
         self.problems: list[str] = []
         self.people = [
             _Person(
@@ -238,16 +271,17 @@ class People:
     def _earlier(self) -> dict[uuid.UUID, tuple[User, str]]:
         """Who each of these people is known to be here already: the account with their ID,
         when the bundle is from this deployment (``here``); or whom earlier imports from the
-        same deployment made them (``imported``)."""
+        same deployment made them (``imported``). The same deployment is told by its ID
+        (ADR 0380): two personal installs, both named ``personal``, are never taken for each
+        other, so neither's people become the other's."""
         ids = [p.row.source_id for p in self.people]
         found: dict[uuid.UUID, tuple[User, str]] = {}
-        if self.source == settings.IKI_ENVIRONMENT:
-            # Signed with this deployment's own key: its IDs are this database's.
+        if self.here:
             for user in User.objects.filter(pk__in=ids):
                 found[user.pk] = (user, "here")
         rows = (
             ImportPerson.objects.filter(
-                bundle_import__trusted_as=self.source,
+                bundle_import__source_deployment=self.made.source_deployment,
                 bundle_import__state=ImportState.APPLIED,
                 source_id__in=ids,
                 user__isnull=False,
@@ -446,7 +480,10 @@ class People:
             else:
                 found = by_email.get(source.lower(), [])
             if not found:
-                self.problems.append(f"{said} names {source}, whom the bundle doesn't name.")
+                # A move's mapping is for all its projects (ADR 0380): one project's bundle
+                # needn't name everyone it maps.
+                if not self.moving:
+                    self.problems.append(f"{said} names {source}, whom the bundle doesn't name.")
                 continue
             if len(found) > 1:
                 self.problems.append(

@@ -84,10 +84,12 @@ def bundle_of(
 
 
 @contextlib.contextmanager
-def made_at(source: str) -> Iterator[None]:
-    """As another deployment (ADR 0380): its own name, label and ID. Use it inside the
-    transaction that undoes what's made there, which undoes its ID too."""
-    UsageJournal.objects.update_or_create(pk=1, defaults={"deployment_id": uuid.uuid4()})
+def made_at(source: str, deployment: uuid.UUID | None = None) -> Iterator[None]:
+    """As another deployment (ADR 0380): its own name, label and ID, the same each time for
+    the same name unless ``deployment`` is given, as two installs of one name have. Use it
+    inside the transaction that undoes what's made there, which undoes its ID too."""
+    found = deployment or uuid.uuid5(uuid.NAMESPACE_URL, f"https://{source}.example.org/")
+    UsageJournal.objects.update_or_create(pk=1, defaults={"deployment_id": found})
     with (
         override_settings(IKI_ENVIRONMENT=source),
         mock.patch.object(identity, "label", return_value=source),

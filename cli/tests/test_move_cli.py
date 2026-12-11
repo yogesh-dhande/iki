@@ -122,7 +122,14 @@ def incoming(state: str = "review") -> dict[str, Any]:
             "started_by": {"name": "Alex Rivera"},
             "reason": "Joining the Ramirez lab at the institute",
         },
-        "people_mapping": "people.csv",
+        "people_mapping": {
+            "name": "people.csv",
+            "by": "0193a1c2-7e00-7000-8000-0000000000a1",
+            "at": "2026-12-11T09:40:00+00:00",
+            "entries": [
+                {"line": 2, "source": "alex@home.example.org", "target": "arivera@example.org"}
+            ],
+        },
         "plan": PLAN if state == "review" else None,
         "projects": [project(KINASE, "Plasmid preps", 0, 0), project(ELISA, "IL-6 ELISA", 1, 1)],
     }
@@ -203,7 +210,7 @@ def test_importing_a_move_sends_its_bundles_and_shows_each_plan(
 ) -> None:
     folder = folder_of(tmp_path)
     (tmp_path / "people.csv").write_text(
-        "source_email,email\nalex@home.example.org,arivera@example.org\n"
+        "source,target\nalex@home.example.org,arivera@example.org\n"
     )
     # Each archive is checked against its upload's SHA-256 before it's sent.
     bundle_sha = transfer.sha256_of(folder / MANIFEST["projects"][0]["bundle"]["file"])  # type: ignore[index]
@@ -250,6 +257,34 @@ def test_importing_a_move_sends_its_bundles_and_shows_each_plan(
     assert "Plasmid preps -> Plasmid preps: pending" in out
     assert "Outside references: 1 (0 here, 1 arriving with the move)" in out
     assert f"iki move apply {MOVE} --plan {PLAN}" in out
+
+
+def test_a_moves_mapping_is_changed_for_all_its_projects_and_the_plans_shown_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "people.csv").write_text(
+        "source,target\nalex@home.example.org,arivera@example.org\n"
+    )
+    calls: list[tuple[str, str]] = []
+
+    def request(client: Client, method: str, path: str, **kwargs: Any) -> Any:
+        calls.append((method, path))
+        if method == "PUT":
+            assert kwargs["json"]["name"] == "people.csv"
+            assert kwargs["json"]["csv"].startswith("source,target\n")
+        return incoming()
+
+    monkeypatch.setattr(Client, "request", request)
+    code = main(["move", "people", MOVE, "--mapping", str(tmp_path / "people.csv")])
+    assert code == 0
+    assert calls[0] == ("PUT", f"/move-imports/{MOVE}/people-mapping")
+    out = capsys.readouterr().out
+    assert "People mapped by people.csv (1 line)" in out
+    assert f"iki move apply {MOVE} --plan {PLAN}" in out
+
+    calls.clear()
+    assert main(["move", "people", MOVE, "--remove"]) == 0
+    assert calls[0] == ("DELETE", f"/move-imports/{MOVE}/people-mapping")
 
 
 def test_a_changed_plan_applies_nothing_and_says_to_review_again(

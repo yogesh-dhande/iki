@@ -77,6 +77,9 @@ export function MovesPage() {
   );
 }
 
+/** While a move's mapping can still change: its plans are being made or reviewed. */
+const CHANGING = new Set<IncomingMove["state"]>(["importing", "review", "stopped"]);
+
 function Commands({ move }: { move: IncomingMove }) {
   if (move.state === "review" && move.plan) {
     return (
@@ -136,12 +139,26 @@ export function MovePage() {
           <dd>
             {move.requested_by.name} <RelativeTime value={move.created_at} />
           </dd>
-          {move.people_mapping ? (
-            <>
-              <dt>People mapped by</dt>
-              <dd>{move.people_mapping}</dd>
-            </>
-          ) : null}
+          <dt>Who its people are here</dt>
+          <dd>
+            {move.people_mapping ? (
+              <>
+                {move.people_mapping.name || "A mapping"}:{" "}
+                {move.people_mapping.entries.length.toLocaleString()}{" "}
+                {move.people_mapping.entries.length === 1 ? "line" : "lines"}, given{" "}
+                <RelativeTime value={move.people_mapping.at} />, for all its projects.
+              </>
+            ) : (
+              "Matched by what their identity provider vouched for; no mapping."
+            )}
+            {CHANGING.has(move.state) ? (
+              <div className="muted">
+                {move.people_mapping ? "Replace" : "Give"} it with{" "}
+                <code>iki move people {move.id} --mapping FILE</code>: every plan not applied is
+                made again.
+              </div>
+            ) : null}
+          </dd>
           {move.applied_by ? (
             <>
               <dt>Applied by</dt>

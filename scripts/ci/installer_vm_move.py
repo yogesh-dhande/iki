@@ -361,7 +361,9 @@ def target(ca: str, invitation: Path, state: Path, folder: Path) -> None:
                 "names": {"plasmid-preps": "Plasmid preps (Alex Rivera)"},
                 "people_mapping": {
                     "name": "people.csv",
-                    "csv": "source_email,email\nowner@example.org,owner@example.org\n",
+                    # The personal install's owner typed their address, which nobody
+                    # verified: the reviewed mapping says they're the lab's account here.
+                    "csv": "source,target\nowner@example.org,owner@example.org\n",
                 },
             },
         ),
@@ -388,10 +390,21 @@ def target(ca: str, invitation: Path, state: Path, folder: Path) -> None:
     move = until("the move's plans", read, lambda m: m["state"] != "importing")
     if move["state"] != "review":
         raise SystemExit(f"The move isn't ready to review: {json.dumps(move)[:1500]}")
+    if (move["people_mapping"] or {}).get("name") != "people.csv":
+        raise SystemExit(f"The move has no mapping: {move['people_mapping']}")
     for line in move["projects"]:
         plan = line["bundle_import"]["plan"]
         if plan["problems"]:
             raise SystemExit(f"{line['name']} can't be applied: {plan['problems']}")
+        # One mapping for the whole move: each project's import has it, and it says who
+        # the owner is here.
+        made = line["bundle_import"]["id"]
+        people = check(api(session, "GET", f"/imports/{made}/people"), 200, "its people")
+        owner = [p for p in people["items"] if p["email"] == "owner@example.org"]
+        if [(p["matched_by"], (p["user"] or {}).get("id")) for p in owner] != [
+            ("mapping", me["id"])
+        ]:
+            raise SystemExit(f"{line['name']}'s owner isn't mapped to {me['id']}: {owner}")
     print("Each project of the move is planned:", [p["project"]["name"] for p in move["projects"]])
     check(
         api(

@@ -3090,6 +3090,22 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         incoming_move("/apply", {**MOVE_REASON, "plan": "0" * 64}),
         row(404, org_admin=409),
     ),
+    # With every project applied, its people can't change.
+    (
+        "PUT",
+        "/move-imports/{move_id}/people-mapping",
+        incoming_move(
+            "/people-mapping",
+            {"csv": "source,target\nalex@home.example.org,arivera@institute.example.org\n"},
+        ),
+        row(404, org_admin=409),
+    ),
+    (
+        "DELETE",
+        "/move-imports/{move_id}/people-mapping",
+        incoming_move("/people-mapping"),
+        row(404, org_admin=409),
+    ),
     ("POST", "/move-imports/{move_id}/retry", incoming_move("/retry"), row(404, org_admin=200)),
     (
         "POST",

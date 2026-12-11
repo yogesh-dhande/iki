@@ -45,7 +45,12 @@ function move(over: Partial<IncomingMove> = {}): IncomingMove {
     },
     team: { id: "t", name: "Ramirez lab", slug: "ramirez-lab" },
     requested_by: { id: ME.id, name: ME.name },
-    people_mapping: "people.csv",
+    people_mapping: {
+      name: "people.csv",
+      by: "0193a1c2-7e00-7000-8000-0000000000a1",
+      at: "2026-12-11T09:40:00Z",
+      entries: [{ line: 2, source: "alex@home.example.org", target: "arivera@example.org" }],
+    },
     plan: null,
     projects: [
       project({
@@ -93,6 +98,9 @@ describe("Admin → Moves", () => {
       "Applied",
     ]);
     expect(screen.getByText(`iki move retry ${MOVE} FOLDER`)).toBeVisible();
+    // One mapping says who its people are, for all its projects, changed on the move.
+    expect(screen.getByText(/people\.csv: 1 line, given/)).toBeVisible();
+    expect(screen.getByText(`iki move people ${MOVE} --mapping FILE`)).toBeVisible();
   });
 
   it("gives the command to apply the plans once they're all planned", async () => {

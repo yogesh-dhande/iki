@@ -13,7 +13,7 @@ from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
 from ninja.responses import Status
 
-from iki_server.api.bundles import ExportOut, ImportOut
+from iki_server.api.bundles import ExportOut, ImportOut, PeopleMappingIn, PeopleMappingOut
 from iki_server.api.common import caller, require, team
 from iki_server.api.files import PartOut, _invalid, _storage
 from iki_server.api.pagination import PageParams, page
@@ -199,15 +199,6 @@ def abandon_move(request: HttpRequest, move_id: UUID, payload: MoveAbandonIn) ->
 # --- Where it goes -----------------------------------------------------------------------------
 
 
-class PeopleMappingIn(Schema):
-    name: str = Field("", max_length=255, description="The file's name, to show with it.")
-    csv: str = Field(
-        max_length=1_000_000,
-        description="The reviewed mapping of the source's people to people here, as CSV, "
-        "given to each project's import.",
-    )
-
-
 class MoveImportIn(Schema):
     manifest: str = Field(max_length=16 * 1024 * 1024, description="move.json, as signed.")
     signature: str = Field(max_length=200, description="move.json.sig, in base64.")
@@ -217,7 +208,11 @@ class MoveImportIn(Schema):
         description="New names for its projects here, by their slug there: for a name the "
         "team has already.",
     )
-    people_mapping: PeopleMappingIn | None = None
+    people_mapping: PeopleMappingIn | None = Field(
+        None,
+        description="The reviewed email mapping (ADR 0379) of the source's people to people "
+        "here: one for all its projects, which each project's import has.",
+    )
 
 
 class MoveSource(Schema):
@@ -260,7 +255,10 @@ class MoveImportOut(Schema):
     source: MoveSource
     team: MovingProject
     requested_by: PersonRef
-    people_mapping: str = Field(description="The mapping file's name, if one was given.")
+    people_mapping: PeopleMappingOut | None = Field(
+        description="The reviewed email mapping of its people, one for all its projects, if "
+        "it has one."
+    )
     plan: str | None = Field(
         description="Once every project not applied is planned: what applying confirms "
         "they were reviewed as. Give it back to apply them."
@@ -280,8 +278,8 @@ class MoveImportOut(Schema):
         return dict(move.source)
 
     @staticmethod
-    def resolve_people_mapping(move: Move) -> str:
-        return str(move.people_mapping.get("name", "")) if move.people_mapping else ""
+    def resolve_people_mapping(move: Move) -> dict[str, Any] | None:
+        return move.people_mapping or None
 
     @staticmethod
     def resolve_plan(move: Move) -> str | None:
@@ -419,6 +417,40 @@ def apply_move_import(request: HttpRequest, move_id: UUID, payload: MoveApplyIn)
         moves.apply(caller(request), move, reason=payload.reason, reviewed=payload.plan)
     except moves.StaleReview as error:
         raise Problem(409, str(error), code="stale_plan") from None
+    except Refused as error:
+        raise _refusal(error) from None
+    return Status(202, _incoming(request, move_id))
+
+
+@router.put(
+    "/move-imports/{move_id}/people-mapping",
+    response={202: MoveImportOut},
+    summary="Say who a move's people are here",
+)
+def set_move_people_mapping(
+    request: HttpRequest, move_id: UUID, payload: PeopleMappingIn
+) -> Status[Move]:
+    """Gives the move a reviewed email mapping (ADR 0379), replacing any it had: one for all
+    its projects. Each project's import not applied yet is planned again with it (202), so
+    the move's ``plan`` changes: review the plans again before applying them."""
+    move = _incoming(request, move_id)
+    try:
+        moves.set_mapping(caller(request), move, payload.csv, name=payload.name)
+    except Refused as error:
+        raise _refusal(error) from None
+    return Status(202, _incoming(request, move_id))
+
+
+@router.delete(
+    "/move-imports/{move_id}/people-mapping",
+    response={202: MoveImportOut},
+    summary="Take away a move's email mapping",
+)
+def remove_move_people_mapping(request: HttpRequest, move_id: UUID) -> Status[Move]:
+    """Plans each project's import not applied yet again without one (202)."""
+    move = _incoming(request, move_id)
+    try:
+        moves.set_mapping(caller(request), move, None)
     except Refused as error:
         raise _refusal(error) from None
     return Status(202, _incoming(request, move_id))

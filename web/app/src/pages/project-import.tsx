@@ -453,7 +453,8 @@ function PeopleMapping({ made }: { made: Import }) {
   const { say } = useMessages();
   const [error, setError] = useState("");
   const mapping = made.people_mapping;
-  const editable = made.state === "planned" || made.state === "failed";
+  // A move's projects share the move's mapping (ADR 0380): it's changed on the move.
+  const editable = !made.move && (made.state === "planned" || made.state === "failed");
   const send = useApiMutation(async (file: File | null) => {
     const planning = file
       ? unwrap(
@@ -488,7 +489,7 @@ function PeopleMapping({ made }: { made: Import }) {
       },
     });
   }
-  if (!mapping && !editable) return null;
+  if (!mapping && !editable && !made.move) return null;
   return (
     <div className="stack">
       <h4>Email mapping</h4>
@@ -496,6 +497,15 @@ function PeopleMapping({ made }: { made: Import }) {
         <p>
           {mapping.name || "A mapping"}: {plural(mapping.entries.length, "line", "lines")}, given{" "}
           <RelativeTime value={mapping.at} />.
+        </p>
+      ) : null}
+      {made.move ? (
+        <p className="muted">
+          It’s the mapping of the{" "}
+          <Link to="/admin/moves/$moveId/" params={{ moveId: made.move }}>
+            move
+          </Link>{" "}
+          this import is part of, for all its projects: change it there.
         </p>
       ) : null}
       {editable ? (

@@ -108,11 +108,14 @@ class ReviewedPlan:
         people = dict(self.people)
         for key, before in self.people.items():
             after = new.people.get(key)
+            # Who an earlier import of the move made them, or found them to be: as a
+            # placeholder it made, or as the account it matched (by the move's mapping, say),
+            # which this import now finds by that import (``imported``).
             if (
                 after is not None
-                and before.get("user_id") is None
                 and after.get("user_id") is not None
                 and after.get("user_id") == settled.people.get(key)
+                and before.get("user_id") in (None, after.get("user_id"))
             ):
                 people[key] = after
         entities = dict(self.entities)

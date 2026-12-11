@@ -154,6 +154,7 @@ ACTIONS: dict[str, str] = {
     "move.ended": "Ended a move once the other deployment had it all",
     "move.abandoned": "Abandoned a move, keeping the work here",
     "move.import_started": "Started importing another deployment's work",
+    "move.people_mapped": "Said who a move's people are here, in one email mapping",
     "move.project_applied": "Applied a project of a move from another deployment",
     "move.project_failed": "Tried to apply a project of a move, and nothing of it changed",
     "move.completed": "Applied every project of a move from another deployment",

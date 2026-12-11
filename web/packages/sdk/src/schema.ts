@@ -3845,6 +3845,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/move-imports/{move_id}/people-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say who a move's people are here
+         * @description Gives the move a reviewed email mapping (ADR 0379), replacing any it had: one for all
+         *     its projects. Each project's import not applied yet is planned again with it (202), so
+         *     the move's ``plan`` changes: review the plans again before applying them.
+         */
+        put: operations["iki_server_api_moves_set_move_people_mapping"];
+        post?: never;
+        /**
+         * Take away a move's email mapping
+         * @description Plans each project's import not applied yet again without one (202).
+         */
+        delete: operations["iki_server_api_moves_remove_move_people_mapping"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/move-imports/{move_id}/receipt": {
         parameters: {
             query?: never;
@@ -16880,6 +16906,11 @@ export interface components {
              */
             id: string;
             /**
+             * Move
+             * @description The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.
+             */
+            move: string | null;
+            /**
              * Name
              * @description The archive's file name, as uploaded.
              */
@@ -17161,6 +17192,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Move
+             * @description The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.
+             */
+            move: string | null;
             /**
              * Name
              * @description The archive's file name, as uploaded.
@@ -18887,6 +18923,7 @@ export interface components {
             names?: {
                 [key: string]: string;
             };
+            /** @description The reviewed email mapping (ADR 0379) of the source's people to people here: one for all its projects, which each project's import has. */
             people_mapping?: components["schemas"]["PeopleMappingIn"] | null;
             /**
              * Signature
@@ -18916,11 +18953,8 @@ export interface components {
              * @description The move's ID, the same where it's from.
              */
             id: string;
-            /**
-             * People Mapping
-             * @description The mapping file's name, if one was given.
-             */
-            people_mapping: string;
+            /** @description The reviewed email mapping of its people, one for all its projects, if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /**
              * Plan
              * @description Once every project not applied is planned: what applying confirms they were reviewed as. Give it back to apply them.
@@ -18997,11 +19031,8 @@ export interface components {
              * @description The move's ID, the same where it's from.
              */
             id: string;
-            /**
-             * People Mapping
-             * @description The mapping file's name, if one was given.
-             */
-            people_mapping: string;
+            /** @description The reviewed email mapping of its people, one for all its projects, if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /**
              * Plan
              * @description Once every project not applied is planned: what applying confirms they were reviewed as. Give it back to apply them.
@@ -23724,7 +23755,7 @@ export interface components {
         PeopleMappingIn: {
             /**
              * Csv
-             * @description The reviewed mapping of the source's people to people here, as CSV, given to each project's import.
+             * @description The mapping, as CSV: a header naming a source column (an email address or a person's ID in the bundle) and a target column (their email address here), then a line per person. Other columns are ignored.
              */
             csv: string;
             /**
@@ -51538,6 +51569,176 @@ export interface operations {
                 "application/json": components["schemas"]["MoveApplyIn"];
             };
         };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_set_move_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleMappingIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_remove_move_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Accepted */
             202: {

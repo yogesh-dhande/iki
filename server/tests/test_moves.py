@@ -18,15 +18,18 @@ import pytest
 import requests
 from api_client import Api, problem
 from django.db import transaction
+from django.test import override_settings
 from org_world import World, build_world
 from test_bundles import PDB, stored
 
+from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import moves
 from iki_server.bundles.models import (
     BundleExport,
     BundleImport,
     ExportState,
+    ImportPerson,
     ImportState,
     Move,
     MoveProjectState,
@@ -494,6 +497,158 @@ def test_retrying_resumes_what_isnt_applied_and_keeps_what_is(
         "refused",
     )
     assert "applied already" in refused["detail"]
+
+
+def test_one_reviewed_mapping_says_who_the_moves_people_are_in_every_project(
+    world: World, tmp_path: Path, settings: Any
+) -> None:
+    """Alex typed their address on their personal Iki, and nobody verified it: the mapping
+    the admin reviews says they're the institute's account, for every project of the move.
+    Changing it plans each project again, so a review from before can't be applied."""
+    admin = world.users["admin"]
+    elisa, make = kinase_and_elisa(world)
+    moved = moved_from_elsewhere(world, tmp_path, make)
+    trust(settings, moved)
+    api = Api(world.browser("admin"))
+    # A line naming someone only another project's bundle names is no problem for this one.
+    csv = (
+        f"source,target\n{admin.email},{admin.email}\n"
+        "priya.raman@lab-a.example.org,priya.raman@lab-a.example.org\n"
+    )
+    status = import_move(api, world, moved, people_mapping={"name": "people.csv", "csv": csv})
+    assert status["state"] == "review", status
+    assert status["people_mapping"]["name"] == "people.csv"
+    assert len(status["people_mapping"]["entries"]) == 2
+    made = list(BundleImport.objects.filter(move_project__move_id=status["id"]))
+    assert len(made) >= 2
+    for one in made:
+        assert one.people_mapping["entries"] == status["people_mapping"]["entries"]
+        assert one.plan["applicable"], one.plan["problems"]
+        person = ImportPerson.objects.get(bundle_import=one, source_id=admin.pk)
+        assert (person.matched_by, person.user_id) == ("mapping", admin.pk)
+
+    # One of its projects can't have a mapping of its own.
+    one = api.get(f"/imports/{made[0].pk}").json()
+    assert one["move"] == status["id"]
+    refused = problem(
+        api.put(f"/imports/{made[0].pk}/people-mapping", {"csv": csv, "name": "mine.csv"}),
+        409,
+        "refused",
+    )
+    assert f"iki move people {status['id']}" in refused["detail"]
+
+    # Taken away, every project is planned again: the review before it is stale.
+    removed = api.delete(f"/move-imports/{status['id']}/people-mapping")
+    assert removed.status_code == 202, removed.content
+    run_tasks()
+    unmapped = api.get(f"/move-imports/{status['id']}").json()
+    assert unmapped["people_mapping"] is None
+    assert unmapped["state"] == "review" and unmapped["plan"] != status["plan"]
+    for one in BundleImport.objects.filter(move_project__move_id=status["id"]):
+        person = ImportPerson.objects.get(bundle_import=one, source_id=admin.pk)
+        assert person.user_id is None and person.suggested_id == admin.pk
+    problem(
+        api.post(f"/move-imports/{status['id']}/apply", {"plan": status["plan"], "reason": "r"}),
+        409,
+        "stale_plan",
+    )
+    bad = api.put(f"/move-imports/{status['id']}/people-mapping", {"csv": "who,where\n"})
+    assert bad.status_code == 422, bad.content
+
+    given = api.put(
+        f"/move-imports/{status['id']}/people-mapping", {"csv": csv, "name": "people.csv"}
+    )
+    assert given.status_code == 202, given.content
+    run_tasks()
+    mapped = api.get(f"/move-imports/{status['id']}").json()
+    applied = api.post(
+        f"/move-imports/{status['id']}/apply", {"plan": mapped["plan"], "reason": "Alex joins"}
+    )
+    assert applied.status_code == 202, applied.content
+    run_tasks()
+    done = api.get(f"/move-imports/{status['id']}").json()
+    assert done["state"] == "complete", [(p["name"], p["why"]) for p in done["projects"]]
+    # Their records are the institute account's, not a placeholder's.
+    here = next(p for p in mapped["projects"] if p["source_project"] == str(elisa.pk))
+    standard = Entity.objects.get(owner_project_id=here["project"]["id"])
+    assert standard.created_by_id == admin.pk
+    assert AuditEvent.objects.filter(action="move.people_mapped").count() == 2
+    after = problem(api.delete(f"/move-imports/{status['id']}/people-mapping"), 409, "refused")
+    assert "complete" in after["detail"]
+
+
+def test_two_personal_installs_never_share_people_or_projects(
+    world: World, tmp_path: Path, settings: Any
+) -> None:
+    """Two postdocs' laptops are both ``personal``, and, as this test makes them, even hold
+    the same project and person IDs. Their moves come to the institute's Iki one after the
+    other: neither's people become the other's, nor do its projects."""
+    admin = world.users["admin"]
+
+    def on_laptop(owner: str) -> Any:
+        def make() -> None:
+            User.objects.filter(pk=admin.pk).update(name=owner)
+            protein(world, world.project, IL6, name=f"{owner}'s IL-6")
+
+        return make
+
+    with override_settings(IKI_ENVIRONMENT="personal"):
+        alex = moved_from_elsewhere(world, tmp_path, on_laptop("Alex Rivera"))
+        sam = moved_from_elsewhere(world, tmp_path, on_laptop("Sam Okafor"))
+    assert alex.source_id != sam.source_id
+    assert alex.document["source"]["deployment"] == sam.document["source"]["deployment"]
+    settings.IKI_BUNDLE_TRUSTED_KEYS = {alex.source_id: (PUBLIC,), sam.source_id: (PUBLIC,)}
+    api = Api(world.browser("admin"))
+
+    def applied(moved: Moved, **extra: Any) -> dict[str, Any]:
+        status = import_move(api, world, moved, **extra)
+        assert status["state"] == "review", status
+        for p in status["projects"]:
+            assert p["bundle_import"]["plan"]["applicable"], p["bundle_import"]["plan"]
+        done = api.post(
+            f"/move-imports/{status['id']}/apply", {"plan": status["plan"], "reason": "r"}
+        )
+        assert done.status_code == 202, done.content
+        run_tasks()
+        final: dict[str, Any] = api.get(f"/move-imports/{status['id']}").json()
+        assert final["state"] == "complete", final
+        return final
+
+    first = applied(alex)
+    # The second laptop's projects have the same IDs, but they're its own: new projects,
+    # which need names the team hasn't.
+    renames = {p["slug"]: f"{p['name']} (Sam)" for p in sam.document["projects"]}
+    refused = api.post(
+        "/move-imports",
+        {"manifest": sam.manifest, "signature": sam.signature, "team": institute(world)},
+    )
+    assert refused.status_code == 422, refused.content
+    second = applied(sam, names=renames)
+    alex_projects = {p["source_project"]: p["project"]["id"] for p in first["projects"]}
+    for p in second["projects"]:
+        assert p["project"]["id"] != alex_projects[p["source_project"]]
+        assert p["project"]["name"].endswith("(Sam)")
+
+    # Each laptop's owner has a placeholder of their own, with where they're from.
+    def owner(status: dict[str, Any]) -> User:
+        row = ImportPerson.objects.get(
+            bundle_import__move_project__move_id=status["id"],
+            bundle_import__move_project__source_project=world.project.pk,
+            source_id=admin.pk,
+        )
+        assert row.matched_by != "imported"
+        assert row.user is not None
+        return row.user
+
+    alex_here, sam_here = owner(first), owner(second)
+    assert alex_here.pk != sam_here.pk
+    assert (alex_here.name, sam_here.name) == ("Alex Rivera", "Sam Okafor")
+    assert alex_here.imported_identity["deployment_id"] == alex.source_id
+    assert sam_here.imported_identity["deployment_id"] == sam.source_id
+    sams = next(p for p in second["projects"] if p["source_project"] == str(world.project.pk))
+    made = Entity.objects.filter(owner_project_id=sams["project"]["id"])
+    assert made.filter(created_by=sam_here).exists()
+    assert not made.filter(created_by=alex_here).exists()
 
 
 def test_an_archived_project_is_archived_once_its_import_is_applied(

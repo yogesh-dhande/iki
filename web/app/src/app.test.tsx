@@ -137,6 +137,7 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
     reason: "",
     applied_at: null,
     people_mapping: null,
+    move: null,
     ...overrides,
   };
 }
@@ -1451,6 +1452,36 @@ describe("an import", () => {
       csv,
       name: "people.csv",
     });
+  });
+
+  it("shows a move's mapping, changed on the move, not on one of its projects", async () => {
+    const move = "0193a1c2-7e00-7000-8000-00000000e0e0";
+    onImport(
+      planned({
+        move,
+        people_mapping: {
+          name: "people.csv",
+          by: ME.id,
+          at: "2026-11-15T10:00:00Z",
+          entries: [
+            {
+              line: 2,
+              source: "priya.sharma@gmail.example.com",
+              target: "p.sharma@institute.example.org",
+            },
+          ],
+        },
+      }),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const section = card("People");
+    expect(await within(section).findByText(/people\.csv: 1 line, given/)).toBeVisible();
+    expect(within(section).queryByLabelText("Replace the mapping")).toBeNull();
+    expect(within(section).getByRole("link", { name: "move" })).toHaveAttribute(
+      "href",
+      `/admin/moves/${move}/`,
+    );
   });
 
   it("asks before discarding it", async () => {

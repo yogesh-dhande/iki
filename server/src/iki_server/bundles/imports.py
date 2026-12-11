@@ -37,7 +37,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.bundles import amendments, entry_history, members, reading, waiting
+from iki_server.bundles import amendments, entry_history, keys, members, reading, waiting
 from iki_server.bundles import people as bundle_people
 from iki_server.bundles.models import (
     BundleImport,
@@ -289,15 +289,14 @@ def untrusted(source: dict[str, Any]) -> str:
     )
 
 
-def same_deployment(bundle: reading.Bundle) -> Q:
-    """The imports from the deployment ``bundle`` is from (ADR 0380): matched by its ID, so
-    two personal installs, both named ``personal``, are never taken for each other."""
-    return Q(source_deployment=bundle.origin)
-
-
 def from_here(bundle: reading.Bundle) -> bool:
-    """Whether ``bundle`` is from this deployment: its ID is this one's. A bundle made before
-    deployments had IDs is told by its name alone."""
+    """Whether ``bundle`` is from this deployment: signed with its own key, and its ID is this
+    one's (ADR 0380). Its ID alone isn't enough, since any deployment's bundles may claim it.
+    A bundle made before deployments had IDs is told by its name."""
+    if not settings.IKI_BUNDLE_SIGNING_KEY or bundle.manifest["source"]["key"] != keys.public_text(
+        keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+    ):
+        return False
     if bundle.deployment_id:
         return bundle.deployment_id == deployment_id()
     return bundle.source == settings.IKI_ENVIRONMENT
@@ -597,7 +596,10 @@ class _Planner:
     def _people(self) -> dict[str, int]:
         """Who each person is here (ADR 0379), by :mod:`.people`'s ladder and the mapping."""
         planned = bundle_people.People(
-            self.made, list(self.bundle.lines("people.ndjson")), self.kept_people
+            self.made,
+            list(self.bundle.lines("people.ndjson")),
+            self.kept_people,
+            here=from_here(self.bundle),
         )
         rows = planned.plan()
         self.problems.extend(planned.problems)

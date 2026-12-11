@@ -3900,6 +3900,8 @@ class ImportOut(TypedDict):
     #: Why it was refused or failed, if it was.
     error: str
     id: str
+    #: The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.
+    move: str | None
     #: The archive's file name, as uploaded.
     name: str
     #: The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one.
@@ -4026,6 +4028,8 @@ class ImportStartedOut(TypedDict):
     #: Why it was refused or failed, if it was.
     error: str
     id: str
+    #: The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.
+    move: str | None
     #: The archive's file name, as uploaded.
     name: str
     #: Every part of the archive, with where to send it.
@@ -4852,6 +4856,7 @@ class MoveImportIn(TypedDict):
     manifest: str
     #: New names for its projects here, by their slug there: for a name the team has already.
     names: NotRequired[dict[str, str]]
+    #: The reviewed email mapping (ADR 0379) of the source's people to people here: one for all its projects, which each project's import has.
     people_mapping: NotRequired[PeopleMappingIn | None]
     #: move.json.sig, in base64.
     signature: str
@@ -4865,8 +4870,8 @@ class MoveImportOut(TypedDict):
     created_at: str
     #: The move's ID, the same where it's from.
     id: str
-    #: The mapping file's name, if one was given.
-    people_mapping: str
+    #: The reviewed email mapping of its people, one for all its projects, if it has one.
+    people_mapping: PeopleMappingOut | None
     #: Once every project not applied is planned: what applying confirms they were reviewed as. Give it back to apply them.
     plan: str | None
     projects: list[MoveImportProjectOut]
@@ -4903,8 +4908,8 @@ class MoveImportStartedOut(TypedDict):
     created_at: str
     #: The move's ID, the same where it's from.
     id: str
-    #: The mapping file's name, if one was given.
-    people_mapping: str
+    #: The reviewed email mapping of its people, one for all its projects, if it has one.
+    people_mapping: PeopleMappingOut | None
     #: Once every project not applied is planned: what applying confirms they were reviewed as. Give it back to apply them.
     plan: str | None
     projects: list[MoveImportProjectOut]
@@ -7285,7 +7290,7 @@ class PartsIn(TypedDict):
 
 
 class PeopleMappingIn(TypedDict):
-    #: The reviewed mapping of the source's people to people here, as CSV, given to each project's import.
+    #: The mapping, as CSV: a header naming a source column (an email address or a person's ID in the bundle) and a target column (their email address here), then a line per person. Other columns are ignored.
     csv: str
     #: The file's name, to show with it.
     name: NotRequired[str]

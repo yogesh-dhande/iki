@@ -676,7 +676,7 @@ class _Writer:
         for person in ImportPerson.objects.filter(bundle_import=self.made).select_related("user"):
             user = person.user
             if user is None:
-                user = _placeholder(person, source)
+                user = _placeholder(person, source, self.made.source_deployment)
                 person.user = user
                 person.save(update_fields=["user"])
                 self.counts["placeholders"] += 1
@@ -1716,7 +1716,7 @@ def proof_document(text: str) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
-def _placeholder(person: ImportPerson, source: str) -> User:
+def _placeholder(person: ImportPerson, source: str, deployment: str) -> User:
     """Someone the bundle names whom nobody here is: their name, and who they were there,
     signing in as nobody until the person they stand for does (ADR 0096, ADR 0379).
 
@@ -1745,7 +1745,7 @@ def _placeholder(person: ImportPerson, source: str) -> User:
         kind=Kind.SERVICE if service else Kind.PERSON,
         is_active=False,
         imported_from=source,
-        imported_identity=_imported_identity(person, source),
+        imported_identity=_imported_identity(person, source, deployment),
     )
     user.set_unusable_password()
     user.save()
@@ -1758,10 +1758,12 @@ def _placeholder_address(claimable_by: str) -> str:
     return f"{uuid.uuid4().hex}@{PLACEHOLDER_DOMAIN}"
 
 
-def _imported_identity(person: ImportPerson, source: str) -> dict[str, Any]:
-    """Who the bundle's source knew them as, kept with their placeholder (ADR 0379)."""
+def _imported_identity(person: ImportPerson, source: str, deployment: str) -> dict[str, Any]:
+    """Who the bundle's source knew them as, kept with their placeholder (ADR 0379): where
+    they're from by its label, and by its ID (ADR 0380), which no other deployment has."""
     return {
         "deployment": source,
+        "deployment_id": deployment,
         "source_id": str(person.source_id),
         "email": person.email,
         **person.identity,

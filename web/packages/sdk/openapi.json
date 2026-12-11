@@ -17986,6 +17986,19 @@
             "title": "Id",
             "type": "string"
           },
+          "move": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.",
+            "title": "Move"
+          },
           "name": {
             "description": "The archive's file name, as uploaded.",
             "title": "Name",
@@ -18105,7 +18118,8 @@
           "applied_by",
           "reason",
           "applied_at",
-          "people_mapping"
+          "people_mapping",
+          "move"
         ],
         "title": "ImportOut",
         "type": "object"
@@ -18545,6 +18559,19 @@
             "title": "Id",
             "type": "string"
           },
+          "move": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.",
+            "title": "Move"
+          },
           "name": {
             "description": "The archive's file name, as uploaded.",
             "title": "Name",
@@ -18673,6 +18700,7 @@
           "reason",
           "applied_at",
           "people_mapping",
+          "move",
           "parts"
         ],
         "title": "ImportStartedOut",
@@ -22223,7 +22251,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The reviewed email mapping (ADR 0379) of the source's people to people here: one for all its projects, which each project's import has."
           },
           "signature": {
             "description": "move.json.sig, in base64.",
@@ -22282,9 +22311,15 @@
             "type": "string"
           },
           "people_mapping": {
-            "description": "The mapping file's name, if one was given.",
-            "title": "People Mapping",
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping of its people, one for all its projects, if it has one."
           },
           "plan": {
             "anyOf": [
@@ -22472,9 +22507,15 @@
             "type": "string"
           },
           "people_mapping": {
-            "description": "The mapping file's name, if one was given.",
-            "title": "People Mapping",
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping of its people, one for all its projects, if it has one."
           },
           "plan": {
             "anyOf": [
@@ -34481,7 +34522,7 @@
       "PeopleMappingIn": {
         "properties": {
           "csv": {
-            "description": "The reviewed mapping of the source's people to people here, as CSV, given to each project's import.",
+            "description": "The mapping, as CSV: a header naming a source column (an email address or a person's ID in the bundle) and a target column (their email address here), then a line per person. Other columns are ignored.",
             "maxLength": 1000000,
             "title": "Csv",
             "type": "string"
@@ -91061,6 +91102,274 @@
           }
         ],
         "summary": "Apply a move",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/move-imports/{move_id}/people-mapping": {
+      "delete": {
+        "description": "Plans each project's import not applied yet again without one (202).",
+        "operationId": "iki_server_api_moves_remove_move_people_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Take away a move's email mapping",
+        "tags": [
+          "moves"
+        ]
+      },
+      "put": {
+        "description": "Gives the move a reviewed email mapping (ADR 0379), replacing any it had: one for all\nits projects. Each project's import not applied yet is planned again with it (202), so\nthe move's ``plan`` changes: review the plans again before applying them.",
+        "operationId": "iki_server_api_moves_set_move_people_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeopleMappingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Say who a move's people are here",
         "tags": [
           "moves"
         ]

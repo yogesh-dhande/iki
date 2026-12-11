@@ -12,10 +12,10 @@ import pytest
 from allauth.socialaccount.models import SocialAccount
 from api_client import Api, problem
 from django.db import transaction
-from django.test import Client, override_settings
+from django.test import Client
 from django.utils import timezone
 from org_world import World
-from test_bundle_imports import PUBLIC, SOURCE, applied, run_tasks, upload
+from test_bundle_imports import PUBLIC, SOURCE, applied, made_at, run_tasks, upload
 from test_bundle_imports import world as world  # a fixture
 
 from iki_server.accounts import linking
@@ -76,9 +76,9 @@ def bundle_from(world: World, tmp_path: Path, source: str, make: Any, *, by: str
     return its exporter instead of the world's), which is then undone."""
     out = tmp_path / f"{source}-{len(list(tmp_path.iterdir()))}.tar.gz"
     with (
-        override_settings(IKI_ENVIRONMENT=source),
         contextlib.suppress(_UndoError),
         transaction.atomic(),
+        made_at(source),
     ):
         made, exporter = make()
         export.write(

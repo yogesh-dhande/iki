@@ -124,6 +124,25 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
     _common(apply)
     apply.set_defaults(handler=run_apply)
 
+    people = commands.add_parser(
+        "people",
+        help="Where it goes: give the move a reviewed email mapping of its people, or take "
+        "it away, and show the plans again.",
+        description=(
+            "One mapping says who the source's people are here for all the move's projects. "
+            "Each project not applied is planned again with it, so review the plans again "
+            "and apply them with the new plan."
+        ),
+    )
+    people.add_argument("move", help="The move's ID.")
+    given = people.add_mutually_exclusive_group(required=True)
+    given.add_argument(
+        "--mapping", type=Path, help="The CSV: a source and a target column, a line per person."
+    )
+    given.add_argument("--remove", action="store_true", help="Take the move's mapping away.")
+    _common(people)
+    people.set_defaults(handler=run_people)
+
     retry = commands.add_parser(
         "retry",
         help="Where it goes: plan again what isn't applied, sending what didn't arrive.",
@@ -410,8 +429,12 @@ def _print_incoming(move: dict[str, Any], out: TextIO, *, plans: bool = False) -
     source = move["source"]
     print(f"Move {move['id']} from {source['label']}: {move['state']}", file=out)
     print(f"  Started there by {source['started_by']['name']}: {source['reason']}", file=out)
-    if move.get("people_mapping"):
-        print(f"  People mapped by {move['people_mapping']}", file=out)
+    if mapping := move.get("people_mapping"):
+        print(
+            f"  People mapped by {mapping['name'] or 'a mapping'} "
+            f"({len(mapping['entries'])} line{'' if len(mapping['entries']) == 1 else 's'})",
+            file=out,
+        )
     group = None
     for project in move["projects"]:
         together = " (applied together with the one before)" if project["group"] == group else ""
@@ -456,6 +479,27 @@ def run_apply(args: argparse.Namespace, out: TextIO | None = None) -> int:
         return 0 if move["state"] == "complete" else 1
 
     return _run("apply", args, work)
+
+
+def run_people(args: argparse.Namespace, out: TextIO | None = None) -> int:
+    out = out if out is not None else sys.stdout
+
+    def work(api: Client) -> int:
+        path = f"/move-imports/{args.move}/people-mapping"
+        if args.remove:
+            api.request("DELETE", path)
+        else:
+            api.request(
+                "PUT",
+                path,
+                json={
+                    "name": args.mapping.name,
+                    "csv": args.mapping.read_text(encoding="utf-8"),
+                },
+            )
+        return _show_plans(api, args.move, args, out)
+
+    return _run("people", args, work)
 
 
 def run_retry(args: argparse.Namespace, out: TextIO | None = None) -> int:

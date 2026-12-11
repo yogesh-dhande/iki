@@ -271,12 +271,16 @@ def project_of(project: Project) -> dict[str, str]:
 class Projects:
     """The projects here that projects where a bundle is from went to: its import's own, and
     each that an applied import of that project, from the same deployment, went into, or
-    that ``also`` goes into, an import being applied or planned."""
+    that ``also`` goes into, an import being applied or planned.
+
+    The same deployment is told by its ID (ADR 0380): two personal installs, both named
+    ``personal``, may each have a project with the same ID, if one was imported from the
+    other, and neither's rows wait for the other's."""
 
     def __init__(self, made: BundleImport, *, also: BundleImport | None = None) -> None:
-        self._deployment = (made.source or {}).get("deployment", "")
+        self._deployment = made.source_deployment
         self._own = {_source_project(made): made.project}
-        if also is not None and (also.source or {}).get("deployment") == self._deployment:
+        if also is not None and also.source_deployment == self._deployment:
             self._own.setdefault(_source_project(also), also.project)
         self._found: dict[str, Project | None] = {}
 
@@ -290,7 +294,7 @@ class Projects:
                 BundleImport.objects.filter(
                     state=ImportState.APPLIED,
                     source__project__id=source,
-                    source__deployment=self._deployment,
+                    source_deployment=self._deployment,
                 )
                 .select_related("project")
                 .order_by("-applied_at", "-pk")

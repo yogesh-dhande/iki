@@ -126,7 +126,13 @@ The manifest holds:
 
 The dependencies come from two places. One is the references each bundle's
 export found. The other is a new optional `Member.joins` hook, for rows that
-join two projects without an entity reference (3a-2's service requests).
+join two projects without an entity reference. ADR 0378's join rows declare
+it: service requests and intakes join the asking project and its service,
+a step's draw joins its entry's project and its stock's, and a trigger's
+firings join its project to the projects of the records and files they
+name. Requests, intakes and draws are both bundles' rows, so their two
+projects join each other and are applied together: the row is written whole,
+and never waits for the other project.
 
 The order groups projects into strongly connected components (Tarjan's
 algorithm). Each group comes after every group it depends on, and ties go
@@ -153,9 +159,24 @@ The operator reviews the plans together. The move's `plan` token is a hash
 of each import's ID and plan revision. Applying sends it back. If any plan
 changed since the review, nothing is applied (`stale_plan`).
 
-**People.** A people-mapping file given with the move is kept on the
-move, for each import to use. The verified-email ladder, the reviewed CSV
-and placeholders claimed on sign-in are ADR 0379's (3b).
+**People.** Who the source's people are here is ADR 0379's ladder, the
+same for every project. A move has one reviewed email mapping
+(`--people-mapping`, ADR 0379's CSV) for all its projects. Each import
+gets the move's mapping, and a line naming someone one project's bundle
+doesn't name isn't a problem for that project. Changing the mapping
+(`PUT /move-imports/{id}/people-mapping`, `iki move people`) plans every
+import not yet applied again. That changes the move's plan token, so a
+review from before can't be applied. An import of a move's project
+refuses a mapping of its own.
+
+ADR 0379's matching and ADR 0378's waiting rows tell the source by its
+deployment ID. A person is matched by their ID only when the bundle is
+from this deployment: signed with its own key, with its ID. A person
+earlier imports made is matched only when those imports came from the
+same `source_deployment`. A project another project's rows wait for is
+found the same way. A placeholder records the source's ID next to its
+label. So two personal installs, both `personal`, never take each other's
+people or projects.
 
 ### Each project is all or nothing, and the source stays read-only (D1, D2)
 
@@ -293,5 +314,7 @@ token. Plans print for a terminal, or as JSON with `--json`. `apply` and
   machines: a personal install's work, with an edit, a signature and a
   comment, moves to a server the installer set up, and the personal
   install ends the move with the server's receipt.
-- 3a-2 and 3b slot in. A member with a `joins` hook orders its projects.
-  3b's imports match people on `source_deployment`, not on the name.
+- 3a-2 and 3b work across a move. Join rows order and group the move's
+  projects through `joins`. People, earlier imports and waiting rows are
+  matched on `source_deployment`, not on the name. One reviewed mapping
+  applies across the move.
