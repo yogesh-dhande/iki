@@ -1013,25 +1013,28 @@ function Described({
   start: number;
   end: number;
 }) {
-  const bases = residuesOf(sequence, start, end);
-  const count = stretchLength(start, end, sequence.length);
-  const facts = [`${number.format(count)} ${unit}`];
-  if (alphabet !== "protein") {
-    const gc = gcContent(bases);
-    if (gc !== null) facts.push(`GC ${decimal.format(gc)}%`);
-  }
-  if (alphabet === "dna" && count > 1) {
-    const tm = count <= LONGEST_TM ? meltingTemperature(bases) : null;
-    if (tm !== null) facts.push(`Tm ${tenths.format(tm)} °C (50 mM Na⁺)`);
-    else if (count > LONGEST_TM) facts.push(`no Tm past ${String(LONGEST_TM)} bases`);
-    else facts.push("no Tm with bases other than A, C, G and T");
-  }
+  const facts = useMemo(() => {
+    const bases = residuesOf(sequence, start, end);
+    const count = stretchLength(start, end, sequence.length);
+    const shown = [`${number.format(count)} ${unit}`];
+    if (alphabet !== "protein") {
+      const gc = gcContent(bases);
+      if (gc !== null) shown.push(`GC ${decimal.format(gc)}%`);
+    }
+    if (alphabet === "dna" && count > 1) {
+      const tm = count <= LONGEST_TM ? meltingTemperature(bases) : null;
+      if (tm !== null) shown.push(`Tm ${tenths.format(tm)} °C (50 mM Na⁺)`);
+      else if (count > LONGEST_TM) shown.push(`no Tm past ${String(LONGEST_TM)} bases`);
+      else shown.push("no Tm with bases other than A, C, G and T");
+    }
+    return shown.join(" · ");
+  }, [sequence, start, end, alphabet, unit]);
   return (
     <>
       <strong>
         {alphabet === "protein" ? "Residues" : "Bases"} {number.format(start)}–{number.format(end)}
       </strong>
-      {end < start ? ", across the origin," : ""} selected: {facts.join(" · ")}
+      {end < start ? ", across the origin," : ""} selected: {facts}
     </>
   );
 }
