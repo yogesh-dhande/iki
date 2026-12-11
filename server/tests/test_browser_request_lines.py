@@ -120,6 +120,8 @@ def test_the_core_sets_where_each_sample_is(open_as: Any, world: World, color_sc
     expect(card.get_by_role("button", name="Mark received")).to_have_attribute(
         "aria-disabled", "true"
     )
+    # Checked from the top, as the page opens: not with controls under its sticky header.
+    page.evaluate("window.scrollTo(0, 0)")
     assert_clean(page)
     fits_a_phone(page)
 
