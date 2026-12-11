@@ -7,7 +7,7 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions, useQueryClient } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
-import { useStream } from "./runs";
+import { useEventStream } from "./event-stream";
 
 export type EnvironmentVolumes = Schemas["EnvironmentVolumesOut"];
 export type SetupBuild = Schemas["SetupBuildOut"];
@@ -92,13 +92,10 @@ export function timeoutText(seconds: number): string {
  */
 export function useSetupUpdates(buildId: string, enabled: boolean): void {
   const client = useQueryClient();
-  useStream(
-    `/api/v1/compute/setups/${buildId}/events`,
-    enabled,
-    () => client.invalidateQueries({ queryKey: VOLUMES }),
-    undefined,
-    SETUP_CHANGES,
-  );
+  const refresh = () => void client.invalidateQueries({ queryKey: VOLUMES });
+  useEventStream(`/api/v1/compute/setups/${buildId}/events`, enabled, {
+    ready: refresh,
+    resync: refresh,
+    setup: refresh,
+  });
 }
-
-const SETUP_CHANGES = ["setup"] as const;

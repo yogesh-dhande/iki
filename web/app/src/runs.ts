@@ -8,10 +8,9 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { everyPage, iki, isSignedOut, markSignedOut } from "./api";
+import { everyPage, iki } from "./api";
 import { searchEntities, type FieldDef } from "./entities";
-import { HIDDEN_GRACE_MS, REFUSED_RETRY_MS } from "./events";
-import { isLeaving, whileHere } from "./page-reads";
+import { useEventStream } from "./event-stream";
 import { RUN_STATUS } from "./status-words";
 
 export type Run = Schemas["RunOut"];
@@ -495,15 +494,6 @@ export function workflowEventsUrl(ref: string): string {
   return `/api/v1/workflow-runs/${encodeURIComponent(ref)}/events`;
 }
 
-function parse(event: MessageEvent<string>): Record<string, unknown> {
-  try {
-    const data: unknown = JSON.parse(event.data);
-    return data && typeof data === "object" ? (data as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
 /**
  * Keeps a run's page current while the run is going: one EventSource on the
  * run's events, signed in with the browser session.
@@ -533,20 +523,22 @@ export function useRunUpdates(
     await client.cancelQueries({ queryKey });
     await client.invalidateQueries({ queryKey });
   };
-  useStream(
-    runEventsUrl(ref),
-    enabled,
-    refresh,
-    (event, data) => {
+  const reread = () => void refresh();
+  useEventStream(runEventsUrl(ref), enabled, {
+    // The first ready catches changes before the stream opened. Later readies catch
+    // anything missed while reconnecting. The composed page gets its snapshot here.
+    ready: () => {
+      if (onPageReady) onPageReady(reread);
+      else reread();
+    },
+    resync: reread,
+    run: reread,
+    log: (data) => {
       const attempt = data["attempt"];
       const size = data["size"];
-      if (event === "log" && typeof attempt === "number" && typeof size === "number") {
-        onLog(attempt, size);
-      }
+      if (typeof attempt === "number" && typeof size === "number") onLog(attempt, size);
     },
-    ["run"],
-    onPageReady,
-  );
+  });
 }
 
 /**
@@ -562,7 +554,7 @@ export function useBatchUpdates(ref: string, enabled: boolean): void {
     },
     [],
   );
-  useStream(batchEventsUrl(ref), enabled, () => {
+  const refresh = () => {
     // A pack's runs start and end together: one read for them all.
     pending.current ??= setTimeout(() => {
       pending.current = undefined;
@@ -571,8 +563,8 @@ export function useBatchUpdates(ref: string, enabled: boolean): void {
         client.invalidateQueries({ queryKey: [...RUNS, "list", "batch", ref.toUpperCase()] }),
       ]);
     }, BATCH_REFRESH_MS);
-    return Promise.resolve();
-  });
+  };
+  useEventStream(batchEventsUrl(ref), enabled, { ready: refresh, resync: refresh, run: refresh });
 }
 
 /**
@@ -581,109 +573,13 @@ export function useBatchUpdates(ref: string, enabled: boolean): void {
  */
 export function useWorkflowUpdates(ref: string, enabled: boolean): void {
   const client = useQueryClient();
-  useStream(
-    workflowEventsUrl(ref),
-    enabled,
-    () => client.invalidateQueries({ queryKey: workflowRunQuery(ref).queryKey }),
-    undefined,
-    ["workflow"],
-  );
+  const refresh = () => void client.invalidateQueries({ queryKey: workflowRunQuery(ref).queryKey });
+  useEventStream(workflowEventsUrl(ref), enabled, {
+    ready: refresh,
+    resync: refresh,
+    workflow: refresh,
+  });
 }
 
 /** How long a batch's page gathers news of its runs before reading them again. */
 export const BATCH_REFRESH_MS = 500;
-
-/**
- * One EventSource on `url` while `enabled`, signed in with the browser session.
- *
- * - `run` and `resync` call `refresh`; other events go to `onEvent`.
- * - Each `ready`, the first included, calls `refresh`. The page read what it
- *   shows before the stream listened, and a change in between comes as no
- *   event: a run that ended then would look as if it never did. Each later
- *   `ready` means the stream reconnected, and something may have been missed.
- * - Like the app's own stream, a tab hidden for a while closes it, one the
- *   server refused tries again later, and leaving the page closes it as the
- *   navigation begins, opening it again if the page stays or is back.
- */
-export function useStream(
-  url: string,
-  enabled: boolean,
-  refresh: () => Promise<unknown>,
-  onEvent?: (event: string, data: Record<string, unknown>) => void,
-  /** The events that call `refresh`, besides `resync`. */
-  changes: readonly string[] = ["run"],
-  onReady?: (refresh: () => void) => void,
-): void {
-  const handlers = useRef({ refresh, onEvent, onReady });
-  useEffect(() => {
-    handlers.current = { refresh, onEvent, onReady };
-  });
-  // A string, so a new array each render doesn't open the stream again.
-  const kinds = changes.join(" ");
-  useEffect(() => {
-    if (!enabled || typeof EventSource === "undefined") return;
-    let source: EventSource | undefined;
-    let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    const reread = () => void handlers.current.refresh();
-
-    const close = () => {
-      source?.close();
-      source = undefined;
-    };
-
-    const open = () => {
-      if (source || isSignedOut() || isLeaving()) return;
-      const stream = new EventSource(url, { withCredentials: true });
-      source = stream;
-      stream.addEventListener("ready", () => {
-        const ready = handlers.current.onReady;
-        if (ready) ready(reread);
-        else reread();
-      });
-      for (const change of kinds.split(" ")) stream.addEventListener(change, reread);
-      stream.addEventListener("resync", reread);
-      stream.addEventListener("log", (event: MessageEvent<string>) => {
-        handlers.current.onEvent?.("log", parse(event));
-      });
-      stream.addEventListener("signed_out", () => {
-        close();
-        markSignedOut();
-      });
-      stream.addEventListener("error", () => {
-        // CONNECTING: the browser is reconnecting by itself. CLOSED: it gave up.
-        if (stream.readyState !== EventSource.CLOSED || source !== stream) return;
-        close();
-        retryTimer = setTimeout(open, REFUSED_RETRY_MS * (1 + Math.random() / 2));
-      });
-    };
-
-    const onVisibility = () => {
-      clearTimeout(hiddenTimer);
-      if (document.visibilityState === "hidden") {
-        hiddenTimer = setTimeout(close, HIDDEN_GRACE_MS);
-      } else if (!source) {
-        clearTimeout(retryTimer);
-        open();
-      }
-    };
-
-    const leave = () => {
-      clearTimeout(hiddenTimer);
-      clearTimeout(retryTimer);
-      close();
-    };
-    const back = () => {
-      if (document.visibilityState !== "hidden") open();
-    };
-
-    open();
-    document.addEventListener("visibilitychange", onVisibility);
-    const stopWatching = whileHere(leave, back);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      stopWatching();
-      leave();
-    };
-  }, [url, enabled, kinds]);
-}
