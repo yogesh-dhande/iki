@@ -24,6 +24,7 @@ import type { Picked } from "../entity-values";
 import type { DraftController } from "../notebook-draft";
 import { newRowId } from "../notebook-tables";
 import { REQUEST_LINE_STATE, RUN_STATUS } from "../status-words";
+import { useSteady } from "../steady";
 import { ConfirmDialog, Loading } from "../ui";
 import { AmountDialog } from "./entity-amount";
 import { judgesDates } from "../calendar";
@@ -84,7 +85,9 @@ export function StepWorkProvider({
   controller?: DraftController | undefined;
   children: ReactNode;
 }) {
-  const work = useQuery({ ...stepWorkQuery(entity.id), enabled: steps }).data;
+  // Refreshed after writes (a request's samples marked at the service, say), inside the
+  // entry's steps, above what can be pressed: as it was while a press is on (steady.ts).
+  const work = useSteady(useQuery({ ...stepWorkQuery(entity.id), enabled: steps }).data);
   return (
     <BenchContext.Provider
       value={{
