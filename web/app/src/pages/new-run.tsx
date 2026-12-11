@@ -14,14 +14,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type RefObject, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
-import {
-  inSentence,
-  recordQuery,
-  typeLabel,
-  typesQuery,
-  type Entity,
-  type EntityType,
-} from "../entities";
+import { inSentence, typeLabel, typesQuery, type Entity, type EntityType } from "../entities";
 import { parseLabels } from "../compute";
 import { money } from "../costs";
 import { FieldInput } from "../entity-inputs";
@@ -460,34 +453,6 @@ function RunForm({
       }),
     ),
   }));
-  const reviewsPrep = action.name === "iki/plasmid.record_plasmid_verification";
-  const alignment = drafts["inputs/alignment"];
-  const selectedAlignment =
-    reviewsPrep && alignment && typeof alignment === "object" && "id" in alignment
-      ? alignment.id
-      : "";
-  const alignmentRecord = useQuery({
-    ...recordQuery(selectedAlignment, project.id),
-    enabled: Boolean(selectedAlignment),
-  });
-  const evidence =
-    reviewsPrep && each?.name === "alignment" && entities.length === 1
-      ? entities[0]
-      : alignmentRecord.data;
-  const verdict = evidence?.values["verdict"];
-  const overridesVerdict =
-    drafts["params/outcome"] === "match" && (verdict === "differs" || verdict === "incomplete");
-  let verdictNote: string | undefined;
-  if (evidence) {
-    verdictNote =
-      typeof verdict === "string"
-        ? `The alignment reports “${verdict}”.`
-        : "The alignment has no reported verdict.";
-  } else if (selectedAlignment) {
-    verdictNote = alignmentRecord.isError
-      ? "The alignment’s verdict could not be loaded."
-      : "Loading the alignment’s verdict…";
-  }
   const needsChangeReason = action.updates.some(({ input }) => {
     if (input === each?.name) return entities.some((e) => !e.locked && e.can.edit_reason_required);
     const selected = drafts[`inputs/${input}`];
@@ -605,15 +570,6 @@ function RunForm({
       const encoded = encode(param, draft, params);
       if (encoded.ok) values[param.name] = encoded.value;
       else errors[key] = encoded.error;
-    }
-    const overrideReason = values["override_reason"];
-    if (
-      overridesVerdict &&
-      !errors["params/override_reason"] &&
-      (typeof overrideReason !== "string" || !overrideReason.trim())
-    ) {
-      errors["params/override_reason"] =
-        "Give a reason to record a match over differing or incomplete evidence.";
     }
     if (needsChangeReason && !reason.trim()) {
       errors["reason"] = "Give a reason for changing a record after its lock was lifted.";
@@ -810,7 +766,6 @@ function RunForm({
             setDrafts((d) => ({ ...d, [`params/${param.name}`]: draft }));
           }}
           error={form.errors[`params/${param.name}`]}
-          note={param.name === "outcome" ? verdictNote : undefined}
           projectId={project.id}
         />
       ))}
