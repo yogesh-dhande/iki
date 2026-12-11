@@ -149,7 +149,7 @@ describe("starting a run", () => {
     expect(await screen.findByText("Started RUN-000001.")).toBeVisible();
   });
 
-  it("shows the alignment verdict and requires a reason to override it", async () => {
+  it("shows the action's launch checks on the params they name, then starts once they pass", async () => {
     onProject();
     const prep = entity({ hrid: "PREP-000001", type: "iki/plasmid.PlasmidPrep" });
     const alignment = entity({
@@ -213,6 +213,8 @@ describe("starting a run", () => {
                 name: "override_reason",
                 label: "Reason for overriding the verdict",
                 type: "string",
+                description:
+                  "Required to record a match when the alignment reports differences or is incomplete.",
               }),
             },
           ],
@@ -222,38 +224,54 @@ describe("starting a run", () => {
     );
     answer("POST /api/v1/entities/search", page([prep]));
     answer("GET /api/v1/entities", page([alignment]));
-    answer("GET /api/v1/entities/" + SECOND_ID, alignment);
-    const launched = "POST /api/v1/actions/" + actionName + "/runs";
-    answer(launched, run({ action: actionName }));
+    const launched = "/api/v1/actions/" + actionName + "/runs";
+    // The checks are the action's own, run by the server on the revisions the run would read.
+    const OVERRIDE = "Give a reason to record a match over differing or incomplete evidence.";
+    answer("POST " + launched, (r: { body: { params: Record<string, unknown> } }) =>
+      r.body.params["override_reason"]
+        ? run({ action: actionName })
+        : problem(422, "validation_failed", "Some inputs or params are invalid.", [
+            { pointer: "#/params/override_reason", detail: OVERRIDE },
+          ]),
+    );
     answer("GET /api/v1/runs/RUN-000001", run({ action: actionName }));
     answer("GET /api/v1/runs/RUN-000001/attempts", page([]));
-    const { user } = await renderApp(
+    const { user, router } = await renderApp(
       "/projects/kinase-atlas/runs/new/?entities=PREP-000001&action=" + actionName,
     );
     await user.type(await screen.findByRole("combobox", { name: /^Alignment/ }), "synthetic");
     await user.click(await screen.findByRole("option", { name: /Synthetic alignment/ }));
-    const outcome = screen.getByRole("combobox", { name: "Outcome" });
-    await screen.findByText("The alignment reports “differs”.");
-    expect(outcome).toHaveAccessibleDescription("The alignment reports “differs”.");
-    await user.selectOptions(outcome, "match");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Outcome" }), "match");
+    const reason = screen.getByRole("textbox", { name: /^Reason for overriding/ });
+    expect(reason).toHaveAccessibleDescription(/Required to record a match/);
     await user.click(screen.getByRole("button", { name: "Start run" }));
-    expect(screen.getByText(/Give a reason to record a match/)).toBeVisible();
-    expect(calls("POST", "/api/v1/actions/" + actionName + "/runs")).toHaveLength(0);
 
-    await user.type(
-      screen.getByRole("textbox", { name: /^Reason for overriding/ }),
-      "The second report explains this discrepancy.",
-    );
+    // Said on the field it names, which takes focus, with the form's summary above.
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toBeInvalid();
+    expect(reason).toHaveAccessibleDescription(new RegExp(OVERRIDE));
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the highlighted fields.");
+    expect(screen.queryByText(/The alignment reports/)).toBeNull();
+
+    await user.type(reason, "The second report explains this discrepancy.");
     await user.click(screen.getByRole("button", { name: "Start run" }));
     await waitFor(() => {
-      expect(calls("POST", "/api/v1/actions/" + actionName + "/runs")[0]?.body).toMatchObject({
+      expect(router.state.location.pathname).toBe("/runs/RUN-000001/");
+    });
+    expect(calls("POST", launched).map((c) => c.body)).toMatchObject([
+      { inputs: { prep: PROTEIN_ID, alignment: SECOND_ID }, params: { outcome: "match" } },
+      {
         inputs: { prep: PROTEIN_ID, alignment: SECOND_ID },
         params: {
           outcome: "match",
           override_reason: "The second report explains this discrepancy.",
         },
-      });
-    });
+      },
+    ]);
+    // Nothing reads the alignment's verdict here: the action's checks do, on the server.
+    expect(calls("GET", "/api/v1/entities/" + SECOND_ID)).toHaveLength(0);
   });
 
   it("offers to add inputs from other projects to this one, then starts the run", async () => {

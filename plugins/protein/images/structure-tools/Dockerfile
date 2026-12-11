@@ -17,11 +17,35 @@ ARG BASE=python:3.12-slim-trixie@sha256:5e2bdb1b0d542d5039cffb8181c6593009394919
 # residue's chemistry from: without it, it refuses any file that doesn't carry
 # its own residue definitions (most PDB-format files), and any modified residue.
 # This is the PDBj annual snapshot of 2026-01-01, so results don't change from
-# one build to the next; the checksum is the file's on that snapshot.
+# one build to the next; the checksum is the file's on that snapshot. PDBj is the
+# only host of the snapshot and its connections from CI runners sometimes reset
+# mid-download, so the fetch retries with backoff (BuildKit's ADD can't) and
+# accepts nothing but the pinned checksum.
 FROM ${BASE} AS ccd
-ADD --checksum=sha256:4a487a587dd146bbfcf0c32de9fb057aef9345df63c15800bc344f7ae5f8c0ae \
-    https://snapshots.pdbj.org/20260101/pub/pdb/data/monomers/components.cif.gz /components.cif.gz
-RUN gunzip /components.cif.gz && chmod 0644 /components.cif
+ARG CCD_URL=https://snapshots.pdbj.org/20260101/pub/pdb/data/monomers/components.cif.gz
+ARG CCD_SHA256=4a487a587dd146bbfcf0c32de9fb057aef9345df63c15800bc344f7ae5f8c0ae
+RUN python3 - "$CCD_URL" "$CCD_SHA256" <<'FETCH'
+import gzip, hashlib, os, sys, time, urllib.request
+
+url, expected = sys.argv[1:]
+for attempt in range(1, 7):
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            body = response.read()
+        break
+    except OSError as error:
+        if attempt == 6:
+            raise
+        delay = 10 * 2 ** (attempt - 1)
+        print(f"Fetching {url} failed ({error}); retrying in {delay}s.", flush=True)
+        time.sleep(delay)
+digest = hashlib.sha256(body).hexdigest()
+if digest != expected:
+    sys.exit(f"{url} has SHA-256 {digest}, not the pinned {expected}.")
+with open("/components.cif", "wb") as out:
+    out.write(gzip.decompress(body))
+os.chmod("/components.cif", 0o644)
+FETCH
 
 FROM ${BASE}
 

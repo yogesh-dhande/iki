@@ -20,18 +20,16 @@ def sources(type_name: str) -> dict[str, tuple[Field, ...]]:
     """The sequence fields each annotation field describes, from viewers and exports."""
     declared = registry.effective(type_name)
     pairs = [
-        (viewer.features, viewer.sequence)
+        (field, viewer.sequence)
         for viewer in declared.viewers
-        if viewer.viewer == "sequence" and viewer.features
+        if viewer.viewer == "sequence"
+        for field in viewer.feature_fields
     ]
     pairs.extend(
         (export.features, export.sequence)
         for export in declared.exports
         if isinstance(export, Export) and export.features
     )
-    if declared.is_a("iki/dna.DNASequence"):
-        # The library track draws its matches along the same bases as the hand annotations.
-        pairs.append(("library_features", "bases"))
     found: dict[str, tuple[Field, ...]] = {}
     for features, sequence in dict.fromkeys(pairs):
         annotation = declared.fields.get(features)

@@ -26,11 +26,12 @@ NEB's 1 kb and 100 bp products.
 [NEB N3232](https://www.neb.com/en-us/products/n3232-1-kb-dna-ladder) ·
 [NEB N3231](https://www.neb.com/en-us/products/n3231-100-bp-dna-ladder)
 
-The Assembly overview supplies the record's saved fragment rows, one lane per
-part. The Plasmid overview lets readers select from digest results in the
-record's project that reference its DNA sequence as a backbone or insert. The
-existing entity search applies project and record read permissions. Ladder and
-agarose choices are local to the view.
+A type declares `viewer: gel` under `display.viewers` and names its
+`fragments` field. The field is a list of rows with a string `part` as the lane
+label and an integer `length` in base pairs. Assembly declares a gel tab for
+its own fragments. From a Plasmid record, readers can follow the ordinary
+record links to the related Assembly and open its gel. Ladder and agarose
+choices are local to the view.
 
 ## Consequences
 

@@ -2019,7 +2019,7 @@ class View(Entity):
                 name='iki__core_view__viewers__max_items',
             ),
             models.CheckConstraint(
-                condition=Q(viewers__contained_by=['sequence', 'structure', 'alignment']),
+                condition=Q(viewers__contained_by=['sequence', 'structure', 'alignment', 'gel']),
                 name='iki__core_view__viewers__item_values',
             ),
         ]

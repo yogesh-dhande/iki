@@ -34,7 +34,7 @@ fields:
     description: The revision of the entity it showed, before a view could show several.
   viewer:
     type: enum
-    values: [sequence, structure, alignment]
+    values: [sequence, structure, alignment, gel]
     immutable: true
     removed: true
     description: The viewer it showed it in, before a view could show several.
@@ -57,7 +57,7 @@ fields:
     description: The revision of each entity it shows, in the same order.
   viewers:
     type: list
-    items: { type: enum, values: [sequence, structure, alignment] }
+    items: { type: enum, values: [sequence, structure, alignment, gel] }
     min_items: 1
     max_items: 20
     required: true

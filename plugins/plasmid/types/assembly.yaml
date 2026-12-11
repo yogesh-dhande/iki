@@ -204,3 +204,5 @@ rules:
     fields: [inserts]
 display:
   title: "{{ name or hrid }}"
+  viewers:
+    - { viewer: gel, label: Virtual gel, fragments: fragments }

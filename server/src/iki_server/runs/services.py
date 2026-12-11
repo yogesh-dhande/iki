@@ -46,6 +46,7 @@ from iki_server.runs import (
     endings,
     included,
     input_files,
+    launch_checks,
     launches,
     live,
     output_reviews,
@@ -673,6 +674,7 @@ def _made(
         e.pk: entity_services.entry_revision(e) for group in entities.values() for e in group
     }
     mask = included.reference_mask(project, action, entities, entry_revisions, pins)
+    launch_checks.check(action, entities, values, entry_revisions, mask)
     calendar = project_date(project.time_zone).evidence() if action.project_calendar else None
     key = reuse.key(
         action,
