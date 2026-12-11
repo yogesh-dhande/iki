@@ -19,8 +19,12 @@ each artifact and where it came from.
   against a pinned digest and checks the selected release's signed bundles.
 - Image publishing backs off on transport failures during signing and verification.
   On a rerun it reuses an image's existing signature after verifying the digest,
-  issuer and workflow identity. GitHub's attestation actions use their own client
-  retries and continue to attest the same digests when the job is rerun.
+  issuer and workflow identity. Image publishing and releases run the pinned
+  GitHub attestation actions up to three times, waiting 60 seconds and then 180
+  seconds after a failed step. The final attempt fails the job if it cannot
+  attest. Each attempt uses the same inputs and attests the same immutable
+  digest, so verification can use either copy if an earlier attempt succeeded
+  before its response was lost.
 - Each release artifact carries **SLSA provenance**: a signed statement of
   how, where and from which source commit it was built.
 - Each artifact ships a **CycloneDX SBOM** (software bill of materials: a
