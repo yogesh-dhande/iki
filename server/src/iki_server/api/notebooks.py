@@ -24,15 +24,7 @@ from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import (
-    CreatedOut,
-    NamedOut,
-    _created,
-    _find,
-    _invalid,
-    _searching,
-    _title,
-)
+from iki_server.api.entities import CreatedOut, NamedOut, _created, _invalid, _searching
 from iki_server.api.pagination import PageParams, named_first, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -57,6 +49,7 @@ from iki_server.entities import (
     notebook_working,
     notebooks,
     protocols,
+    resolve,
     services,
 )
 from iki_server.entities import search as entity_search
@@ -691,7 +684,7 @@ def _started(user: User, saved: services.Saved, response: HttpResponse) -> Any: 
 
 def _entry(request: HttpRequest, ref: str, *, draft: bool = False) -> Entity:
     user = caller(request)
-    entity = _find(user, ref)
+    entity = resolve.find(user, ref)
     if not notebooks.is_entry(entity.type):
         raise Problem(404, "No such notebook entry.")
     owner = entity.owner_project_id
@@ -1198,7 +1191,7 @@ def list_notebook_file_sources(
     request: HttpRequest, ref: str, params: Query[PageParams]
 ) -> dict[str, Any]:
     user = caller(request)
-    record = _find(user, ref)
+    record = resolve.find(user, ref)
     return page_sorted(
         notebook_files.backlinks(user, record),
         params,
@@ -1303,7 +1296,7 @@ def get_notebook_result_source(request: HttpRequest, ref: str) -> dict[str, Any]
     """Locate the entry, edit, block and row that produced this record, when the caller
     can read the source notebook's owning project."""
     user = caller(request)
-    return notebook_capture.source(user, _find(user, ref))
+    return notebook_capture.source(user, resolve.find(user, ref))
 
 
 @router.post(
@@ -1412,7 +1405,7 @@ def _resolve_references(user: User, blocks: list[dict[str, Any]]) -> list[dict[s
                 "id": target_id,
                 "hrid": record.hrid,
                 "type": record.type,
-                "title": _title(record, shown),
+                "title": resolve.title(record, shown),
                 "revision": revision,
                 "entry_revision": entry_revision,
                 "pinned": pinned,
@@ -1596,7 +1589,7 @@ def used_by(user: User, entry: Entity, params: PageParams) -> dict[str, Any]:
         record.pk: {
             "id": record.pk,
             "hrid": record.hrid,
-            "title": _title(record, values[record.pk]),
+            "title": resolve.title(record, values[record.pk]),
         }
         for record in records
     }

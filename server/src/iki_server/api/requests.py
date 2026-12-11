@@ -24,18 +24,13 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
-from iki_server.api.entities import (
-    EntityOut,
-    _find,
-    _one,
-    _out,
-)
+from iki_server.api.entities import EntityOut, _one, _out
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef, UserOut
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import access, registry, requests, services
+from iki_server.entities import access, registry, requests, resolve, services
 from iki_server.entities.models import Entity, ProjectLink, Request
 from iki_server.entities.values import Invalid
 from iki_server.org import permissions
@@ -303,7 +298,7 @@ def submit_request(
     Editor in its project, which must allow sharing its entities (ADR 0067). A service that
     doesn't take it answers 404, as one that doesn't exist does. Send If-Match."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     expected = preconditions.expected(if_match)
     service = Project.objects.select_related("team", "registry").filter(pk=payload.service).first()
     try:
@@ -324,7 +319,7 @@ def submit_request(
             f"{happened} since you read it: it’s at revision {stale.current} now. "
             "Read it again, then send it.",
         ) from None
-    return _one(me, _find(me, str(entity.pk)), response)
+    return _one(me, resolve.find(me, str(entity.pk)), response)
 
 
 @router.get(
@@ -337,7 +332,7 @@ def get_request(request: HttpRequest, ref: str, project: UUID | None = None) -> 
     it (ADR 0132): each only as far as you can read them. A record that isn't a request
     answers 404."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     if requests.spec_of(entity.type) is None or entity.owner_project_id is None:
         raise Problem(404, f"{entity.hrid} isn’t a request.")
     sent = Request.objects.select_related("service", "submitted_by").filter(entity=entity).first()

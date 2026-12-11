@@ -30,7 +30,7 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Case, F, Q, QuerySet, Value, When, prefetch_related_objects
+from django.db.models import Case, Q, QuerySet, Value, When, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from ninja import Field, HeaderEx, P, Query, Router, Schema, Status
 from pydantic import ConfigDict, ValidationError, field_serializer
@@ -84,6 +84,7 @@ from iki_server.entities import (
     plugin_writers,
     registry,
     requests,
+    resolve,
     schema,
     search,
     search_exports,
@@ -2438,89 +2439,6 @@ def type_flow(
 # --- Reading -------------------------------------------------------------------------------------
 
 
-def _find(user: User, ref: str, project_id: UUID | None = None) -> Entity:
-    """The entity, by ID or HRID, if the user can read it. Otherwise 404.
-
-    A registry entry's ID or HRID (ADR 0115) names a project's record of it: the one the
-    user can read, or ``project_id``'s. When they can read several, it answers 409."""
-    readable = access.visible(user).select_related("created_by")
-    try:
-        key = UUID(ref)
-    except ValueError:
-        key = None
-    if key is not None:
-        found = readable.filter(pk=key).first()
-        if found is not None:
-            return found
-        candidates = readable.filter(entry_id=key)
-    else:
-        candidates = readable.filter(hrid=ref.upper())
-    if project_id is not None:
-        candidates = candidates.filter(links__project_id=project_id)
-    records = list(candidates.select_related("owner_project").order_by("created_at", "pk")[:21])
-    if project_id is not None:
-        own = [r for r in records if r.owner_project_id == project_id]
-        records = own or records
-    if len(records) == 1:
-        return records[0]
-    if not records:
-        _gone(user, ref)
-        raise Problem(404, "No such entity, or you can’t read it.")
-    raise _choose_project(user, ref, records)
-
-
-def _choose_project(user: User, ref: str, records: list[Entity]) -> Problem:
-    """Several of the user's projects have a record of the entry: which is meant."""
-    readable = {p.pk: p for p in access.readable_projects(user)}
-    choices = []
-    for record in records:
-        owner = readable.get(record.owner_project_id) if record.owner_project_id else None
-        if owner is not None:
-            choices.append(
-                {
-                    "entity": str(record.pk),
-                    "project": {"id": str(owner.pk), "name": owner.name, "slug": owner.slug},
-                }
-            )
-    return Problem(
-        409,
-        f"{records[0].hrid} is in several projects you can read: say which, with ?project=, "
-        "or name the record by its ID.",
-        code="choose_project",
-        extensions={"records": choices},
-    )
-
-
-def _gone(user: User, ref: str) -> None:
-    """Answers 410 for a purged entity the user could read (ADR 0092): its tombstone."""
-    gone = access.tombstones(user).select_related("tombstone__purge")
-    try:
-        found = gone.filter(pk=UUID(ref)).first()
-    except ValueError:
-        found = gone.filter(hrid=ref.upper()).first()
-    if found is None:
-        return
-    stone = getattr(found, "tombstone", None)
-    plugin = stone.purge.plugin if stone is not None else found.type.partition(".")[0]
-    assert found.purged_at is not None  # noqa: S101 - a tombstone has it
-    raise Problem(
-        410,
-        f"{found.hrid} was purged on {found.purged_at:%Y-%m-%d}, with the rest of the "
-        f"{plugin} plugin’s data. Its ID, HRID and type are kept, so what refers to it "
-        "still does.",
-        code="purged",
-        extensions={
-            "entity": {
-                "id": str(found.pk),
-                "hrid": found.hrid,
-                "type": found.type,
-                "purged_at": found.purged_at.isoformat(),
-                "content_sha256": stone.content_sha256 if stone is not None else None,
-            }
-        },
-    )
-
-
 def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     # Their projects, for their states' and signatures' checks: one read for the page.
     prefetch_related_objects(entities, "owner_project")
@@ -2628,7 +2546,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
             {
                 "id": entity.pk,
                 "hrid": entity.hrid,
-                "title": _title(entity, shown),
+                "title": resolve.title(entity, shown),
                 "type": entity.type,
                 "revision": entity.revision,
                 "amendment_chain": amendments.get(entity.pk),
@@ -3029,7 +2947,7 @@ def _evidence_of(
         return {
             "id": record.pk,
             "hrid": record.hrid,
-            "title": _title(record, shown),
+            "title": resolve.title(record, shown),
             "type": record.type,
             "type_label": types[record.type].label,
             "revision": rev,
@@ -3117,7 +3035,9 @@ def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]
         return {}
     rows = list(Entity.objects.filter(pk__in=ids).select_related("registry"))
     replacements = {r.superseded_by_id for r in rows if r.superseded_by_id is not None}
-    refs, _ = _lookup(user, {"ref": replacements, "file": set()}) if replacements else ({}, {})
+    refs, _ = (
+        resolve.lookup(user, {"ref": replacements, "file": set()}) if replacements else ({}, {})
+    )
     out = {}
     for row in rows:
         superseded = None
@@ -3189,7 +3109,7 @@ def _referenced(
         for kind, ids in ids_in(shape(entity.type).fields(), values[entity.pk]).items():
             if kind in wanted:
                 wanted[kind] |= ids
-    return _lookup(user, wanted, projects={e.owner_project_id for e in entities})
+    return resolve.lookup(user, wanted, projects={e.owner_project_id for e in entities})
 
 
 def refs_in(
@@ -3200,128 +3120,6 @@ def refs_in(
     """A referring record's ``refs``, for its ``project``: an entry it refers to is titled
     by that project's record of it, where it has one, as its link opens that record."""
     return {str(i): refs.get((i, project), refs[i]) for i in ids if i in refs}
-
-
-def _lookup(
-    user: User, wanted: dict[str, set[Any]], *, projects: Iterable[Any] = ()
-) -> tuple[dict[Any, dict[str, Any]], dict[Any, dict[str, Any]]]:
-    """The entities and files with these IDs that the user can read, as ``refs`` and
-    ``files``. A reference to an identity names its registry entry (ADR 0115): it's titled
-    by a record of it the user can read, the oldest; and for each of ``projects`` that has
-    a record of it, by that one too, keyed by the entry's ID and the project's, for
-    :func:`refs_in`."""
-    found = list(access.visible(user).filter(pk__in=wanted["ref"])) if wanted["ref"] else []
-    entries = (
-        list(access.visible_entries(user).filter(pk__in=wanted["ref"] - {e.pk for e in found}))
-        if wanted["ref"]
-        else []
-    )
-    preferred = {p for p in projects if p is not None}
-    record_of: dict[Any, Entity] = {}
-    record_in: dict[tuple[Any, Any], Entity] = {}
-    if entries:
-        for record in (
-            access.visible(user)
-            .filter(entry__in=[e.pk for e in entries])
-            .order_by("-created_at", "-pk")
-        ):
-            record_of[record.entry_id] = record
-            if record.owner_project_id in preferred:
-                record_in[(record.entry_id, record.owner_project_id)] = record
-    titled = [
-        e
-        for e in {r.pk: r for r in [*found, *record_of.values(), *record_in.values()]}.values()
-        if _template(e.type) is not None
-    ]
-    titled_values = services.current_values_of(titled) if titled else {}
-
-    def ref(e: Entity, shown_by: Entity) -> dict[str, Any]:
-        fields = shape(e.type).fields()
-        shown = {n: to_json(fields[n], v) for n, v in titled_values.get(shown_by.pk, {}).items()}
-        out = {
-            "hrid": e.hrid,
-            "title": _title(shown_by, shown),
-            "type": e.type,
-            # Archived as the record it's shown by is: itself, or an identity's record of it.
-            "archived": shown_by.archived_at is not None,
-            "purged": False,
-        }
-        if e.pk in named:
-            # A lab list's option (ADR 0270): its code is what it is, whatever it's called
-            # now, and it has no record to be titled by.
-            out["code"], out["title"] = named[e.pk]
-            out["superseded"] = e.superseded_by_id is not None
-        return out
-
-    listed = registry.lab_lists()
-    named = lists.names_of([e.pk for e in entries if e.type in listed])
-
-    refs: dict[Any, dict[str, Any]] = {}
-    for e in [*found, *entries]:
-        refs[e.pk] = ref(e, record_of.get(e.pk, e))
-    by_pk = {e.pk: e for e in entries}
-    for (entry, holder), record in record_in.items():
-        if record is not record_of.get(entry):
-            refs[(entry, holder)] = ref(by_pk[entry], record)
-    formerly = _formerly({k for k in refs if not isinstance(k, tuple)})
-    for key, r in refs.items():
-        hrids = formerly.get(key[0] if isinstance(key, tuple) else key)
-        if hrids:
-            r["formerly"] = hrids
-    missing = wanted["ref"] - set(refs)
-    if missing:
-        # What a purge left (ADR 0092): the reference still names it, as purged.
-        for e in access.tombstones(user).filter(pk__in=missing):
-            refs[e.pk] = {
-                "hrid": e.hrid,
-                "title": e.hrid,
-                "type": e.type,
-                "archived": e.archived_at is not None,
-                "purged": True,
-            }
-    files = (
-        {
-            pk: {"name": name, "media_type": media_type, "size": size}
-            for pk, name, media_type, size in access.readable_files(user)
-            .filter(pk__in=wanted["file"])
-            .values_list("pk", "name", "media_type", "blob__size")
-        }
-        if wanted["file"]
-        else {}
-    )
-    return refs, files
-
-
-def _formerly(ids: set[Any]) -> dict[Any, list[str]]:
-    """The HRIDs each had where it was imported from, when it got a new one here."""
-    if not ids:
-        return {}
-    from iki_server.bundles.models import ImportEntity, ImportState
-
-    out: dict[Any, set[str]] = {}
-    applied = ImportEntity.objects.filter(bundle_import__state=ImportState.APPLIED).exclude(
-        hrid=F("hrid_here")
-    )
-    for pk, hrid in applied.filter(entity_id__in=ids).values_list("entity_id", "hrid"):
-        out.setdefault(pk, set()).add(hrid)
-    # A registry entry (ADR 0115) had the HRID its imported records had.
-    for entry, hrid in applied.filter(entry_id__in=ids).values_list("entry_id", "hrid"):
-        out.setdefault(entry, set()).add(hrid)
-    return {pk: sorted(hrids) for pk, hrids in out.items()}
-
-
-def _template(type_name: str) -> str | None:
-    entity_type = registry.types().get(type_name)
-    return (
-        registry.effective(entity_type.qualified_name).display_title
-        if entity_type is not None
-        else None
-    )
-
-
-def _title(entity: Entity, values: dict[str, Any]) -> str:
-    """Its display title, from its values as JSON."""
-    return titles.render(_template(entity.type), values, entity.hrid, shape(entity.type).fields())
 
 
 def _etag(entity: Entity) -> str:
@@ -3401,7 +3199,7 @@ def _pinned(user: User, type_name: str, values: dict[str, Any]) -> list[dict[str
                 "revision": revision,
                 "entry_revision": entry,
                 "hrid": record.hrid,
-                "title": _title(record, shown),
+                "title": resolve.title(record, shown),
             }
         )
     return out
@@ -3726,7 +3524,7 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "id": entity.pk,
                 "hrid": entity.hrid,
                 "type_label": (kind.label or kind.name) if kind is not None else entity.type,
-                "title": _title(entity, shown),
+                "title": resolve.title(entity, shown),
                 # Each project it's in that the reader can read, as the grid's column (ADR 0176).
                 "project": "; ".join(p.name for p in belongs.get(entity.pk, [])),
                 "updated_at": entity.updated_at,
@@ -3893,7 +3691,7 @@ def get_entity(
     A registry entry's HRID or ID names a project's record of it (ADR 0115): give
     ``project`` to say whose, when you read more than one."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     # A draw guard, registry entry or hold review can change what a reader sees without
     # changing the record's write ETag.
     if (
@@ -4047,7 +3845,7 @@ def patch_entity(
     destination, and the return and edit revisions commit together (ADR 0179).
     To restore an archived entity and change it, send both: it's restored first."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     owner = services.owner_of(entity)
     if payload.archived is not None or not access.can_edit(me, entity):
         # A request's service changes only its own fields (ADR 0132): archiving is the
@@ -4103,7 +3901,7 @@ def patch_entity(
         raise _stale(entity, expected, stale.current) from None
     except Invalid as error:
         raise _invalid(error) from None
-    return _one(me, _find(me, str(entity.pk)), response)
+    return _one(me, resolve.find(me, str(entity.pk)), response)
 
 
 def _current(entity: Entity) -> int:
@@ -4133,7 +3931,7 @@ def set_entity_state(
     (ADR 0126) is set only by them, in the web app: this answers 409 `signatures_required`
     for it, including a declared return for correction. Send If-Match with the ETag you read."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     expected = preconditions.expected(if_match)
     try:
         states.set_state(
@@ -4173,7 +3971,7 @@ def set_entity_state(
                 for key, messages in error.errors.items()
             ],
         ) from None
-    return _one(me, _find(me, str(entity.pk)), response)
+    return _one(me, resolve.find(me, str(entity.pk)), response)
 
 
 @router.post(
@@ -4199,7 +3997,7 @@ def hold_entity(
     `already_on_hold`. Its states, values and reviews go on as before. Send If-Match with
     the ETag you read."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     expected = preconditions.expected(if_match)
     try:
         put_on_hold(
@@ -4218,7 +4016,7 @@ def hold_entity(
         ) from None
     except Invalid as error:
         raise _hold_invalid(error) from None
-    return _one(me, _find(me, str(entity.pk)), response)
+    return _one(me, resolve.find(me, str(entity.pk)), response)
 
 
 @router.post(
@@ -4241,7 +4039,7 @@ def lift_entity_hold(
     `hold.lifted_by` who does. A record that isn't on hold answers 409 `not_on_hold`.
     Lifting it changes nothing else. Send If-Match with the ETag you read."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     expected = preconditions.expected(if_match)
     try:
         lift_hold(me, entity, payload.reason, expected_revision=expected)
@@ -4251,7 +4049,7 @@ def lift_entity_hold(
         raise _stale(entity, expected, stale.current) from None
     except Invalid as error:
         raise _hold_invalid(error) from None
-    return _one(me, _find(me, str(entity.pk)), response)
+    return _one(me, resolve.find(me, str(entity.pk)), response)
 
 
 def _hold_invalid(error: Invalid) -> Problem:
@@ -4289,7 +4087,7 @@ def review_hold(
     It takes a person with one of the rule's lab roles in the record's project, other than
     whoever saved what held it: `holds[].can_review` says whether you may."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     expected = preconditions.expected(if_match)
     try:
         holds.review(
@@ -4318,7 +4116,7 @@ def review_hold(
                 for key, messages in error.errors.items()
             ],
         ) from None
-    return _one(me, _find(me, str(entity.pk)), response)
+    return _one(me, resolve.find(me, str(entity.pk)), response)
 
 
 # --- History -------------------------------------------------------------------------------------
@@ -4364,7 +4162,7 @@ def list_revisions(
     registry entry, as for reading it. ``person`` and ``field`` narrow it to the revisions
     a person made, or that set a field, as its audit trail's filters do (ADR 0176)."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     names = FieldNames.for_type(entity.type)
     revisions = trail.applied(Revision.objects.filter(entity=entity), names).select_related(
         "user", "agent"
@@ -4449,7 +4247,7 @@ def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> di
                 "entity": {
                     "id": r.entity.pk,
                     "hrid": r.entity.hrid,
-                    "title": _title(r.entity, shown),
+                    "title": resolve.title(r.entity, shown),
                     "type": r.entity.type,
                     "archived": r.entity.archived_at is not None,
                 },
@@ -4510,7 +4308,7 @@ def get_revision(
     registry fields as a pin recorded them, such as a captured notebook result's;
     otherwise, as its entry was while the revision was the record's latest."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     revision = (
         Revision.objects.filter(entity=entity, number=number)
         .select_related("user", "agent")
@@ -4539,7 +4337,7 @@ def get_revision(
             wanted[kind] |= ids
         for kind, ids in ids_in(fields, {name: after}).items():
             wanted[kind] |= ids
-    refs, files = _lookup(me, wanted, projects={entity.owner_project_id})
+    refs, files = resolve.lookup(me, wanted, projects={entity.owner_project_id})
     shown = {n: to_json(fields[n], v, readable_refs=refs) for n, v in values.items()}
     return {
         **_revision(
@@ -4549,7 +4347,7 @@ def get_revision(
             submitted=_submissions(me, [revision]).get(revision.pk),
         ),
         "holds": _holds_opened(me, entity, [revision]).get(revision.number, []),
-        "title": _title(entity, shown),
+        "title": resolve.title(entity, shown),
         "values": shown,
         "changes": {
             name: {
@@ -4627,7 +4425,7 @@ def export_entity(request: HttpRequest, ref: str, params: Query[ExportParams]) -
     made; a sandbox that's busy or away is 503 (``sandbox_unavailable``) with
     ``Retry-After``."""
     me = caller(request)
-    entity = _find(me, ref, params.project)
+    entity = resolve.find(me, ref, params.project)
     try:
         made = exports.export(me, entity, params.format, params.revision, data=params.fields)
     except exports.Unexportable as why:
@@ -4821,7 +4619,7 @@ def undisclosed(revision: Revision, names: FieldNames) -> dict[str, Any]:
 def get_provenance(request: HttpRequest, ref: str) -> dict[str, dict[str, Any]]:
     """For each field, the revision that set its current value: who or what, how and when."""
     me = caller(request)
-    return record_provenance(me, _find(me, ref))
+    return record_provenance(me, resolve.find(me, ref))
 
 
 def record_provenance(me: User, entity: Entity) -> dict[str, dict[str, Any]]:
@@ -4893,7 +4691,7 @@ def list_origins(request: HttpRequest, ref: str, params: Query[PageParams]) -> d
     """The records runs imported it from, newest first: a public database's, or one in a
     file. An entity found again by a later import lists each."""
     me = caller(request)
-    return record_origins(me, _find(me, ref), params)
+    return record_origins(me, resolve.find(me, ref), params)
 
 
 def record_origins(me: User, entity: Entity, params: PageParams) -> dict[str, Any]:
@@ -4985,7 +4783,7 @@ def list_makings(request: HttpRequest, ref: str, params: Query[PageParams]) -> d
     records first: a run of an action that lists its software, or what a record it was
     imported from says. Empty when it was made by hand, or its source doesn't say."""
     me = caller(request)
-    return record_makings(me, _find(me, ref), params)
+    return record_makings(me, resolve.find(me, ref), params)
 
 
 def record_makings(me: User, entity: Entity, params: PageParams) -> dict[str, Any]:
@@ -5057,7 +4855,7 @@ def list_bundle_origins(
     """The imports from other deployments that made it here, or added to its history,
     newest first (ADR 0096)."""
     me = caller(request)
-    return record_bundle_origins(me, _find(me, ref), params)
+    return record_bundle_origins(me, resolve.find(me, ref), params)
 
 
 def record_bundle_origins(me: User, entity: Entity, params: PageParams) -> dict[str, Any]:
@@ -5116,7 +4914,7 @@ def list_entity_projects(
 ) -> dict[str, Any]:
     """Only the projects you can see, in the order it joined them."""
     me = caller(request)
-    return record_projects(me, _find(me, ref), params)
+    return record_projects(me, resolve.find(me, ref), params)
 
 
 def record_projects(me: User, entity: Entity, params: PageParams) -> dict[str, Any]:
@@ -5139,7 +4937,7 @@ def link_entity(request: HttpRequest, ref: str, project_id: UUID) -> Any:  # noq
     """Its members can then read it. Only its owner project's Editors can change it.
     You need to be able to read the entity, and to be an Editor in the project."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     target = project(me, project_id, access.edit_action(entity.type))
     created = services.link(me, entity, target)
     link = ProjectLink.objects.select_related("project", "linked_by").get(
@@ -5157,7 +4955,7 @@ def unlink_entity(request: HttpRequest, ref: str, project_id: UUID) -> Status[No
     """An Editor in that project, or in the entity's owner project, can. The owner project
     itself can't be removed."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     target = project(me, project_id)
     owner = services.owner_of(entity)
     action = access.edit_action(entity.type)

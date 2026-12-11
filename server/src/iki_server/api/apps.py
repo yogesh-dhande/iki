@@ -15,11 +15,10 @@ from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller, project, require_scope
-from iki_server.api.entities import _find
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef, ProjectRef
-from iki_server.entities import app_drafts, app_specs, dashboards
+from iki_server.entities import app_drafts, app_specs, dashboards, resolve
 from iki_server.entities.models import Entity
 from iki_server.org.permissions import Action
 
@@ -104,7 +103,7 @@ def entity_apps(request: HttpRequest, ref: str, params: Query[PageParams]) -> di
     shows each as a tab, about it."""
     me = caller(request)
     require_scope(me, "read")
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     found = page_by(app_specs.about(me, entity), params, by=app_specs.BY_NAME)
     return {**found, "items": [_app_out(app) for app in found["items"]]}
 

@@ -15,13 +15,13 @@ from pydantic import field_validator, model_validator
 from iki_server.accounts.models import Kind, User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, require_scope
-from iki_server.api.entities import _find, _searching
+from iki_server.api.entities import _searching
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
 from iki_server.api.work import NameableOut, ranked_people
-from iki_server.entities import access, comments
+from iki_server.entities import access, comments, resolve
 from iki_server.entities.models import (
     CommentAnchor,
     CommentMention,
@@ -253,7 +253,7 @@ def list_comment_threads(
 ) -> dict[str, Any]:
     """Read discussion the caller can see on a record."""
     user = caller(request)
-    entity = _find(user, ref, params.project)
+    entity = resolve.find(user, ref, params.project)
     threads = comments.visible(user).filter(pin__entity=entity)
     if params.revision is not None:
         threads = threads.filter(pin__number=params.revision)
@@ -275,7 +275,7 @@ def open_comment_thread(
 ) -> Status[dict[str, Any]]:
     """Open a thread and store its first message on the supplied revision."""
     user = caller(request)
-    entity = _find(user, ref, project)
+    entity = resolve.find(user, ref, project)
     _write(user)
     pin = Revision.objects.get(entity=entity, number=payload.revision)
     pin.entity = entity
@@ -498,7 +498,7 @@ def list_comment_people(
     Nobody is listed from a project you can't read, so the list reveals no one you couldn't
     see on its Members page."""
     user = caller(request)
-    entity = _find(user, ref, params.project)
+    entity = resolve.find(user, ref, params.project)
     projects = access.readable_projects(user).filter(
         pk__in=ProjectLink.objects.filter(entity=entity).values("project")
     )
@@ -601,7 +601,7 @@ def list_comment_audit(
     """Discussion events, newest first, for the record's audit trail. Each carries the person
     who acted and any agent acting for them, and the message text of the version it wrote."""
     user = caller(request)
-    entity = _find(user, ref, params.project)
+    entity = resolve.find(user, ref, params.project)
     found = comments.audit_events(user, [entity.pk])
     if params.person is not None:
         found = found.filter(actor_id=params.person)

@@ -259,14 +259,14 @@ class ScanIndex:
 
 
 def _describe(user: User, records: Sequence[Entity]) -> list[dict[str, Any]]:
-    from iki_server.api.entities import _lookup
+    from iki_server.entities import resolve
 
     if not records:
         return []
     ids = {record.pk for record in records}
     places = {p.entity_id: p for p in Place.objects.filter(entity_id__in=ids)}
     container_ids = {p.container_id for p in places.values() if p.container_id is not None}
-    refs, _ = _lookup(user, {"ref": ids | container_ids, "file": set()})
+    refs, _ = resolve.lookup(user, {"ref": ids | container_ids, "file": set()})
     shapes = services.shapes({pk for pk in container_ids if pk in refs and not refs[pk]["purged"]})
     owners = dict(
         access.readable_projects(user)
