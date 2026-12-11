@@ -148,6 +148,14 @@
         "storage": {
           "description": "Its entities' places in storage, each with its ledger (ADR 0378).",
           "$ref": "#/$defs/count"
+        },
+        "edits": {
+          "description": "Its notebook entries' saved edits and checkpoints in `edits.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "snapshots": {
+          "description": "The run snapshots its notebook entries pinned, in `snapshots.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
         }
       },
       "additionalProperties": false
@@ -2199,6 +2207,70 @@
             "additionalProperties": false
           }
         }
+      },
+      "additionalProperties": false
+    },
+    "notebookEdit": {
+      "description": "A line of `edits.ndjson` (ADR 0378): a saved edit or checkpoint of a notebook entry in `entities.ndjson`. An entry's lines are together, by sequence from 1.",
+      "type": "object",
+      "required": [
+        "entity",
+        "sequence",
+        "kind",
+        "base_revision",
+        "revision",
+        "user",
+        "via",
+        "client",
+        "agent",
+        "reason",
+        "created_at",
+        "body",
+        "changes"
+      ],
+      "properties": {
+        "entity": { "$ref": "#/$defs/uuid" },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "kind": {
+          "description": "`autosave`: a draft saved. The others are checkpoints, each numbering a revision: `checkpoint`, `idle`, and the signing checkpoints `submit` and `sign`.",
+          "enum": ["autosave", "checkpoint", "idle", "submit", "sign"]
+        },
+        "base_revision": {
+          "description": "The number of the revision it was edited from.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "revision": {
+          "description": "The number of the revision a checkpoint made; null for an autosave.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "user": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "via": { "type": "string", "maxLength": 16 },
+        "client": { "type": "string", "maxLength": 255 },
+        "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "reason": { "type": "string" },
+        "created_at": { "$ref": "#/$defs/time" },
+        "body": {
+          "description": "The document as it was saved: its blocks, as the entry's `body` has them.",
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "changes": {
+          "description": "What it changed, block by block.",
+          "type": "array",
+          "items": { "type": "object" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "runSnapshot": {
+      "description": "A line of `snapshots.ndjson` (ADR 0378): a worker run's evidence, as a notebook entry's signing checkpoint pinned it, named by the SHA-256 of its canonical JSON (RFC 8785).",
+      "type": "object",
+      "required": ["sha256", "content"],
+      "properties": {
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "content": { "type": "object" }
       },
       "additionalProperties": false
     }

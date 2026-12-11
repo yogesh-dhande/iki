@@ -49,6 +49,8 @@ MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.comments",
     "iki_server.bundles.members.amounts",
     "iki_server.bundles.members.storage",
+    "iki_server.bundles.members.edits",
+    "iki_server.bundles.members.snapshots",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.

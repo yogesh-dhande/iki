@@ -17,9 +17,10 @@ Plugins' tables aren't here: a plugin's app holds only the tables Iki generates 
 types (their values, entries, extensions, lists and history), which ``entities.ndjson`` and
 ``entries.ndjson`` carry as history (:func:`iki_server.entities.values.shape`).
 
-A table with no key to any of these isn't here, though a member may carry it: the
-content-addressed run snapshots (``iki_entities.NotebookRunSnapshot``) go in
-``snapshots.ndjson`` with the notebook edits that name them (62am part 3a).
+A table with no key to any of these isn't here, though a member may carry it: those are
+in :data:`UNKEYED`, such as the content-addressed run snapshots
+(``iki_entities.NotebookRunSnapshot``), which go in ``snapshots.ndjson`` with the notebook
+entries that name them.
 
 Models are named by their app label and class, as Django names them.
 """
@@ -74,6 +75,13 @@ CARRIED: dict[str, str] = {
     "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
     "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
     "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
+}
+
+#: What a member carries that has no key to what a project's work hangs off, so the
+#: inventory doesn't reach it.
+UNKEYED: dict[str, str] = {
+    "iki_entities.NotebookRunSnapshot": "snapshots.ndjson: the run snapshots its entries' "
+    "documents and edits name, by SHA-256",
 }
 
 REBUILT: dict[str, str] = {

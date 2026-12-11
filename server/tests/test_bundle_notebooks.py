@@ -9,20 +9,26 @@ from typing import Any, cast
 import pytest
 from api_client import Api
 from org_world import World
-from test_bundle_history import BASES, PREP, plasmid
-from test_bundle_imports import SOURCE, applied, bundle_of, upload, world
+from test_bundle_history import BASES, PREP, plasmid, two_bundles
+from test_bundle_imports import SOURCE, applied, bundle_of, protein, ran, upload, world
 from test_notebook_entries import (
     AUTHOR,
     QA,
     REVIEWER,
+    checkpoint,
     choose,
+    draft_path,
+    make,
+    prose,
+    response,
+    save,
 )
 from test_signatures import ready
 from test_states import roles
 
-from iki_server.bundles import reading
+from iki_server.bundles import members, reading
 from iki_server.entities import notebook_references, notebooks, services
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, NotebookRunSnapshot
 from iki_server.org.models import Project, ProjectRole
 from iki_server.signatures import proof
 
@@ -32,6 +38,7 @@ __all__ = ["world"]
 TITLE = "Day 3: transfection of HEK293 with pKD46"
 CELLS = "HEK293 passage 12"
 REAGENT = "Lipofectamine 3000, lot 2391877"
+RESULT = "GFP-positive cells at 48 h: 62% by flow cytometry."
 
 
 @pytest.fixture
@@ -234,3 +241,177 @@ def test_a_signature_reads_a_document_through_the_ids_an_import_gave_it() -> Non
     assert "`body` naming people and registry entries" in proof.described(
         [{**change, "documents": {"body": {old: new}}}]
     )
+
+
+# --- The notebook ledgers ----------------------------------------------------------------------
+
+
+def started(world: World) -> tuple[Entity, str, dict[str, Any]]:
+    """At the source: the entry, made with its plan for the day (its first checkpoint), then
+    its result saved and checkpointed when its author went idle. With its URL and draft."""
+    author = Api(world.browser("editor"))
+    made = make(world, title=TITLE, body=[prose("Seeded HEK293 at 2 x 10^5 cells per well.")])
+    url = draft_path(made)
+    draft = response(author.get(url + "/draft"))
+    draft = response(save(author, url, draft, [*draft["body"], prose(RESULT)]))
+    draft = checkpoint(author, url, draft, "idle")
+    return Entity.objects.get(pk=made["id"]), url, draft
+
+
+def ledger(world: World, url: str) -> list[dict[str, Any]]:
+    return Api(world.browser("editor")).every(url + "/edits")
+
+
+@pytest.mark.usefixtures("lab")
+def test_an_entry_arrives_with_its_edits_and_the_run_snapshot_it_signed(
+    world: World, tmp_path: Path
+) -> None:
+    there: dict[str, Any] = {}
+
+    def made_there() -> list[Any]:
+        weighed = protein(world, "MKADEBY", name="ABL1 weighed")
+        run = ran(world, weighed, protein(world, "MKREADIN", name="ABL1 kinase domain"))
+        entry, url, draft = started(world)
+        author = Api(world.browser("editor"))
+        # The plate reader's run, as evidence: pinned as it was when the author signed.
+        body = [*draft["body"], {"kind": "record", "record_id": str(run.pk)}]
+        draft = response(save(author, url, draft, body))
+        signing = checkpoint(author, url, draft, "sign")
+        there.update(url=url, run=run.pk, edits=ledger(world, url))
+        there["snapshot"] = signing["body"][-1]["run_snapshot"]
+        return [Entity.objects.get(pk=entry.pk), weighed]
+
+    path = bundle_of(world, tmp_path, made_there, source=SOURCE)
+    bundle = reading.read(path, {}, limit=1024**3)
+    assert [line["sha256"] for line in bundle.lines("snapshots.ndjson")] == [there["snapshot"]]
+    # Its plan's checkpoint, an autosave, the idle checkpoint, an autosave, and its signing.
+    assert [e["kind"] for e in reversed(there["edits"])] == [
+        "checkpoint",
+        "autosave",
+        "idle",
+        "autosave",
+        "sign",
+    ]
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    sections = made["plan"]["sections"]
+    assert sections["edits"] == {
+        "entries": 1,
+        "add": 1,
+        "here": 0,
+        "left": 0,
+        "diverged": 0,
+        "edits": 5,
+    }
+    assert sections["snapshots"] == {"snapshots": 1, "add": 1, "here": 0, "conflicts": 0}
+    assert applied(api, made)["state"] == "applied"
+
+    # The same ledger, edit by edit: who, when, what changed, and the revisions it made.
+    assert ledger(world, there["url"]) == there["edits"]
+    snapshot = NotebookRunSnapshot.objects.get(sha256=there["snapshot"])
+    assert notebook_references.run_digest(snapshot.content) == there["snapshot"]
+    # The entry's signed revision is pinned to it, as it was there.
+    signed = response(Api(world.browser("editor")).get(there["url"] + "/draft"))
+    assert signed["body"][-1]["record_id"] == str(there["run"])
+    assert signed["body"][-1]["run_snapshot"] == there["snapshot"]
+    # Found by what its document says, as a checkpoint here would have it.
+    found = Api(world.browser("editor")).every("/entities", type=notebooks.ENTRY, q="GFP-positive")
+    assert [e["hrid"] for e in found] == [Entity.objects.get(type=notebooks.ENTRY).hrid]
+
+
+@pytest.mark.usefixtures("lab")
+def test_a_later_bundle_adds_the_edits_after_those_here(world: World, tmp_path: Path) -> None:
+    def first() -> list[Any]:
+        entry, url, draft = started(world)
+        return [entry, url, draft]
+
+    def then(made: list[Any]) -> None:
+        _, url, draft = made
+        author = Api(world.browser("editor"))
+        body = [*draft["body"], prose("Moved plates to the 37 C incubator for 48 h.")]
+        checkpoint(author, url, response(save(author, url, draft, body)))
+
+    one, two = two_bundles(world, tmp_path, first, then)
+    api = Api(world.browser("admin"))
+    assert applied(api, upload(api, world.project, one))["state"] == "applied"
+    entry = Entity.objects.get(type=notebooks.ENTRY)
+    url = f"/notebook-entries/{entry.pk}"
+    assert len(ledger(world, url)) == 3
+    made = upload(api, world.project, two)
+    edits = made["plan"]["sections"]["edits"]
+    assert (edits["add"], edits["edits"]) == (1, 2)
+    assert applied(api, made)["state"] == "applied"
+    assert [(e["sequence"], e["kind"], e["revision"]) for e in ledger(world, url)] == [
+        (5, "checkpoint", 3),
+        (4, "autosave", None),
+        (3, "idle", 2),
+        (2, "autosave", None),
+        (1, "checkpoint", 1),
+    ]
+
+
+@pytest.mark.usefixtures("lab")
+def test_an_entry_edited_on_both_sides_isnt_updated(world: World, tmp_path: Path) -> None:
+    def first() -> list[Any]:
+        entry, url, draft = started(world)
+        return [entry, url, draft]
+
+    def then(made: list[Any]) -> None:
+        _, url, draft = made
+        author = Api(world.browser("editor"))
+        body = [*draft["body"], prose("Moved plates to the 37 C incubator for 48 h.")]
+        checkpoint(author, url, response(save(author, url, draft, body)))
+
+    one, two = two_bundles(world, tmp_path, first, then)
+    api = Api(world.browser("admin"))
+    assert applied(api, upload(api, world.project, one))["state"] == "applied"
+    entry = Entity.objects.get(type=notebooks.ENTRY)
+    # Here, someone saves a draft the source never saw.
+    author = Api(world.browser("editor"))
+    url = f"/notebook-entries/{entry.pk}"
+    draft = response(author.get(url + "/draft"))
+    response(save(author, url, draft, [*draft["body"], prose("Media changed at 24 h.")]))
+
+    made = upload(api, world.project, two)
+    assert made["plan"]["applicable"] is False
+    assert made["plan"]["sections"]["edits"]["diverged"] == 1
+    (said,) = [p for p in made["plan"]["problems"] if "notebook was edited" in p]
+    assert said.startswith(f"{entry.hrid}'s notebook was edited both here and where")
+
+
+@pytest.mark.usefixtures("lab")
+def test_a_snapshot_must_be_what_its_hash_says(world: World, tmp_path: Path) -> None:
+    reading_a = {"pk": str(uuid.uuid4()), "hrid": "RUN-000412", "status": "succeeded"}
+    reading_b = {**reading_a, "status": "failed"}
+    digest = notebook_references.run_digest(reading_a)
+    real = members.registered
+
+    def with_lines() -> list[members.Member]:
+        lines = [
+            # Altered after it was hashed.
+            {"sha256": notebook_references.run_digest(reading_b)[::-1], "content": reading_b},
+            {"sha256": digest, "content": reading_a},
+        ]
+        return [
+            members.Member(m.name, m.line, lambda _: iter(lines), m.plan, m.apply)
+            if m.name == "snapshots"
+            else m
+            for m in real()
+        ]
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(members, "registered", with_lines)
+        path = bundle_of(world, tmp_path, lambda: [plasmid(world)], source=SOURCE)
+    # Here, the same hash names other content: one of the two deployments has it wrong.
+    NotebookRunSnapshot.objects.create(sha256=digest, content=reading_b)
+    made = upload(Api(world.browser("admin")), world.project, path)
+    assert made["plan"]["applicable"] is False
+    assert made["plan"]["sections"]["snapshots"] == {
+        "snapshots": 2,
+        "add": 0,
+        "here": 0,
+        "conflicts": 1,
+    }
+    problems = made["plan"]["problems"]
+    assert any("isn't what its SHA-256 says" in p for p in problems)
+    assert any(f"{digest[:12]} is here already with other content" in p for p in problems)
