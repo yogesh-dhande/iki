@@ -180,14 +180,25 @@ def test_proof_driver_is_rehearsed_with_separate_identities(
             ]
         )
     identity = {"token_command": shlex.join([sys.executable, str(token_script)]), "region": "test"}
+    seed_access = None
+    if provider == "gcp":
+        phases["promotion-attached"][1] = ["recovery", "restore-gcp-seed", name, "attach"]
+        seed_access = {
+            "source_instance": "ikic-source",
+            "clone": "ikic-source-seed",
+            "restore_at": "2026-01-01T00:00:00Z",
+            "backup_run": 123,
+            "recovery_service_account": "restorer@recovery-project.iam.gserviceaccount.com",
+        }
     scenario = tmp_path / "scenario.json"
     scenario.write_text(
         json.dumps(
             {
                 "provider": provider,
                 "deployment": "ikic-standby-proof",
-                "source": identity,
-                "recovery": identity,
+                "source": {**identity, "project": "source-project"},
+                "recovery": {**identity, "project": "recovery-project"},
+                "gcp_seed_access": seed_access,
                 "phases": phases,
                 "teardown": [["recovery", name, "delete"], ["source", name, "inventory"]],
             }
@@ -223,7 +234,15 @@ def test_proof_driver_is_rehearsed_with_separate_identities(
     phase("promotion-attached")
     full = json.loads((report / "full.json").read_text())
     assert all(record["result"] == "passed" for record in full.values())
-    assert (tmp_path / "calls").read_text().count(f"{name} prepare-release\n") == 1
+    calls = (tmp_path / "calls").read_text()
+    assert calls.count(f"{name} prepare-release\n") == 1
+    if provider == "gcp":
+        assert calls.count("gcloud sql\n") == 2
+        events = [
+            json.loads(line)["action"]
+            for line in (report / "seed-access.jsonl").read_text().splitlines()
+        ]
+        assert events == ["seed_backup_read_granted", "seed_backup_read_removed"] * 2
     assert (report / "promotion-attached-source-cost.txt").is_file()
     assert (report / "promotion-attached-recovery-cost.txt").is_file()
     with pytest.raises(SystemExit, match="remaining provider inventory"):

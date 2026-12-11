@@ -7,12 +7,14 @@ import json
 import subprocess
 import sys
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import monotonic, sleep
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 from standby_run import PROOF_STAGES, execute, proof_stages, teardown
+from standby_seed import GcpSeed, QuietPoint
 
 if TYPE_CHECKING:
     from iki_live import Tools
@@ -27,6 +29,14 @@ class Identity(BaseModel):
     project: str = ""
 
 
+class GcpSeedAccess(BaseModel):
+    source_instance: str
+    clone: str
+    restore_at: datetime
+    backup_run: int = Field(gt=0)
+    recovery_service_account: str
+
+
 class Scenario(BaseModel):
     provider: Literal["aws", "gcp"]
     deployment: str = Field(pattern=r"^ikic-[a-z0-9-]+$")
@@ -34,6 +44,7 @@ class Scenario(BaseModel):
     recovery: Identity
     phases: dict[str, tuple[tuple[str, ...], ...]]
     teardown: tuple[tuple[str, ...], ...] = Field(min_length=1)
+    gcp_seed_access: GcpSeedAccess | None = None
 
 
 def _tools(scenario: Scenario, identity: Identity, work: Path) -> Tools:
@@ -65,6 +76,33 @@ def _tools(scenario: Scenario, identity: Identity, work: Path) -> Tools:
     )
 
 
+def _wait_for_backup(
+    recovery: Tools, source_project: str, clone: str, backup_run: int, *, deadline: float
+) -> None:
+    """Wait for the granted read to propagate before starting a paid restore."""
+    command = (
+        "gcloud",
+        "sql",
+        "backups",
+        "describe",
+        str(backup_run),
+        f"--project={source_project}",
+        f"--instance={clone}",
+        "--quiet",
+    )
+    until = min(deadline, monotonic() + 8 * 60)
+    while (remaining := until - monotonic()) > 0:
+        try:
+            result = recovery.run(*command, timeout=min(remaining, 20), check=False)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            if result.returncode == 0:
+                return
+        sleep(max(0, min(5, until - monotonic())))
+    raise TimeoutError("The recovery identity could not read the source clone backup in time.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", type=Path)
@@ -84,6 +122,13 @@ def main() -> None:
     ):
         if len(command) < 2 or command[0] not in ("source", "recovery"):
             parser.error("Prefix each phase command with its source or recovery identity.")
+        if command[1] == "restore-gcp-seed" and (
+            len(command) < 3
+            or command[0] != "recovery"
+            or scenario.provider != "gcp"
+            or scenario.gcp_seed_access is None
+        ):
+            parser.error("A recovery restore-gcp-seed step needs Cloud SQL seed access inputs.")
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True, mode=0o700)
     is_probe = args.stage in ("preflight", "probe")
@@ -110,9 +155,39 @@ def main() -> None:
         if not window.exists():
             window.write_text(json.dumps({"start": datetime.now(UTC).isoformat()}))
 
+    def audit_seed_access(action: str, fields: dict[str, str]) -> None:
+        entry = {"action": action, "at": datetime.now(UTC).isoformat(), **fields}
+        with (work / "seed-access.jsonl").open("a") as stream:
+            stream.write(json.dumps(entry) + "\n")
+
     def run(*operation: str, timeout: float) -> subprocess.CompletedProcess[str]:
         scope, *command = operation
-        result = scopes[scope].run(*command, timeout=timeout, check=False)
+        if command[0] == "restore-gcp-seed":
+            access = scenario.gcp_seed_access
+            assert access is not None
+            point = QuietPoint(access.clone, access.source_instance, access.restore_at)
+            grant = GcpSeed(scopes["source"], scenario.source.project)
+            deadline = monotonic() + timeout
+            with grant.allow_restore(
+                point,
+                recovery_project=scenario.recovery.project,
+                recovery_service_account=access.recovery_service_account,
+                expires_at=datetime.now(UTC) + timedelta(seconds=timeout, minutes=2),
+                audit=audit_seed_access,
+            ):
+                _wait_for_backup(
+                    scopes["recovery"],
+                    scenario.source.project,
+                    point.name,
+                    access.backup_run,
+                    deadline=deadline,
+                )
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("The standby restore has no approved time remaining.")
+                result = scopes["recovery"].run(*command[1:], timeout=remaining, check=False)
+        else:
+            result = scopes[scope].run(*command, timeout=timeout, check=False)
         if result.returncode:
             path = work / "provider-errors.log"
             with path.open("a") as stream:

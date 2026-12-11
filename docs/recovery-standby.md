@@ -57,9 +57,18 @@ A disconnected standby with an intact slot uses the same slot to reconnect.
    and Region encrypted with the recovery key. Set `database.snapshot` to
    that copy's ARN. On Google Cloud, take an on-demand backup of the PITR
    clone. Set the source clone and backup run in the recovery root's
-   `publisher` input and restore under the recovery CMEK. Grant temporary
-   source backup read and key use for the transfer. Confirm that recovery
-   storage and subsequent backups remain usable after those grants are removed.
+   `publisher` input and restore under the recovery CMEK. In a private seed
+   scenario, set `gcp_seed_access` with `source_instance`, `clone`,
+   `restore_at`, `backup_run` and `recovery_service_account`. Prefix the restore command
+   with `recovery restore-gcp-seed`. The source administrator's identity
+   grants the recovery service account time-limited read access to the
+   clone's backups. The driver waits until the recovery identity can read
+   the selected backup before starting the restore. It removes the IAM binding when the step exits
+   and records both changes in `seed-access.jsonl`. For a source backup
+   encrypted with CMEK, grant the recovery Cloud SQL service agent temporary
+   use of the source key on that key only and revoke it after transfer.
+   Confirm that recovery storage and subsequent backups remain usable after
+   the source grants are removed.
 3. Verify the candidate is private. With publisher egress closed, remove
    inherited source logins and provision recovery-owned database roles. Set
    `database.publisher_egress` on the selected recovery candidate in a second

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
@@ -212,3 +215,54 @@ class GcpSeed:
         if len(matches) != 1:
             raise ValueError("Wait for the unique on-demand backup of the quiet-window clone.")
         return matches[0]
+
+    @contextmanager
+    def allow_restore(
+        self,
+        point: QuietPoint,
+        *,
+        recovery_project: str,
+        recovery_service_account: str,
+        expires_at: datetime,
+        audit: Callable[[str, dict[str, str]], None],
+    ) -> Iterator[None]:
+        """Give the recovery restorer temporary read access to the source clone's backups."""
+        if not re.fullmatch(r"[a-z][a-z0-9-]+", self.source_project):
+            raise ValueError("Supply a valid Cloud SQL source project ID.")
+        if not re.fullmatch(r"[a-z](?:[a-z0-9-]{0,96}[a-z0-9])?", point.name):
+            raise ValueError("Supply the name of the isolated Cloud SQL seed clone.")
+        if recovery_project == self.source_project or not re.fullmatch(
+            rf"[a-z][a-z0-9-]+@{re.escape(recovery_project)}\.iam\.gserviceaccount\.com",
+            recovery_service_account,
+        ):
+            raise ValueError("Use a service account owned by the distinct recovery project.")
+        if expires_at.utcoffset() is None or expires_at <= datetime.now(UTC):
+            raise ValueError("Supply a future expiry for the source backup grant.")
+
+        expiry = expires_at.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+        backups = f"projects/{self.source_project}/instances/{point.name}/backupRuns"
+        expression = (
+            f'request.time < timestamp("{expiry}") && resource.service == "sqladmin.googleapis.com"'
+            ' && resource.type == "sqladmin.googleapis.com/BackupRun"'
+            f' && (resource.name == "{backups}" || resource.name.startsWith("{backups}/"))'
+        )
+        condition = f"^~^expression={expression}~title={point.name[:82]}-seed-reader"
+        args = (
+            self.source_project,
+            f"--member=serviceAccount:{recovery_service_account}",
+            "--role=roles/cloudsql.viewer",
+            f"--condition={condition}",
+            "--quiet",
+        )
+        fields = {
+            "source_backups": backups,
+            "recovery_principal": recovery_service_account,
+            "expiry": expiry,
+        }
+        self.source.run("gcloud", "projects", "add-iam-policy-binding", *args, timeout=90)
+        try:
+            audit("seed_backup_read_granted", fields)
+            yield
+        finally:
+            self.source.run("gcloud", "projects", "remove-iam-policy-binding", *args, timeout=90)
+            audit("seed_backup_read_removed", fields)
