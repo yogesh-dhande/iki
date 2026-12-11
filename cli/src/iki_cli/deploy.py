@@ -16,9 +16,8 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from iki_cli import fetch as fetching
-from iki_cli import server_tools, upgrade_preflight, workers
+from iki_cli import plugin_loading, server_tools, upgrade_preflight, workers
 from iki_cli.fetch import FetchError, fetch
-from iki_cli.plugin import _missing_dependencies, write_problems
 from iki_codegen import REGISTRY
 from iki_codegen import build as build_apps
 from iki_codegen.build import with_hosts
@@ -160,7 +159,7 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
             return 1
     result = load_lock(file, mirrors=mirrors, test_only=args.test_only)
     if result.lock is None or not result.ok:
-        write_problems(err, result.problems, file.parent, {str(file): file})
+        plugin_loading.write_problems(err, result.problems, file.parent, {str(file): file})
         return 1
     lock = result.lock
     if lock.has_local and not args.allow_local:
@@ -304,7 +303,7 @@ def _load_all(fetched: list[_Fetched], err: TextIO, hrids: Mapping[str, str] | N
             )
             return False
     directories = [f.directory for f in fetched]
-    missing = _missing_dependencies(directories)
+    missing = plugin_loading.missing_dependencies(directories)
     if missing:
         for message in missing:
             err.write(
@@ -317,7 +316,9 @@ def _load_all(fetched: list[_Fetched], err: TextIO, hrids: Mapping[str, str] | N
         result = load_plugin(item.directory, dependencies=others, hrids=hrids)
         if result.problems:
             sources = {p.file: item.directory / p.file for p in result.problems if p.file}
-            write_problems(err, result.problems, item.directory, sources, label=item.label)
+            plugin_loading.write_problems(
+                err, result.problems, item.directory, sources, label=item.label
+            )
         if result.plugin is None or result.errors:
             ok = False
             continue
@@ -371,7 +372,7 @@ def _settings(lock: Lock, fetched: list[_Fetched], err: TextIO) -> dict[str, dic
         name = str(file) if file else str(lock.file)
         values, problems = read_settings(item.plugin, file, name)
         if problems:
-            write_problems(err, problems, lock.directory, {name: file or lock.file})
+            plugin_loading.write_problems(err, problems, lock.directory, {name: file or lock.file})
         if values is None:
             ok = False
             if file is None:
@@ -421,7 +422,7 @@ def _compute(lock: Lock, fetched: list[_Fetched], err: TextIO) -> compute_spec.C
     plugins = [f.plugin for f in fetched if f.plugin is not None]
     result = compute_spec.load_compute(file, plugins, str(file))
     if result.problems:
-        write_problems(err, result.problems, lock.directory, {str(file): file})
+        plugin_loading.write_problems(err, result.problems, lock.directory, {str(file): file})
     return result.compute if result.ok else None
 
 

@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_cli import server_tools
+from iki_cli import plugin_loading, server_tools
 from iki_cli.workers import prepared_source
 from iki_spec import action_tests, outputs, schemas
 from iki_spec.action_tests import ActionTest
@@ -148,8 +148,6 @@ def _fixture_type_plugins(target: Path) -> list[Path]:
 
 
 def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
-    from iki_cli.plugin import _load, _missing_dependencies, _text
-
     out = out or sys.stdout
     err = sys.stderr
     if args.upgrade_from and not server_tools.available(err):
@@ -160,7 +158,7 @@ def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
     except ValueError as error:
         err.write(f"error: {error}\n")
         return 1
-    missing = _missing_dependencies([directory, *dependencies])
+    missing = plugin_loading.missing_dependencies([directory, *dependencies])
     if missing:
         err.write(
             "".join(
@@ -169,11 +167,11 @@ def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
             )
         )
         return 1
-    result = _load(directory, dependencies, err)
+    result = plugin_loading.load(directory, dependencies, err)
     if result is None:
         return 1
     plugin = result.plugin
-    assert plugin is not None  # noqa: S101 - _load returns loaded plugins
+    assert plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
     dependencies_loaded = _fixture_plugins(directory, dependencies, err)
     if dependencies_loaded is None:
         return 1
@@ -188,7 +186,7 @@ def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
     if not loaded.ok:
         sources = {p.file: directory / p.file for p in loaded.problems if p.file}
         errors = sum(p.is_error for p in loaded.problems)
-        _text(err, result, loaded.problems, directory, sources, errors, 0)
+        plugin_loading.write_text(err, result, loaded.problems, directory, sources, errors, 0)
         return 1
     tests = [t for t in loaded.tests if not args.select or args.select in t.name]
     failed = False
@@ -242,12 +240,10 @@ def _action_tests(
     worker: Path,
     out: TextIO,
 ) -> bool:
-    from iki_cli.plugin import _defaults
-
     out.write(f"Running {len(tests)} test(s) of {plugin.name} {plugin.version}:\n")
     started = time.monotonic()
     failed = 0
-    settings = _defaults(plugin)
+    settings = plugin_loading.defaults(plugin)
     for test in tests:
         took, problems, log = _run_one(
             test, plugin, types, installed, formats, directory, settings, worker
@@ -274,15 +270,13 @@ def _fixture_plugins(
     action's dependencies, and any plugin given with `--with` that depends on the one
     tested, as a conjugate's plugin depends on the complex plugin whose action takes a
     conjugate as a complex."""
-    from iki_cli.plugin import _load
-
     found = [core_plugin()]
     for dependency in dependencies:
         others = [d for d in (directory, *dependencies) if d != dependency]
-        result = _load(dependency, others, err)
+        result = plugin_loading.load(dependency, others, err)
         if result is None:
             return None
-        assert result.plugin is not None  # noqa: S101 - _load returns loaded plugins
+        assert result.plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
         found.append(result.plugin)
     return found
 
