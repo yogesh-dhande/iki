@@ -49789,9 +49789,11 @@
             "type": "array"
           },
           "protocol": {
+            "description": "How they signed in again: at the identity provider (OIDC or SAML), or, on a personal install, with their passkey (WebAuthn, its issuer the install's origin).",
             "enum": [
               "oidc",
-              "saml"
+              "saml",
+              "webauthn"
             ],
             "title": "Protocol",
             "type": "string"

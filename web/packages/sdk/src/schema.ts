@@ -29685,9 +29685,10 @@ export interface components {
             methods: string[];
             /**
              * Protocol
+             * @description How they signed in again: at the identity provider (OIDC or SAML), or, on a personal install, with their passkey (WebAuthn, its issuer the install's origin).
              * @enum {string}
              */
-            protocol: "oidc" | "saml";
+            protocol: "oidc" | "saml" | "webauthn";
             /**
              * Subject
              * @description Who the identity provider says signed in again.
