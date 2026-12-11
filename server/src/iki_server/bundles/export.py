@@ -162,6 +162,9 @@ def write(
         raise ExportError(f"Exporting from {project.name} needs its Admin role.")
     signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
     bundle_id = uuid.uuid4()
+    # Which deployment this is, read before the read-only snapshot: the first read may
+    # have to write the ID down (ADR 0380).
+    here = identity.current()
     with tempfile.TemporaryDirectory(prefix="iki-bundle-") as tmp:
         work = Path(tmp)
         # Everything the bundle says is read at one moment, and spooled to its members'
@@ -177,6 +180,7 @@ def write(
                 signing,
                 bundle_id,
                 work,
+                here,
             )
         _archive(out, paths, blobs, manifest, signing)
     sha, size = _digest(out)
@@ -231,6 +235,7 @@ def _collect(
     signing: Ed25519PrivateKey,
     bundle_id: uuid.UUID,
     work: Path,
+    here: identity.Identity,
 ) -> tuple[dict[str, Path], list[Blob], dict[str, Any], set[uuid.UUID], set[uuid.UUID]]:
     """What goes, read and written to the members' files in `work`: their paths, the
     blobs whose contents go, and the manifest."""
@@ -393,7 +398,6 @@ def _collect(
             "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). Export fewer records at a time, "
             "or ask your administrator to raise the limit."
         )
-    here = identity.current()
     manifest: dict[str, Any] = {
         "apiVersion": "iki/v1",
         "kind": "Bundle",
