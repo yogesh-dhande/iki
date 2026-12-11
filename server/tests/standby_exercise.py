@@ -72,6 +72,13 @@ def main() -> None:
         == "verify-full"
     )
     assert not _compare("recovery")
+    with connection.cursor() as source:
+        source.execute(
+            "SELECT r.usename FROM pg_replication_slots s JOIN pg_stat_replication r "
+            "ON r.pid = s.active_pid WHERE s.slot_name = %s",
+            ["iki_test_initial"],
+        )
+        assert source.fetchone() == ("iki_test_publisher_rotated",)
     old = journal.RecoveryPoint(
         generation="initial",
         marker=str(first),
@@ -236,8 +243,19 @@ def _copy_fixture(source: str, target: str, *, producer: str = "source") -> None
         check=True,
         stdout=subprocess.PIPE,
     )
+    # The fixture copies data into an independent cluster with its own roles.
     subprocess.run(  # noqa: S603 - local kind and test databases
-        [*cli, "deployment/recovery", "--", "pg_restore", "-U", "postgres", "-d", target],
+        [
+            *cli,
+            "deployment/recovery",
+            "--",
+            "pg_restore",
+            "--no-acl",
+            "-U",
+            "postgres",
+            "-d",
+            target,
+        ],
         check=True,
         input=dump.stdout,
     )
