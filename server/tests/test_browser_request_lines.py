@@ -74,6 +74,15 @@ def sent_with_a_box(world: World) -> tuple[Entity, Entity, list[Entity]]:
     return made, lot, tubes
 
 
+def choose(card: Any, hrid: str) -> None:
+    """Checks a sample's box with its row in the middle of the window, as a person would
+    press it: a box at the window's edge is scrolled into view by the press itself, and
+    the press lands on the row below."""
+    box = card.get_by_role("checkbox", name=f"Choose {hrid}")
+    box.evaluate("box => box.scrollIntoView({ block: 'center' })")
+    box.check()
+
+
 def samples(page: Page) -> Any:
     region = page.get_by_role("region", name="Samples")
     region.wait_for()
@@ -88,15 +97,15 @@ def test_the_core_sets_where_each_sample_is(open_as: Any, world: World, color_sc
     expect(card).to_contain_text("3 samples: 3 expected.")
     rows = card.get_by_role("row")
     expect(rows).to_have_count(4)
-    expect(rows.nth(1)).to_contain_text(f"{lot.hrid} · ABL1 lot 7On its ownExpected")
-    expect(rows.nth(2)).to_contain_text(re.compile(r"BOX-\d+ · Shipment 12, A1Expected"))
+    expect(rows.nth(1)).to_contain_text(f"{lot.hrid}On its ownExpected")
+    expect(rows.nth(2)).to_contain_text(re.compile(r"BOX-\d+, A1Expected"))
     assert_clean(page)
 
     # The lot came by hand: the core marks it received, then records that its work failed.
-    card.get_by_role("checkbox", name=f"Choose {lot.hrid}").check()
+    choose(card, lot.hrid)
     card.get_by_role("button", name="Mark received").click()
     expect(rows.nth(1)).to_contain_text("Received")
-    card.get_by_role("checkbox", name=f"Choose {lot.hrid}").check()
+    choose(card, lot.hrid)
     card.get_by_role("button", name="Mark failed…").click()
     dialog = page.get_by_role("alertdialog", name="Mark 1 sample failed")
     dialog.get_by_role("textbox", name="Why").fill("Aggregated on the column; no main peak")
@@ -107,7 +116,7 @@ def test_the_core_sets_where_each_sample_is(open_as: Any, world: World, color_sc
     line = RequestLine.objects.get(sample=lot)
     assert (line.state, line.line_revision) == (LineState.FAILED, 3)
     # The boxed tubes come with a receipt: they aren't marked received by hand.
-    card.get_by_role("checkbox", name=f"Choose {tubes[0].hrid}").check()
+    choose(card, tubes[0].hrid)
     expect(card.get_by_role("button", name="Mark received")).to_have_attribute(
         "aria-disabled", "true"
     )

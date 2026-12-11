@@ -195,6 +195,9 @@ export function RequestLines({ entity }: { entity: Entity }) {
   const lines = useInfiniteQuery(requestLinesQuery(entity.id));
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<Settable | null>(null);
+  // What's being sent: the choice is spent as it's sent, so a sample chosen while the
+  // change is saved stays chosen once it's saved.
+  const [sending, setSending] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const client = useQueryClient();
   const { say } = useMessages();
@@ -239,14 +242,26 @@ export function RequestLines({ entity }: { entity: Entity }) {
     picked.length > 0 &&
     picked.every((l) => FROM[state].includes(l.state) && !(state === "received" && l.by_receipt));
   const apply = (state: Settable, why: string) => {
+    const these = picked;
+    setSending(these.length);
+    setChosen(new Set());
     set.mutate(
-      { state, why, these: picked },
+      { state, why, these },
       {
+        onError: () => {
+          setSending(null);
+          // Refused: what was chosen is chosen again, unless something else was since.
+          setChosen((now) => (now.size ? now : new Set(these.map((l) => l.id))));
+        },
         onSuccess: (done) => {
           void client.invalidateQueries({ queryKey: requestLinesQuery(entity.id).queryKey });
-          setChosen(new Set());
-          setAsking(null);
-          setReason("");
+          setSending(null);
+          // Only a change asked for in the dialog closes it: one made from the toolbar
+          // leaves a dialog opened since as it is, with what's typed in it.
+          if (EXPLAINED.has(state)) {
+            setAsking(null);
+            setReason("");
+          }
           say(
             `${REQUEST_LINE_STATE[state]}: ${String(done.lines.length)} sample${done.lines.length === 1 ? "" : "s"}.`,
           );
@@ -261,6 +276,7 @@ export function RequestLines({ entity }: { entity: Entity }) {
     setChosen(next);
   };
   const action = ACTIONS.find((a) => a.state === asking);
+  const count = sending ?? picked.length;
   return (
     <section className="card" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`}>
@@ -290,8 +306,10 @@ export function RequestLines({ entity }: { entity: Entity }) {
                     ? { variant: "danger" as const }
                     : {})}
                   onClick={() => {
-                    if (EXPLAINED.has(a.state)) setAsking(a.state);
-                    else apply(a.state, "");
+                    if (EXPLAINED.has(a.state)) {
+                      setReason("");
+                      setAsking(a.state);
+                    } else apply(a.state, "");
                   }}
                 >
                   {a.text}
@@ -333,6 +351,7 @@ export function RequestLines({ entity }: { entity: Entity }) {
                     <td>
                       <input
                         type="checkbox"
+                        className="line-pick"
                         aria-label={`Choose ${name}`}
                         checked={chosen.has(line.id)}
                         onChange={(event) => {
@@ -379,8 +398,8 @@ export function RequestLines({ entity }: { entity: Entity }) {
         isOpen={asking !== null}
         title={
           asking === "rejected"
-            ? `Reject ${String(picked.length)} sample${picked.length === 1 ? "" : "s"}`
-            : `Mark ${String(picked.length)} sample${picked.length === 1 ? "" : "s"} failed`
+            ? `Reject ${String(count)} sample${count === 1 ? "" : "s"}`
+            : `Mark ${String(count)} sample${count === 1 ? "" : "s"} failed`
         }
         confirmLabel={action?.text.replace("…", "") ?? "Save"}
         confirmVariant="danger"
