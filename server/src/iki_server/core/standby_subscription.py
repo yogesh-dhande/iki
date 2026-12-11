@@ -157,7 +157,7 @@ def _install(subscription: str, slot: str, publication: str, conninfo: str, usin
                     EXECUTE format(
                         'CREATE SUBSCRIPTION %I CONNECTION %L PUBLICATION %I '
                         'WITH (enabled=false, create_slot=false, copy_data=false, slot_name=%L, '
-                        'synchronous_commit=on, disable_on_error=true, run_as_owner=false)',
+                        'synchronous_commit=on, disable_on_error=false, run_as_owner=false)',
                         current_setting('iki.recovery_seed_name'),
                         current_setting('iki.recovery_seed_conninfo'),
                         current_setting('iki.recovery_seed_pub'),

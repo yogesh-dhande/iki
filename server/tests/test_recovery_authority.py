@@ -8,11 +8,45 @@ from django.utils import timezone
 
 from iki_server.core import read_only, recovery_authority, recovery_mode
 from iki_server.core.backup_health import status
+from iki_server.core.management.commands.observe_recovery_standby import _failure
 
 pytestmark = pytest.mark.django_db
 
 AUTHORITY = {"generation": "source"}
 CONFIG = {"provider": "aws", "authority": AUTHORITY}
+
+
+def test_apply_error_allows_reconnect_but_a_repeated_error_without_progress_reseeds() -> None:
+    now = timezone.now()
+    first = recovery_authority.StandbyReading(
+        observed_at=now, applied_at=now, slot="streaming", subscription_enabled=True
+    )
+    authority = recovery_authority.Authority(generation="source", deposed=set(), reading=first)
+    delayed = first.model_copy(
+        update={
+            "observed_at": now + timedelta(seconds=30),
+            "slot": "disconnected",
+            "apply_errors": 1,
+        },
+    )
+    assert _failure(authority, delayed) is None
+    assert delayed.apply_retry_pending
+    authority.reading = delayed
+
+    recovered = first.model_copy(
+        update={
+            "observed_at": now + timedelta(seconds=60),
+            "applied_at": now + timedelta(seconds=59),
+            "apply_errors": 1,
+        },
+    )
+    assert _failure(authority, recovered) is None
+    assert not recovered.apply_retry_pending
+
+    repeat = first.model_copy(
+        update={"observed_at": now + timedelta(seconds=60), "apply_errors": 2}
+    )
+    assert _failure(authority, repeat) == "standby_apply_stalled"
 
 
 def _offline(_config: object) -> NoReturn:

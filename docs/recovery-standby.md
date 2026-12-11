@@ -201,7 +201,10 @@ issue a version for the replacement login, run `standby_subscription
 rotate-publisher` with the same inputs as `create-seed`, and use
 `seal_standby_marker` to prove replay on the same slot before revoking
 the old login. Update the observer to test the replacement version. It also
-reports the last applied heartbeat, publisher-slot retention and apply errors. A growing
+reports the last applied heartbeat, publisher-slot retention and apply errors.
+A broken connection retries the existing slot. During normal service, the
+observer marks a failed apply when errors increase on two successive readings
+from a reachable publisher and the last applied marker stays fixed. A growing
 two-minute backlog calls for checking CPU, memory and I/O and then resizing
 from the capacity plan. A resize can interrupt apply briefly. Keep serving
 on the source, make sure the slot has headroom, then check catch-up on the

@@ -142,9 +142,19 @@ def _failure(
         return None
     if reading.relation_missing:
         return "standby_relation_missing"
-    if reading.apply_errors and (
-        reading.subscription_enabled is False
-        or (current.reading and reading.apply_errors > current.reading.apply_errors)
-    ):
+    if reading.apply_errors and reading.subscription_enabled is False:
+        return "standby_apply_stalled"
+    previous = current.reading
+    # PostgreSQL counts an abrupt WAL connection loss as an apply error too.
+    # Allow the native worker to reconnect. Repeated errors without marker
+    # progress on a reachable, publishing source call for a replacement.
+    reading.apply_retry_pending = bool(
+        previous
+        and not reading.source_heartbeat_missing
+        and timedelta() < reading.observed_at - previous.observed_at <= journal.STALE_AFTER
+        and reading.applied_at == previous.applied_at
+        and reading.apply_errors > previous.apply_errors
+    )
+    if reading.apply_retry_pending and previous and previous.apply_retry_pending:
         return "standby_apply_stalled"
     return None

@@ -44,6 +44,26 @@ def main() -> None:
             "acme__lab_sample, acme__lab_sample__history, iki_recovery_seed_marker"
         )
     first = _seed("recovery", "iki_test_initial", inputs["publisher"])
+    with connection.cursor() as source:
+        source.execute(
+            "SELECT active_pid FROM pg_replication_slots WHERE slot_name = %s",
+            ["iki_test_initial"],
+        )
+        row = source.fetchone()
+        assert row and row[0] is not None
+        original_sender = row[0]
+        source.execute("SELECT pg_terminate_backend(%s)", [original_sender])
+        assert source.fetchone() == (True,)
+    # A broken wire must not disable apply or require recreating the slot.
+    assert not _compare("recovery")
+    with connection.cursor() as source:
+        source.execute(
+            "SELECT active_pid FROM pg_replication_slots WHERE slot_name = %s",
+            ["iki_test_initial"],
+        )
+        row = source.fetchone()
+        assert row and row[0] is not None and row[0] != original_sender
+
     rotated = secrets.token_urlsafe(32)
     with connection.cursor() as source:
         source.execute(
