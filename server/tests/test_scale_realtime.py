@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, ExitStack, suppress
 from dataclasses import dataclass
 from datetime import timedelta
+from itertools import batched
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,7 +36,8 @@ pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
 USERS = int(os.environ.get("IKI_SCALE_REALTIME_USERS", "5000"))
 SERVERS = 4
 OPEN_SECONDS = 90
-UPDATE_SECONDS = 15
+UPDATES_PER_SECOND = 100
+UPDATE_SECONDS = 5
 RECONNECT_SECONDS = 30
 OPENING_PER_PROCESS = 32
 WEB_LIMIT_MIB = 768
@@ -156,27 +158,33 @@ async def qualify(servers: list[Server], keys: list[tuple[UUID, str]]) -> None:
                 return stream
 
         async def updates(phase: str, streams: list[Stream]) -> None:
-            delivered = 0
-
-            async def receive(stream: Stream) -> None:
-                nonlocal delivered
-                await stream.see("event: resync")
-                delivered += 1
-
             began = time.monotonic()
-            await sync_to_async(events.publish_each)(
-                [(str(stream.person), "resync", None) for stream in streams]
-            )
-            try:
-                async with asyncio.timeout(UPDATE_SECONDS):
-                    await asyncio.gather(*(receive(stream) for stream in streams))
-            except TimeoutError:
-                pytest.fail(
-                    f"{phase}: {delivered}/{len(streams)} updates arrived within {UPDATE_SECONDS}s"
-                )
+
+            async def send(second: int, group: tuple[Stream, ...]) -> None:
+                await asyncio.sleep(max(began + second - time.monotonic(), 0))
+                tasks = []
+                try:
+                    async with asyncio.timeout(UPDATE_SECONDS):
+                        await sync_to_async(events.publish_each)(
+                            [(str(stream.person), "resync", None) for stream in group]
+                        )
+                        async with asyncio.TaskGroup() as readers:
+                            tasks = [
+                                readers.create_task(stream.see("event: resync")) for stream in group
+                            ]
+                except TimeoutError:
+                    delivered = sum(task.done() and not task.cancelled() for task in tasks)
+                    pytest.fail(
+                        f"{phase}: {delivered}/{len(group)} updates in second {second} "
+                        f"arrived within {UPDATE_SECONDS}s"
+                    )
+
+            async with asyncio.TaskGroup() as batches:
+                for second, group in enumerate(batched(streams, UPDATES_PER_SECOND)):
+                    batches.create_task(send(second, group))
             print(  # noqa: T201
-                f"{phase}: {len(streams)} real Postgres events reached their clients in "
-                f"{time.monotonic() - began:.2f}s",
+                f"{phase}: {len(streams)} real Postgres updates delivered at "
+                f"{UPDATES_PER_SECOND}/s in {time.monotonic() - began:.2f}s",
                 flush=True,
             )
 
@@ -260,6 +268,18 @@ def test_signed_in_users_keep_live_updates_through_one_web_process_loss(
                 )
                 for _ in range(SERVERS)
             ]
-            asyncio.run(qualify(servers, keys))
+            try:
+                asyncio.run(qualify(servers, keys))
+            finally:
+                for index, server in enumerate(servers):
+                    errors = [
+                        line
+                        for line in server.output
+                        if '"level": "error"' in line
+                        or "PoolTimeout" in line
+                        or "RuntimeError:" in line
+                    ]
+                    if errors:
+                        print(f"Web process {index}: {''.join(errors[-6:])}", flush=True)  # noqa: T201
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, (original, hard))

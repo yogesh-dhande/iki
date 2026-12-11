@@ -86,9 +86,10 @@ about 1,667 per pod after one pod stops. The 20-second heartbeat does about
 250 indexed session-and-user checks per second at that load. When an event
 arrives, its credential check and visibility reads share a pool checkout.
 `make check-scale-realtime` opens 5,000 authenticated HTTP streams against
-four production-settings server processes and PostgreSQL. It checks
-delivery and two heartbeats on every stream both before and after
-redistributing the stopped process's clients. It also checks the web
+four production-settings server processes and PostgreSQL. It sends 100
+updates per second and checks delivery and two heartbeats on every stream
+both before and after redistributing the stopped process's clients.
+It also checks the web
 container's 768 MiB memory budget against each process's peak resident
 memory. Additional tabs and record-specific streams count toward the same
 budget.
