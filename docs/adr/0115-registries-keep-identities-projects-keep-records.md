@@ -268,16 +268,33 @@ read the run's project, as a record's own values do. A revision a run made
 with no run recorded here, as an imported one, says so, rather than that
 its run is hidden.
 
-**A bundle carries the entries its records are of, without their
-history.** An entry's history is its registry's, not the exporting
-project's, so a bundle's `entries.ndjson` has each entry's UUID, ID
-and values as they are, and each record names its entry. Importing finds
-each identity in the importing project's registry: one registered there is
-the entry its record then holds (its empty facts are filled; a differing
-fact, a superseded entry or another type there is a conflict in the plan),
-and one that isn't is registered by the import's applier, keeping its ID
-and HRID when they're free there. References to a bundle's entry name the
-entry here.
+**A bundle carries the entries its records are of, with their history**
+(amended by ADR 0378). A bundle's `entries.ndjson` has each entry's UUID, ID
+and values as they are, and its revisions and tables' history in the shape an
+entity's go in, and each record names its entry. An entry goes without its
+history, as before ADR 0378, when that history isn't the exporting
+project's to give:
+
+- a lab list's option (ADR 0270), which goes by its code: its history is
+  its curators', of a list the deployment configures;
+- a superseded entry;
+- an entry with a revision made through another project, as only that
+  project is told who made it and when.
+
+Importing finds each identity in the importing project's registry. One
+registered there is the entry its record then holds: its empty facts are
+filled, and a differing fact, a superseded entry or another type there is a
+conflict in the plan. It keeps its own history; the bundle's isn't merged,
+and the plan says so. One that isn't there is registered keeping its ID and
+HRID when they're free there. If the bundle has its history, that history
+comes too: each revision by its author (a placeholder for someone not here),
+at its time, for its reason. A holder's revision counts as made through the
+importing project, and a registrar's through none. An entry registered under
+a new ID takes new revision IDs too. Without its history, the import's
+applier registers it. References to a bundle's entry name the entry here.
+An imported signature that pins an entry's revision is checked against that
+revision's values when the entry came with its history in the same import.
+Otherwise its entry's values are bound by the signature alone.
 
 **Triggers can fire on registration.** `on: entity.registered` fires when
 a record's creation registered its entry. The first-party plugins compute

@@ -1699,19 +1699,23 @@ def _holds(signature: Signature, entity: Entity, changes: list[dict[str, Any]]) 
 
 
 def _imported_check(signature: Signature, entity: Entity) -> proof.Check:
-    """For a signature an import brought: the record's own fields here are what was signed,
+    """For a signature an import brought: the record's fields here are what was signed,
     read through what was done since, naming people and registry entries as they are here.
-    Its entry's fields signed are bound by the signature and its content's SHA-256 alone:
-    this registry keeps its own history of the entry, with its own revisions."""
+    Its entry's fields signed are too when the import registered the entry with its history
+    (ADR 0378), whose revisions here are those it had where it was signed. Otherwise, for an
+    entry here already or one that came without its history, they're bound by the signature
+    and its content's SHA-256 alone: this registry keeps its own history of the entry, with
+    its own revisions."""
     try:
         changes = since(signature, entity)
         signed = proof.migrated(json.loads(signature.content), changes)
-        now = content_of(entity, signature.revision, signature.entry_revision, own=True)
+        exact = _entry_came_with_history(signature, entity, signed)
+        now = content_of(entity, signature.revision, signature.entry_revision, own=not exact)
     except proof.Unexplained as unexplained:
         return _changed(signature, entity, [], str(unexplained))
     except (ValueError, TypeError, KeyError, LookupError):
         return _changed(signature, entity, [])
-    entry_fields = set(signed.get("entry_fields") or ())
+    entry_fields = set() if exact else set(signed.get("entry_fields") or ())
     values = {k: v for k, v in signed.get("values", {}).items() if k not in entry_fields}
     units = {k: u for k, u in signed.get("units", {}).items() if k in values}
     named = _strings(values)
@@ -1722,13 +1726,48 @@ def _imported_check(signature: Signature, entity: Entity) -> proof.Check:
         and files == now["files"]
     ):
         said = _holds(signature, entity, changes)
-        if entry_fields and entity.entry_id:
+        if exact:
+            said = (
+                said[:-1] + f"; its entry’s values signed are its revision "
+                f"{signature.entry_revision}’s, as its history came with the import."
+            )
+        elif entry_fields and entity.entry_id:
             said = (
                 said[:-1] + "; its entry’s values signed are bound by the signature alone, "
                 "since this registry keeps its own history of the entry."
             )
         return proof.Check("record", True, said)
     return _changed(signature, entity, proof.differences({"values": values, "units": units}, now))
+
+
+def _entry_came_with_history(
+    signature: Signature, entity: Entity, signed: Mapping[str, Any]
+) -> bool:
+    """Whether the import that brought ``signature`` registered the entry it pins with the
+    entry's history (ADR 0378), through the revision it pins: then that revision here is
+    the one signed where it came from, numbered alike."""
+    from iki_server.bundles.models import BundleImport, ImportEntity
+    from iki_server.entities.services import entry_at
+
+    source = (signed.get("entry") or {}).get("id")
+    if signature.bundle_import_id is None or signature.entry_revision is None or not source:
+        return False
+    # The plan records each entry it registers by its ID where it came from, and how many
+    # revisions of its history came with it.
+    carried = f"plan__members__entries__{UUID(str(source))}__history__gte"
+    if not BundleImport.objects.filter(
+        pk=signature.bundle_import_id, **{carried: signature.entry_revision}
+    ).exists():
+        return False
+    registered = (
+        ImportEntity.objects.filter(
+            bundle_import_id=signature.bundle_import_id, entity_id=entity.pk, registers=True
+        )
+        .values_list("entry_id", flat=True)
+        .first()
+    )
+    here = entry_at(entity, signature.revision, signature.entry_revision)
+    return registered is not None and here is not None and here[0] == registered
 
 
 def _strings(value: Any) -> set[str]:  # noqa: ANN401 - JSON
