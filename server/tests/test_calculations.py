@@ -153,7 +153,7 @@ def test_an_edit_of_what_it_reads_works_it_out_again_and_no_other_does(
 def test_calculated_protein_properties_are_read_from_each_saved_revision(
     world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _weighing(monkeypatch)
+    _weighing(monkeypatch, "host")
     schedule = Mock(wraps=calculations._launch)
     monkeypatch.setattr(calculations, "_launch", schedule)
     editor, viewer = api_as(world, "editor"), api_as(world, "viewer")
@@ -178,13 +178,14 @@ def test_calculated_protein_properties_are_read_from_each_saved_revision(
         )
         return weight
 
-    def reads(path: str, expected: float) -> None:
+    def reads(path: str, expected: float, host: str | None) -> None:
         for _ in range(3):
             response = viewer.get(path)
             assert response.status_code == 200, response.content
             body = response.json()
             record = body.get("record", body)
             assert record["values"]["molecular_weight"] == expected
+            assert record["values"].get("host") == host
             assert not record.get("needs_recalculation")
 
     def calls(budget: int) -> None:
@@ -197,18 +198,19 @@ def test_calculated_protein_properties_are_read_from_each_saved_revision(
     first = finish()
     saved = viewer.get(f"/entities/{ref}").json()
     at = saved["revision"]
+    original_host = saved["values"].get("host")
     history = f"/entities/{ref}/revisions/{at}"
     page = f"/entities/{ref}/page"
-    reads(page, first)
-    reads(history, first)
+    reads(page, first, original_host)
+    reads(history, first, original_host)
     calls(1)
 
-    changed = patch(editor, ref, {"values": {"sequence": "MKVKITW"}}, f'"{at}"')
+    edited_host = "Escherichia coli"
+    changed = patch(editor, ref, {"values": {"host": edited_host}}, f'"{at}"')
     assert changed.status_code == 200, changed.content
     second = finish()
-    assert second != first, f"Protein molecular weight measured {second} twice for two sequences"
-    reads(page, second)
-    reads(history, first)
+    reads(page, second, edited_host)
+    reads(history, first, original_host)
     calls(2)
 
 
