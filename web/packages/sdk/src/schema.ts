@@ -13701,6 +13701,16 @@ export interface components {
             errors?: components["schemas"]["OutputErrorOut"][];
             /** Message */
             message: string;
+            /**
+             * Retryable
+             * @description Whether the same request may succeed when tried later.
+             */
+            retryable?: boolean | null;
+            /**
+             * Service
+             * @description The outside service named in a fetch failure.
+             */
+            service?: string | null;
         };
         /** EstimateOut */
         EstimateOut: {

@@ -64,16 +64,19 @@ def get(ids: list[str]) -> tuple[str, str]:
                 release = response.headers.get("X-UniProt-Release", "")
         except urllib.error.HTTPError as error:
             error.close()
-            if attempt < ATTEMPTS and (error.code == 429 or error.code >= 500):
-                time.sleep(2**attempt)
-                continue
+            if error.code == 429 or 500 <= error.code < 600:
+                if attempt < ATTEMPTS:
+                    time.sleep(2**attempt)
+                    continue
+                raise iki.OutsideServiceUnavailable("UniProt") from None
+            if error.code == 404:
+                return "", ""
             raise UnreadableError(f"UniProt answered {error.code} {error.reason}.") from None
-        except (urllib.error.URLError, TimeoutError) as error:
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt < ATTEMPTS:
                 time.sleep(2**attempt)
                 continue
-            reason = getattr(error, "reason", error)
-            raise UnreadableError(f"Couldn't reach UniProt: {reason}.") from None
+            raise iki.OutsideServiceUnavailable("UniProt") from None
         if len(data) > MAX_BYTES:
             raise UnreadableError("UniProt's answer is over 256 MiB: fetch fewer at once.")
         return data.decode("utf-8", errors="replace"), release
@@ -88,14 +91,19 @@ def fetch(asked: list[str]) -> list[tuple[Record, str]]:
             time.sleep(PAUSE)
         batch = asked[start : start + BATCH]
         text, release = get(batch)
-        got = {r.values.get("uniprot_accession"): r for r in fasta(text.splitlines(keepends=True))}
+        got = (
+            {r.values.get("uniprot_accession"): r for r in fasta(text.splitlines(keepends=True))}
+            if text.strip()
+            else {}
+        )
         print(f"::progress {min(start + BATCH, len(asked)) / len(asked):.2f} Fetched", flush=True)
         for accession in batch:
             found = got.get(accession)
             if found is None:
-                raise UnreadableError(
+                raise iki.OutsideRecordNotFound(
+                    "UniProt",
                     f"UniProt has no entry {accession}: it may have been merged into "
-                    "another or made obsolete. Search for it at https://www.uniprot.org."
+                    "another or made obsolete. Search for it at https://www.uniprot.org.",
                 )
             found.label = accession
             records.append((found, release))

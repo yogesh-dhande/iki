@@ -42,14 +42,12 @@ an auditor can check.
   an unlabelled one is refused.
 - A labelled atom weighs its nuclide's mass, as before.
 
-**The table is one file, `scripts/weights.py`, copied into each plugin that
-weighs a molecule.** Those plugins are complex, protein, oligo, biologics_ms,
-conjugate, small_molecule and lots. The protein-translation example runs
-protein's own action ([0298](0298-a-plugin-can-run-its-dependencies-actions.md)),
-so it holds no copy. The file also holds the amino-acid residue formulas. Plugins share no library, so
-the copies are byte-identical. A test checks that they match each other, the
-web package's copy, and CIAAW's published values. A change to the table goes
-into every copy at once, with an amendment here.
+**The table and amino-acid residue formulas live in `iki_runtime.weights`.**
+First-party actions use the runtime wheel Iki ships with each release
+([0288](0288-plugins-share-readers-from-the-runtime-each-release-ships.md)).
+The oligonucleotide design example declares the same runtime, and a lab
+running it outside Iki can install that release's wheel. Tests check the
+table against the browser's values and CIAAW's published weights.
 
 Monoisotopic masses are unchanged: each element's most abundant isotope's
 mass, from AME2020.

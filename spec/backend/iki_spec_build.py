@@ -34,6 +34,7 @@ WASM = Path("src", "iki_spec", "iki_wasm.wasm")
 PLUGIN_MODULES = {
     "build-plasmid-tools-wasm.sh": "plasmid-tools.wasm",
     "build-oligo-checks-wasm.sh": "oligo-checks.wasm",
+    "build-dna-annotation-wasm.sh": "dna-annotation.wasm",
 }
 #: Where iki-spec carries them.
 MODULES = Path("src", "iki_spec", "modules")
@@ -54,41 +55,24 @@ def ensure_wasm(project: Path) -> Path:
             "repository, where scripts/build-wasm.sh builds it first, or from a source "
             "distribution that carries it."
         )
-    measurement = wasm.with_name("oligo-measurement.wasm")
-    if not measurement.is_file() or measurement.stat().st_size == 0:
-        raise RuntimeError("iki-spec needs oligo-measurement.wasm alongside iki_wasm.wasm.")
+    for name in PLUGIN_MODULES:
+        builder = scripts / name
+        if in_a_checkout and builder.is_file():
+            subprocess.run([str(builder)], check=True)  # noqa: S603 - the checkout's own script
+    # From a checkout or a source distribution alike: carry each plugin module with
+    # its redistribution notice. build-wasm.sh builds the measurement module.
+    resources = project / MODULES
+    for name in ("oligo-measurement.wasm", *PLUGIN_MODULES.values()):
+        for required in (resources / name, resources / f"{name}.notices.html"):
+            if not required.is_file() or required.stat().st_size == 0:
+                raise RuntimeError(
+                    f"iki-spec needs {required.name} in {MODULES}. Build iki-spec from "
+                    "Iki's repository or a source distribution that carries it."
+                )
     notice = wasm.with_name("rust-standard-library.html")
     if not notice.is_file() or notice.stat().st_size == 0:
-        raise RuntimeError("iki-spec needs rust-standard-library.html alongside its Rust modules.")
-    for name, carried in PLUGIN_MODULES.items():
-        module = scripts / name
-        if in_a_checkout and module.is_file():
-            # Each checks its own bytes against the digest git tracks, so a module that no
-            # longer matches its Rust fails the build rather than shipping.
-            subprocess.run([str(module)], check=True)  # noqa: S603 - the checkout's own script
-        # From a checkout or a source distribution alike: a wheel without it would install,
-        # then fail building a deployment of its plugin.
-        built = project / MODULES / carried
-        if not built.is_file() or built.stat().st_size == 0:
-            raise RuntimeError(
-                f"iki-spec needs {carried} ({MODULES / carried}), and it isn't there: build "
-                f"iki-spec from Iki's repository, where scripts/{name} builds it, or from a "
-                "source distribution that carries it."
-            )
+        raise RuntimeError("iki-spec needs rust-standard-library.html for iki-wasm.")
     return wasm
-
-
-def ensure_dna_annotation(project: Path) -> Path:
-    """Build the matcher in a checkout, or require the module and notice in an sdist."""
-    package = project / WASM.parent
-    script = project.parent / "scripts" / "build-dna-annotation-wasm.sh"
-    if script.is_file() and (project.parent / "worker").is_dir():
-        subprocess.run([str(script), str(package)], check=True)  # noqa: S603 - checked-in build
-    module = package / "dna-annotation.wasm"
-    for artifact in (module, package / "rust-standard-library.html"):
-        if not artifact.is_file() or artifact.stat().st_size == 0:
-            raise RuntimeError(f"iki-spec needs {artifact.name} alongside iki_wasm.wasm.")
-    return module
 
 
 #: The iki-writer SDK's crate (ADR 0230), which iki-spec carries so a deployment's build has
@@ -150,7 +134,6 @@ def build_wheel(
     metadata_directory: str | None = None,
 ) -> str:
     ensure_wasm(Path.cwd())
-    ensure_dna_annotation(Path.cwd())
     ensure_writer_sdk(Path.cwd())
     ensure_plugin_runtime(Path.cwd())
     return str(_uv().build_wheel(wheel_directory, config_settings, metadata_directory))
@@ -158,7 +141,6 @@ def build_wheel(
 
 def build_sdist(sdist_directory: str, config_settings: dict[str, Any] | None = None) -> str:
     ensure_wasm(Path.cwd())
-    ensure_dna_annotation(Path.cwd())
     ensure_writer_sdk(Path.cwd())
     ensure_plugin_runtime(Path.cwd())
     return str(_uv().build_sdist(sdist_directory, config_settings))

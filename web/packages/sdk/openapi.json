@@ -11713,6 +11713,30 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the same request may succeed when tried later.",
+            "title": "Retryable"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outside service named in a fetch failure.",
+            "title": "Service"
           }
         },
         "required": [

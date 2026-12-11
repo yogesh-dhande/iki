@@ -38,14 +38,15 @@ def oligo_module(package: Path, builder: Path, pin: Path) -> None:
     """build-wasm.sh already installed both copies using this output-taking builder."""
     filename = "oligo-measurement.wasm"
     factory = Path("scripts/build-wasm.sh")
-    digest = pin.read_text().rstrip("\n") if pin.is_file() else ""
-    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+    record = pin.read_text().split() if pin.is_file() else []
+    if len(record) != 2 or record[1] != filename or not re.fullmatch(r"[0-9a-f]{64}", record[0]):
         raise SystemExit(f"Restore the release SHA-256 pin in {pin}.")
+    digest = record[0]
     if not builder.is_file():
         raise SystemExit(f"Restore {builder}, which builds {filename}.")
-    module = package / filename
+    module = package / "modules" / filename
     binary = wasm_copies(module, pin.parent / filename, factory)
-    populated(package / "rust-standard-library.html", str(factory))
+    populated(module.with_name(f"{filename}.notices.html"), str(factory))
     if linux_x86_64():
         if hashlib.sha256(binary).hexdigest() != digest:
             raise SystemExit(f"{module} does not match {pin}. Run {factory}.")
@@ -123,13 +124,13 @@ def wasm() -> None:
             if linux_x86_64() and hashlib.sha256(binary).hexdigest() != pin[0]:
                 raise SystemExit(f"{module} does not match {lock}. Run {builder}.")
         else:
-            # Package-only builders install their canonical bytes alongside iki_wasm.
-            module = package / filename
+            # Package-only builders install their canonical bytes in iki_spec.modules.
+            module = package / "modules" / filename
             populated(module, str(builder))
             binary = module.read_bytes()
             if not binary.startswith(WASM_HEADER) or hashlib.sha256(binary).hexdigest() != pin[0]:
                 raise SystemExit(f"{module} does not match {lock}. Run {builder} --check.")
-            populated(package / "rust-standard-library.html", str(builder))
+            populated(module.with_name(f"{filename}.notices.html"), str(builder))
     # The plugin runtime's wheel (ADR 0288), which build-wasm.sh builds into iki-spec.
     wheels = list((package / "plugin_runtime").glob("iki_plugin_runtime-*-py3-none-any.whl"))
     if len(wheels) != 1:

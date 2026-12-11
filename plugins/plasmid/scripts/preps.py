@@ -1,12 +1,13 @@
 """A plasmid prep's calculation (ADR 0317): its concentration from its A260, 50 µg/mL of
 double-stranded DNA for an absorbance of 1 over 1 cm (Sambrook & Russell, 2001). Each run
 reads its input and writes its output with Iki's action helper, iki_action.py, and what
-every lot calculation shares is in lot.py."""
+every lot calculation shares is in iki_runtime.lot."""
 
 from __future__ import annotations
 
 import iki_action as iki
-from lot import Lot, calculated, compute, path_length, shown
+
+from iki_runtime.lot import Lot, calculated, compute, path_length, shown
 
 #: Double-stranded DNA's concentration for an A260 of 1 over 1 cm, in ng/µL (50 µg/mL).
 DSDNA_PER_A260 = 50.0

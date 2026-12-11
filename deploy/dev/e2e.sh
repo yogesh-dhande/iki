@@ -90,7 +90,7 @@ if [[ "$profile" == fixtures ]]; then
   forward svc/fake-lims 18091 8080
   forward svc/fake-foldcloud 18092 8080
 else
-  services=$(kc get service fake-lims fake-foldcloud --ignore-not-found -o name)
+  services=$(kc get service fake-lims fake-foldcloud fake-pubchem --ignore-not-found -o name)
   [[ -z "$services" ]] || fail "product cluster runs fixture services: $services"
 fi
 
