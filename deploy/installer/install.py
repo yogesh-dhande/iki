@@ -3181,10 +3181,12 @@ class Restart(ClusterTools):
                 return any(c["type"] == "Ready" and c["status"] == "True" for c in conditions)
 
             self.wait_until("the k3s node", node_ready, timeout=1200)
-            self.kubectl(
-                "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
-                "-l", f"cnpg.io/cluster={DATABASE_CLUSTER}", "--timeout=1200s", timeout=1260,
-            )  # fmt: skip
+            if Settings(**state.settings).database == "bundled":
+                self.kubectl(
+                    "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
+                    "-l", f"cnpg.io/cluster={DATABASE_CLUSTER}", "--timeout=1200s",
+                    timeout=1260,
+                )  # fmt: skip
             self.kubectl(
                 "-n", NAMESPACE, "rollout", "status", f"deploy/{RELEASE}-web",
                 "--timeout=1200s", timeout=1260,

@@ -758,6 +758,13 @@ def test_an_external_databases_point_is_dumped_by_its_own_major_as_iki_schema_ow
     assert cluster.ran("delete", "pod", name) and cluster.ran("delete", "secret", name)
 
 
+def test_waiting_for_iki_doesnt_wait_for_a_bundled_database_it_hasnt(tmp_path: Path) -> None:
+    cluster = Cluster([])
+    external(tmp_path, cluster, "17").wait_for_iki()
+    assert cluster.ran("wait", "deploy/iki-web")
+    assert not [c for c in cluster.ran("wait") if any("cnpg.io/cluster" in w for w in c)]
+
+
 def test_an_external_databases_point_restores_with_its_major_and_roles(tmp_path: Path) -> None:
     cluster = Cluster([])
     subject = external(tmp_path, cluster, "17")

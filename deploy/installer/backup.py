@@ -1225,12 +1225,15 @@ class Backups(install.ClusterTools):
         return point
 
     def wait_for_iki(self) -> None:
-        """Iki and its database ready, as they are again a few minutes after a restart."""
+        """Iki and its database ready, as they are again a few minutes after a restart: an
+        external database is its operator's to keep running."""
         wait = f"--timeout={WAIT_FOR_IKI}s"
         self.kubectl(
             "-n", NAMESPACE, "wait", "--for=condition=Available",
             f"deploy/{install.RELEASE}-web", wait, timeout=WAIT_FOR_IKI + 60,
         )  # fmt: skip
+        if self.external:
+            return
         self.kubectl(
             "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
             "-l", f"cnpg.io/cluster={install.DATABASE_CLUSTER},cnpg.io/instanceRole=primary",
