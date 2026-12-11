@@ -473,9 +473,15 @@ migrate:
   activeDeadlineSeconds: 1800
   # How long to wait for Postgres to accept connections before migrating.
   waitForDatabaseSeconds: 300
+  # Migrating a new database holds every migration's model state in memory. Measured peaks
+  # of migrate_deployment on an empty PostgreSQL 17 (main e06f01de7, maximum RSS): Iki alone
+  # (29 apps, 326 migrations) 440 MiB; with 17 first-party plugins 539 MiB; with all 30,
+  # as a first install from the stock image has them, 560 MiB. Each plugin adds about 2-6
+  # MiB. The limit leaves 464 MiB, over 80%, above the largest; the request is that peak,
+  # rounded up, so a node with room for it schedules the Job.
   resources:
-    requests: { cpu: 100m, memory: 256Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 100m, memory: 640Mi }
+    limits: { memory: 1Gi }
 
 operatorBootstrap:
   # Optional, first install only. The pre-created Secret contains bootstrap.json.
