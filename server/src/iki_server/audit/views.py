@@ -146,12 +146,7 @@ def _filtered(form: FilterForm) -> QuerySet[AuditEvent]:
     if data["via"]:
         events = events.filter(via=data["via"])
     if data["agent"]:
-        client_id = data["agent"].strip()
-        # Older events name the client only in their label (ADR 0072).
-        events = events.filter(
-            Q(agent__client_id=client_id)
-            | Q(agent=None, oauth_client__endswith=f"({client_id[:40]})")
-        )
+        events = events.filter(agent__client_id=data["agent"].strip())
     if data["grant"]:
         events = events.filter(agent__grant=data["grant"])
     zone = form.zone
@@ -214,7 +209,7 @@ def audit_log(request: HttpRequest) -> HttpResponse:
                     (
                         event,
                         ACTIONS.get(event.action, event.action),
-                        agent_out(event.agent, event.oauth_client),
+                        agent_out(event.agent),
                         details.describe(event.action, event.data),
                     )
                     for event in page

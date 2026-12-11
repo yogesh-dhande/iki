@@ -1505,7 +1505,6 @@ describe("an entity's page", () => {
       reason: "Kept: the measurement is valid.",
       revision: 1,
       last_revision: 2,
-      legacy_gap: false,
       reviewer: null,
       reviewed_at: null,
       review_reason: "",

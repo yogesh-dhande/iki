@@ -666,10 +666,7 @@ def save_mapping(
             raise Refused(
                 f"The project has a mapping called {name} already.", field="name"
             ) from error
-        if imported.applied_mapping is None and imported.state not in (
-            ImportState.COMMITTING,
-            ImportState.COMMITTED,
-        ):
+        if imported.applied_mapping is None:
             previous = imported.mapping_source
             _remember_mapping(imported, saved, 1.0)
             if previous != imported.mapping_source:
@@ -1701,8 +1698,8 @@ def committing(import_id: str) -> str:
             scan_state.require_usable(locked.creates.blob)
         except Problem as error:
             return _blocked_commit(locked, error)
-        # A task queued before upgrades may not have a snapshot yet.
-        pinned = locked.applied_mapping or _applied_mapping(locked)
+        pinned = locked.applied_mapping
+        assert pinned is not None  # noqa: S101 - commit pins the preview before queueing
         params = {
             "workbook": str(locked.file_id),
             "sheet": locked.sheet,
@@ -1730,7 +1727,6 @@ def committing(import_id: str) -> str:
                 agent=locked.agent,
             )
             locked.run = run
-            locked.applied_mapping = pinned
             locked.state = ImportState.COMMITTED
             locked.committed_at = timezone.now()
             locked.updated_at = timezone.now()

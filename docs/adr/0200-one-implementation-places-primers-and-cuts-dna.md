@@ -147,7 +147,7 @@ REBASE does not state used to raise a `TypeError` from inside a digest, and now
 refuses with a message that names the enzyme.
 
 A first-party plugin can now carry a compiled module without a binary entering
-git, and the mechanism is general: a plugin tracks `<module>.sha256`, a build
+git, and the mechanism is general: a plugin tracks `<name>.wasm.sha256`, a build
 produces the bytes, and the deployment CLI vouches for them. The cost is that
 building a release needs an iki-spec built from the same commit as the plugins
 it pins, which is what `iki deploy build` already assumes for everything else.

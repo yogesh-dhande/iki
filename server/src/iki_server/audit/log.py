@@ -15,7 +15,6 @@ import contextlib
 import dataclasses
 import hashlib
 import json
-import re
 from collections.abc import Awaitable, Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -360,7 +359,7 @@ class AgentInfo:
     model: str = ""
 
     def label(self) -> str:
-        """As records named the client before agents were stored: "Name (client ID)"."""
+        """The client’s display label: "Name (client ID)"."""
         return f"{self.client_name} ({self.client_id[:40]})"[:254]
 
     def key(self) -> str:
@@ -417,8 +416,7 @@ def current_via() -> str:
 
 
 def current_oauth_client() -> str:
-    """The OAuth app the current change comes through, if any, labelled as records named
-    it before agents were stored ("Name (client ID)")."""
+    """The current OAuth client’s display label, if any."""
     return _context.get(_SYSTEM).oauth_client
 
 
@@ -435,18 +433,6 @@ def note_agent(agent: AgentInfo) -> None:
 def current_agent_info() -> AgentInfo | None:
     """The agent the current request comes through, if any, without storing it."""
     return _context.get(_SYSTEM).agent
-
-
-_LABEL = re.compile(r"(?P<name>.*) \((?P<client_id>[^()\s]+)\)")
-
-
-def legacy_agent(label: str) -> tuple[str, str | None]:
-    """The client name and ID a label recorded before agents were stored says: "Name
-    (client ID)". The ID is None when the label doesn't end with one."""
-    found = _LABEL.fullmatch(label)
-    if found is None:
-        return label, None
-    return found["name"], found["client_id"]
 
 
 def current_agent() -> Agent | None:

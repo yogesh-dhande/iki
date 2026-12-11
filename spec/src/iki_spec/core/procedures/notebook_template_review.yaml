@@ -12,9 +12,6 @@ slots:
     label: Approver
     description: Independently approves the blank form.
 states:
-  legacy:
-    label: Needs approval
-    description: This form predates template approval and can seed a new draft.
   recorded:
     label: Draft
     description: The author can edit the blank form before submitting it.
@@ -56,7 +53,3 @@ flows:
     summary: The author submits the blank form and an independent approver signs and publishes it.
     route: [recorded, submitted, approved]
     moves: { recorded: [submitted] }
-  legacy:
-    label: Existing unsigned templates
-    summary: The migration preserves old forms so their managers can draft controlled editions.
-    route: [legacy]

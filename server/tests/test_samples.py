@@ -244,7 +244,6 @@ def test_add_owner_finishes_each_sample_once_for_the_owner(
     assert ProjectMembership.objects.get(project=project, user=owner).role == ProjectRole.ADMIN
     assert len(entries(project)) == 2
     assert AuditEvent.objects.filter(action="samples.loaded").count() == 1
-    assert loading.sample_projects() == [project]
 
 
 def test_a_load_is_only_for_an_active_org_admin(world: World) -> None:

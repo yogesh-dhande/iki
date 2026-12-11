@@ -89,12 +89,6 @@ def _started(key: str) -> AuditEvent | None:
     return events.order_by("occurred_at").last()
 
 
-def sample_projects() -> list[Project]:
-    """Every sample's project, as its load recorded it."""
-    ids = AuditEvent.objects.filter(action=STARTED).values_list("data__project", flat=True)
-    return list(Project.objects.filter(pk__in=list(ids)).select_related("team", "registry"))
-
-
 def _unique(make: Any, name: str) -> Any:  # noqa: ANN401 - whatever ``make`` makes
     """``make(name)``, or with a number after the name while that's taken."""
     for n in range(1, 100):

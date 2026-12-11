@@ -64,7 +64,6 @@ const OBSERVATION = {
   held_at: "2026-11-18T09:00:00Z",
   reason: "Retested.",
   revision: 2,
-  legacy_gap: false,
 };
 
 function rule(more: Partial<Schemas["RuleOut"]> & Pick<Schemas["RuleOut"], "name">) {

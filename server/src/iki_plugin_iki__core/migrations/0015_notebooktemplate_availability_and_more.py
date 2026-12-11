@@ -28,24 +28,6 @@ class Migration(migrations.Migration):
             name='original_template',
             field=models.ForeignKey(null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to='iki__core.notebooktemplate'),
         ),
-        iki_server.plugins.operations.AddField(
-            model_name='notebooktemplate',
-            name='review',
-            field=models.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", default='legacy', max_length=50),
-            preserve_default=False,
-        ),
-        iki_server.plugins.operations.AddField(
-            model_name='notebooktemplate',
-            name='review_flow',
-            field=models.CharField(db_index=True, default='legacy', max_length=50, null=True),
-            preserve_default=False,
-        ),
-        iki_server.plugins.operations.AddField(
-            model_name='notebooktemplate',
-            name='review_procedure',
-            field=models.CharField(db_index=True, default='iki/core.notebook_template_review@1', max_length=160, null=True),
-            preserve_default=False,
-        ),
         migrations.AddField(
             model_name='notebooktemplate_history',
             name='availability',
@@ -56,21 +38,6 @@ class Migration(migrations.Migration):
             model_name='notebooktemplate_history',
             name='original_template',
             field=models.UUIDField(db_column='original_template_id', null=True),
-        ),
-        migrations.AddField(
-            model_name='notebooktemplate_history',
-            name='review',
-            field=models.TextField(null=True),
-        ),
-        migrations.AddField(
-            model_name='notebooktemplate_history',
-            name='review_flow',
-            field=models.TextField(null=True),
-        ),
-        migrations.AddField(
-            model_name='notebooktemplate_history',
-            name='review_procedure',
-            field=models.TextField(null=True),
         ),
         migrations.AddIndex(
             model_name='notebooktemplate',

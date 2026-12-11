@@ -66,7 +66,7 @@ def labels_of(
     entities: Sequence[Entity], *, size: Size, dpi: int, include_vendor_code: bool
 ) -> list[Label]:
     """Each record's label: its code, its HRID, its title, and its type's label line."""
-    from iki_server.api.entities import _title
+    from iki_server.entities import resolve
     from iki_server.entities.services import current_values_of
     from iki_server.entities.values import shape, to_json
 
@@ -88,7 +88,7 @@ def labels_of(
         line = ""
         if found is not None and found.label:
             line = titles.render(found.label, shown, e.hrid, dict(fields))
-        title = _title(e, shown)
+        title = resolve.title(e, shown)
         vendor = None
         if include_vendor_code:
             vendor = shown.get(found.barcode) if found and found.barcode else None

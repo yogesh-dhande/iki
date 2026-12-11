@@ -37,10 +37,9 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User, UserSession
 from iki_server.accounts.session_policy import AUTHENTICATED_AT, passive
-from iki_server.api.entities import _find
 from iki_server.api.problems import Problem, response
 from iki_server.api.security import ANONYMOUS_LIMIT, BearerAuth, _limit, limit_session, token_access
-from iki_server.entities import access, comments
+from iki_server.entities import access, comments, resolve
 from iki_server.notifications import services as notifications
 from iki_server.org import permissions
 from iki_server.realtime.hub import Hub, Stream, hub
@@ -243,7 +242,7 @@ async def run_events(request: HttpRequest, ref: str) -> HttpResponseBase:
 
 
 def _comment_record(user: User, ref: str) -> UUID:
-    return _find(user, ref).pk
+    return resolve.find(user, ref).pk
 
 
 def _can_read_comment_record(user: User, record_id: UUID) -> bool:

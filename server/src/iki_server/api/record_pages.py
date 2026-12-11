@@ -27,7 +27,7 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef
 from iki_server.components import places
 from iki_server.components.installed import components
-from iki_server.entities import app_specs, search
+from iki_server.entities import app_specs, resolve, search
 from iki_server.entities import folders as filing
 from iki_server.entities import notebooks as notebook_entries
 from iki_server.entities.models import Entity
@@ -110,7 +110,7 @@ def _record(me: User, ref: str, params: RecordPageParams) -> Entity:
         )
         if project_id is None:
             raise Problem(404, "There’s no such project, or you can’t see it.")
-    return entities._find(me, ref, project_id)
+    return resolve.find(me, ref, project_id)
 
 
 def _review_flow(me: User, entity: Entity, record: dict[str, Any]) -> dict[str, Any] | None:
@@ -275,7 +275,7 @@ def record_overview(request: HttpRequest, ref: str, response: HttpResponse) -> d
     """The first page of each of the Overview's source lists, with their cursors.
     The full collections can be read separately."""
     me = caller(request)
-    entity = entities._find(me, ref)
+    entity = resolve.find(me, ref)
     first = PageParams(cursor=None, limit=50)
     response["Cache-Control"] = "no-store"
     return {

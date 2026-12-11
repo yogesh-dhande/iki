@@ -84,7 +84,7 @@ COPY --from=server-wasm-artifacts /amd64 /artifacts/amd64
 COPY --from=server-wasm-artifacts /arm64 /artifacts/arm64
 COPY scripts/verify-server-wasm.sh scripts/verify-server-aot.py /src/scripts/
 COPY server/iki_wasm.wasm.sha256 server/iki_wasm.amd64.cwasm.sha256 server/iki_wasm.arm64.cwasm.sha256 /src/server/
-COPY plugins/dna/data/oligo-measurement.sha256 plugins/dna/data/oligo-checks.wasm.sha256 /src/plugins/dna/data/
+COPY plugins/dna/data/oligo-measurement.wasm.sha256 plugins/dna/data/oligo-checks.wasm.sha256 /src/plugins/dna/data/
 COPY plugins/plasmid/data/dna-annotation.wasm.sha256 plugins/plasmid/data/plasmid-tools.wasm.sha256 /src/plugins/plasmid/data/
 COPY web/app/iki_previews.wasm.sha256 /src/web/app/
 COPY uv.lock /src/

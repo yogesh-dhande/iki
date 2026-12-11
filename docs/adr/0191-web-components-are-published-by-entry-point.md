@@ -53,7 +53,7 @@ build. Updating that digest builds the server image’s `wasm` stage for `linux/
 with the pinned Rust toolchain. The initial canonical module was 11,925 bytes with
 SHA-256 `b33f7080ac30ed6de1a6acd51927709adc1ce486695b434ea953e0205ad83371`.
 A reviewer can rebuild the pinned revision on that platform and compare its digest
-with the module extracted from the deployed archive. [DNA plugin digest](../../plugins/dna/data/oligo-measurement.sha256)
+with the module extracted from the deployed archive. [DNA plugin digest](../../plugins/dna/data/oligo-measurement.wasm.sha256)
 
 The worker release runs on Linux x86-64. There the deployment CLI requires a digest
 match before placing the module in a downloadable archive or worker image. On other

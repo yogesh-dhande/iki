@@ -18,11 +18,11 @@ from ninja import Field, Query, Router, Schema
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller
-from iki_server.api.entities import RefOut, _find, _lookup
+from iki_server.api.entities import RefOut
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef
-from iki_server.entities import access, notebook_steps, request_lines, requests
+from iki_server.entities import access, notebook_steps, request_lines, requests, resolve
 from iki_server.entities.models import (
     Entity,
     LineState,
@@ -146,7 +146,7 @@ def lines_out(
         *(r.result_id for found in results.values() for r in found),
         *(also or set()),
     }
-    refs, _ = _lookup(user, {"ref": wanted, "file": set()})
+    refs, _ = resolve.lookup(user, {"ref": wanted, "file": set()})
     out = [
         {
             "id": line.pk,
@@ -172,7 +172,7 @@ def lines_out(
 
 
 def _request(user: User, ref: str) -> tuple[Entity, Request]:
-    entity = _find(user, ref)
+    entity = resolve.find(user, ref)
     if requests.spec_of(entity.type) is None:
         raise Problem(404, f"{entity.hrid} isn’t a request.")
     sent = Request.objects.select_related("service", "entity").filter(entity=entity).first()
@@ -236,7 +236,7 @@ def _from_step(user: User, entity: Entity) -> tuple[dict[str, Any] | None, dict[
     work = NotebookStepWork.objects.filter(request=entity).first()
     if work is None or not access.visible(user).filter(pk=work.entity_id).exists():
         return None, {}
-    refs, _ = _lookup(user, {"ref": {work.entity_id}, "file": set()})
+    refs, _ = resolve.lookup(user, {"ref": {work.entity_id}, "file": set()})
     block = notebook_steps.step_blocks(work.entity).get(str(work.block_id), {})
     return (
         {
@@ -296,7 +296,7 @@ def list_sent_in(request: HttpRequest, ref: str, params: Query[PageParams]) -> d
     """Newest first: each line the record went on, in the requests you can read, with its
     state and released results (ADR 0335)."""
     me = caller(request)
-    return sent_in(me, _find(me, ref), params)
+    return sent_in(me, resolve.find(me, ref), params)
 
 
 def sent_in(user: User, sample: Entity, params: PageParams) -> dict[str, Any]:

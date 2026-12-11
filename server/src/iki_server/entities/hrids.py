@@ -58,12 +58,6 @@ def provisional() -> Iterator[None]:
         _provisional.reset(token)
 
 
-def is_provisional(hrid: str) -> bool:
-    """Whether ``hrid`` is one :func:`provisional` gave."""
-    _, _, number = hrid.rpartition("-")
-    return number.isdigit() and int(number) >= PROVISIONAL_FROM
-
-
 def provisional_hrid(prefix: str) -> str | None:
     """The next provisional HRID with ``prefix``, while :func:`provisional` is under way;
     None otherwise, when it's a sequence's."""

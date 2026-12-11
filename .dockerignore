@@ -41,7 +41,7 @@ spec/src/iki_spec/plugin_runtime/*.whl
 !scripts/verify-server-aot.py
 !scripts/verify-server-wasm.sh
 !plugins/plasmid/data/dna-annotation.wasm.sha256
-!plugins/dna/data/oligo-measurement.sha256
+!plugins/dna/data/oligo-measurement.wasm.sha256
 !web/
 **/node_modules/
 web/**/dist/

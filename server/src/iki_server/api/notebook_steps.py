@@ -16,11 +16,11 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.amounts.services import shown
 from iki_server.api.common import caller
-from iki_server.api.entities import RefOut, _find, _lookup
+from iki_server.api.entities import RefOut
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, NotebookStepIn, Page, PersonRef, ProjectRef, agent_out
-from iki_server.entities import access, notebook_steps, notebooks, services
+from iki_server.entities import access, notebook_steps, notebooks, resolve, services
 from iki_server.entities.models import NotebookStepWork, Request, RequestLine
 from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
 from iki_server.runs.models import RunStatus
@@ -32,7 +32,7 @@ router = Router(tags=["notebook entries"])
 def step_of(user: User, given: NotebookStepIn) -> notebook_steps.Step:
     """The step ``given`` names, in an entry the user can read: else 422 at ``step/entry``."""
     try:
-        entry = _find(user, given.entry)
+        entry = resolve.find(user, given.entry)
     except Problem:
         entry = None
     if entry is None or not notebooks.is_entry(entry.type):
@@ -136,7 +136,7 @@ def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
     from iki_server.runs import services as runs
 
     drawn = {w.movement.entity_id for w in items if w.movement is not None}
-    refs, _ = _lookup(user, {"ref": drawn, "file": set()})
+    refs, _ = resolve.lookup(user, {"ref": drawn, "file": set()})
     readable_runs = set(
         runs.visible_runs(user)
         .filter(pk__in=[w.run_id for w in items if w.run_id])
@@ -157,7 +157,7 @@ def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
                 "step": w.block_id,
                 "kind": w.kind,
                 "user": w.user,
-                "agent": agent_out(w.agent, w.client),
+                "agent": agent_out(w.agent),
                 "via": w.via,
                 "created_at": w.created_at,
                 "draw": {
@@ -201,7 +201,7 @@ def list_step_work(request: HttpRequest, ref: str, params: Query[PageParams]) ->
     """Oldest first: the stock drawn for each step and the analyses launched from it, each
     once, with who did it and when (ADR 0335). Readers of the entry read it."""
     me = caller(request)
-    entry = _find(me, ref)
+    entry = resolve.find(me, ref)
     if not notebooks.is_entry(entry.type) or not access.can_read(me, entry):
         raise Problem(404, "No such notebook entry.")
     found = page(
