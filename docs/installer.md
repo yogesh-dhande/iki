@@ -895,7 +895,10 @@ recovery point into the rollback database in one transaction. Then it moves
 Iki's connections to that database and starts the previous release. The
 installer never renames or drops a database on your server. The failed
 attempt's database stays as the attempt left it. The message names both
-databases. Keep the failed database as long as your records need it, then
+databases. The installer then takes a first recovery point of the database
+Iki moved to, and the next scheduled restore test proves it. Until then,
+Admin → Backup health shows the restore test from before the upgrade. Keep
+the failed database as long as your records need it, then
 have it dropped. The next upgrade needs an empty database for its rollback
 again. Your administrator can recreate the failed one empty under the same
 name.

@@ -611,6 +611,11 @@ def test_a_failed_external_upgrade_restores_into_the_operators_database_and_move
     # Iki was down by then: the point's major chose the clients, the restore's too.
     assert {"major": "17", "target": None} in machine.points.clients
     assert {"major": "17", "target": "iki_rollback"} in machine.points.clients
+    # The point's restore test names iki_kinase, so it isn't told to iki_rollback: that
+    # database gets a point of its own, once Iki is open again, for the restore tests.
+    assert host.ran("record_backup") and not host.ran("record_restore_test")
+    assert machine.points.kept == [True, False]
+    assert "Taking the first recovery point of iki_rollback" in out.getvalue()
 
 
 def test_a_rollback_interrupted_after_its_restore_committed_doesnt_restore_twice(

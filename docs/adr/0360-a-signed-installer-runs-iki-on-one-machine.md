@@ -521,7 +521,11 @@ both databases and says the next upgrade needs another empty one. A rerun
 after an interruption finds the point's marker in the rollback database
 and doesn't restore twice. It also skips the restore once the Secrets
 already name that database. Iki's audit records the rollback in the
-restored database as for the bundled one. The receipt records which
+restored database as for the bundled one, and the point's backup report is
+replayed. Its restore test is not: ADR 0344's evidence is bound to the
+database it was taken from, and Iki now runs on another one. So once Iki is
+open again, the installer takes a first recovery point of the new database,
+and the next scheduled restore test proves it there. The receipt records which
 database was restored into and which failed. After a completed install,
 running the installer again doesn't rewrite the Secrets, so it can't
 point Iki back at the failed database.
@@ -531,7 +535,8 @@ uses the official image with its own CA and the roles a DBA would create.
 Each guest installs Iki with backups and checks the point's major and roles.
 It refuses an upgrade without a rollback database. It makes one upgrade fail
 after its migration and checks that Iki runs on the rollback database with
-the failed one kept. Then it empties that database as the operator would,
+the failed one kept. A restore test then passes there and is recorded against
+that database. Then it empties the failed database as the operator would,
 and the next upgrade passes.
 
 ## Implementation of personal installations

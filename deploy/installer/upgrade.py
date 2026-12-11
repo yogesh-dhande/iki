@@ -1258,6 +1258,18 @@ class Upgrade(install.ClusterTools):
             "stays in the backups."
         )
 
+    def first_point_of(self, database: str) -> None:
+        """Iki's recovery points and restore tests name the database they were taken from,
+        so the one Iki moved to gets a point of its own, which the restore tests then test."""
+        self.say(f"Taking the first recovery point of {database} (a few minutes) ...")
+        try:
+            self.backups().run_backup()
+        except InstallError as error:
+            self.say(
+                f"The first recovery point of {database} failed: {error} The hourly backup "
+                "tries again; Admin → Backup health shows how it goes."
+            )
+
     def report(self, result: str, **extra: Any) -> dict[str, Any]:  # noqa: ANN401 - JSON
         point = self.record.get("point")
         found: dict[str, Any] = {
@@ -1490,6 +1502,8 @@ class Upgrade(install.ClusterTools):
         restored = self.record["rollback"]["database"] == "restored"
         moved, failed_database = (self.record["rollback"].get(k) for k in ("into", "failed"))
         self.close("rolled_back", self.record.get("recorded_in_iki", False))
+        if restored and moved:
+            self.first_point_of(moved)
         data = (
             f"with its data as it was at {local_time(point['restorable_at'])}: nothing was "
             "lost, because Iki accepted no changes from the start of the upgrade."
@@ -1689,12 +1703,17 @@ class Upgrade(install.ClusterTools):
         self.say(f"  The data reaches {report['data_until']}, as the recovery point holds it.")
 
     def reopen_previous(self) -> None:
-        if self.record["rollback"]["database"] == "restored" and not self.record.get("replayed"):
-            # The restore removed the point's own reports: Iki is told them again.
+        rollback = self.record["rollback"]
+        if rollback["database"] == "restored" and not self.record.get("replayed"):
+            # The restore removed the point's own reports: Iki is told them again. A restore
+            # test's evidence names the database it was taken from, so it isn't told to a
+            # database Iki moved to: that one gets a point of its own (rolling_back).
             for command, key in (
                 ("record_backup", "backup_report"),
                 ("record_restore_test", "restore_test"),
             ):
+                if command == "record_restore_test" and rollback.get("into"):
+                    continue
                 if self.record.get(key):
                     self.exec_web(command, "--report", "-",
                                   stdin=json.dumps(self.record[key]).encode())  # fmt: skip

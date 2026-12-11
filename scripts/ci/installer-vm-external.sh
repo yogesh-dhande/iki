@@ -176,7 +176,18 @@ grep -E '^deployment\.upgrade_rolled_back rolled_back true$' ../audit-1.txt
 # The failed attempt's database is left as the attempt left it, for its operator.
 dba iki_lab "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.migration_started'" |
   grep -qx '[1-9][0-9]*'
-test -z "$(kubectl -n iki get pods -l installer.ikisci.org/job=database -o name)"
+# Points and restore tests name their database, so iki_rollback got a point of its own,
+# which the next restore test restores and records on it.
+grep -F 'Taking the first recovery point of iki_rollback' ../upgrade-failed.log
+systemctl start iki-restore-test.service
+test "$(systemctl show -P Result iki-restore-test.service)" = success
+dba iki_rollback "SELECT count(*) FROM iki_audit_event d JOIN iki_audit_event m
+  ON m.id::text = d.data->>'marker' WHERE d.action = 'recovery.drill_passed'
+  AND m.data->'database'->>2 = 'iki_rollback'" | grep -qx '[1-9][0-9]*'
+# Its database client pods are gone once they finish terminating.
+client_pods() { kubectl -n iki get pods -l installer.ikisci.org/job=database -o name; }
+for _ in $(seq 60); do test -z "$(client_pods)" && break; sleep 2; done
+test -z "$(client_pods)"
 
 step "The operator empties the failed database, and the upgrade to the next release passes"
 dba postgres "DROP DATABASE iki_lab"
