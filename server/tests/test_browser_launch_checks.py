@@ -35,7 +35,7 @@ SAMPLE = "acme/protein.Sample"
 def verification() -> Any:
     loaded = load_plugin(PLUGINS / "plasmid", dependencies=FIRST_PARTY[PLUGINS / "plasmid"])
     assert loaded.plugin is not None, loaded.problems
-    return loaded.plugin.actions[NAME]
+    return loaded.plugin.actions[NAME.removeprefix("iki/plasmid.")]
 
 
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
