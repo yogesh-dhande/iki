@@ -1214,8 +1214,11 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
     from iki_server.entities import notebook_search, notebooks
 
     hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
-    parts: list[QuerySet[Any]] = [Entity.objects.filter(hrid).values("pk")]
-    projected_titles = Q()
+    scoped_type = project is not None and len(type_names) == 1
+    # A one-type project search already visits each candidate record. Check its
+    # HRID there instead of building a second set from the whole entity table.
+    parts: list[QuerySet[Any]] = [] if scoped_type else [Entity.objects.filter(hrid).values("pk")]
+    direct = hrid if scoped_type else Q()
     if any(notebooks.is_entry(name) for name in type_names):
         parts.append(notebook_search.matching(user, q, project=project).values("pk"))
     for name in sorted(type_names):
@@ -1232,10 +1235,10 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
                 own[part.model] = own.get(part.model, Q()) | Q(**{f"{field}__containing": q})
         for model, text in own.items():
             titles = model._default_manager.filter(text, type=name).values("pk")
-            if project is not None and len(type_names) == 1:
+            if scoped_type:
                 # The outer query already limits candidates to the requested project.
                 # Look up an inherited title by record ID instead of scanning its table.
-                projected_titles |= Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
+                direct |= Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
             else:
                 parts.append(titles)
         held = [f for f in fields if form.part_of(f).entry]
@@ -1250,7 +1253,9 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
         # Scope each arm before the union. Otherwise a one-project search can read
         # titles or entries from across the installation before discarding them.
         parts = [part.filter(links__project_id=project).values("pk") for part in parts]
-    return projected_titles | Q(pk__in=parts[0].union(*parts[1:]) if len(parts) > 1 else parts[0])
+    if parts:
+        direct |= Q(pk__in=parts[0].union(*parts[1:]) if len(parts) > 1 else parts[0])
+    return direct
 
 
 _SALT = "iki.entities.search"

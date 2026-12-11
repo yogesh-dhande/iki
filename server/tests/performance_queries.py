@@ -122,7 +122,8 @@ def _scans(invoke: Callable[[], Any], large_tables: dict[str, int]) -> dict[str,
                 for node in _nodes(plan_cursor.fetchone()[0][0]["Plan"]):
                     table = node.get("Relation Name")
                     if node["Node Type"] == "Seq Scan" and table in large_tables:
-                        scans.setdefault(f"{table} ({large_tables[table]:,} rows)", query)
+                        scan = f"{table} ({large_tables[table]:,} rows, alias {node.get('Alias')})"
+                        scans.setdefault(scan, node.get("Filter", query))
         return execute(cursor, statement, params)
 
     with patch.object(CursorWrapper, "execute", explain):
