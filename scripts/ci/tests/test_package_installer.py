@@ -1,5 +1,6 @@
 """Check that release packaging binds the chart, manifest and installer together."""
 
+import ast
 import json
 import subprocess
 import sys
@@ -100,15 +101,27 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
 
     with tarfile.open(archive) as tar:
         tar.extractall(tmp_path, filter="data")
-    command = tmp_path / "iki-installer-0.1.0" / "install.py"
-    shown = subprocess.run(  # noqa: S603 - the built installer, with fixed arguments
-        [sys.executable, "-IB", str(command), "backup", "configure", "--help"],
+    shown = subprocess.run(
+        [sys.executable, "-IB", "-W", "error", "install.py", "backup", "configure", "--help"],
+        cwd=tmp_path / "iki-installer-0.1.0",
         capture_output=True,
         text=True,
         check=True,
         timeout=60,
     )
     assert "--recovery-kit-out" in shown.stdout
+
+
+def test_installer_modules_leave_package_metadata_to_the_import_system() -> None:
+    for module in INSTALLER.rglob("*.py"):
+        assigned = [
+            node.lineno
+            for node in ast.walk(ast.parse(module.read_text(), filename=str(module)))
+            if isinstance(node, ast.Name)
+            and node.id == "__package__"
+            and isinstance(node.ctx, ast.Store)
+        ]
+        assert not assigned, f"{module} assigns __package__ on lines {assigned}"
 
 
 def test_package_refuses_a_manifest_for_another_commit(tmp_path: Path) -> None:
