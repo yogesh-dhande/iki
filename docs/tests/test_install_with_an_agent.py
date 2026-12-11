@@ -7,15 +7,15 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib
 import json
 import re
 import shlex
+import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
-from deploy.installer import install as installer_install
-from deploy.installer import preflight as installer_preflight
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "deploy" / "installer"
@@ -28,14 +28,23 @@ FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.S | re.M)
 SHELL = re.compile(r"^(?:\d?>|>|\||&&|;|<)")
 
 
+def installer(name: str) -> ModuleType:
+    """An installer module, imported as the package the extracted installer is. The docs
+    job runs pytest without the project's settings, so the repository root goes on the
+    path here."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    return importlib.import_module(f"deploy.installer.{name}")
+
+
 @pytest.fixture(scope="module")
 def install() -> ModuleType:
-    return installer_install
+    return installer("install")
 
 
 @pytest.fixture(scope="module")
 def preflight() -> ModuleType:
-    return installer_preflight
+    return installer("preflight")
 
 
 def blocks(path: Path, *languages: str) -> list[str]:
