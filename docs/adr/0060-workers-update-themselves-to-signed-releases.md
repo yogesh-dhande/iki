@@ -48,6 +48,9 @@ needs no network beyond the download, and the mirror needn't be trusted. A
 worker built from source has no repository to check against, and never
 updates itself.
 
+The worker and the laptop installer use the same `iki-release` crate to
+validate release versions, construct this identity and check the signature.
+
 **It updates only while idle, and only if the new one runs.** The worker
 checks when it starts and every ten minutes while it holds no job. It
 unpacks the new `iki-worker` beside itself and runs `--version` to check it
