@@ -209,7 +209,7 @@ web-dev: ## Serve the web app with instant reloads at http://localhost:5173 (nee
 	$(PNPM) --filter @ikisci/app dev
 
 .PHONY: check-performance
-check-performance: ## Check the shared large performance dataset (run make test-wasm first)
+check-performance: ## Check endpoint SQL budgets on the shared large dataset (run test-wasm first)
 	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 --performance server/tests/test_performance_seed.py
 
 .PHONY: check-scale

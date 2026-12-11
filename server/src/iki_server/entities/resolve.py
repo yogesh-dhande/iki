@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
-from django.db.models import F
+from django.db.models import F, Q
 
 from iki_server.accounts.models import User
 from iki_server.api.problems import Problem
@@ -12,6 +12,7 @@ from iki_server.entities import access, lists, registry, services
 from iki_server.entities.models import Entity
 from iki_server.entities.values import shape, to_json
 from iki_spec import titles
+from iki_spec.model import entered_unit_field
 
 
 def find(user: User, ref: str, project_id: UUID | None = None) -> Entity:
@@ -127,10 +128,17 @@ def lookup(
         for e in {r.pk: r for r in [*found, *record_of.values(), *record_in.values()]}.values()
         if _template(e.type) is not None
     ]
-    titled_values = services.current_values_of(titled) if titled else {}
+    only = {}
+    for type_name in {e.type for e in titled}:
+        fields = shape(type_name).current_fields
+        named_fields = titles.fields_in(_template(type_name)) & fields.keys()
+        only[type_name] = named_fields | {
+            unit for name in named_fields if (unit := entered_unit_field(fields[name])) is not None
+        }
+    titled_values = services.current_values_of(titled, only=only)
 
     def ref(e: Entity, shown_by: Entity) -> dict[str, Any]:
-        fields = shape(e.type).fields()
+        fields = shape(shown_by.type).current_fields
         shown = {n: to_json(fields[n], v) for n, v in titled_values.get(shown_by.pk, {}).items()}
         out = {
             "hrid": e.hrid,
@@ -196,11 +204,11 @@ def _formerly(ids: set[Any]) -> dict[Any, list[str]]:
     applied = ImportEntity.objects.filter(bundle_import__state=ImportState.APPLIED).exclude(
         hrid=F("hrid_here")
     )
-    for pk, hrid in applied.filter(entity_id__in=ids).values_list("entity_id", "hrid"):
-        out.setdefault(pk, set()).add(hrid)
     # A registry entry (ADR 0115) had the HRID its imported records had.
-    for entry, hrid in applied.filter(entry_id__in=ids).values_list("entry_id", "hrid"):
-        out.setdefault(entry, set()).add(hrid)
+    matches = applied.filter(Q(entity_id__in=ids) | Q(entry_id__in=ids))
+    for record, entry, hrid in matches.values_list("entity_id", "entry_id", "hrid"):
+        for pk in {record, entry} & ids:
+            out.setdefault(pk, set()).add(hrid)
     return {pk: sorted(hrids) for pk, hrids in out.items()}
 
 
