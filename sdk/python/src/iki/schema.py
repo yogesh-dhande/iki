@@ -2614,7 +2614,7 @@ class EvidenceRecordOut(TypedDict):
 class ExportCounts(TypedDict):
     entities: int
     files: int
-    #: Entities its values or runs refer to that aren't in it.
+    #: Records, files and runs it refers to that aren't in it (ADR 0378).
     outside: int
     revisions: int
     #: The runs that made or changed its entities.
@@ -3877,7 +3877,7 @@ class ImportOut(TypedDict):
 
 
 class ImportOutside(TypedDict):
-    #: The entities its values refer to that aren't in it.
+    #: The records, files and runs it refers to that aren't in it (ADR 0378).
     count: int
     #: The first 200.
     first: list[OutsideRef]
@@ -6118,13 +6118,20 @@ class OutsideApiOut(TypedDict):
 
 
 class OutsideRef(TypedDict):
-    #: Whether an entity with its ID is here.
+    #: Whether a record, file or run with its ID is here.
     here: bool
-    #: Given when the exporter could read it.
+    #: A record's or run's HRID, given when the exporter could read it.
     hrid: str | None
     id: str
+    #: A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).
+    kind: Literal['record', 'file', 'run']
+    #: A file's name, given when the exporter could read it.
+    name: str | None
+    #: The revision a record was at when the bundle was made, if it says.
+    revision: int | None
+    #: A record's type.
     type: str | None
-    why: Literal['another-project', 'history', 'purged', 'run', 'unreadable']
+    why: Literal['another-project', 'history', 'purged', 'run', 'unfinished', 'unreadable']
 
 
 OverlapOut = TypedDict(
@@ -11203,6 +11210,8 @@ StepState = Literal['waiting', 'awaiting_approval', 'running', 'succeeded', 'fai
 
 class StepWorkBatchOut(TypedDict):
     action: str
+    #: The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+    at: NotRequired[str | None]
     #: Such as BAT-000123.
     hrid: str
     id: str
@@ -11266,6 +11275,8 @@ class StepWorkRequestOut(TypedDict):
 
 class StepWorkRunOut(TypedDict):
     action: str
+    #: The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+    at: NotRequired[str | None]
     #: Such as RUN-000123.
     hrid: str
     id: str

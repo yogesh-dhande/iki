@@ -139,12 +139,17 @@ function WorkLine({ work, refs }: { work: StepWork; refs: Record<string, Ref> })
     );
   }
   if (work.run) {
+    // A run the work was imported without stays where it was done, with no page here.
     return (
       <li>
         Started{" "}
-        <Link to="/runs/$ref/" params={{ ref: work.run.hrid }}>
-          {work.run.hrid}
-        </Link>
+        {work.run.at ? (
+          `${work.run.hrid} at ${work.run.at}`
+        ) : (
+          <Link to="/runs/$ref/" params={{ ref: work.run.hrid }}>
+            {work.run.hrid}
+          </Link>
+        )}
         : {RUN_STATUS[work.run.status]}
         {stamp}
       </li>
@@ -171,9 +176,13 @@ function WorkLine({ work, refs }: { work: StepWork; refs: Record<string, Ref> })
     return (
       <li>
         Started{" "}
-        <Link to="/batches/$ref/" params={{ ref: work.batch.hrid }}>
-          {work.batch.hrid}
-        </Link>
+        {work.batch.at ? (
+          `${work.batch.hrid} at ${work.batch.at}`
+        ) : (
+          <Link to="/batches/$ref/" params={{ ref: work.batch.hrid }}>
+            {work.batch.hrid}
+          </Link>
+        )}
         , {work.batch.size} runs{stamp}
       </li>
     );

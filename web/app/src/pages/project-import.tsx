@@ -48,8 +48,29 @@ const WHY_OUTSIDE: Record<Schemas["OutsideRef"]["why"], string> = {
   history: "named only by earlier revisions",
   purged: "its plugin was purged there",
   run: "only a run read it: the run’s record keeps it",
+  unfinished: "a run that hadn’t finished there, so it stays there",
   unreadable: "the exporter couldn’t read it",
 };
+
+/** What a line of the plan's outside list calls what it names. */
+function OutsideName({ item }: { item: Schemas["OutsideRef"] }) {
+  const shown = item.kind === "file" ? item.name : item.hrid;
+  const named = shown ?? <code>{item.id}</code>;
+  if (item.kind === "file") return <>File {named}</>;
+  if (item.kind === "run") return <>Run {named}</>;
+  return (
+    <>
+      {named}
+      {item.type ? (
+        <>
+          {" "}
+          <code>{item.type}</code>
+        </>
+      ) : null}
+      {item.revision ? `, revision ${String(item.revision)}` : ""}
+    </>
+  );
+}
 
 function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
@@ -435,21 +456,16 @@ function Outside({ plan }: { plan: Schemas["ImportPlan"] }) {
     <section className="card">
       <h3 className="section-title">What it refers to, outside it</h3>
       <p className="muted">
-        Its values refer to {plural(o.count, "entity", "entities")} it doesn’t carry.{" "}
+        It refers to {plural(o.count, "record, file or run", "records, files and runs")} it doesn’t
+        carry: records its values name, and records, files and runs its notebooks name.{" "}
         {plural(o.here, "is", "are")} here; references to the others point to nothing here until
-        they’re imported too.
+        they’re imported too. A file or run only a notebook names doesn’t hold the import up: the
+        notebook shows it once it’s here.
       </p>
       <ul className="plain-list">
         {o.first.map((item) => (
           <li key={item.id}>
-            {item.hrid ?? <code>{item.id}</code>}
-            {item.type ? (
-              <>
-                {" "}
-                <code>{item.type}</code>
-              </>
-            ) : null}
-            : {WHY_OUTSIDE[item.why]}
+            <OutsideName item={item} />: {WHY_OUTSIDE[item.why]}
             {item.here ? ", and here" : ", not here"}
           </li>
         ))}

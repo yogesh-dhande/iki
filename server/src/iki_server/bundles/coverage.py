@@ -77,6 +77,10 @@ CARRIED: dict[str, str] = {
     "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
     "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
     "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
+    "iki_entities.NotebookCapture": "captures.ndjson: each result table an entry submitted",
+    "iki_entities.NotebookCaptureRow": "captures.ndjson: each row, with the record it made",
+    "iki_entities.NotebookStepWork": "steps.ndjson: the work done from an entry's steps, "
+    "with the bundle of each project holding one of its ends",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -158,9 +162,6 @@ NOT_YET: dict[str, str] = {
     "iki_storage.ObservationEvent": "with its receipt",
     "iki_storage.Reconciliation": "reconciliations",
     "iki_storage.ReconciliationLine": "with its reconciliation",
-    "iki_entities.NotebookCapture": "notebook captures",
-    "iki_entities.NotebookCaptureRow": "with its capture",
-    "iki_entities.NotebookStepWork": "notebook step work (ADR 0335)",
     "iki_signatures.Signing": "a signing in progress (ADR 0124)",
     "iki_reviews.Assignment": "review assignments in progress",
     "iki_searches.SavedSearch": "saved searches",

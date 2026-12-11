@@ -55,6 +55,9 @@ MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.folders",
     "iki_server.bundles.members.edits",
     "iki_server.bundles.members.snapshots",
+    "iki_server.bundles.members.captures",
+    # After the ledgers: a draw for a step names its movement.
+    "iki_server.bundles.members.step_work",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.
@@ -165,9 +168,10 @@ class Member:
     plan: Callable[[Planning], dict[str, Any]]
     #: Writes its rows, and says how many of what it wrote, for the import's audit event.
     apply: Callable[[Applying], dict[str, int]]
-    #: The other records its lines about these entities (by ID) will name, asked as the
-    #: export finds what goes, before its lines are written: the project's go too, as
-    #: ``ref`` values' do, and another project's are listed in ``outside.ndjson``.
+    #: The other records, files and runs its lines about these entities (by ID) will name,
+    #: asked as the export finds what goes, before its lines are written: the project's go
+    #: too, as ``ref`` values' and a notebook document's do (its finished runs), and another
+    #: project's are listed in ``outside.ndjson``.
     follow: Callable[[Collection[uuid.UUID]], Iterable[uuid.UUID]] | None = None
     #: Applied before the entities, whose rows need its: the review procedures they're
     #: pinned to (ADR 0378). Others are applied after the entities and runs.

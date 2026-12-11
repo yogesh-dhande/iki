@@ -61,7 +61,9 @@ class ExportCounts(Schema):
     entities: int
     revisions: int
     files: int
-    outside: int = Field(description="Entities its values or runs refer to that aren't in it.")
+    outside: int = Field(
+        description="Records, files and runs it refers to that aren't in it (ADR 0378)."
+    )
     runs: int = Field(0, description="The runs that made or changed its entities.")
 
 
@@ -230,14 +232,26 @@ class ImportFiles(Schema):
 
 class OutsideRef(Schema):
     id: UUID
-    hrid: str | None = Field(description="Given when the exporter could read it.")
-    type: str | None
-    why: Literal["another-project", "history", "purged", "run", "unreadable"]
-    here: bool = Field(description="Whether an entity with its ID is here.")
+    kind: Literal["record", "file", "run"] = Field(
+        description="A record its values, runs or ledgers name, or a record, file or run its "
+        "notebooks name (ADR 0378)."
+    )
+    hrid: str | None = Field(
+        description="A record's or run's HRID, given when the exporter could read it."
+    )
+    name: str | None = Field(description="A file's name, given when the exporter could read it.")
+    type: str | None = Field(description="A record's type.")
+    revision: int | None = Field(
+        description="The revision a record was at when the bundle was made, if it says."
+    )
+    why: Literal["another-project", "history", "purged", "run", "unfinished", "unreadable"]
+    here: bool = Field(description="Whether a record, file or run with its ID is here.")
 
 
 class ImportOutside(Schema):
-    count: int = Field(description="The entities its values refer to that aren't in it.")
+    count: int = Field(
+        description="The records, files and runs it refers to that aren't in it (ADR 0378)."
+    )
     here: int = Field(description="How many of them are here.")
     first: list[OutsideRef] = Field(description=f"The first {imports.OUTSIDE_SHOWN}.")
 

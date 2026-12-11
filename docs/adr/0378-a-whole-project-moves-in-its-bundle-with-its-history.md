@@ -117,9 +117,8 @@ author is.
   cells, working-table rows and pins, and the files and runs it names are
   followed like `ref` values:
   - one in the project goes;
-  - another project's record is listed as outside. Another project's file
-    or run a body names isn't listed: readers already show only what they
-    can open.
+  - another project's record is listed as outside, and so is a file or run
+    that doesn't go (see "Notebook result tables and step work" below).
 
   An import that registers an entry under another ID renames it in every
   body, history row and signed document, and the signature check knows the
@@ -220,7 +219,7 @@ foreign key to an entity, revision, run or project is classified in
 - **carried**: entities, revisions and their parts, files and their uses,
   runs and their records, signatures, the audit events, comments,
   ledgers, folders, procedures and choices, notebook edits and
-  snapshots;
+  snapshots, notebook result tables and step work;
 - **rebuilt on import** from what is carried: search documents and
   values, unique and range values, graph edges, lineage indexes, rule
   breaches, holds and guard lapses, recalculations, and low-stock alerts
@@ -233,7 +232,6 @@ foreign key to an entity, revision, run or project is classified in
   - run batches and workflows, which each run keeps as facts (ADR 0096);
 - **not carried yet, listed for a later slice**:
   - service requests, receipts and reconciliations;
-  - notebook captures and step work;
   - signings and review assignments in progress;
   - saved searches, dashboards, app drafts;
   - project calculations and triggers;
@@ -246,6 +244,84 @@ foreign key to an entity, revision, run or project is classified in
 
   The content-addressed run snapshots have no key to any of these and are
   listed apart (`UNKEYED`).
+
+### Notebook result tables and step work
+
+Part 3a-2 carries the rest of a notebook entry's work: the result tables it
+captured and the bench work done from its steps (ADR 0335).
+
+- **`captures.ndjson`, each result table an entry submitted.** Each line has:
+  - the table's block, its idempotency key, and when every row went in;
+  - each submitted row: its row ID, the edit it was captured from, the
+    record it made, and that record's and its entry's revisions.
+
+  Who captured a row is its record's first revision's author, with their
+  agent and means. The `notebook.results_submitted` event comes in
+  `audit.ndjson`. The records the rows made are the entry's project's, and
+  are followed so they go with the entry.
+
+  Captures go with their entry, as edits do:
+  - a new entry's captures come whole;
+  - a capture already here (same ID) gets only the rows it lacks, and its
+    completion;
+  - an entry in conflict brings none.
+
+  A table captured both here and at the source is a problem, and Iki doesn't
+  merge it: either rows differ, or the same block or key is under another
+  submission. Imported entries are indexed for search again, because their
+  captured rows are searchable.
+
+- **`steps.ndjson`, each piece of work done from a step.** Each line has:
+  - its step and key;
+  - the person and agent, each mapped as every author is;
+  - its means and time;
+  - what it did: a draw's movement, the run or batch launched, or the
+    request sent.
+
+  It keeps its ID. Nothing is done again on import: no draw, run or request
+  is repeated.
+
+- **A draw from another project's stock is a row with two ends.** The entry
+  is one project's. The stock's ledger, which holds the movement, may be
+  another project's. The bundle of each project holding an end carries the
+  line, and an import writes the row once both ends are on the target.
+
+  Until then, the plan's `steps` section lists the row as waiting for
+  the other project, by its source ID and slug (`waiting_for`). The import
+  still goes ahead. The later bundle that brings the other end writes the
+  row. A second copy of the same work adds nothing, and work that differs
+  from the row here is a problem. Because step work is append-only, an
+  import never fills in a row later: it writes the whole row once.
+
+- **What a run or batch launched is kept, even when it can't come.**
+  - A finished run goes with the bundle, followed from the step work.
+  - A run that hadn't finished stays at the source, as unfinished runs do.
+    So does a batch, which is the deployment's own.
+  - The row then arrives inert, keeping the run's or batch's ID, HRID,
+    action, status or size, and the deployment it stayed at (`imported`).
+    A run likewise keeps its batch's ID and HRID (ADR 0096).
+  - The step shows them as they were, at that deployment, with no link,
+    until one with that ID is here. A request is the entry's project's
+    record and goes with it.
+
+  This is an inert arrival in place of a plan problem: the lab keeps a
+  record that the work was done, and loses nothing. The alternative,
+  dropping the row until a run arrives that may never come, would lose it.
+
+- **A notebook's files and runs that don't go are listed as outside.** These
+  are the files and runs a notebook body names, or step work names, that the
+  bundle doesn't carry: another project's, a run that hadn't finished, or
+  one only an earlier revision names. Each `outside.ndjson` line now has a
+  `kind` (`record`, `file` or `run`). A line also has the run's HRID or the
+  file's name, given only when the exporter can read it, and a record's
+  revision at export. A line without a `kind` is a record's, so older
+  bundles still read.
+
+  The plan lists files and runs with the records and says whether each is
+  on the target, so the gap shows there. A missing one doesn't stop the
+  import: the notebook already shows what it names only once it's on the
+  target and readable. A record that a value names still has to be on the
+  target, as before.
 
 ## Consequences
 

@@ -121,6 +121,13 @@ class _Found:
     member_refs: set[uuid.UUID] = field(default_factory=set)
     #: The runs notebook documents name (ADR 0378): the project's finished ones go.
     named_runs: set[uuid.UUID] = field(default_factory=set)
+    #: What else notebook documents and members' lines name, besides records (ADR 0378):
+    #: the files and runs that don't go are listed as outside (:func:`_files_and_runs`).
+    named_other: set[uuid.UUID] = field(default_factory=set)
+    #: Of those, what the documents name as they are now; the rest only earlier ones name.
+    named_now: set[uuid.UUID] = field(default_factory=set)
+    #: The files and runs named that don't go: each one's kind (``file`` or ``run``) and why.
+    outside_other: dict[uuid.UUID, tuple[str, str]] = field(default_factory=dict)
 
 
 def write(
@@ -356,9 +363,7 @@ def _collect(
             }
             for e in sorted(found.entities.values(), key=lambda e: e.pk)
         ),
-        "outside.ndjson": (
-            _outside(i, why, by) for i, why in sorted(found.outside.items(), key=str)
-        ),
+        "outside.ndjson": iter(_outside_lines(found, by)),
         "runs.ndjson": iter(runs),
         "signatures.ndjson": iter(signature_lines),
     }
@@ -407,7 +412,7 @@ def _collect(
             "entries": len(found.entries),
             "revisions": len(revisions),
             "files": len(files),
-            "outside": len(found.outside),
+            "outside": len(found.outside) + len(found.outside_other),
             "runs": len(runs),
             "signatures": len(signed),
             **{m.name: count for m, _, count in optional},
@@ -517,13 +522,17 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             records = _documents_named(project, found, written)
             queue.extend(writing & records)
             found.value_refs |= writing & records
+            found.named_now |= writing - records
             referred |= records
-        # What the optional members' lines about them will name (ADR 0378).
+        # What the optional members' lines about them will name (ADR 0378): records, as
+        # references are, and the project's files and runs, as a notebook document's.
         going = [i for i in batch if i in found.entities]
         for follow in following:
             if going and (named := set(follow(going))):
-                queue.extend(named)
-                found.member_refs |= named
+                records = _documents_named(project, found, named)
+                found.named_now |= named - records
+                queue.extend(records)
+                found.member_refs |= records
         missing = set(batch) - set(found.entities) - set(found.outside) - set(found.entries)
         for gone in missing:
             found.outside[gone] = "unreadable"
@@ -537,6 +546,7 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
         ):
             # Only a run read it: the run's record keeps it, and importing doesn't need it.
             found.outside[target] = "run"
+    _files_and_runs(project, found)
     return found
 
 
@@ -553,8 +563,8 @@ def _in_document(part: Part, row: dict[str, Any]) -> set[uuid.UUID]:
 def _documents_named(project: Project, found: _Found, ids: set[uuid.UUID]) -> set[uuid.UUID]:
     """Of what notebook documents name, the records, to follow as references are. The
     project's own files they name go, as a file field's do, and its finished runs, as the
-    runs that made what goes do; another project's stay there, where its readers see them
-    as they can."""
+    runs that made what goes do. Another project's stay there, and are listed as outside
+    (:func:`_files_and_runs`)."""
     records = set(Entity.objects.filter(pk__in=ids).values_list("pk", flat=True))
     rest = ids - records
     if rest:
@@ -564,7 +574,30 @@ def _documents_named(project: Project, found: _Found, ids: set[uuid.UUID]) -> se
         found.named_runs |= set(
             ActionRun.objects.filter(pk__in=rest, project=project).values_list("pk", flat=True)
         )
+        found.named_other |= rest
     return records
+
+
+def _files_and_runs(project: Project, found: _Found) -> None:
+    """The files and runs named that don't go, each with why (ADR 0378): another project's,
+    a run of this one that hadn't finished, or one only earlier revisions name. They're
+    listed as outside, as a record is, so the gap shows where the bundle is imported; their
+    readers there show them only once they're there and readable."""
+    left = found.named_other - found.files - found.runs.keys()
+    if not left:
+        return
+    for file_id in File.objects.filter(pk__in=left).values_list("pk", flat=True):
+        why = "another-project" if file_id in found.named_now else "history"
+        found.outside_other[file_id] = ("file", why)
+    runs = ActionRun.objects.filter(pk__in=left - found.outside_other.keys())
+    for run_id, project_id in runs.values_list("pk", "project_id"):
+        if run_id not in found.named_now:
+            why = "history"
+        elif project_id == project.pk:
+            why = "unfinished"
+        else:
+            why = "another-project"
+        found.outside_other[run_id] = ("run", why)
 
 
 def _entry_values(entry: Entity) -> dict[str, Any]:
@@ -1261,14 +1294,46 @@ def _run_agents(runs: list[dict[str, Any]]) -> set[uuid.UUID]:
     return {uuid.UUID(a) for a in found if a}
 
 
+def _outside_lines(found: _Found, by: User) -> list[dict[str, Any]]:
+    """``outside.ndjson``: the records, files and runs named that don't go, by ID."""
+    lines = [_outside(i, why, by) for i, why in found.outside.items()]
+    files = {i for i, (kind, _) in found.outside_other.items() if kind == "file"}
+    readable_files = dict(access.readable_files(by).filter(pk__in=files).values_list("pk", "name"))
+    from iki_server.runs.services import visible_runs
+
+    run_ids = found.outside_other.keys() - files
+    readable_runs = dict(visible_runs(by).filter(pk__in=run_ids).values_list("pk", "hrid"))
+    for i, (kind, why) in found.outside_other.items():
+        shown = (readable_files if kind == "file" else readable_runs).get(i)
+        if shown is None and why == "another-project":
+            why = "unreadable"
+        lines.append(
+            {
+                "id": str(i),
+                "kind": kind,
+                # A file goes by its name, a run by its HRID: only if the exporter reads it.
+                "hrid": shown if kind == "run" else None,
+                "name": shown if kind == "file" else None,
+                "type": None,
+                "revision": None,
+                "why": why,
+            }
+        )
+    return sorted(lines, key=lambda line: line["id"])
+
+
 def _outside(entity_id: uuid.UUID, why: str, by: User) -> dict[str, Any]:
-    entity = access.visible(by).filter(pk=entity_id).only("hrid", "type").first()
+    entity = access.visible(by).filter(pk=entity_id).only("hrid", "type", "revision").first()
     if entity is None and why == "another-project":
         why = "unreadable"
     return {
         "id": str(entity_id),
+        "kind": "record",
         "hrid": entity.hrid if entity else None,
+        "name": None,
         "type": entity.type if entity else None,
+        # The revision it was at as the bundle was made, which a reader here can compare.
+        "revision": entity.revision if entity else None,
         "why": why,
     }
 
