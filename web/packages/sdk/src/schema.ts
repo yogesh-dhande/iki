@@ -10623,9 +10623,14 @@ export interface components {
             source_modified_at: string;
             /**
              * Worker Id
-             * Format: uuid
+             * @description The worker that observed it; null when that was another deployment's.
              */
-            worker_id: string;
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name, as it was then.
+             */
+            worker_name: string;
         };
         /** CollectedFilters */
         CollectedFilters: {
@@ -10702,9 +10707,14 @@ export interface components {
             rule_version: number;
             /**
              * Worker Id
-             * Format: uuid
+             * @description The worker that observed it; null when that was another deployment's.
              */
-            worker_id: string;
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name, as it was then.
+             */
+            worker_name: string;
         };
         /** CollectionGrouping */
         CollectionGrouping: {
@@ -10911,6 +10921,11 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /**
+             * Paused
+             * @description Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+             */
+            paused: string;
             /** Preview At */
             preview_at: string | null;
             /**
@@ -10926,7 +10941,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped" | "paused";
             /** Version */
             version: number;
             /**
@@ -10970,6 +10985,11 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /**
+             * Paused
+             * @description Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+             */
+            paused: string;
             /** Preview At */
             preview_at: string | null;
             project: components["schemas"]["ProjectRef"];
@@ -10986,7 +11006,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped" | "paused";
             /** Version */
             version: number;
             /**

@@ -236,18 +236,12 @@ def _collect(
         picked = list(
             Entity.objects.filter(owner_project=project, purged_at__isnull=True).order_by("pk")
         )
-    found = _find(
-        project,
-        picked,
-        # What a whole project's setup names: its triggers' runs, say (ADR 0378).
-        {r for m in members.registered() if m.runs for r in m.runs(project)} if whole else (),
+    named = (
+        {i for m in members.registered() if m.names is not None for i in m.names(project)}
+        if whole
+        else set()
     )
-    if whole:
-        # And the files a whole project's setup names (ADR 0378), of those that are its.
-        named = {f for m in members.registered() if m.files for f in m.files(project)}
-        found.files |= set(
-            access.project_files(project).filter(pk__in=named).values_list("pk", flat=True)
-        )
+    found = _find(project, picked, named)
     entry_histories = _entry_histories(project, found)
     amendments = notebook_amendments.chains(by, found.entities.values())
     if not found.entities:
@@ -439,12 +433,12 @@ def _collect(
 # --- What goes ----------------------------------------------------------------------------------
 
 
-def _find(project: Project, picked: list[Entity], runs: Iterable[uuid.UUID] = ()) -> _Found:
-    """What goes: ``picked``, what they refer to and the runs that made or changed them, and
-    of ``runs``, the project's finished ones."""
+def _find(project: Project, picked: list[Entity], named: set[uuid.UUID]) -> _Found:
+    """What goes: ``picked``, what they refer to, and what the optional members' lines
+    ``named`` for a whole project (:attr:`members.Member.names`)."""
     from iki_plugin_iki__core.models import NotebookEntry_amendment
 
-    found = _Found(named_runs=set(runs))
+    found = _Found()
     for entity in picked:
         if entity.owner_project_id != project.pk:
             raise ExportError(
@@ -454,6 +448,10 @@ def _find(project: Project, picked: list[Entity], runs: Iterable[uuid.UUID] = ()
             raise ExportError(f"{entity.hrid}'s plugin was purged: only its tombstone is left.")
     queue = [e.pk for e in picked]
     found.value_refs |= set(queue)
+    if named:
+        records = _documents_named(project, found, named)
+        queue.extend(records)
+        found.member_refs |= records
     referred: set[uuid.UUID] = set()
     following = [m.follow for m in members.registered() if m.follow is not None]
     while queue or (queue := _runs(project, found)):

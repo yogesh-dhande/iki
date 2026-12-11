@@ -70,6 +70,7 @@ MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.triggers",
     "iki_server.bundles.members.mappings",
     "iki_server.bundles.members.spreadsheets",
+    "iki_server.bundles.members.collections",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.
@@ -185,16 +186,15 @@ class Member:
     #: too, as ``ref`` values' and a notebook document's do (its finished runs), and another
     #: project's are listed in ``outside.ndjson``.
     follow: Callable[[Collection[uuid.UUID]], Iterable[uuid.UUID]] | None = None
+    #: For a whole project's bundle: the files, runs and records its lines name that no
+    #: entity's need be, such as the file a rule collected, a trigger firing's run that changed
+    #: nothing or the workbook a spreadsheet import read (by ID), asked before what goes is
+    #: found. The project's own go, as a notebook's mentions' do: its files, its finished runs
+    #: and its records, which are followed as references are (ADR 0378).
+    names: Callable[[Project], Iterable[uuid.UUID]] | None = None
     #: Applied before the entities, whose rows need its: the review procedures they're
     #: pinned to (ADR 0378). Others are applied after the entities and runs.
     first: bool = False
-    #: For a whole project's bundle, the project's runs its lines will name, asked before the
-    #: export finds what goes: the finished ones go, as the runs notebook documents name do,
-    #: such as a trigger's firing's whose run changed nothing.
-    runs: Callable[[Project], Iterable[uuid.UUID]] | None = None
-    #: Likewise, the project's files its lines will name: they go, as a run's files do, such as
-    #: the workbook a spreadsheet import read.
-    files: Callable[[Project], Iterable[uuid.UUID]] | None = None
 
     @property
     def path(self) -> str:

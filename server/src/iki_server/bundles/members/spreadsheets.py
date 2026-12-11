@@ -186,7 +186,6 @@ members.register(
         export=_export,
         plan=_plan,
         apply=_apply,
-        runs=_runs,
-        files=_files,
+        names=lambda project: {*_runs(project), *_files(project)},
     )
 )

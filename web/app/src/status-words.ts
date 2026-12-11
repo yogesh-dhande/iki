@@ -160,6 +160,7 @@ export const COLLECTION_RULE_STATUS: Record<Schemas["CollectionRuleOut"]["status
   unresponsive: "Unresponsive",
   folder_not_found: "Folder not found",
   stopped: "Stopped",
+  paused: "Paused",
 };
 
 /** A person's approval of a run an agent asked for. */

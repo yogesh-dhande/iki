@@ -105,6 +105,13 @@ CARRIED: dict[str, str] = {
     "mappings",
     "iki_spreadsheets.SpreadsheetImport": "spreadsheets.ndjson: each committed import whose run "
     "goes; a draft, or one that failed or was discarded, wrote nothing and stays (ADR 0178)",
+    "iki_files.CollectionRule": "collections.ndjson: a whole project's instrument collection rules",
+    "iki_files.CollectionRuleVersion": "collections.ndjson: every edition of a rule, who saved it",
+    "iki_files.CollectionSource": "collections.ndjson: each path a rule watched, as last seen",
+    "iki_files.Collection": "collections.ndjson: each file a rule collected, from where and when",
+    "iki_files.CollectionAcquisition": "collections.ndjson: what a rule's files are grouped in",
+    "iki_files.CollectionFlag": "collections.ndjson: each collected file that changed or went",
+    "iki_files.CollectionLink": "collections.ndjson: what a collected file is linked to",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -149,6 +156,8 @@ DEPLOYMENT: dict[str, str] = {
     "iki_entities.AppDraft": "a preview for one person, for a day, never a record (ADR 0090): "
     "the app saved from it goes",
     "iki_files.ScanRelease": "an operator's exception to a finding here (ADR 0217)",
+    "iki_files.CollectionPreviewEntry": "a dry run's listing of a folder as a worker here saw it; "
+    "approving an imported rule here runs a new one",
     "iki_entities.Tombstone": "a purge here: a purged record doesn't go, and a reference to it "
     "is listed as outside the bundle",
     "iki_runs.CostRecord": "what machines and calls cost here (ADR 0070)",
@@ -190,6 +199,14 @@ NOT_YET: dict[str, str] = {
     "iki_files.CollectionFlag": "with its collection rule",
     "iki_files.CollectionPreviewEntry": "with its collection rule",
     "iki_files.CollectionLink": "collection links",
+    "iki_searches.SavedSearch": "saved searches",
+    "iki_entities.ProjectDashboard": "the project's dashboard (ADR 0090)",
+    "iki_entities.AppDraft": "app drafts (ADR 0090)",
+    "iki_runs.ProjectCalculation": "project calculations (ADR 0310)",
+    "iki_runs.ProjectTrigger": "project triggers (ADR 0080)",
+    "iki_runs.TriggerFiring": "with project triggers",
+    "iki_spreadsheets.SpreadsheetImport": "spreadsheet imports (ADR 0178)",
+    "iki_spreadsheets.SavedMapping": "spreadsheet mappings",
 }
 
 CLASSES = {

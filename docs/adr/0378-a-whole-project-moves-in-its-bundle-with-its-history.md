@@ -359,6 +359,9 @@ foreign key to an entity, revision, run or project is classified in
   - reconciliations;
   - signings and review assignments in progress;
   - collection rules and links.
+  - saved searches, dashboards, app drafts;
+  - project calculations and triggers;
+  - spreadsheet imports and mappings.
 
   A whole project's bundle lists how many rows the project has of each
   (`not_carried` in `bundle.json`). `verify_bundle` and the import plan show
@@ -444,6 +447,65 @@ captured and the bench work done from its steps (ADR 0335).
   import: the notebook already shows what it names only once it's on the
   target and readable. A record that a value names still has to be on the
   target, as before.
+
+**Instrument collection rules move with a whole project, and never collect
+as they arrive.** `collections.ndjson` holds a whole project's rules (row
+62ak); a bundle of picked records has none, since a rule is the project's,
+not a record's. A rule's lines are together, its own first:
+
+- `rule`: every edition, with its config, who saved it and when, and the
+  workers its editions name, by name and host;
+- then its acquisitions, the paths it watched (with the checksum last seen
+  there), the files it collected (with where from, when, by which worker,
+  the file itself in `files.ndjson`, its original, its acquisition and its
+  link) and its flags.
+
+A line a row, not a rule's rows nested in its line: a sequencer's run
+folders can make a rule's collections number in the hundreds of thousands.
+
+- **What doesn't go:** a file still being collected, as an upload in
+  progress doesn't. Its source's checksum goes, so a collector here takes
+  it in once the rule runs. Dry-run listings stay too: they're the folder
+  as a worker there saw it, and approving the rule here runs a new one.
+- **Workers are the deployment's.** A collection or flag keeps its worker
+  by name (`worker_name`, now kept for every collection), and its key to a
+  worker is empty here: that worker collected there.
+- **A rule arrives stopped and unapproved.** A Compute admin approves the
+  folders a deployment's collectors read (row 62al). The source's approval
+  is the source admin's, so it isn't carried. The rule waits in Compute's
+  approval list like a new one, and its project's Admin starts it. Arriving
+  stopped also keeps two deployments from collecting the same share while a
+  project moves. Nothing collects during the import, and imported
+  collections fire no trigger.
+- **What it needs here.** Its current edition's collector is matched by ID,
+  else by name or host among the approved collection workers covering the
+  project; a label needs a collector here with that label; collecting in
+  place needs its bucket location allowed here.
+  - Matched under another ID, the rule gets a new edition naming that
+    worker. It's saved by the person who imports, with its own
+    `collection.rule_configured` event naming the import. The editions it
+    brought aren't rewritten.
+  - Unmatched, or matched by more than one, the rule arrives **paused**
+    (`paused` on the rule, status `paused`), saying what's missing. It
+    keeps its whole history. Nobody can approve, dry-run or start it until
+    an Admin saves an edition here, which checks the worker and location.
+    The plan names each paused rule and why.
+- **Data stays in place.** Its files are carried as any file is:
+  registered ones keep their address and version. A collector reports by
+  path and checksum, and the sources and collections keep theirs, so once
+  the rule runs here a file it collected there is "ready", not collected
+  again.
+- **Links** go when their record or run comes with the bundle or is here:
+  the project's own go, since the member names them for a whole project's
+  export (`Member.names`, which also brings the collected files). A link
+  to a purged record or an unfinished run can't be made. The plan counts
+  it as `links_left`, and the collection arrives without it.
+- **A rule here already** (an earlier import's) gets the editions and rows
+  it hasn't, by ID. If the bundle brings editions, the rule stops and waits
+  for approval again, as saving an edition does. A row here under another
+  ID, or editions that went their own ways, is a conflict the plan names:
+  Iki won't merge two collection histories. A rule in another project here
+  is a conflict too.
 
 ## Consequences
 
