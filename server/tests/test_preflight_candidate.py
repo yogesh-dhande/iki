@@ -2,15 +2,18 @@
 
 import json
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
+from first_party_dependencies import FIRST_PARTY, PRODUCT_PLUGINS, ROOT, build_order
+from test_plugin_migrations import iki
 
 from iki_server.entities import registry
-from iki_spec.model import plugin_to_dict
+from iki_spec.model import DesktopSoftware, Plugin, plugin_from_dict, plugin_to_dict
 
 
-def read(data: dict[str, Any]) -> Any:
+def read(data: dict[str, Any]) -> Plugin:
     from iki_server.plugins import candidate
 
     return candidate.read("acme/protein", data)
@@ -36,6 +39,31 @@ def test_valid_compiled_manifest_preserves_the_candidate_digest(name: str) -> No
     data = plugin_to_dict(registry.plugins()[name])
     checked = plugin_to_dict(candidate.read(name, data))
     assert json.dumps(checked, sort_keys=True) == json.dumps(data, sort_keys=True)
+
+
+def test_all_first_party_compiled_manifests_round_trip(tmp_path: Path) -> None:
+    from iki_server.plugins import candidate
+
+    built = iki("plugin", "build", *build_order(*FIRST_PARTY), "--output", tmp_path, cwd=ROOT)
+    assert built.returncode == 0, built.stdout + built.stderr
+    core = ROOT / "server/src/iki_plugin_iki__core/manifest.json"
+    compiled = {}
+    for manifest in [core, *tmp_path.glob("iki_plugin_*/manifest.json")]:
+        data = json.loads(manifest.read_text(encoding="utf-8"))["plugin"]
+        compiled[data["name"]] = data
+    assert compiled.keys() == {"iki/core", *PRODUCT_PLUGINS}
+    installed = {name: plugin_from_dict(data) for name, data in compiled.items()}
+    for name, data in compiled.items():
+        checked = plugin_to_dict(candidate.read(name, data, installed=installed))
+        assert json.dumps(checked, sort_keys=True) == json.dumps(data, sort_keys=True), name
+
+
+@pytest.mark.parametrize("noun", [{}, {"noun": None}], ids=["absent", "null"])
+def test_a_format_can_name_desktop_software_without_a_noun(noun: dict[str, None]) -> None:
+    data = plugin_to_dict(registry.plugins()["acme/protein"])
+    data["formats"]["acme/protein.model_pdb"]["opens_in"] = {"software": "PyMOL", **noun}
+
+    assert read(data).formats["acme/protein.model_pdb"].opens_in == DesktopSoftware("PyMOL")
 
 
 @pytest.mark.parametrize(

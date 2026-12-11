@@ -54,24 +54,22 @@ def read(
             f"The manifest is for {proposed.name}, but the requested plugin is {name}."
         )
     _named("pluginName", name)
+    # Validate the source declarations with their compiled defaults omitted, at
+    # every depth. Keep the compiled model itself for the candidate digest.
     manifest: dict[str, Any] = {
         "apiVersion": API_VERSION,
         "kind": "Plugin",
-        "name": name,
-        "version": proposed.version,
+        **_PLUGIN.dump_python(
+            proposed,
+            mode="json",
+            include={"name", "version", "iki", "formats"},
+            exclude={"formats": {"__all__": {"id", "order"}}},
+            exclude_defaults=True,
+        ),
     }
-    if proposed.iki is not None:
-        manifest["iki"] = proposed.iki
-    # Compiled manifests include qualified IDs and explicit defaults. Check the
-    # original declaration schema too, including the supported readers and viewers.
-    if proposed.formats:
+    if "formats" in manifest:
         manifest["formats"] = {
-            key.removeprefix(f"{name}."): {
-                k: v
-                for k, v in value.items()
-                if k not in {"id", "order"} and v is not None and (k != "signatures" or v)
-            }
-            for key, value in plugin["formats"].items()
+            key.removeprefix(f"{name}."): value for key, value in manifest["formats"].items()
         }
     if issues := schemas.check("plugin", manifest):
         raise ValueError(issues[0].message)
