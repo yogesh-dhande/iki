@@ -175,8 +175,10 @@ new job state `pending` ("Waiting in the cluster's queue"), which only a
 cluster's jobs take. Its heartbeats renew its lease, and cancels arrive
 with them. The worker streams the job's log from its output file, and says
 what Slurm reports (`POST /worker/v1/jobs/{id}/slurm`): the Slurm job ID,
-state, reason, nodes and times. Once the job leaves the queue, `sacct`
-says how it ended:
+state, reason, nodes and times. The submission, queue and accounting reports
+use the request type generated from the worker API. When Slurm returns a state
+outside that API's enumeration, the report omits the state and sends the other
+observations. Once the job leaves the queue, `sacct` says how it ended:
 
 | Slurm's state                               | The attempt                                            |
 | ------------------------------------------- | ------------------------------------------------------ |

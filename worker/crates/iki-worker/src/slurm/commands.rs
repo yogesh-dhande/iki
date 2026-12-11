@@ -397,34 +397,6 @@ pub fn phase(state: &str) -> Phase {
     }
 }
 
-/// Slurm's states as the server takes them (`squeue`'s and `sacct`'s base states).
-pub const STATES: &[&str] = &[
-    "PENDING",
-    "CONFIGURING",
-    "REQUEUED",
-    "REQUEUE_HOLD",
-    "REQUEUE_FED",
-    "RESV_DEL_HOLD",
-    "SUSPENDED",
-    "STOPPED",
-    "RUNNING",
-    "COMPLETING",
-    "STAGE_OUT",
-    "SIGNALING",
-    "RESIZING",
-    "COMPLETED",
-    "FAILED",
-    "CANCELLED",
-    "TIMEOUT",
-    "DEADLINE",
-    "OUT_OF_MEMORY",
-    "NODE_FAIL",
-    "BOOT_FAIL",
-    "PREEMPTED",
-    "SPECIAL_EXIT",
-    "REVOKED",
-];
-
 /// Seconds since the epoch as RFC 3339, in UTC.
 pub fn rfc3339(epoch: i64) -> String {
     let days = epoch.div_euclid(86400);
