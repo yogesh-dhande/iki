@@ -7,7 +7,8 @@ from unittest.mock import patch
 import pytest
 from api_client import Api
 from org_world import World
-from test_bundle_imports import applied, bundle_of, protein, upload, world
+from test_bundle_imports import SOURCE, applied, bundle_of, protein, upload, world
+from test_signatures import provider
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
@@ -28,6 +29,12 @@ def test_changed_author_matches_require_confirmation_with_the_same_placeholder_c
 ) -> None:
     first, second = world.users["editor"], world.users["runner"]
     first_email, second_email = first.email, second.email
+    # Both deployments' identity provider verified everyone's addresses: that's what matches
+    # them here (ADR 0379), and what SCIM changes.
+    vouching = provider()
+    User.objects.filter(pk__in=[u.pk for u in world.users.values()]).update(
+        email_verified_by=vouching
+    )
 
     def authors() -> list[Any]:
         saved = services.create(
@@ -37,7 +44,7 @@ def test_changed_author_matches_require_confirmation_with_the_same_placeholder_c
         services.update(second, entity, {"name": "Working standard"}, expected_revision=1)
         return [entity]
 
-    path = bundle_of(world, tmp_path, authors)
+    path = bundle_of(world, tmp_path, authors, source=SOURCE)
     scim.update(second, scim.Profile(user_name="staff-2", email="staff-2@lab.example"))
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)

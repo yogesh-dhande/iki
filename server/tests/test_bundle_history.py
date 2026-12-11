@@ -16,6 +16,7 @@ from django.test import override_settings
 from django.utils import timezone
 from org_world import World
 from test_bundle_imports import SOURCE, applied, bundle_of, upload, world
+from test_signatures import provider
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
@@ -72,8 +73,15 @@ def discussed(world: World, prep: Entity) -> tuple[CommentThread, CommentMessage
     return thread, answer
 
 
+def same_editor(world: World) -> None:
+    """The prep's author is the same person at Lab A and here: the identity provider both
+    sign in with verified her address, so the import matches her by it (ADR 0379)."""
+    User.objects.filter(pk=world.users["editor"].pk).update(email_verified_by=provider())
+
+
 def moved(world: World, tmp_path: Path, make: Callable[[], list[Any]]) -> dict[str, Any]:
     """Bundles what ``make`` makes at Lab A, and applies it here."""
+    same_editor(world)
     path = bundle_of(world, tmp_path, make, source=SOURCE)
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
@@ -155,6 +163,7 @@ def test_a_records_source_history_arrives_as_provenance_with_its_people(
         discussed(world, prep)
         return [prep]
 
+    same_editor(world)
     path = bundle_of(world, tmp_path, made_there, source=SOURCE)
     before = set(AuditEvent.objects.values_list("pk", flat=True))
     started = timezone.now()
@@ -177,7 +186,7 @@ def test_a_records_source_history_arrives_as_provenance_with_its_people(
         "comment.resolved",
     ]
     assert {e["deployment"] for e in events} == {SOURCE}
-    maria = User.objects.get(email="maria.chen@lab-a.example")
+    maria = User.objects.get(imported_identity__email="maria.chen@lab-a.example")
     assert not maria.is_active and maria.imported_from == SOURCE
     by_action = {e["action"]: e for e in events}
     opened = by_action["comment.opened"]
@@ -187,7 +196,7 @@ def test_a_records_source_history_arrives_as_provenance_with_its_people(
     assert opened["actor"]["id"] == str(maria.pk)
     assert (opened["target"]["type"], opened["target"]["id"]) == ("entity", str(prep.pk))
     assert opened["data"]["anchor"] == "record"
-    # The author is someone here: matched by email.
+    # The author is someone here: matched by her verified email.
     assert by_action["comment.replied"]["actor"]["id"] == str(world.users["editor"].pk)
     # A reader who isn't the import's admin isn't given the import to open.
     assert {e["bundle_import"] for e in events} == {None}

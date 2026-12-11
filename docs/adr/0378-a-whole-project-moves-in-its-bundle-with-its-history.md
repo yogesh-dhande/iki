@@ -1,6 +1,7 @@
 # 0378. A whole project moves in its bundle, with its history
 
-- Status: Accepted
+- Status: Accepted (people matched across identity providers by
+  [0379](0379-people-move-by-what-their-identity-provider-vouched-for.md))
 - Date: 2026-12-11
 - Refines: [0096](0096-bundles-carry-entities-between-deployments-with-their-history.md),
   [0115](0115-registries-keep-identities-projects-keep-records.md)
@@ -261,4 +262,8 @@ foreign key to an entity, revision, run or project is classified in
   has to be classified before its tests pass. That decides, deliberately,
   whether it moves.
 - People mapping across identity providers, the `move` command, its
-  manifest and the read-only source are later slices of 62am.
+  manifest and the read-only source are later slices of 62am. _Amended by
+  [ADR 0379](0379-people-move-by-what-their-identity-provider-vouched-for.md):
+  the people these members name are matched by what their identity provider
+  vouched for, or by a reviewed email mapping; what the members recorded
+  about them is never rewritten._

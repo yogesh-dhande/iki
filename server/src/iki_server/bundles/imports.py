@@ -12,7 +12,8 @@ trusting nothing until it checks out (:mod:`.reading`), and works out the plan (
   import (its newer revisions are added), or a conflict: in another project here, changed
   here and there since, or sharing a unique value or an identity with an entity here;
 - each HRID another entity has here is renumbered from this deployment's own sequence;
-- each person is matched by email, or becomes a placeholder who can't sign in.
+- each person is matched by what their identity provider vouched for, or by the reviewed
+  email mapping, or becomes a placeholder who can't sign in (:mod:`.people`, ADR 0379).
 
 Nothing changes until the plan is applied, whole.
 """
@@ -34,9 +35,10 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from iki_server.accounts.models import Kind, User
+from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.bundles import amendments, members, reading
+from iki_server.bundles import people as bundle_people
 from iki_server.bundles.models import (
     BundleImport,
     EntityPlan,
@@ -407,6 +409,8 @@ class _Planner:
                 "revisions": c.revisions,
                 "people": people["people"],
                 "placeholders": people["placeholders"],
+                "mapped": people["mapped"],
+                "suggested": people["suggested"],
                 "files": stored["files"],
                 "runs": c.runs,
                 "runs_here": c.runs_here,
@@ -543,27 +547,19 @@ class _Planner:
     # People -------------------------------------------------------------------------------
 
     def _people(self) -> dict[str, int]:
-        lines = list(self.bundle.lines("people.ndjson"))
-        found = {
-            (u.email.lower(), u.kind): u
-            for u in User.objects.filter(email__in=[p["email"] for p in lines])
-        }
-        rows = []
-        for p in lines:
-            kind = Kind.SERVICE if p["kind"] == "service" else Kind.PERSON
-            rows.append(
-                ImportPerson(
-                    id=self.kept_people.get(uuid.UUID(p["id"])),
-                    bundle_import=self.made,
-                    source_id=p["id"],
-                    kind=p["kind"],
-                    name=p["name"][:200],
-                    email=p["email"],
-                    user=found.get((p["email"].lower(), kind)),
-                )
-            )
+        """Who each person is here (ADR 0379), by :mod:`.people`'s ladder and the mapping."""
+        planned = bundle_people.People(
+            self.made, list(self.bundle.lines("people.ndjson")), self.kept_people
+        )
+        rows = planned.plan()
+        self.problems.extend(planned.problems)
         ImportPerson.objects.bulk_create(rows, batch_size=BATCH)
-        return {"people": len(rows), "placeholders": sum(1 for r in rows if r.user is None)}
+        return {
+            "people": len(rows),
+            "placeholders": sum(1 for r in rows if r.user is None),
+            "mapped": sum(1 for r in rows if r.matched_by == "mapping"),
+            "suggested": sum(1 for r in rows if r.suggested is not None),
+        }
 
     # Files --------------------------------------------------------------------------------
 

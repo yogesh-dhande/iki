@@ -357,7 +357,7 @@
       "additionalProperties": false
     },
     "person": {
-      "description": "A line of `people.ndjson`: someone a record names. The importing deployment matches them by email.",
+      "description": "A line of `people.ndjson`: someone a record names, and how the deployment the bundle is from knew them (ADR 0379). The importing deployment matches them by what their identity provider vouched for, strongest first: an ID the same provider gave them, then an address verified there and here; otherwise by the email mapping its admin reviews, or as a placeholder. A line without `email_verified_by` is someone whose address nobody verified.",
       "type": "object",
       "required": ["id", "kind", "email", "name"],
       "properties": {
@@ -374,6 +374,64 @@
         "name": {
           "type": "string",
           "maxLength": 200
+        },
+        "email_verified_by": {
+          "description": "The identity provider that vouched for their address: it verified it when they signed in, or provisioned it over SCIM. Absent: nobody did.",
+          "type": "object",
+          "required": ["issuer", "protocol"],
+          "properties": {
+            "issuer": {
+              "description": "Its OpenID Connect issuer, or its SAML entity ID.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "protocol": {
+              "enum": ["oidc", "saml"]
+            }
+          },
+          "additionalProperties": false
+        },
+        "email_typed": {
+          "description": "Their address was typed by a personal install's owner, who signs in with a passkey (ADR 0358): nobody verified it.",
+          "const": true
+        },
+        "identities": {
+          "description": "The IDs identity providers gave them, by provider: the subject they signed in with (OpenID Connect's `sub`, or the SAML subject), Microsoft Entra ID's object ID (lowercase, in the tenant the issuer names), and SCIM's `externalId` and `userName`.",
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": ["issuer", "protocol", "ids"],
+            "properties": {
+              "issuer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "protocol": {
+                "description": "How they came: signing in, or SCIM provisioning from the provider.",
+                "enum": ["oidc", "saml", "scim"]
+              },
+              "ids": {
+                "description": "IDs that never pass to someone else.",
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                }
+              },
+              "user_name": {
+                "description": "SCIM's `userName`: their sign-in name, which an organization may give to someone else later.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 254
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

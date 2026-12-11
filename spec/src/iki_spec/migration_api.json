@@ -6,10 +6,10 @@
       "migration": "0001_iki_0_1",
       "after": {
         "iki__core": "0018_notebookentry_history_amendment_and_more",
-        "iki_accounts": "0010_user_time_zone",
+        "iki_accounts": "0011_people_across_providers",
         "iki_amounts": "0006_project_calendar",
         "iki_audit": "0006_via_calculation",
-        "iki_bundles": "0011_imported_events",
+        "iki_bundles": "0012_people_mapping",
         "iki_core": "0011_backup_copy_health",
         "iki_entities": "0056_imported_comment_versions",
         "iki_files": "0016_scan_decision_history",

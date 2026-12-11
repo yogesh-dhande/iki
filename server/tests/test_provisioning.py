@@ -91,9 +91,22 @@ def test_without_scim_people_get_accounts_on_first_sign_in(
     assert User.objects.filter(email="rosalind@example.com").exists()
 
 
-def placeholder(email: str) -> User:
-    """Someone a bundle from another deployment named, whom nobody here was (ADR 0096)."""
-    made = User(email=email, name="Rosalind Franklin", is_active=False, imported_from="lab-a")
+def placeholder(address: str, **identity: Any) -> User:
+    """Someone a bundle from another deployment named, whom nobody here was (ADR 0096), and
+    whose address the provider there verified (ADR 0379)."""
+    made = User(
+        email=address,
+        name="Rosalind Franklin",
+        is_active=False,
+        imported_from="lab-a",
+        imported_identity={
+            "deployment": "lab-a",
+            "email": address,
+            "email_verified_by": {"issuer": "https://login.lab-a.example", "protocol": "oidc"},
+            "claimable_by": address,
+            **identity,
+        },
+    )
     made.set_unusable_password()
     made.save()
     return made
@@ -107,8 +120,77 @@ def test_signing_in_takes_over_ones_placeholder(admin_browser: Browser, fake_idp
     stood_in.refresh_from_db()
     assert stood_in.is_active and not stood_in.is_placeholder
     claimed = AuditEvent.objects.get(action="user.placeholder_claimed")
-    assert claimed.data == {"from": "lab-a"}
+    assert claimed.data == {"from": "lab-a", "matched_by": "email"}
     assert User.objects.filter(email="rosalind@example.com").count() == 1
+
+
+def test_signing_in_with_the_id_the_same_provider_gave_claims_a_placeholder_at_a_new_address(
+    admin_browser: Browser, fake_idp: FakeIdP
+) -> None:
+    """Rosalind signed in to the lab's server through the same realm; she has a new address
+    now, which the realm doesn't say it verified. Her ID there is still hers (ADR 0379)."""
+    stood_in = placeholder(
+        "rosalind@lab-a.example",
+        identities=[{"issuer": fake_idp.issuer, "protocol": "oidc", "ids": ["r-1"]}],
+    )
+    browser = Browser()
+    claims = {"sub": "r-1", "email": "r.franklin@institute.example.org"}
+    assert path_of(sign_in(browser, fake_idp, claims)) == "/"
+    assert str(browser.session["_auth_user_id"]) == str(stood_in.pk)
+    stood_in.refresh_from_db()
+    assert stood_in.is_active and not stood_in.is_placeholder
+    assert stood_in.email == "r.franklin@institute.example.org"
+    assert stood_in.email_verified_by is None  # the realm didn't say it verified it
+    claimed = AuditEvent.objects.get(action="user.placeholder_claimed")
+    assert claimed.data == {"from": "lab-a", "matched_by": "external_id"}
+
+
+def test_an_id_another_provider_gave_claims_nothing(
+    admin_browser: Browser, fake_idp: FakeIdP
+) -> None:
+    stood_in = placeholder(
+        "rosalind@lab-a.example",
+        identities=[{"issuer": "https://login.lab-a.example", "protocol": "oidc", "ids": ["r-1"]}],
+    )
+    browser = Browser()
+    sign_in(browser, fake_idp, {"sub": "r-1", "email": "r.franklin@institute.example.org"})
+    assert str(browser.session["_auth_user_id"]) != str(stood_in.pk)
+    stood_in.refresh_from_db()
+    assert stood_in.is_placeholder and not stood_in.is_active
+
+
+def test_a_placeholder_whose_address_nobody_verified_claims_nothing_by_it(
+    admin_browser: Browser, fake_idp: FakeIdP
+) -> None:
+    """A personal install's owner typed it (ADR 0358): whoever owns it here signs in as
+    themselves, and the placeholder stays one."""
+    stood_in = placeholder(
+        "a1b2c3@placeholders.iki.invalid",
+        email="rosalind@example.com",
+        email_verified_by=None,
+        email_typed=True,
+        claimable_by=None,
+    )
+    browser = Browser()
+    assert path_of(sign_in(browser, fake_idp, ROSALIND)) == "/"
+    assert str(browser.session["_auth_user_id"]) != str(stood_in.pk)
+    stood_in.refresh_from_db()
+    assert stood_in.is_placeholder and not stood_in.is_active
+
+
+def test_signing_in_records_whether_the_provider_vouched_for_the_address(
+    admin_browser: Browser, fake_idp: FakeIdP
+) -> None:
+    sign_in(Browser(), fake_idp, ROSALIND)
+    rosalind = User.objects.get(email="rosalind@example.com")
+    assert rosalind.email_verified_by == IdentityProvider.objects.get(is_enabled=True)
+    sign_in(
+        Browser(),
+        fake_idp,
+        {**ROSALIND, "email": "r.franklin@example.com", "email_verified": False},
+    )
+    rosalind.refresh_from_db()
+    assert rosalind.email == "r.franklin@example.com" and rosalind.email_verified_by is None
 
 
 def test_provisioning_takes_over_a_placeholder(token: str, fake_idp: FakeIdP) -> None:

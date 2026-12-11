@@ -15,7 +15,7 @@ from iki_server.api.files import PartOut, PartsIn, _invalid, _storage
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
-from iki_server.bundles import applying, exports, imports
+from iki_server.bundles import applying, exports, imports, people
 from iki_server.bundles.models import (
     BundleExport,
     BundleImport,
@@ -207,7 +207,15 @@ class ImportCounts(Schema):
     renumbered: int = Field(description="New ones whose HRID is another entity's here.")
     revisions: int = Field(description="The revisions importing adds.")
     people: int
-    placeholders: int = Field(description="People nobody here matches by email.")
+    placeholders: int = Field(
+        description="People nobody here is: a placeholder is made for each (ADR 0379)."
+    )
+    mapped: int = Field(0, description="People the reviewed email mapping says who they are.")
+    suggested: int = Field(
+        0,
+        description="People someone here has the address of, whom no rule matched: the admin "
+        "confirms it's them by naming them in the mapping.",
+    )
     files: int
     runs: int = Field(0, description="The runs that made or changed them, new here.")
     runs_here: int = Field(0, description="Runs here already, from an earlier import.")
@@ -275,6 +283,19 @@ class ImportPlan(Schema):
     applicable: bool = Field(description="Whether it can be applied as planned.")
 
 
+class MappingEntry(Schema):
+    line: int = Field(description="Its line in the CSV, from 1 for the header.")
+    source: str = Field(description="An email address or a person's ID, as the bundle has it.")
+    target: str = Field(description="Their email address here.")
+
+
+class PeopleMappingOut(Schema):
+    name: str = Field(description="The file's name, as uploaded.")
+    by: UUID = Field(description="Who gave it.")
+    at: datetime
+    entries: list[MappingEntry]
+
+
 class ImportOut(Schema):
     id: UUID
     project: UUID = Field(alias="project_id")
@@ -310,6 +331,14 @@ class ImportOut(Schema):
     applied_by: PersonRef | None = Field(description="Who confirmed applying it.")
     reason: str = Field(description="Why they applied it.")
     applied_at: datetime | None
+    people_mapping: PeopleMappingOut | None = Field(
+        description="The reviewed email mapping that says who some of its people are here "
+        "(ADR 0379), if it has one."
+    )
+
+    @staticmethod
+    def resolve_people_mapping(made: BundleImport) -> dict[str, Any] | None:
+        return made.people_mapping or None
 
     @field_serializer(
         "planned_at",
@@ -364,19 +393,64 @@ class ImportPersonOut(Schema):
     id: UUID = Field(alias="source_id", description="Their ID where the bundle is from.")
     kind: Literal["person", "service"]
     name: str
-    email: str
+    email: str = Field(description="Their address where the bundle is from.")
+    email_verified: bool = Field(
+        description="Whether the identity provider where they're from verified their address."
+    )
+    email_typed: bool = Field(
+        description="Their address was typed on a personal install, and nobody verified it."
+    )
     user: PersonRef | None = Field(
-        description="Who they are here: someone matched by email, or, once it's applied, "
-        "their placeholder."
+        description="Who they are here, or, once it's applied, their placeholder."
     )
     placeholder: bool = Field(
         description="Nobody here is them: a placeholder who can't sign in stands for them, "
-        "until someone with their email does."
+        "until the person it stands for does (ADR 0379)."
+    )
+    matched_by: (
+        Literal["here", "imported", "external_id", "user_name", "email", "address", "mapping"]
+        | None
+    ) = Field(
+        description="The rule that says who they are here, strongest first: the bundle is from "
+        "this deployment; an earlier import from the same deployment; an ID the same identity "
+        "provider gave them; their sign-in name there; an address verified there and here; a "
+        "service account's address; the reviewed mapping. None: a placeholder nobody named."
+    )
+    why: str = Field(description="Why, in words.")
+    suggested: PersonRef | None = Field(
+        description="Someone here with their address, whom no rule matched: name them in the "
+        "mapping if it's them."
+    )
+    claimable_by: str = Field(
+        description="For a placeholder: the address whose verified owner takes it over when "
+        "they first sign in or are provisioned. Empty: only their ID at their provider does."
     )
 
     @staticmethod
     def resolve_placeholder(person: ImportPerson) -> bool:
         return person.user is None or person.user.is_placeholder
+
+    @staticmethod
+    def resolve_matched_by(person: ImportPerson) -> str | None:
+        return person.matched_by or None
+
+    @staticmethod
+    def resolve_email_verified(person: ImportPerson) -> bool:
+        return bool(person.identity.get("email_verified_by"))
+
+    @staticmethod
+    def resolve_email_typed(person: ImportPerson) -> bool:
+        return bool(person.identity.get("email_typed"))
+
+
+class PeopleMappingIn(Schema):
+    csv: str = Field(
+        max_length=people.MAPPING_BYTES,
+        description="The mapping, as CSV: a header naming a source column (an email address or "
+        "a person's ID in the bundle) and a target column (their email address here), then a "
+        "line per person. Other columns are ignored.",
+    )
+    name: str = Field("", max_length=255, description="The file's name, to show with it.")
 
 
 class ApplyIn(Schema):
@@ -533,11 +607,51 @@ def import_entities(
 def import_people(
     request: HttpRequest, import_id: UUID, params: Query[ImportMemberParams]
 ) -> dict[str, Any]:
-    """Matched by email to someone here, or a placeholder who can't sign in."""
+    """Each matched to someone here by what their identity provider vouched for, or by the
+    reviewed email mapping, or else a placeholder who can't sign in (ADR 0379)."""
     made = _import(request, import_id)
     return _member_page(
-        made, ImportPerson.objects.filter(bundle_import=made).select_related("user"), params
+        made,
+        ImportPerson.objects.filter(bundle_import=made).select_related("user", "suggested"),
+        params,
     )
+
+
+@router.put(
+    "/imports/{import_id}/people-mapping",
+    response={202: ImportOut},
+    summary="Say who an import's people are here",
+)
+def set_people_mapping(
+    request: HttpRequest, import_id: UUID, payload: PeopleMappingIn
+) -> Status[BundleImport]:
+    """Gives a planned import a reviewed email mapping (ADR 0379), replacing any it had, and
+    plans it again (202): the new plan has a new ``planned_at``. Each line maps one of the
+    bundle's people to an account here, or names the address that takes over their
+    placeholder; the plan says what each line does, and what keeps it from being applied."""
+    made = _import(request, import_id)
+    try:
+        people.set_mapping(caller(request), made, payload.csv, name=payload.name)
+    except Refused as error:
+        if error.field:
+            raise _invalid(error) from None
+        raise Problem(409, str(error), code="refused") from None
+    return Status(202, _imported(made))
+
+
+@router.delete(
+    "/imports/{import_id}/people-mapping",
+    response={202: ImportOut},
+    summary="Take away an import's email mapping",
+)
+def remove_people_mapping(request: HttpRequest, import_id: UUID) -> Status[BundleImport]:
+    """Plans it again without one (202)."""
+    made = _import(request, import_id)
+    try:
+        people.set_mapping(caller(request), made, None)
+    except Refused as error:
+        raise Problem(409, str(error), code="refused") from None
+    return Status(202, _imported(made))
 
 
 @router.post("/imports/{import_id}/apply", response={202: ImportOut}, summary="Apply an import")

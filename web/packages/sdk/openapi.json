@@ -17505,6 +17505,12 @@
             "title": "Files",
             "type": "integer"
           },
+          "mapped": {
+            "default": 0,
+            "description": "People the reviewed email mapping says who they are.",
+            "title": "Mapped",
+            "type": "integer"
+          },
           "new": {
             "title": "New",
             "type": "integer"
@@ -17514,7 +17520,7 @@
             "type": "integer"
           },
           "placeholders": {
-            "description": "People nobody here matches by email.",
+            "description": "People nobody here is: a placeholder is made for each (ADR 0379).",
             "title": "Placeholders",
             "type": "integer"
           },
@@ -17549,6 +17555,12 @@
           "skip": {
             "description": "Here already: nothing changes.",
             "title": "Skip",
+            "type": "integer"
+          },
+          "suggested": {
+            "default": 0,
+            "description": "People someone here has the address of, whom no rule matched: the admin confirms it's them by naming them in the mapping.",
+            "title": "Suggested",
             "type": "integer"
           },
           "update": {
@@ -17838,6 +17850,17 @@
             "title": "Name",
             "type": "string"
           },
+          "people_mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one."
+          },
           "plan": {
             "anyOf": [
               {
@@ -17940,7 +17963,8 @@
           "planned_at",
           "applied_by",
           "reason",
-          "applied_at"
+          "applied_at",
+          "people_mapping"
         ],
         "title": "ImportOut",
         "type": "object"
@@ -17976,9 +18000,25 @@
       },
       "ImportPersonOut": {
         "properties": {
+          "claimable_by": {
+            "description": "For a placeholder: the address whose verified owner takes it over when they first sign in or are provisioned. Empty: only their ID at their provider does.",
+            "title": "Claimable By",
+            "type": "string"
+          },
           "email": {
+            "description": "Their address where the bundle is from.",
             "title": "Email",
             "type": "string"
+          },
+          "email_typed": {
+            "description": "Their address was typed on a personal install, and nobody verified it.",
+            "title": "Email Typed",
+            "type": "boolean"
+          },
+          "email_verified": {
+            "description": "Whether the identity provider where they're from verified their address.",
+            "title": "Email Verified",
+            "type": "boolean"
           },
           "id": {
             "description": "Their ID where the bundle is from.",
@@ -17994,14 +18034,46 @@
             "title": "Kind",
             "type": "string"
           },
+          "matched_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "here",
+                  "imported",
+                  "external_id",
+                  "user_name",
+                  "email",
+                  "address",
+                  "mapping"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule that says who they are here, strongest first: the bundle is from this deployment; an earlier import from the same deployment; an ID the same identity provider gave them; their sign-in name there; an address verified there and here; a service account's address; the reviewed mapping. None: a placeholder nobody named.",
+            "title": "Matched By"
+          },
           "name": {
             "title": "Name",
             "type": "string"
           },
           "placeholder": {
-            "description": "Nobody here is them: a placeholder who can't sign in stands for them, until someone with their email does.",
+            "description": "Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0379).",
             "title": "Placeholder",
             "type": "boolean"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Someone here with their address, whom no rule matched: name them in the mapping if it's them."
           },
           "user": {
             "anyOf": [
@@ -18012,7 +18084,12 @@
                 "type": "null"
               }
             ],
-            "description": "Who they are here: someone matched by email, or, once it's applied, their placeholder."
+            "description": "Who they are here, or, once it's applied, their placeholder."
+          },
+          "why": {
+            "description": "Why, in words.",
+            "title": "Why",
+            "type": "string"
           }
         },
         "required": [
@@ -18020,8 +18097,14 @@
           "kind",
           "name",
           "email",
+          "email_verified",
+          "email_typed",
           "user",
-          "placeholder"
+          "placeholder",
+          "matched_by",
+          "why",
+          "suggested",
+          "claimable_by"
         ],
         "title": "ImportPersonOut",
         "type": "object"
@@ -18274,6 +18357,17 @@
             "title": "Parts",
             "type": "array"
           },
+          "people_mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one."
+          },
           "plan": {
             "anyOf": [
               {
@@ -18377,6 +18471,7 @@
           "applied_by",
           "reason",
           "applied_at",
+          "people_mapping",
           "parts"
         ],
         "title": "ImportStartedOut",
@@ -21298,6 +21393,32 @@
         "title": "ManagedAssignmentFilters",
         "type": "object"
       },
+      "MappingEntry": {
+        "properties": {
+          "line": {
+            "description": "Its line in the CSV, from 1 for the header.",
+            "title": "Line",
+            "type": "integer"
+          },
+          "source": {
+            "description": "An email address or a person's ID, as the bundle has it.",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "description": "Their email address here.",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "source",
+          "target"
+        ],
+        "title": "MappingEntry",
+        "type": "object"
+      },
       "MappingFilters": {
         "properties": {
           "cursor": {
@@ -21556,7 +21677,7 @@
             "description": "For a token an agent got by acting for you (ADR 0073), your delegation to it. Null otherwise."
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail.",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).",
             "title": "Email",
             "type": "string"
           },
@@ -21566,7 +21687,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).",
             "title": "Imported From",
             "type": "string"
           },
@@ -33223,6 +33344,63 @@
           }
         },
         "title": "PartsIn",
+        "type": "object"
+      },
+      "PeopleMappingIn": {
+        "properties": {
+          "csv": {
+            "description": "The mapping, as CSV: a header naming a source column (an email address or a person's ID in the bundle) and a target column (their email address here), then a line per person. Other columns are ignored.",
+            "maxLength": 1000000,
+            "title": "Csv",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "The file's name, to show with it.",
+            "maxLength": 255,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "csv"
+        ],
+        "title": "PeopleMappingIn",
+        "type": "object"
+      },
+      "PeopleMappingOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who gave it.",
+            "format": "uuid",
+            "title": "By",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MappingEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "name": {
+            "description": "The file's name, as uploaded.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "by",
+          "at",
+          "entries"
+        ],
+        "title": "PeopleMappingOut",
         "type": "object"
       },
       "PeriodParams": {
@@ -47938,7 +48116,7 @@
             "type": "string"
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail.",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).",
             "title": "Email",
             "type": "string"
           },
@@ -47948,7 +48126,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).",
             "title": "Imported From",
             "type": "string"
           },
@@ -56531,7 +56709,7 @@
             "type": "boolean"
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail.",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).",
             "title": "Email",
             "type": "string"
           },
@@ -56541,7 +56719,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).",
             "title": "Imported From",
             "type": "string"
           },
@@ -85054,7 +85232,7 @@
     },
     "/api/v1/imports/{import_id}/people": {
       "get": {
-        "description": "Matched by email to someone here, or a placeholder who can't sign in.",
+        "description": "Each matched to someone here by what their identity provider vouched for, or by the\nreviewed email mapping, or else a placeholder who can't sign in (ADR 0379).",
         "operationId": "iki_server_api_bundles_import_people",
         "parameters": [
           {
@@ -85209,6 +85387,274 @@
           }
         ],
         "summary": "Who the bundle's people are here",
+        "tags": [
+          "bundles"
+        ]
+      }
+    },
+    "/api/v1/imports/{import_id}/people-mapping": {
+      "delete": {
+        "description": "Plans it again without one (202).",
+        "operationId": "iki_server_api_bundles_remove_people_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Take away an import's email mapping",
+        "tags": [
+          "bundles"
+        ]
+      },
+      "put": {
+        "description": "Gives a planned import a reviewed email mapping (ADR 0379), replacing any it had, and\nplans it again (202): the new plan has a new ``planned_at``. Each line maps one of the\nbundle's people to an account here, or names the address that takes over their\nplaceholder; the plan says what each line does, and what keeps it from being applied.",
+        "operationId": "iki_server_api_bundles_set_people_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeopleMappingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Say who an import's people are here",
         "tags": [
           "bundles"
         ]

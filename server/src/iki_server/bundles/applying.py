@@ -7,7 +7,7 @@ given. Then, in one transaction, holding its types' identity locks, it plans it 
 against what's here now. If anything changed so that it can't be applied, it stops
 and shows the new plan. Otherwise it writes:
 
-- a placeholder for each person nobody here is, who can't sign in;
+- a placeholder for each person nobody here is, who can't sign in (ADR 0379);
 - each agent its revisions name, matched by its key;
 - each file it names, with its bytes stored once by SHA-256 (or registered where it is);
 - each registry entry its records are of that the project's registry doesn't have
@@ -47,7 +47,7 @@ from django.db.models import F
 from django.utils import timezone
 from jsonschema import Draft202012Validator
 
-from iki_server.accounts.models import SERVICE_ACCOUNT_DOMAIN, Kind, User
+from iki_server.accounts.models import PLACEHOLDER_DOMAIN, SERVICE_ACCOUNT_DOMAIN, Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
@@ -201,6 +201,29 @@ def apply_import(import_id: str, planned_at: str | None = None) -> str:
             logger.exception("bundle_import_crashed", import_id=import_id)
             _failed(made, UNEXPECTED)
             raise
+
+
+def _mapped(made: BundleImport) -> dict[str, Any]:
+    mapping = made.people_mapping or {}
+    if not mapping.get("entries"):
+        return {}
+    return {
+        "people_mapping": {
+            "name": mapping.get("name", ""),
+            "by": mapping.get("by"),
+            "at": mapping.get("at"),
+            "entries": [{"source": e["source"], "target": e["target"]} for e in mapping["entries"]],
+            "mapped": [
+                {
+                    "source_id": str(p.source_id),
+                    "email": p.email,
+                    "user": str(p.user_id) if p.user_id else None,
+                    "claimable_by": p.claimable_by,
+                }
+                for p in ImportPerson.objects.filter(bundle_import=made, matched_by="mapping")
+            ],
+        }
+    }
 
 
 def _verify_registered_files(made: BundleImport, bundle: reading.Bundle) -> None:
@@ -361,6 +384,8 @@ def _apply(made: BundleImport, bundle: reading.Bundle, tmp: Path) -> str:
             data={
                 **data,
                 "planned_at": locked.planned_at.isoformat() if locked.planned_at else None,
+                # Who the reviewed mapping said the bundle's people are here (ADR 0379).
+                **_mapped(locked),
             },
         )
         from iki_server.webhooks import events
@@ -484,6 +509,10 @@ class _Writer:
                 person.user = user
                 person.save(update_fields=["user"])
                 self.counts["placeholders"] += 1
+            elif user.is_placeholder and person.claimable_by != str(
+                user.imported_identity.get("claimable_by") or ""
+            ):
+                _claimable(user, person, self.made)
             self.people[str(person.source_id)] = user
 
     def _agents(self) -> None:
@@ -1505,8 +1534,13 @@ def proof_document(text: str) -> dict[str, Any]:
 
 
 def _placeholder(person: ImportPerson, source: str) -> User:
-    """Someone the bundle names whom nobody here is: their name and email, signing in as
-    nobody until someone with their email does (ADR 0096)."""
+    """Someone the bundle names whom nobody here is: their name, and who they were there,
+    signing in as nobody until the person they stand for does (ADR 0096, ADR 0379).
+
+    Its address is the one whose verified owner takes it over: their own, if their provider
+    verified it there, or the one the reviewed mapping names. Otherwise, or when someone here
+    has it, it's a made-up one that can't be anyone's: an address nobody vouched for must
+    neither claim their records nor keep its owner from signing in here."""
     service = person.kind == "service"
     name = person.name
     if service:
@@ -1514,18 +1548,61 @@ def _placeholder(person: ImportPerson, source: str) -> User:
         name = f"{person.name} ({source})"[:200]
         while User.objects.filter(kind=Kind.SERVICE, name__iexact=name).exists():
             name = f"{name}*"[:200]
+        email = (
+            person.email
+            if person.email.endswith(SERVICE_ACCOUNT_DOMAIN)
+            and not User.objects.filter(email=person.email).exists()
+            else f"{uuid.uuid4().hex}@{SERVICE_ACCOUNT_DOMAIN}"
+        )
+    else:
+        email = _placeholder_address(person.claimable_by)
     user = User(
-        email=person.email
-        if not service or person.email.endswith(SERVICE_ACCOUNT_DOMAIN)
-        else f"{uuid.uuid4().hex}@{SERVICE_ACCOUNT_DOMAIN}",
+        email=email,
         name=name,
         kind=Kind.SERVICE if service else Kind.PERSON,
         is_active=False,
         imported_from=source,
+        imported_identity=_imported_identity(person, source),
     )
     user.set_unusable_password()
     user.save()
     return user
+
+
+def _placeholder_address(claimable_by: str) -> str:
+    if claimable_by and not User.objects.filter(email=claimable_by).exists():
+        return claimable_by
+    return f"{uuid.uuid4().hex}@{PLACEHOLDER_DOMAIN}"
+
+
+def _imported_identity(person: ImportPerson, source: str) -> dict[str, Any]:
+    """Who the bundle's source knew them as, kept with their placeholder (ADR 0379)."""
+    return {
+        "deployment": source,
+        "source_id": str(person.source_id),
+        "email": person.email,
+        **person.identity,
+        **({"claimable_by": person.claimable_by} if person.claimable_by else {}),
+    }
+
+
+def _claimable(user: User, person: ImportPerson, made: BundleImport) -> None:
+    """The reviewed mapping names the address that takes over a placeholder an earlier import
+    made (ADR 0379). Its records stay as they are: only who may take it over changes."""
+    before = str(user.imported_identity.get("claimable_by") or "")
+    user.imported_identity = {**user.imported_identity, "claimable_by": person.claimable_by}
+    fields = ["imported_identity"]
+    if user.email.lower() == before.lower() or user.email.endswith("@" + PLACEHOLDER_DOMAIN):
+        user.email = _placeholder_address(person.claimable_by)
+        fields.append("email")
+    user.save(update_fields=fields)
+    audit.record(
+        "user.placeholder_claimable",
+        actor=made.applied_by,
+        target=user,
+        project=made.project,
+        data={"import": str(made.pk), "from": before, "to": person.claimable_by},
+    )
 
 
 #: The highest number a sequence holds.
