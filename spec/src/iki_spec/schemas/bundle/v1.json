@@ -170,6 +170,14 @@
         "snapshots": {
           "description": "The run snapshots its notebook entries pinned, in `snapshots.ndjson` (ADR 0378).",
           "$ref": "#/$defs/count"
+        },
+        "requests": {
+          "description": "The requests between projects in `requests.ndjson` (ADR 0132, ADR 0378): those its project sent, and those sent to it.",
+          "$ref": "#/$defs/count"
+        },
+        "intakes": {
+          "description": "What services take as requests, in `intakes.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
         }
       },
       "additionalProperties": false
@@ -2489,6 +2497,332 @@
       "properties": {
         "sha256": { "$ref": "#/$defs/sha256" },
         "content": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "requestProject": {
+      "description": "A project a request names, as it is where the bundle is from.",
+      "type": "object",
+      "required": ["id", "slug", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "slug": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 }
+      },
+      "additionalProperties": false
+    },
+    "serviceRequest": {
+      "description": "A line of `requests.ndjson` (ADR 0378): a request one project sent another's service (ADR 0132), whole: the links it made, each sample's line with every change to its state and the results released on it (ADR 0335), and the service's receipts of its material (ADR 0180). Both projects' bundles carry it; an import creates it once its record, its service and every record it names are there. A bundle whose exporter can't read every record its rows name carries it `withheld`, without them: the other project's names them.",
+      "type": "object",
+      "required": [
+        "request",
+        "hrid",
+        "asking",
+        "service",
+        "submitted_by",
+        "agent",
+        "submitted_at",
+        "revision",
+        "withheld",
+        "links",
+        "lines",
+        "receipts"
+      ],
+      "properties": {
+        "request": {
+          "description": "The request's record, the asking project's.",
+          "$ref": "#/$defs/uuid"
+        },
+        "hrid": { "type": "string", "maxLength": 32 },
+        "asking": { "$ref": "#/$defs/requestProject" },
+        "service": { "$ref": "#/$defs/requestProject" },
+        "submitted_by": { "$ref": "#/$defs/uuid" },
+        "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "submitted_at": { "$ref": "#/$defs/time" },
+        "revision": {
+          "description": "The request's revision its service was sent.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "withheld": { "type": "boolean" },
+        "links": {
+          "description": "The records the request linked into another project: itself and what it sent, into its service; its released results, into the asking project.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["entity", "project", "linked_by", "linked_at"],
+            "properties": {
+              "entity": { "$ref": "#/$defs/uuid" },
+              "project": { "enum": ["asking", "service"] },
+              "linked_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "linked_at": { "$ref": "#/$defs/time" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "lines": {
+          "description": "Each sample it sent, by number, with every change to its state, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "number",
+              "sample",
+              "item",
+              "container",
+              "container_revision",
+              "row",
+              "column",
+              "position",
+              "by_receipt",
+              "state",
+              "reason",
+              "line_revision",
+              "updated_at",
+              "events",
+              "results"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "number": { "type": "integer", "minimum": 1 },
+              "sample": { "$ref": "#/$defs/uuid" },
+              "item": { "$ref": "#/$defs/uuid" },
+              "container": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "container_revision": { "type": ["integer", "null"], "minimum": 1 },
+              "row": { "type": ["integer", "null"], "minimum": 1 },
+              "column": { "type": ["integer", "null"], "minimum": 1 },
+              "position": { "type": "string", "maxLength": 16 },
+              "by_receipt": { "type": "boolean" },
+              "state": {
+                "enum": [
+                  "expected",
+                  "received",
+                  "rejected",
+                  "in_progress",
+                  "failed",
+                  "released",
+                  "withdrawn"
+                ]
+              },
+              "reason": { "type": "string" },
+              "line_revision": { "type": "integer", "minimum": 1 },
+              "updated_at": { "$ref": "#/$defs/time" },
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "line_revision",
+                    "before",
+                    "state",
+                    "reason",
+                    "receipt",
+                    "result",
+                    "user",
+                    "agent",
+                    "via",
+                    "created_at"
+                  ],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "line_revision": { "type": "integer", "minimum": 1 },
+                    "before": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "expected",
+                            "received",
+                            "rejected",
+                            "in_progress",
+                            "failed",
+                            "released",
+                            "withdrawn"
+                          ]
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "state": {
+                      "enum": [
+                        "expected",
+                        "received",
+                        "rejected",
+                        "in_progress",
+                        "failed",
+                        "released",
+                        "withdrawn"
+                      ]
+                    },
+                    "reason": { "type": "string" },
+                    "receipt": {
+                      "description": "The receipt that received or rejected it.",
+                      "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+                    },
+                    "result": {
+                      "description": "The result whose release released it.",
+                      "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+                    },
+                    "user": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "via": { "type": "string", "maxLength": 16 },
+                    "created_at": { "$ref": "#/$defs/time" }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "result", "revision", "created_at"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "result": { "$ref": "#/$defs/uuid" },
+                    "revision": {
+                      "description": "The result's revision that released it.",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "created_at": { "$ref": "#/$defs/time" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "receipts": {
+          "description": "The service's receipts of its material, each with what it expected or found and every observation, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "status",
+              "plan_revision",
+              "cancelled_by",
+              "cancel_reason",
+              "handed_over_by",
+              "note",
+              "started_by",
+              "started_at",
+              "received_by",
+              "completed_at",
+              "operation",
+              "lines",
+              "observations"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "status": { "enum": ["open", "completed", "cancelled"] },
+              "plan_revision": { "type": "integer", "minimum": 1 },
+              "cancelled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "cancel_reason": { "type": "string" },
+              "handed_over_by": { "type": "string", "maxLength": 200 },
+              "note": { "type": "string" },
+              "started_by": { "$ref": "#/$defs/uuid" },
+              "started_at": { "$ref": "#/$defs/time" },
+              "received_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "completed_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "operation": { "$ref": "#/$defs/uuid" },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "entity",
+                    "code",
+                    "expected",
+                    "line_revision",
+                    "removed",
+                    "outcome",
+                    "note",
+                    "checked_by",
+                    "checked_at",
+                    "put_in",
+                    "put_row",
+                    "put_column"
+                  ],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "code": { "type": "string", "maxLength": 200 },
+                    "expected": { "type": "boolean" },
+                    "line_revision": { "type": "integer", "minimum": 1 },
+                    "removed": { "type": "boolean" },
+                    "outcome": {
+                      "enum": ["matched", "missing", "extra", "damaged", "rejected", null]
+                    },
+                    "note": { "type": "string" },
+                    "checked_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "checked_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+                    "put_in": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "put_row": { "type": ["integer", "null"], "minimum": 1 },
+                    "put_column": { "type": ["integer", "null"], "minimum": 1 }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "observations": {
+                "description": "As recorded: their snapshots keep the IDs they were written with.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "line_id",
+                    "kind",
+                    "before",
+                    "after",
+                    "actor",
+                    "created_at",
+                    "operation",
+                    "revision",
+                    "previous",
+                    "reason"
+                  ],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "line_id": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "kind": { "enum": ["outcome", "handoff", "scan", "resolution", "status"] },
+                    "before": { "type": ["object", "null"] },
+                    "after": { "type": ["object", "null"] },
+                    "actor": { "$ref": "#/$defs/uuid" },
+                    "created_at": { "$ref": "#/$defs/time" },
+                    "operation": { "$ref": "#/$defs/uuid" },
+                    "revision": { "type": "integer", "minimum": 1 },
+                    "previous": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "reason": { "type": "string", "maxLength": 2000 }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "serviceIntake": {
+      "description": "A line of `intakes.ndjson` (ADR 0378): what a project takes as a service (ADR 0132), and from which projects. A whole project's bundle carries its own, and each other project's that names it, with it as the only source.",
+      "type": "object",
+      "required": ["service", "types", "from_registry", "updated_by", "updated_at", "sources"],
+      "properties": {
+        "service": { "$ref": "#/$defs/requestProject" },
+        "types": {
+          "description": "The request types it takes, by qualified name.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 112 }
+        },
+        "from_registry": { "type": "boolean" },
+        "updated_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "updated_at": { "$ref": "#/$defs/time" },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/requestProject" } }
       },
       "additionalProperties": false
     }

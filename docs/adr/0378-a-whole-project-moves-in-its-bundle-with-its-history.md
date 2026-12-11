@@ -92,7 +92,8 @@ author is.
     - each entity's place;
     - every storage event, with from and to, custodians, the handover and
       its confirmation.
-  - Receipts and reconciliations aren't carried yet (see the inventory).
+  - Receipts go with their requests (below). Reconciliations aren't carried
+    yet (see the inventory).
 - **`folders.ndjson`, the project's folder tree,** or, for picked
   records, the folders holding them with their ancestors. Each folder's
   ID, parent, name and position, and the entities placed in it.
@@ -213,6 +214,66 @@ target's.**
 - The procedures are written before the records, since a record's state
   names its procedure's flow.
 
+**Requests join two projects, and both projects' bundles carry them.**
+A request (ADR 0132) is the asking project's record, linked into the
+service it was sent to, which receives its samples (ADR 0180), tracks each
+on a line (ADR 0335) and releases results back. Its rows are _join rows_:
+they tie one project's records to another's, so a whole project's bundle
+carries each request it sent and each one sent to it, keyed by source ID.
+
+- **`requests.ndjson`, each request whole.** Its `Request` row; the links
+  it made (itself and what it sent, into the service; its released
+  results, back into the asking project); each line with every change to
+  its state, who made it, when, why, and the receipt or result that made
+  it; the results released on each line; and the service's receipts, each
+  with its lines and every observation, as recorded.
+- **Created once all its ends are here.** Applying creates a request only
+  whole, once its record, its service project and every record its rows
+  name are on the target. A project is found by its source ID: the
+  import's own, or the project an applied import of that project went
+  into. Until then the plan lists the request as _waiting_ for the
+  project that isn't here yet, by its source slug and ID, and that
+  doesn't stop the import. The later bundle that brings the other end
+  carries the same rows and completes it. So two projects can be imported
+  in either order, as far as their requests go.
+- **Here already, it adds nothing; diverged, it's a conflict.** A request
+  whose rows here are the bundle's (people compared by email, agents by
+  key) is left as it is, so a second bundle carrying it adds nothing. One
+  whose rows differ is a plan problem: Iki doesn't merge two copies of a
+  request's history.
+- **Written as recorded, checked first.** A line's state changes only
+  through the request-line service, which appends an event for each
+  change. The bundle's lines and events are that history already, so
+  applying writes them as they were, as the ledgers are. The plan first
+  checks that each line's events are numbered from 1, each from the
+  state the one before left, and that the line is where its last event
+  put it. The database holds the rest (a rejected line's reason, one open
+  receipt per request, an observation naming an earlier one of its line).
+  Nothing an import writes notifies anyone or fires a trigger.
+- **What its exporter can't read isn't named.** A receipt can name a
+  record only the service can read, such as an extra tube it scanned.
+  Then the asking project's bundle carries the request _withheld_,
+  without its rows, and the service's bundle, which names them, creates
+  it. Imported in the other order, the service's bundle is imported
+  again to complete it: the plan says so.
+- **`intakes.ndjson`, what a service takes.** A whole project's bundle
+  carries its own intake, and each other project's that names it as a
+  source, with it as the only source. The intake arrives where its
+  service has none here; one already here that takes other types, or
+  from all its registry or not, stays as its admins set it, and the plan
+  says so. Each source joins as its project arrives. A request type not
+  installed here is kept, inert, and taken once its plugin is deployed.
+
+Join rows in other members follow the same rule, and the plan gathers
+every member's waiting rows into one list (`waiting`), which the import
+page shows.
+
+What ordering can't fix: a service's results and work items name their
+request in a required `ref` field, which the database holds to a record
+that's here. So a service whose results were released can't be imported
+before the project that asked: the plan names the request, as for any
+reference outside the bundle. Its join rows don't add to that.
+
 **What moves, what stays, and what is rebuilt.** Every table with a
 foreign key to an entity, revision, run or project is classified in
 `bundles/coverage.py`, and a test fails when one isn't. The classes are:
@@ -220,7 +281,7 @@ foreign key to an entity, revision, run or project is classified in
 - **carried**: entities, revisions and their parts, files and their uses,
   runs and their records, signatures, the audit events, comments,
   ledgers, folders, procedures and choices, notebook edits and
-  snapshots;
+  snapshots, requests between projects with their receipts, and intakes;
 - **rebuilt on import** from what is carried: search documents and
   values, unique and range values, graph edges, lineage indexes, rule
   breaches, holds and guard lapses, recalculations, and low-stock alerts
@@ -232,7 +293,7 @@ foreign key to an entity, revision, run or project is classified in
   - uploads in progress, unfinished runs and their jobs, run artifacts;
   - run batches and workflows, which each run keeps as facts (ADR 0096);
 - **not carried yet, listed for a later slice**:
-  - service requests, receipts and reconciliations;
+  - reconciliations;
   - notebook captures and step work;
   - signings and review assignments in progress;
   - saved searches, dashboards, app drafts;

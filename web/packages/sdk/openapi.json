@@ -18081,6 +18081,13 @@
             },
             "title": "Types",
             "type": "array"
+          },
+          "waiting": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImportWaiting"
+              }
+            ]
           }
         },
         "required": [
@@ -18417,6 +18424,70 @@
           "here"
         ],
         "title": "ImportType",
+        "type": "object"
+      },
+      "ImportWaiting": {
+        "properties": {
+          "count": {
+            "description": "The rows joining its records to another project's (ADR 0378) that wait for that project to be imported here. They don't stop the import.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "first": {
+            "description": "The first 100.",
+            "items": {
+              "$ref": "#/components/schemas/ImportWaitingRow"
+            },
+            "title": "First",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "first"
+        ],
+        "title": "ImportWaiting",
+        "type": "object"
+      },
+      "ImportWaitingRow": {
+        "properties": {
+          "label": {
+            "description": "What waits, in words.",
+            "title": "Label",
+            "type": "string"
+          },
+          "member": {
+            "description": "The optional member (ADR 0378) whose rows they are.",
+            "title": "Member",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project it waits for, as it is where the bundle is from: its rows are added when that project's bundle is imported here."
+          },
+          "records": {
+            "description": "Or the records it waits for, by HRID, when it's records it names.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Records",
+            "type": "array"
+          }
+        },
+        "required": [
+          "member",
+          "label",
+          "project",
+          "records"
+        ],
+        "title": "ImportWaitingRow",
         "type": "object"
       },
       "ImportedApprovalOut": {
@@ -56871,6 +56942,31 @@
           "filled_by_setup"
         ],
         "title": "VolumeOut",
+        "type": "object"
+      },
+      "WaitingProject": {
+        "properties": {
+          "id": {
+            "description": "Its ID where the bundle is from.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "title": "WaitingProject",
         "type": "object"
       },
       "WalkFileOut": {

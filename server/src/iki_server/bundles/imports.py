@@ -68,6 +68,8 @@ MEDIA_TYPE = "application/gzip"
 BATCH = 500
 #: How many references outside the bundle the plan lists; it counts them all.
 OUTSIDE_SHOWN = 200
+#: The rows waiting for another project the plan lists; it counts the rest.
+WAITING_SHOWN = 100
 
 
 def start(by: User, project: Project, *, name: str, size: int, sha256: str) -> BundleImport:
@@ -416,6 +418,7 @@ class _Planner:
             "files": stored,
             "outside": outside,
             "sections": sections,
+            "waiting": _waiting(sections),
             # What the source project had that no bundle carries yet: it stays there.
             "not_carried": self.bundle.manifest.get("not_carried", {}),
             "signing_keys": listed.new,
@@ -995,6 +998,20 @@ class _Planner:
             "here": sum(1 for i in items if i["here"]),
             "first": items[:OUTSIDE_SHOWN],
         }
+
+
+def _waiting(sections: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The rows joining the bundle's records to another project's that wait for that project
+    to be imported here (ADR 0378), from each member's section that has them: they don't
+    stop the import, and the bundle that brings the other end adds them."""
+    count, first = 0, []
+    for name, section in sections.items():
+        waiting = section.pop("waiting", None)
+        if not waiting:
+            continue
+        count += waiting["count"]
+        first += [{**row, "member": name} for row in waiting["first"]]
+    return {"count": count, "first": first[:WAITING_SHOWN]}
 
 
 def sent_request(here: Entity) -> str:

@@ -4560,6 +4560,8 @@ procedures.ndjson  # the review procedure versions its records are pinned to, ap
 folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
 edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
 snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
+requests.ndjson    # each request it sent or was sent, whole: links, lines with every state change and result, receipts with their observations
+intakes.ndjson     # what it takes as a service and from whom, and each service that takes requests from it
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
