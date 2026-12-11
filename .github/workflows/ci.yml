@@ -168,6 +168,9 @@ jobs:
           kind: plain
           uv-version: ${{ env.UV_VERSION }}
           helm-version: ${{ env.HELM_VERSION }}
+      - name: Check SQL budgets on the large shared seed
+        if: matrix.shard == 1
+        run: make check-performance
       - name: Run contract checks
         env:
           PYTEST_ADDOPTS: -p pytest_shards --shard plain:${{ matrix.shard }}/${{ strategy.job-total }}

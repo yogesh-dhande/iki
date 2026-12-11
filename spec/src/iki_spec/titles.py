@@ -21,7 +21,7 @@ from typing import Any
 from iki_spec import units
 from iki_spec.model import Field, entered_unit_field
 
-__all__ = ["TOKEN", "render", "value_label", "value_labels"]
+__all__ = ["TOKEN", "fields_in", "render", "value_label", "value_labels"]
 
 #: One token of a ``{{ … }}`` part: quoted text, a word, or anything else (an error).
 TOKEN = re.compile(
@@ -50,6 +50,16 @@ def value_labels(f: Field) -> dict[str, str]:
     """An enum's values (a list of them's, for a list), each as people read it, in order."""
     enum = f.items if f.type == "list" and f.items is not None else f
     return {v: value_label(enum, v) for v in enum.values} if enum.type == "enum" else {}
+
+
+def fields_in(template: str | None) -> set[str]:
+    """The fields a title can render, including its fallbacks."""
+    return {
+        word
+        for part in _PART.finditer(template or "")
+        for token in TOKEN.finditer(part[1])
+        if (word := token.group("word")) is not None and word not in {"or", "hrid"}
+    }
 
 
 def render(

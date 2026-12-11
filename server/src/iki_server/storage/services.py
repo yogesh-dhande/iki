@@ -226,6 +226,22 @@ def holds_material(user: User, entity: Entity) -> bool:
     return place is not None and place.container is not None and keeps(user, place.container)
 
 
+def held_material(user: User, entities: list[Entity]) -> set[UUID]:
+    """The records the caller keeps in a container, for a page of draw controls."""
+    places = list(
+        Place.objects.filter(entity__in=entities, container__isnull=False).select_related(
+            "container__owner_project"
+        )
+    )
+    containers = {place.container_id: place.container for place in places if place.container}
+    permissions.remember_roles(
+        user,
+        [container.owner_project for container in containers.values() if container.owner_project],
+    )
+    allowed = {pk for pk, container in containers.items() if keeps(user, container)}
+    return {place.entity_id for place in places if place.container_id in allowed}
+
+
 # --- Where it is --------------------------------------------------------------------------------
 
 

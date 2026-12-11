@@ -1686,6 +1686,8 @@ def iki_values(
         "ingress": ingress,
         # One machine: one web replica, and no disruption budget to block draining it.
         "web": {"replicas": 1, "podDisruptionBudget": {"enabled": False}},
+        # Issuing an owner invitation starts Django alongside the task worker.
+        "tasks": {"resources": {"requests": {"memory": "512Mi"}, "limits": {"memory": "1Gi"}}},
         # The installer's backups report to Iki (`install.py backup`): until they're
         # configured, Admin → Backup health says plainly that there are none.
         "backupHealth": {"provider": "installer"},

@@ -1,15 +1,15 @@
-Source notices for the @rdkit/rdkit 2026.9.2 MinimalLib binary
+Source notices for the @rdkit/rdkit 2026.9.3 MinimalLib binary
 
 The RDKit release build and its component versions are described in these files:
-https://github.com/rdkit/rdkit/blob/Release_2026_09_2/Code/MinimalLib/docker/01_deps.Dockerfile
-https://github.com/rdkit/rdkit/blob/Release_2026_09_2/External/CoordGen/CMakeLists.txt
-https://github.com/rdkit/rdkit/blob/Release_2026_09_2/External/RingFamilies/CMakeLists.txt
+https://github.com/rdkit/rdkit/blob/Release_2026_09_3/Code/MinimalLib/docker/01_deps.Dockerfile
+https://github.com/rdkit/rdkit/blob/Release_2026_09_3/External/CoordGen/CMakeLists.txt
+https://github.com/rdkit/rdkit/blob/Release_2026_09_3/External/RingFamilies/CMakeLists.txt
 
 Portions of this software are copyright The FreeType Project (https://freetype.org).
 All rights reserved. The embedded Telex font is released under the SIL Open Font License.
 
-RDKit.txt: https://github.com/rdkit/rdkit/blob/Release_2026_09_2/license.txt
-Telex.txt: https://github.com/rdkit/rdkit/blob/Release_2026_09_2/Data/Fonts/telex_font_license.txt
+RDKit.txt: https://github.com/rdkit/rdkit/blob/Release_2026_09_3/license.txt
+Telex.txt: https://github.com/rdkit/rdkit/blob/Release_2026_09_3/Data/Fonts/telex_font_license.txt
 InChI.txt: https://github.com/IUPAC-InChI/InChI/blob/v1.07.3/LICENSE
 CoordGen.txt: https://github.com/schrodinger/coordgenlibs/blob/v3.0.2/LICENSE
 RingDecomposerLib.txt: https://github.com/rareylab/RingDecomposerLib/blob/v1.1.3_rdkit/LICENSE

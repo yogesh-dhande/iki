@@ -1035,9 +1035,14 @@ def queryset(
     form = form_of(search.type)
     # A type's table holds its subtypes' rows too. What's found is what the counts count
     # (ADR 0176): a template's working editions are its staff's alone, as everywhere.
-    found = access.visible_of(user, form.model if form else Entity)
+    # A page with only common filters has everything it needs on Entity. Its
+    # concrete field values are read for the returned IDs when the page is rendered.
+    typed = form is not None and (search.where is not None or search.sort is not None)
+    found = access.visible_of(user, form.model if form is not None and typed else Entity)
     if search.type is not None and search.exact_type:
         found = found.filter(type=search.type)
+    elif form is not None and not typed:
+        found = found.filter(type__in=sorted(subtypes(form.entity_type.qualified_name)))
     any_of: set[str] = set()
     for name in search.types:
         any_of |= {name} if search.exact_type else subtypes(name)
@@ -1209,7 +1214,11 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
     from iki_server.entities import notebook_search, notebooks
 
     hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
-    parts: list[QuerySet[Any]] = [Entity.objects.filter(hrid).values("pk")]
+    scoped_type = project is not None and len(type_names) == 1
+    # A one-type project search already visits each candidate record. Check its
+    # HRID there instead of building a second set from the whole entity table.
+    parts: list[QuerySet[Any]] = [] if scoped_type else [Entity.objects.filter(hrid).values("pk")]
+    direct = hrid if scoped_type else Q()
     if any(notebooks.is_entry(name) for name in type_names):
         parts.append(notebook_search.matching(user, q, project=project).values("pk"))
     for name in sorted(type_names):
@@ -1219,12 +1228,19 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
         # Titles name the type's own fields; an extension's are in other tables.
         form = shape(name)
         fields = [f for f in title_text_fields(name) if not form.part_of(f).extension]
-        own = [f for f in fields if not form.part_of(f).entry]
-        if own:
-            text = Q()
-            for f in own:
-                text |= Q(**{f"{f}__containing": q})
-            parts.append(form.model._default_manager.filter(text).values("pk"))
+        own: dict[type[Model], Q] = {}
+        for field in fields:
+            part = form.part_of(field)
+            if not part.entry:
+                own[part.model] = own.get(part.model, Q()) | Q(**{f"{field}__containing": q})
+        for model, text in own.items():
+            titles = model._default_manager.filter(text, type=name).values("pk")
+            if scoped_type:
+                # The outer query already limits candidates to the requested project.
+                # Look up an inherited title by record ID instead of scanning its table.
+                direct |= Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
+            else:
+                parts.append(titles)
         held = [f for f in fields if form.part_of(f).entry]
         if held:
             # A registry entry's (ADR 0115): its records, by their entry.
@@ -1233,7 +1249,13 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
                 text |= Q(**{f"{f}__containing": q})
             entries = form.part_of(held[0]).model._default_manager.filter(text).values("pk")
             parts.append(Entity.objects.filter(entry_id__in=entries).values("pk"))
-    return Q(pk__in=parts[0].union(*parts[1:]) if len(parts) > 1 else parts[0])
+    if project is not None:
+        # Scope each arm before the union. Otherwise a one-project search can read
+        # titles or entries from across the installation before discarding them.
+        parts = [part.filter(links__project_id=project).values("pk") for part in parts]
+    if parts:
+        direct |= Q(pk__in=parts[0].union(*parts[1:]) if len(parts) > 1 else parts[0])
+    return direct
 
 
 _SALT = "iki.entities.search"
@@ -1458,12 +1480,15 @@ _LIMITED = (
     "join_collapse_limit",
     "from_collapse_limit",
     "enable_mergejoin",
+    "enable_hashjoin",
     "jit",
 )
 
 
 @contextmanager
-def time_limit(ms: int = TIME_LIMIT_MS, *, pages: bool = True) -> Iterator[None]:
+def time_limit(
+    ms: int = TIME_LIMIT_MS, *, pages: bool = True, indexed_joins: bool = False
+) -> Iterator[None]:
     """Runs the block's queries in a transaction that cancels any taking longer than ``ms``.
     Raises :class:`TooSlow` if one does. Inside a transaction already (a trigger's firing,
     say), what it set is put back after the block, so what the transaction does next isn't
@@ -1471,7 +1496,8 @@ def time_limit(ms: int = TIME_LIMIT_MS, *, pages: bool = True) -> Iterator[None]
 
     ``pages`` plans the block's joins for pages deep into large tables, as below. Planning
     so takes longer: searching everything (ADR 0176) reads only the first few of each kind,
-    and turns it off."""
+    and turns it off. When a bounded graph preview needs `indexed_joins`, it also avoids
+    hash joins across the large relations it is reading a few keys from."""
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
@@ -1501,6 +1527,9 @@ def time_limit(ms: int = TIME_LIMIT_MS, *, pages: bool = True) -> Iterator[None]
                         "set_config('from_collapse_limit', '12', true), "
                         "set_config('enable_mergejoin', 'off', true)"
                     )
+            if indexed_joins:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT set_config('enable_hashjoin', 'off', true)")
             yield
             if before is not None:
                 with connection.cursor() as cursor:
