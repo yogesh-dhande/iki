@@ -15,7 +15,10 @@ for every registered member, in the order they're listed in :data:`MODULES`:
 - read (:mod:`..reading`): its lines, each checked against its ``$def``.
 - plan (:mod:`..imports`): the section ``plan["sections"][<name>]`` saying what it adds
   and what conflicts, with any problem that keeps the import from being applied. Its
-  decisions, by row, are compared before applying like the files' and runs'.
+  decisions, by row, are compared before applying like the files' and runs'. Rows joining the
+  project's records to another's that wait for that project (ADR 0378) go in the section's
+  ``waiting`` (``count`` and ``first``, each with a ``label``, ``project`` and ``records``),
+  which the plan gathers into one list.
 - apply (:mod:`..applying`): writing its rows in the import's transaction, after the
   entities and runs, before what is rebuilt from them. A member the entities' own rows need
   (``first``), as a reviewed record's row needs the procedure it's pinned to, is written
@@ -51,6 +54,8 @@ MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.comments",
     "iki_server.bundles.members.amounts",
     "iki_server.bundles.members.storage",
+    # Requests join the project's records to another's: their receipts check in its tubes.
+    "iki_server.bundles.members.requests",
     "iki_server.bundles.members.procedures",
     "iki_server.bundles.members.folders",
     "iki_server.bundles.members.edits",

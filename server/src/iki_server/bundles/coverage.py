@@ -77,6 +77,17 @@ CARRIED: dict[str, str] = {
     "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
     "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
     "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
+    # Requests join two projects: both projects' bundles carry them (ADR 0378).
+    "iki_entities.Request": "requests.ndjson: each request the project sent or was sent",
+    "iki_entities.RequestLine": "requests.ndjson: each sample a request sent, and its state",
+    "iki_entities.RequestLineEvent": "requests.ndjson: every change to a line's state",
+    "iki_entities.RequestLineResult": "requests.ndjson: the released results on each line",
+    "iki_storage.Receipt": "requests.ndjson: each receipt of a request's material",
+    "iki_storage.ReceiptLine": "requests.ndjson: what each receipt expected or found",
+    "iki_storage.ObservationEvent": "requests.ndjson: every observation of a receipt (a "
+    "reconciliation's go with it)",
+    "iki_entities.Intake": "intakes.ndjson: what the project takes as a service",
+    "iki_entities.IntakeSource": "intakes.ndjson: the projects a service takes requests from",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -87,7 +98,8 @@ UNKEYED: dict[str, str] = {
 }
 
 REBUILT: dict[str, str] = {
-    "iki_entities.ProjectLink": "applying links each record into the project it imports to",
+    "iki_entities.ProjectLink": "applying links each record into the project it imports to; "
+    "requests.ndjson carries the links a request made (ADR 0132)",
     "iki_files.FileUse": "recorded again as applying writes the revisions that name each file",
     "iki_files.BlobScan": "each file's bytes are scanned here before an import stores them",
     "iki_entities.UniqueValue": "kept by the type tables' triggers as records are written",
@@ -147,15 +159,6 @@ DEPLOYMENT: dict[str, str] = {
 }
 
 NOT_YET: dict[str, str] = {
-    "iki_entities.Request": "service requests (ADR 0132)",
-    "iki_entities.Intake": "with service requests: what the project takes as a service",
-    "iki_entities.IntakeSource": "with service requests: the projects it takes them from",
-    "iki_entities.RequestLine": "with service requests: each thing a request asks for",
-    "iki_entities.RequestLineEvent": "with its request line",
-    "iki_entities.RequestLineResult": "with its request line",
-    "iki_storage.Receipt": "receipts",
-    "iki_storage.ReceiptLine": "with its receipt",
-    "iki_storage.ObservationEvent": "with its receipt",
     "iki_storage.Reconciliation": "reconciliations",
     "iki_storage.ReconciliationLine": "with its reconciliation",
     "iki_entities.NotebookCapture": "notebook captures",

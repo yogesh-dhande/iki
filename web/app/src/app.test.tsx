@@ -1507,6 +1507,41 @@ describe("an import", () => {
     expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
   });
 
+  it("lists what waits for another project, which doesn't stop the import", async () => {
+    const { plan } = planned();
+    if (!plan) throw new Error("no plan");
+    onImport(
+      planned({
+        plan: {
+          ...plan,
+          problems: [],
+          applicable: true,
+          waiting: {
+            count: 2,
+            first: [
+              {
+                member: "requests",
+                label: "ARQ-000004, sent to Bioanalytical Core",
+                project: { id: "c", slug: "bioanalytical-core", name: "Bioanalytical Core" },
+                records: [],
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await renderApp(PATH);
+    const waiting = await screen.findByRole("heading", { name: "Waiting for other projects" });
+    const section = card("Waiting for other projects");
+    expect(waiting).toBeVisible();
+    expect(
+      within(section).getByText(/ARQ-000004, sent to Bioanalytical Core: waits for/),
+    ).toBeVisible();
+    expect(within(section).getByText("bioanalytical-core")).toBeVisible();
+    expect(within(section).getByText("And 1 more.")).toBeVisible();
+    expect(screen.getByText(/it can be imported as planned/)).toBeVisible();
+  });
+
   it("says who applied it and why", async () => {
     onImport(
       planned({

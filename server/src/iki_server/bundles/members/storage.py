@@ -7,7 +7,8 @@ The containers an entity is or was in go with the bundle when they're the projec
 must be here already when they aren't. Where it is now goes where it's imported, unless
 something else is there here: then the plan names both, and nothing is put anywhere.
 
-Receipts and reconciliations aren't carried yet (:mod:`iki_server.bundles.coverage`).
+Receipts go with their requests (:mod:`.requests`). Reconciliations aren't carried yet
+(:mod:`iki_server.bundles.coverage`).
 """
 
 from __future__ import annotations

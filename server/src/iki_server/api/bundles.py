@@ -242,6 +242,32 @@ class ImportOutside(Schema):
     first: list[OutsideRef] = Field(description=f"The first {imports.OUTSIDE_SHOWN}.")
 
 
+class WaitingProject(Schema):
+    id: UUID = Field(description="Its ID where the bundle is from.")
+    slug: str
+    name: str
+
+
+class ImportWaitingRow(Schema):
+    member: str = Field(description="The optional member (ADR 0378) whose rows they are.")
+    label: str = Field(description="What waits, in words.")
+    project: WaitingProject | None = Field(
+        description="The project it waits for, as it is where the bundle is from: its rows "
+        "are added when that project's bundle is imported here."
+    )
+    records: list[str] = Field(
+        description="Or the records it waits for, by HRID, when it's records it names."
+    )
+
+
+class ImportWaiting(Schema):
+    count: int = Field(
+        description="The rows joining its records to another project's (ADR 0378) that wait "
+        "for that project to be imported here. They don't stop the import.",
+    )
+    first: list[ImportWaitingRow] = Field(description=f"The first {imports.WAITING_SHOWN}.")
+
+
 class ImportSigningKey(Schema):
     key: str = Field(description="The Ed25519 public key, as signatures name it.")
     deployment: str = Field(description="The deployment it signs for, as the bundle says.")
@@ -261,6 +287,7 @@ class ImportPlan(Schema):
         description="What each of the bundle's optional members (ADR 0378) adds, and what "
         "conflicts, by the member's name.",
     )
+    waiting: ImportWaiting = Field(default_factory=lambda: ImportWaiting(count=0, first=[]))
     not_carried: dict[str, int] = Field(
         default_factory=dict,
         description="For a whole project's bundle (ADR 0378): how many rows the source project "

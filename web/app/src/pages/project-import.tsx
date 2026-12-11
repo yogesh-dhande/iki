@@ -241,6 +241,7 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
       ) : null}
       <Types plan={plan} />
       {plan.outside.count ? <Outside plan={plan} /> : null}
+      {plan.waiting?.count ? <Waiting waiting={plan.waiting} done={done} /> : null}
       {plan.signing_keys.length ? <SigningKeys made={made} plan={plan} /> : null}
     </>
   );
@@ -456,6 +457,39 @@ function Outside({ plan }: { plan: Schemas["ImportPlan"] }) {
       </ul>
       {o.count > o.first.length ? (
         <p className="muted">And {(o.count - o.first.length).toLocaleString()} more.</p>
+      ) : null}
+    </section>
+  );
+}
+
+/** What joins its records to another project's (ADR 0378), such as a request sent to a
+ * core, that waits for that project: added when its bundle is imported here too. */
+function Waiting({ waiting: w, done }: { waiting: Schemas["ImportWaiting"]; done: boolean }) {
+  return (
+    <section className="card">
+      <h3 className="section-title">Waiting for other projects</h3>
+      <p className="muted">
+        {plural(w.count, "row joins", "rows join")} its records to another project’s.{" "}
+        {done ? "They weren’t" : "They aren’t"} added yet: each is added when the project it waits
+        for is imported here too. Nothing is lost meanwhile, and {done ? "it didn’t" : "it doesn’t"}{" "}
+        stop the import.
+      </p>
+      <ul className="plain-list">
+        {w.first.map((row) => (
+          <li key={`${row.member}:${row.label}`}>
+            {row.label}: waits for{" "}
+            {row.project ? (
+              <>
+                {row.project.name} (<code>{row.project.slug}</code>)
+              </>
+            ) : (
+              row.records.join(", ")
+            )}
+          </li>
+        ))}
+      </ul>
+      {w.count > w.first.length ? (
+        <p className="muted">And {(w.count - w.first.length).toLocaleString()} more.</p>
       ) : null}
     </section>
   );

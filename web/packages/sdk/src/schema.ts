@@ -16633,6 +16633,7 @@ export interface components {
             signing_keys: components["schemas"]["ImportSigningKey"][];
             /** Types */
             types: components["schemas"]["ImportType"][];
+            waiting?: components["schemas"]["ImportWaiting"];
         };
         /** ImportRunRef */
         ImportRunRef: {
@@ -16794,6 +16795,39 @@ export interface components {
             schema_version: number;
             /** Type */
             type: string;
+        };
+        /** ImportWaiting */
+        ImportWaiting: {
+            /**
+             * Count
+             * @description The rows joining its records to another project's (ADR 0378) that wait for that project to be imported here. They don't stop the import.
+             */
+            count: number;
+            /**
+             * First
+             * @description The first 100.
+             */
+            first: components["schemas"]["ImportWaitingRow"][];
+        };
+        /** ImportWaitingRow */
+        ImportWaitingRow: {
+            /**
+             * Label
+             * @description What waits, in words.
+             */
+            label: string;
+            /**
+             * Member
+             * @description The optional member (ADR 0378) whose rows they are.
+             */
+            member: string;
+            /** @description The project it waits for, as it is where the bundle is from: its rows are added when that project's bundle is imported here. */
+            project: components["schemas"]["WaitingProject"] | null;
+            /**
+             * Records
+             * @description Or the records it waits for, by HRID, when it's records it names.
+             */
+            records: string[];
         };
         /** ImportedApprovalOut */
         ImportedApprovalOut: {
@@ -32983,6 +33017,19 @@ export interface components {
              * @description Bytes.
              */
             size: number;
+        };
+        /** WaitingProject */
+        WaitingProject: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Its ID where the bundle is from.
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
         };
         /** WalkFileOut */
         WalkFileOut: {
