@@ -1003,6 +1003,7 @@ describe("settings", () => {
     expect(calls("POST", `/api/v1/projects/${PROJECT.id}/bundles`)[0]?.body).toEqual({
       collection: collection.id,
       reason: "For production",
+      whole_project: false,
     });
     const download = await within(exporting).findByRole("link", { name: /^Download/ });
     expect(download).toHaveAccessibleName(
@@ -1069,6 +1070,7 @@ describe("settings", () => {
     expect(calls("POST", `/api/v1/projects/${PROJECT.id}/bundles`)[0]?.body).toEqual({
       collection: "00000000-0000-7000-8000-000000000001",
       reason: "For production",
+      whole_project: false,
     });
   });
 
