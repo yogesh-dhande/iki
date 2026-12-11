@@ -1,4 +1,4 @@
-# 0377. Performance checks enforce fixed budgets
+# 0379. Performance checks enforce fixed budgets
 
 - Status: Accepted
 - Date: 2026-12-11
