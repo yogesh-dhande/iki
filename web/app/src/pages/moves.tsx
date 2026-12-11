@@ -14,11 +14,15 @@ import {
   incomingMoveQuery,
   incomingMovesQuery,
   MOVE_STATE,
-  OUTGOING_STATE,
   outgoingMovesQuery,
-  PROJECT_STATE,
   type IncomingMove,
 } from "../moves";
+import {
+  BUNDLE_IMPORT_STATE,
+  MOVE_IMPORT_STATE,
+  MOVE_PROJECT_STATE,
+  OUTGOING_MOVE_STATE,
+} from "../status-words";
 import { Badge, PageHeader, RelativeTime } from "../ui";
 
 export function MovesPage() {
@@ -44,7 +48,7 @@ export function MovesPage() {
                 <Link to="/admin/moves/$moveId/" params={{ moveId: move.id }}>
                   From {move.source.label}
                 </Link>{" "}
-                <Badge muted={move.state !== "review"}>{move.state}</Badge>{" "}
+                <Badge muted={move.state !== "review"}>{MOVE_IMPORT_STATE[move.state]}</Badge>{" "}
                 <span className="muted">
                   started <RelativeTime value={move.created_at} />
                 </span>
@@ -63,10 +67,12 @@ export function MovesPage() {
           <ul className="plain-list">
             {outgoing.map((move) => (
               <li key={move.id}>
-                {OUTGOING_STATE[move.state]}: {move.reason}{" "}
+                {OUTGOING_MOVE_STATE[move.state]}: {move.reason}{" "}
                 <span className="muted">
                   started by {move.started_by.name} <RelativeTime value={move.started_at} />
-                  {move.finished_by ? `, ${move.state} by ${move.finished_by.name}` : ""}
+                  {move.finished_by
+                    ? `, ${OUTGOING_MOVE_STATE[move.state].toLowerCase()} by ${move.finished_by.name}`
+                    : ""}
                 </span>
               </li>
             ))}
@@ -119,7 +125,7 @@ export function MovePage() {
       <PageHeader
         title={title}
         crumbs={[<Link to="/admin/moves/">Moves</Link>, move.source.label]}
-        badge={<Badge>{move.state}</Badge>}
+        badge={<Badge>{MOVE_IMPORT_STATE[move.state]}</Badge>}
         description={MOVE_STATE[move.state]}
       />
       <section className="card card-wide" aria-labelledby="move-about">
@@ -199,7 +205,7 @@ export function MovePage() {
                     </Link>
                   </td>
                   <td>
-                    {PROJECT_STATE[project.state]}
+                    {MOVE_PROJECT_STATE[project.state]}
                     {project.why ? <div className="muted">{project.why}</div> : null}
                   </td>
                   <td>
@@ -213,7 +219,7 @@ export function MovePage() {
                       >
                         {project.bundle_import.state === "planned"
                           ? "Review its plan"
-                          : `Its import (${project.bundle_import.state})`}
+                          : `Its import (${BUNDLE_IMPORT_STATE[project.bundle_import.state].toLowerCase()})`}
                       </Link>
                     ) : (
                       <span className="muted">Not sent yet</span>

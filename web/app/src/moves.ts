@@ -52,20 +52,6 @@ export const MOVE_STATE: Record<IncomingMove["state"], string> = {
   abandoned: "It was abandoned here: what wasn't applied was discarded.",
 };
 
-export const PROJECT_STATE: Record<IncomingProject["state"], string> = {
-  pending: "Pending",
-  applied: "Applied",
-  failed: "Stopped",
-};
-
-export const OUTGOING_STATE: Record<OutgoingMove["state"], string> = {
-  exporting: "Writing its bundles",
-  ready: "Ready to take to the other deployment",
-  failed: "A bundle couldn't be written",
-  ended: "Ended",
-  abandoned: "Abandoned",
-};
-
 /** The projects of a move, each with whether it's applied together with the one before. */
 export function grouped(
   projects: IncomingProject[],
