@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -18,6 +19,7 @@ from iki_spec.model import (
     FORMATS,
     EntityType,
     Field,
+    FieldGroup,
     Guard,
     Plugin,
     Rule,
@@ -76,6 +78,7 @@ def read(
 
     if installed is None:
         installed = registry.plugins()
+    pinned_groups = _pinned_groups(proposed, installed)
     types = dict(BUILTIN_TYPES)
     types.update({q: t for p in installed.values() if p.name != name for q, t in p.types.items()})
     types.update(proposed.types)
@@ -85,7 +88,14 @@ def read(
             raise ValueError(f"{qualified} must be a type declared by {name} under its own name.")
         _ancestors(entity_type, types)
         _fields(entity_type.fields, types)
-        _rules(entity_type.rules, name, extension=False)
+        inherited = {
+            key: rule
+            for group_name, version in entity_type.includes.items()
+            if (group := pinned_groups.get(group_name)) is not None
+            and group.schema_version == version
+            for key, rule in group.rules.items()
+        }
+        _rules(entity_type.rules, name, extension=False, inherited=inherited)
         _guards(entity_type.draws.guards)
     for ext in proposed.extensions:
         if ext.plugin != name or ext.adds_to not in types:
@@ -93,6 +103,20 @@ def read(
         _fields(ext.fields, types)
         _rules(ext.rules, name, extension=True)
     return check_compiled_rules(proposed, installed)
+
+
+def _pinned_groups(candidate: Plugin, installed: Mapping[str, Plugin]) -> dict[str, FieldGroup]:
+    groups = {}
+    for owner, pins in candidate.group_pins.items():
+        dependency = installed.get(owner)
+        if owner not in candidate.dependencies or dependency is None:
+            continue
+        for name, version in pins.items():
+            qualified = f"{owner}.{name}"
+            group = dependency.groups.get(qualified)
+            if group is not None and group.schema_version == version:
+                groups[qualified] = group
+    return groups
 
 
 def _named(kind: str, name: str) -> None:
@@ -210,13 +234,26 @@ def _expressions(rule: Guard | Rule) -> None:
             raise ValueError(f"{rule.name}: {issues[0].message}")
 
 
-def _rules(rules: Mapping[str, Rule], plugin: str, *, extension: bool) -> None:
+def _rules(
+    rules: Mapping[str, Rule],
+    plugin: str,
+    *,
+    extension: bool,
+    inherited: Mapping[str, Rule] | None = None,
+) -> None:
     if len(rules) > 50:
         raise ValueError("A type or extension can declare at most 50 rules.")
     for key, rule in rules.items():
         _named("fieldName", key)
-        if (rule.name, rule.plugin, rule.extension) != (key, plugin, extension):
+        if (rule.name, rule.extension) != (key, extension):
             raise ValueError(f"Rule {key} must belong to {plugin}.")
+        if rule.plugin != plugin:
+            declared = inherited.get(key) if inherited else None
+            # The compiler fills reads and, when unspecified, the fields to point at.
+            if declared is None or rule != replace(
+                declared, reads=rule.reads, fields=declared.fields or rule.fields
+            ):
+                raise ValueError(f"Rule {key} must belong to {plugin} or an included field group.")
         if len(rule.unique) > 5:
             raise ValueError(f"Rule {key} supports up to 5 unique fields.")
         if rule.no_overlap and len(rule.no_overlap) != 2:

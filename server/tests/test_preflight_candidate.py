@@ -56,6 +56,11 @@ def test_all_first_party_compiled_manifests_round_trip(tmp_path: Path) -> None:
     for name, data in compiled.items():
         checked = plugin_to_dict(candidate.read(name, data, installed=installed))
         assert json.dumps(checked, sort_keys=True) == json.dumps(data, sort_keys=True), name
+    stability = compiled["iki/stability"]
+    # This rule came from the installed iki/qc field group. Its source still belongs there.
+    stability["types"]["iki/stability.Measurement"]["rules"]["typed_result"]["check"] = "true"
+    with pytest.raises(ValueError, match="Rule typed_result must belong to"):
+        candidate.read("iki/stability", stability, installed=installed)
 
 
 @pytest.mark.parametrize("noun", [{}, {"noun": None}], ids=["absent", "null"])
