@@ -1910,7 +1910,8 @@ def test_a_deprecated_key_is_warned_of_with_what_to_use(
 def test_a_lab_plugin_is_told_a_key_is_provisional(tmp_path: Path) -> None:
     typed = TYPE
     result = make(tmp_path, typed + "service: { work_item: { request: Assay } }\n")
-    assert result.problems == []
+    # This example also has a real error: Assay never declares service.request.
+    assert codes(result) == ["work-item-request-not-a-request"]
     (notice,) = result.notices
     assert notice.code == "provisional-key"
     assert notice.severity is Severity.NOTICE
