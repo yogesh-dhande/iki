@@ -71,9 +71,12 @@ author is.
     - the client's IP address and OAuth client, which are about the
       source's network, not the record;
     - events recorded at deployment level.
+  - A project that moves again carries what it brought: the events an
+    earlier import kept as provenance go too, each naming the deployment
+    where it happened, so the comments they back still have their events.
 - **`comments.ndjson`, each thread.**
-  - The revision it is pinned to, and its anchor in the record or
-    notebook.
+  - The revision it is pinned to (by ID and number), and its anchor in the
+    record or notebook.
   - Its author and when it was resolved.
   - Each message with:
     - its author and agent;
@@ -90,8 +93,9 @@ author is.
     - every storage event, with from and to, custodians, the handover and
       its confirmation.
   - Receipts and reconciliations aren't carried yet (see the inventory).
-- **`folders.ndjson`, the project's folder tree.** Each folder's ID,
-  parent, name and position, and the entities placed in it.
+- **`folders.ndjson`, the project's folder tree,** or, for picked
+  records, the folders holding them with their ancestors. Each folder's
+  ID, parent, name and position, and the entities placed in it.
 - **`procedures.ndjson`, the app-composed procedure versions.**
   - Which go: those that the bundle's records are pinned to, or that the
     project's review choices name.
@@ -101,18 +105,37 @@ author is.
       who composed it, when and why;
     - the project's choices that name it, current and superseded.
   - A plugin's procedures aren't carried: plugins install them, like the
-    types.
+    types. A line names one, with its digest and plugin release, so the
+    plan can say which release to deploy. A whole project's choices of a
+    plugin's procedures go by name.
 - **`edits.ndjson`, `snapshots.ndjson`: the notebook ledgers.**
   - Edits: every saved edit and checkpoint of the bundle's notebook
     entries.
   - Snapshots: the content-addressed run snapshots their checkpoints
     name.
 - **Records a notebook body names are followed.** Its mentions, record
-  cells and working-table rows and pins are followed like `ref` values:
+  cells, working-table rows and pins, and the files and runs it names are
+  followed like `ref` values:
   - one in the project goes;
-  - one that doesn't is listed as outside.
+  - another project's record is listed as outside. Another project's file
+    or run a body names isn't listed: readers already show only what they
+    can open.
+
+  An import that registers an entry under another ID renames it in every
+  body, history row and signed document, and the signature check knows the
+  renaming.
+
 - **`entries.ndjson` carries each entry's history.** Its revisions and part
-  history go in the same shape as an entity's. This amends ADR 0115.
+  history go in the same shape as an entity's. This amends ADR 0115. Three
+  kinds go without it, as before:
+  - a lab list's options, which go by their code (ADR 0270): the list is
+    the deployment's configuration;
+  - a superseded entry: an import registers an identity afresh;
+  - an entry with a revision made through another project, whose who and
+    when ADR 0115 tells only that project.
+
+  A signature that pins an entry revision is checked against the imported
+  history when the entry came with it.
 
 **What the plan says.** For each new member, the plan says what will be added
 and what conflicts:
@@ -126,9 +149,11 @@ and what conflicts:
   This replaces today's failure at apply.
 
 - **Folders:**
-  - a folder whose path (its names from the root) already exists in the
-    project is the same folder;
-  - other folders are created.
+  - a folder an earlier import brought (the same ID) is the same folder,
+    even if it was renamed here since;
+  - otherwise a folder whose path (its names from the root) already
+    exists in the project is the same folder;
+  - other folders are created, after their existing siblings.
 - **Entries:** an entry the bundle's registry doesn't have here arrives
   with its history. One already here keeps its own history. The bundle's
   copy is checked against it as ADR 0115 says, and isn't merged.
@@ -181,6 +206,12 @@ target's.**
     current choice only if the target has none for that type;
   - otherwise it arrives superseded, as of the import, and the plan says
     so.
+- An imported composition keeps its version number unless the target
+  project used it for that type; then it takes the next. A composition the
+  source made as its deployment's default arrives as the target project's:
+  the source's default isn't the target deployment's.
+- The procedures are written before the records, since a record's state
+  names its procedure's flow.
 
 **What moves, what stays, and what is rebuilt.** Every table with a
 foreign key to an entity, revision, run or project is classified in
@@ -192,12 +223,14 @@ foreign key to an entity, revision, run or project is classified in
   snapshots;
 - **rebuilt on import** from what is carried: search documents and
   values, unique and range values, graph edges, lineage indexes, rule
-  breaches, holds and guard lapses, low-stock alerts and recalculations;
+  breaches, holds and guard lapses, recalculations, and low-stock alerts
+  (the hourly maintenance pass raises them again);
 - **the deployment's own, not moved**:
   - memberships, notifications and watches;
   - webhooks, budgets, quotas, Slurm accounts, cost records;
   - legal holds (the target's admins place their own);
-  - uploads in progress and jobs;
+  - uploads in progress, unfinished runs and their jobs, run artifacts;
+  - run batches and workflows, which each run keeps as facts (ADR 0096);
 - **not carried yet, listed for a later slice**:
   - service requests, receipts and reconciliations;
   - notebook captures and step work;
@@ -207,8 +240,12 @@ foreign key to an entity, revision, run or project is classified in
   - collection rules and links;
   - spreadsheet imports and mappings.
 
-  An export says how many of each the project has, so nobody believes they
-  moved.
+  A whole project's bundle lists how many rows the project has of each
+  (`not_carried` in `bundle.json`). `verify_bundle` and the import plan show
+  them, so nobody believes they moved.
+
+  The content-addressed run snapshots have no key to any of these and are
+  listed apart (`UNKEYED`).
 
 ## Consequences
 
