@@ -342,3 +342,25 @@ Run `IKI_DEV_ACTIVATION=1 make dev-ci` in a disposable kind cluster to check
 two independent deployments with KEDA, including cold-start timeout and
 normal sign-in, read-only writes, and a scheduled backend job that finishes
 during worker drain.
+
+## Load the performance dataset
+
+On a disposable development deployment running the same checkout, make sure the
+first-party Inventory, Plate Assays, Protein, and Requests plugins are installed.
+Sign in, then run the following with your email address.
+
+```sh
+kubectl -n iki exec deploy/iki-web -c web -- iki-server load_performance_seed --for you@example.org
+```
+
+The JSON output names the four project IDs. Open **Screen assay validation** for
+1,000 assay tubes, 1,000 runs, a 384-well plate, a 1,000-line request, and a notebook
+with 200 blocks. **Assay development archive** has 12,000 tubes, 12,000 short notebook
+entries, 12,000 runs, and a notebook with 121 revisions. **Pilot assay validation**
+has 10 tubes, runs, and lines on its validation request. **Performance assay service**
+is the receiving project for the submitted requests.
+
+Reloading grants the named person access to the existing projects. Use a fresh
+development database when the checks need the original dataset. On a test VM,
+`make test-wasm` followed by `make check-performance` exercises the same loader
+against a fresh database.

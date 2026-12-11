@@ -296,6 +296,7 @@ testpaths = [
 ]
 xfail_strict = true
 markers = [
+  "performance: opt-in checks using the shared large performance seed",
   "browser: needs Playwright browsers for a synthetic page",
   "server_tools: exercises a lab CLI command backed by the Python 3.14 server",
   "reserved_hrid_prefixes: checks plugins against the HRID prefixes Iki's own plugins use and reserve, which its test plugins otherwise share",
