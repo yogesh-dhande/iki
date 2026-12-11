@@ -117,6 +117,10 @@
           "description": "The registry entries its records are of (ADR 0115).",
           "$ref": "#/$defs/count"
         },
+        "audit": {
+          "description": "The source's audit events in `audit.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
         "revisions": {
           "$ref": "#/$defs/count"
         },
@@ -393,6 +397,66 @@
         },
         "first_seen_at": {
           "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "auditEvent": {
+      "description": "A line of `audit.ndjson` (ADR 0378): one of the source's audit events, as it was recorded, without the client's IP address or OAuth client. The lines are in the order the events happened, then by ID. An importing deployment keeps them as provenance, never in its own audit log.",
+      "type": "object",
+      "required": [
+        "id",
+        "occurred_at",
+        "action",
+        "actor",
+        "actor_label",
+        "agent",
+        "via",
+        "target",
+        "data",
+        "request_id"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "occurred_at": { "$ref": "#/$defs/time" },
+        "action": {
+          "description": "Its dotted name, such as `comment.replied`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "actor": {
+          "description": "Who did it, from `people.ndjson`; null for the system.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "actor_label": {
+          "description": "The actor's email address when they acted.",
+          "type": "string",
+          "maxLength": 254
+        },
+        "agent": {
+          "description": "The agent that acted for them, from `agents.ndjson` (ADR 0072).",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "via": { "type": "string", "maxLength": 16 },
+        "target": {
+          "description": "What it was about, as recorded: its kind, ID and name then.",
+          "type": "object",
+          "required": ["type", "id", "label"],
+          "properties": {
+            "type": { "type": "string", "maxLength": 32 },
+            "id": { "type": "string", "maxLength": 64 },
+            "label": { "type": "string", "maxLength": 254 }
+          },
+          "additionalProperties": false
+        },
+        "data": { "description": "The details it recorded.", "type": "object" },
+        "request_id": { "type": "string", "maxLength": 128 },
+        "deployment": {
+          "description": "The deployment that recorded it, when that isn't the bundle's source: an event the source imported before.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
         }
       },
       "additionalProperties": false

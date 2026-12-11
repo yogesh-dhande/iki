@@ -29,7 +29,7 @@ from iki_server.api.common import caller
 from iki_server.api.entities import _holds_opened, _people_out, _runs_of, _type_out, refs_in
 from iki_server.api.folders import FolderCrumb
 from iki_server.api.pagination import PageParams, page_by
-from iki_server.api.schemas import Page, ProjectRef, UserOut
+from iki_server.api.schemas import AgentOut, Page, PersonRef, ProjectRef, UserOut, agent_out
 from iki_server.audit import log as audit
 from iki_server.entities import access, comments, folders, registry, resolve, services
 from iki_server.entities.models import Entity, Revision, RevisionKind
@@ -193,6 +193,87 @@ def list_organization_events(
                 "via": e.via,
                 "before": e.data["before"],
                 "after": e.data["after"],
+            }
+            for e in found["items"]
+        ],
+    }
+
+
+class ImportedTarget(Schema):
+    type: str = Field(description="What kind of thing it was about, such as entity.")
+    id: str = Field(description="Its ID there, which an import keeps for the records it brings.")
+    label: str = Field(description="Its name then.")
+
+
+class ImportedEventOut(Schema):
+    id: UUID = Field(description="The event's ID at the deployment that recorded it.")
+    deployment: str = Field(description="The deployment it happened at.")
+    bundle_import: UUID | None = Field(
+        description="The import that first brought it, if you may see it: an Org Admin who is "
+        "the project's Admin."
+    )
+    occurred_at: dt.datetime = Field(description="When it happened there.")
+    action: str = Field(description="The audit action there, such as comment.replied.")
+    actor_label: str = Field(description="The actor's email address there, when they acted.")
+    actor: PersonRef | None = Field(
+        description="Who the actor is here, as the import matched them: someone with their "
+        "email address, or a placeholder who can't sign in."
+    )
+    agent: AgentOut | None = Field(description="The agent that acted for them, if one did.")
+    via: str
+    target: ImportedTarget
+    data: dict[str, Any] = Field(description="The details it recorded, as recorded.")
+
+
+@router.get(
+    "/entities/{ref}/imported-history",
+    response=Page[ImportedEventOut],
+    summary="What happened to it before it was imported",
+)
+def list_imported_history(
+    request: HttpRequest, ref: str, params: Query[ContributorParams]
+) -> dict[str, Any]:
+    """The audit events of the deployments it was imported from (ADR 0378), newest first:
+    about it, or about its registry entry. They're the source's record, kept as the bundle
+    signed them, never part of this deployment's audit log, whose trail starts with the
+    import (``bundle.imported``). An event brought by more than one import is listed once.
+    Anyone who can read the record may read them, as its own audit trail."""
+    from iki_server.bundles.members.audit import deployment, first
+    from iki_server.bundles.models import ImportedEvent
+
+    me = caller(request)
+    record = resolve.find(me, ref, params.project)
+    about = [str(record.pk), *([str(record.entry_id)] if record.entry_id else [])]
+    found = page_by(
+        first(ImportedEvent.objects.filter(target_id__in=about)).select_related(
+            "actor", "agent", "bundle_import__project"
+        ),
+        params,
+        by=("-occurred_at", "-pk"),
+    )
+    imports: dict[UUID, bool] = {}
+
+    def may_see(event: ImportedEvent) -> UUID | None:
+        made = event.bundle_import
+        if made.pk not in imports:
+            imports[made.pk] = permissions.can(me, Action.PROJECT_IMPORT, made.project)
+        return made.pk if imports[made.pk] else None
+
+    return {
+        **found,
+        "items": [
+            {
+                "id": e.event_id,
+                "deployment": deployment(e),
+                "bundle_import": may_see(e),
+                "occurred_at": e.occurred_at,
+                "action": e.action,
+                "actor_label": e.actor_label,
+                "actor": e.actor,
+                "agent": agent_out(e.agent),
+                "via": e.via,
+                "target": {"type": e.target_type, "id": e.target_id, "label": e.target_label},
+                "data": e.data,
             }
             for e in found["items"]
         ],

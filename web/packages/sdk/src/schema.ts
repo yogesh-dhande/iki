@@ -1907,6 +1907,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/imported-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happened to it before it was imported
+         * @description The audit events of the deployments it was imported from (ADR 0378), newest first:
+         *     about it, or about its registry entry. They're the source's record, kept as the bundle
+         *     signed them, never part of this deployment's audit log, whose trail starts with the
+         *     import (``bundle.imported``). An event brought by more than one import is listed once.
+         *     Anyone who can read the record may read them, as its own audit trail.
+         */
+        get: operations["iki_server_api_trails_list_imported_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/location": {
         parameters: {
             query?: never;
@@ -16660,6 +16684,55 @@ export interface components {
             /** State */
             state: string;
         };
+        /** ImportedEventOut */
+        ImportedEventOut: {
+            /**
+             * Action
+             * @description The audit action there, such as comment.replied.
+             */
+            action: string;
+            /** @description Who the actor is here, as the import matched them: someone with their email address, or a placeholder who can't sign in. */
+            actor: components["schemas"]["PersonRef"] | null;
+            /**
+             * Actor Label
+             * @description The actor's email address there, when they acted.
+             */
+            actor_label: string;
+            /** @description The agent that acted for them, if one did. */
+            agent: components["schemas"]["AgentOut"] | null;
+            /**
+             * Bundle Import
+             * @description The import that first brought it, if you may see it: an Org Admin who is the project's Admin.
+             */
+            bundle_import: string | null;
+            /**
+             * Data
+             * @description The details it recorded, as recorded.
+             */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Deployment
+             * @description The deployment it happened at.
+             */
+            deployment: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The event's ID at the deployment that recorded it.
+             */
+            id: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             * @description When it happened there.
+             */
+            occurred_at: string;
+            target: components["schemas"]["ImportedTarget"];
+            /** Via */
+            via: string;
+        };
         /** ImportedInclusionOut */
         ImportedInclusionOut: {
             /**
@@ -16691,6 +16764,24 @@ export interface components {
             position: number;
             /** Revision */
             revision: number | null;
+        };
+        /** ImportedTarget */
+        ImportedTarget: {
+            /**
+             * Id
+             * @description Its ID there, which an import keeps for the records it brings.
+             */
+            id: string;
+            /**
+             * Label
+             * @description Its name then.
+             */
+            label: string;
+            /**
+             * Type
+             * @description What kind of thing it was about, such as entity.
+             */
+            type: string;
         };
         /** InboxFilters */
         InboxFilters: {
@@ -21431,6 +21522,16 @@ export interface components {
         Page_ImportPersonOut_: {
             /** Items */
             items: components["schemas"]["ImportPersonOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[ImportedEventOut] */
+        Page_ImportedEventOut_: {
+            /** Items */
+            items: components["schemas"]["ImportedEventOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -41821,6 +41922,85 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_trails_list_imported_history: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Whose record, as for reading it. */
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ImportedEventOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */

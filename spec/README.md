@@ -4551,6 +4551,10 @@ Optional members may follow the signatures (ADR 0378): each is one more
 and size and counted under its name. A bundle without one has nothing of that
 kind, so a reader never needs it. Each is described here as it's added.
 
+```text
+audit.ndjson       # the source's audit events about what goes, or all of a whole project's: kept as provenance, never in the importer's audit log
+```
+
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
 schema, and its `$defs` are the NDJSON members' lines.
 

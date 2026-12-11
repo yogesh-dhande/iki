@@ -131,6 +131,8 @@ DEPLOYMENT: dict[str, str] = {
     "iki_bundles.BundleImport": "this deployment's imports",
     "iki_bundles.ImportEntity": "with its import",
     "iki_bundles.ImportPerson": "with its import",
+    "iki_bundles.ImportedEvent": "with its import: the source's events as it kept them; a later "
+    "bundle of the records carries them in audit.ndjson, naming where they happened",
 }
 
 NOT_YET: dict[str, str] = {

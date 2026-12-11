@@ -57,6 +57,10 @@ class Bundle:
     manifest: dict[str, Any]
     #: The deployment this one trusts it as, or None if it doesn't trust the key.
     trusted_as: str | None
+    #: ``bundle.json`` and ``bundle.json.sig`` as they are in the archive: an import keeps
+    #: them, so what it brought can be checked against the source's signature later.
+    manifest_bytes: bytes = b""
+    signature: bytes = b""
 
     @property
     def source(self) -> str:
@@ -65,6 +69,11 @@ class Bundle:
     def lines(self, member: str) -> Iterator[dict[str, Any]]:
         """Each line of an NDJSON member, checked against its schema: one of the members every
         bundle has, or an optional one (:mod:`.members`). A bundle without it has none."""
+        for _, row in self.texts(member):
+            yield row
+
+    def texts(self, member: str) -> Iterator[tuple[bytes, dict[str, Any]]]:
+        """:meth:`lines`, each with its bytes as they are in the archive, line end included."""
         part = _LINES.get(member) or members.line_of(member)
         if part is None:
             raise KeyError(member)
@@ -80,7 +89,7 @@ class Bundle:
                 issues = schemas.check("bundle", row, part=part)
                 if issues:
                     raise BundleError(f"Line {number} of {member}: {issues[0].message}")
-                yield row
+                yield line, row
 
     def blobs(self, wanted: Collection[str]) -> Iterator[tuple[str, Iterator[bytes]]]:
         """The bytes of the files with the SHA-256s ``wanted``, each in chunks, in one pass
@@ -194,6 +203,8 @@ def read(path: Path, trusted: Mapping[str, tuple[str, ...]], *, limit: int) -> B
         size=size,
         manifest=manifest,
         trusted_as=source if key in trusted.get(source, ()) else None,
+        manifest_bytes=manifest_bytes,
+        signature=signature,
     )
 
 

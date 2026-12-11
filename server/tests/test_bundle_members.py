@@ -160,12 +160,13 @@ def test_a_members_lines_go_with_the_people_and_agents_they_name(
         assert notes.exported_whole == [False]
 
         call_command("verify_bundle", str(path))
-        assert "Also: entries 1, runs 0, signatures 0, notes 1." in capsys.readouterr().out
+        assert "Also: entries 1, runs 0, signatures 0, " in (said := capsys.readouterr().out)
+        assert ", notes 1." in said
 
         api = Api(world.browser("admin"))
         made = upload(api, world.project, path)
         assert made["state"] == "planned", made
-        assert made["plan"]["sections"] == {"notes": {"add": 1, "leave": 0}}
+        assert made["plan"]["sections"]["notes"] == {"add": 1, "leave": 0}
         assert made["plan"]["applicable"] is True
         done = applied(api, made)
         assert done["state"] == "applied", done
@@ -211,7 +212,7 @@ def test_a_bundle_without_a_member_reads_plans_and_applies(
         assert list(bundle.lines("notes.ndjson")) == []
         api = Api(world.browser("admin"))
         made = upload(api, world.project, path)
-        assert made["plan"]["sections"] == {"notes": {"add": 0, "leave": 0}}
+        assert made["plan"]["sections"]["notes"] == {"add": 0, "leave": 0}
         assert made["plan"]["applicable"] is True
         assert applied(api, made)["state"] == "applied"
     assert notes.applied == []

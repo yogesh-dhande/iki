@@ -238,6 +238,10 @@ def _plan(made: BundleImport) -> str:
                         "(bundles.trusted)."
                     )
                 made.trusted_as = bundle.trusted_as
+                # Kept with the import, so what it brings can be checked against the source's
+                # signature once the archive is gone (ADR 0378).
+                made.manifest = bundle.manifest_bytes
+                made.signature = bundle.signature
                 made.plan = _Planner(made, bundle).plan()
                 made.state = ImportState.PLANNED
                 made.planned_at = timezone.now()
