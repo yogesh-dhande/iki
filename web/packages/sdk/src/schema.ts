@@ -16338,6 +16338,53 @@ export interface components {
              */
             kind: "image";
         };
+        /** ImportCompletes */
+        ImportCompletes: {
+            /**
+             * Conflicts
+             * @description Those it would let be written that would still wait, as what's here differs from them. They don't stop the import.
+             */
+            conflicts: number;
+            /**
+             * Count
+             * @description The rows earlier imports left waiting for this bundle's project or records (ADR 0378) that importing it completes.
+             */
+            count: number;
+            /**
+             * First
+             * @description The first 100.
+             */
+            first: components["schemas"]["ImportCompletesRow"][];
+        };
+        /** ImportCompletesRow */
+        ImportCompletesRow: {
+            /**
+             * Completes
+             * @description Whether importing this completes it; if not, it waits on, saying why.
+             */
+            completes: boolean;
+            /**
+             * Import Id
+             * Format: uuid
+             * @description The earlier import that left it waiting.
+             */
+            import_id: string;
+            /**
+             * Label
+             * @description What waits, in words.
+             */
+            label: string;
+            /**
+             * Member
+             * @description The optional member (ADR 0378) whose row it is.
+             */
+            member: string;
+            /**
+             * Why
+             * @description Why it would still wait: what here differs from it.
+             */
+            why: string;
+        };
         /** ImportCounts */
         ImportCounts: {
             /** Conflict */
@@ -16629,6 +16676,7 @@ export interface components {
              * @description Whether it can be applied as planned.
              */
             applicable: boolean;
+            completes?: components["schemas"]["ImportCompletes"];
             counts: components["schemas"]["ImportCounts"];
             files: components["schemas"]["ImportFiles"];
             /**
@@ -16826,6 +16874,12 @@ export interface components {
         /** ImportWaiting */
         ImportWaiting: {
             /**
+             * Completed
+             * @description Of them, once it's applied, how many have since been completed, by the import that brought what they join.
+             * @default 0
+             */
+            completed: number;
+            /**
              * Count
              * @description The rows joining its records to another project's (ADR 0378) that wait for that project to be imported here. They don't stop the import.
              */
@@ -16838,6 +16892,11 @@ export interface components {
         };
         /** ImportWaitingRow */
         ImportWaitingRow: {
+            /**
+             * Ended At
+             * @description When it was completed or replaced.
+             */
+            ended_at?: string | null;
             /**
              * Label
              * @description What waits, in words.
@@ -16855,6 +16914,19 @@ export interface components {
              * @description Or the records it waits for, by HRID, when it's records it names.
              */
             records: string[];
+            /**
+             * State
+             * @description Once the import is applied: whether it still waits, was completed (written, or found here, once what it joins was imported), or a later import's copy of it replaced it.
+             * @default waiting
+             * @enum {string}
+             */
+            state: "waiting" | "completed" | "abandoned";
+            /**
+             * Why
+             * @description Why it still waits though what it joins is here: what here differs from it. Iki doesn't merge, so it waits until that's put right.
+             * @default
+             */
+            why: string;
         };
         /** ImportedApprovalOut */
         ImportedApprovalOut: {
@@ -21369,9 +21441,10 @@ export interface components {
             type: string | null;
             /**
              * Why
+             * @description Why it isn't in the bundle. `ledger`: another project's record only a ledger's rows name, which wait for it here and are completed once it's imported.
              * @enum {string}
              */
-            why: "another-project" | "history" | "purged" | "run" | "unfinished" | "unreadable";
+            why: "another-project" | "history" | "ledger" | "purged" | "run" | "unfinished" | "unreadable";
         };
         /** OverlapOut */
         OverlapOut: {

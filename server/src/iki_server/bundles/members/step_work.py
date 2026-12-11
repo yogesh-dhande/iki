@@ -11,9 +11,10 @@ may be another's, whose ledger (``amounts.ndjson``) carries the draw. So the bun
 project holding an end carries the line, by its ID: an entry's bundle, its entries' work;
 a stock's bundle, the work done by drawing from its records. An import writes the row once
 both ends are where it's imported. Until then the plan lists it as waiting for the other
-project, by its ID and slug where the bundle is from, and doesn't stop the import; the
-later bundle that brings the other end writes it. A second bundle with the same work adds
-nothing, and one whose work differs from what's here is a problem.
+project, by its ID and slug where the bundle is from, and doesn't stop the import: it's kept
+and written once the other end is here, whatever import brings it (:mod:`..waiting`). A
+second bundle with the same work adds nothing, and one whose work differs from what's here
+is a problem.
 
 **What a run or batch launched is kept.** A run goes with the bundle when it has finished,
 as the runs of the work it records are followed, and the row names it. A run that hadn't
@@ -28,7 +29,7 @@ Nothing is redone on import: no draw, run or request is made again.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from itertools import batched
 from typing import Any
 
@@ -112,7 +113,7 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
 
 def _project(project: Project | None) -> dict[str, str] | None:
     """Where an end is: what a plan names the project it waits for by."""
-    return {"id": str(project.pk), "slug": project.slug} if project is not None else None
+    return members.project_of(project) if project is not None else None
 
 
 def _movement(m: Movement) -> dict[str, Any]:
@@ -148,10 +149,11 @@ def _batch(w: NotebookStepWork) -> dict[str, Any] | None:
 
 
 class _Ends:
-    """Whether a line's ends are, or will be, where the bundle is imported."""
+    """Whether a line's ends are, or will be, where the bundle is imported: ``fate`` says what
+    the import does with one of its records (``EntityPlan``), None for one it hasn't."""
 
-    def __init__(self, context: members.Planning, lines: list[dict[str, Any]]) -> None:
-        self._context = context
+    def __init__(self, fate: Callable[[str], str | None], lines: list[dict[str, Any]]) -> None:
+        self._fate = fate
         named = {line["entity"] for line in lines} | {
             line["request"] for line in lines if line["request"]
         }
@@ -174,7 +176,7 @@ class _Ends:
     def record(self, entity_id: str) -> str:
         """``here``, ``conflict`` or ``absent``: a record in conflict brings none of its
         history, and one absent waits for its project's bundle."""
-        fate = self._context.fate(entity_id)
+        fate = self._fate(entity_id)
         if fate == EntityPlan.CONFLICT:
             return "conflict"
         if fate in _COMING or entity_id in self._entities:
@@ -195,29 +197,19 @@ def _plan(context: members.Planning) -> dict[str, Any]:
         "work": 0,
         "add": 0,
         "here": 0,
-        "waiting": 0,
         "left": 0,
         "conflicts": 0,
         # Work whose run or batch stays where it was, kept on it as facts.
         "kept_as_facts": 0,
     }
-    waiting: dict[str, dict[str, Any]] = {}
+    waiting = members.Waiting()
     for batch in batched(context.lines(), BATCH):
         lines = list(batch)
-        ends = _Ends(context, lines)
-        here = {
-            str(w.pk): w
-            for w in NotebookStepWork.objects.filter(
-                Q(pk__in=[line["id"] for line in lines])
-                | Q(
-                    entity_id__in=[line["entity"] for line in lines],
-                    key__in=[line["key"] for line in lines],
-                )
-            )
-        }
+        ends = _Ends(context.fate, lines)
+        here = _here(lines)
         for line in lines:
             section["work"] += 1
-            label = f"the {_WHAT[line['kind']]} for a step of {names.of(line['entity'])}"
+            label = _label(line, names.of(line["entity"]))
             decision = _decide(line, ends, here)
             decision["label"] = label
             action = decision["action"]
@@ -229,11 +221,12 @@ def _plan(context: members.Planning) -> dict[str, Any]:
                     f"that hasn't {names.of(line['entity'])}, or export the bundle without it."
                 )
             elif action == "wait":
-                section["waiting"] += 1
-                project = decision["waiting_for"]
-                if project is not None:
-                    entry = waiting.setdefault(project["id"], {**project, "work": 0})
-                    entry["work"] += 1
+                gone = decision.pop("absent")
+                decision = members.waiting(
+                    waiting.add(label, decision.pop("waiting_for"), [names.of(g) for g in gone]),
+                    members.Ends(records=tuple(gone)),
+                    label=label,
+                )
             elif action in ("leave", "keep"):
                 section["left" if action == "leave" else "here"] += 1
             else:
@@ -241,9 +234,25 @@ def _plan(context: members.Planning) -> dict[str, Any]:
                 if decision.get("run") == "facts" or decision.get("batch") == "facts":
                     section["kept_as_facts"] += 1
             context.decisions[line["id"]] = decision
-    # The projects whose bundles would bring the other ends, where the bundle is from.
-    section["waiting_for"] = sorted(waiting.values(), key=lambda p: (p["slug"], p["id"]))
-    return section
+    return {**section, "waiting": waiting.section()}
+
+
+def _label(line: dict[str, Any], entry: str) -> str:
+    return f"the {_WHAT[line['kind']]} for a step of {entry}"
+
+
+def _here(lines: list[dict[str, Any]]) -> dict[str, NotebookStepWork]:
+    """The work here with the lines' IDs, or their entries' and keys."""
+    return {
+        str(w.pk): w
+        for w in NotebookStepWork.objects.filter(
+            Q(pk__in=[line["id"] for line in lines])
+            | Q(
+                entity_id__in=[line["entity"] for line in lines],
+                key__in=[line["key"] for line in lines],
+            )
+        )
+    }
 
 
 _WHAT = {"draw": "draw", "run": "analysis", "batch": "analyses", "request": "request"}
@@ -270,20 +279,20 @@ def _decide(line: dict[str, Any], ends: _Ends, here: dict[str, NotebookStepWork]
     if entry == "conflict":
         return {"action": "leave"}
     if entry == "absent":
-        return {"action": "wait", "waiting_for": line["project"]}
+        return _waits(line["project"], line["entity"])
     decision: dict[str, Any] = {"action": "add"}
     if line["movement"]:
         stock = ends.movement(line)
         if stock == "conflict":
             return {"action": "leave"}
         if stock == "absent":
-            return {"action": "wait", "waiting_for": line["movement"]["project"]}
+            return _waits(line["movement"]["project"], line["movement"]["entity"])
     if line["request"]:
         sent = ends.record(line["request"])
         if sent == "conflict":
             return {"action": "leave"}
         if sent == "absent":
-            return {"action": "wait", "waiting_for": line["project"]}
+            return _waits(line["project"], line["request"])
     if line["run"]:
         ran = line["run"]["carried"] or line["run"]["id"] in ends.runs
         decision["run"] = "link" if ran else "facts"
@@ -292,12 +301,22 @@ def _decide(line: dict[str, Any], ends: _Ends, here: dict[str, NotebookStepWork]
     return decision
 
 
+def _waits(project: dict[str, str] | None, record: str) -> dict[str, Any]:
+    """Work that waits for the record of another project: until its ledger is here, for a
+    draw's stock."""
+    return {"action": "wait", "waiting_for": project, "absent": [record]}
+
+
 # --- Apply --------------------------------------------------------------------------------------
 
 
 def _apply(context: members.Applying) -> dict[str, int]:
     written = {"work": 0, "kept_as_facts": 0}
     for batch in batched(context.lines(), BATCH):
+        for line in batch:
+            decision = context.decisions.get(line["id"], {})
+            if decision.get("action") == "wait":
+                context.wait(line["id"], line, decision)
         adding = [
             line for line in batch if context.decisions.get(line["id"], {}).get("action") == "add"
         ]
@@ -323,15 +342,18 @@ def _apply(context: members.Applying) -> dict[str, int]:
                 f"Work was recorded against a step while the import was applied ({label} or "
                 "another), so nothing was imported. Plan it again."
             )
-        rows = [_row(context, line) for line in adding]
+        rows = [_row(context, line, context.decisions[line["id"]]) for line in adding]
         NotebookStepWork.objects.bulk_create(rows)
         written["work"] += len(rows)
         written["kept_as_facts"] += sum(1 for row in rows if row.imported.keys() - {"import"})
     return written
 
 
-def _row(context: members.Applying, line: dict[str, Any]) -> NotebookStepWork:
-    decision = context.decisions[line["id"]]
+def _row(
+    context: members.Applying | members.Completing,
+    line: dict[str, Any],
+    decision: Mapping[str, Any],
+) -> NotebookStepWork:
     user = context.user(line["user"])
     if user is None:
         raise reading.BundleError(f"The bundle doesn't say who did {decision['label']}.")
@@ -366,7 +388,9 @@ def _row(context: members.Applying, line: dict[str, Any]) -> NotebookStepWork:
     )
 
 
-def _kept(context: members.Applying, kept: dict[str, Any], extra: str) -> dict[str, Any]:
+def _kept(
+    context: members.Applying | members.Completing, kept: dict[str, Any], extra: str
+) -> dict[str, Any]:
     """A run or batch that stays where it was, as the line says it was there."""
     return {
         "id": kept["id"],
@@ -377,6 +401,51 @@ def _kept(context: members.Applying, kept: dict[str, Any], extra: str) -> dict[s
     }
 
 
+def _complete(context: members.Completing, waits: list[members.Wait]) -> dict[str, members.Outcome]:
+    """Work an import left waiting, now that its other end is here: written whole, as that
+    import would have, or here already, the other project's bundle having carried it too."""
+    lines = [w.line for w in waits]
+    # While an import is planned, what it brings counts as here.
+    ends = _Ends(lambda i: EntityPlan.NEW if context.coming(i) else None, lines)
+    here = _here(lines)
+    said: dict[str, members.Outcome] = {}
+    adding: list[NotebookStepWork] = []
+    for wait in waits:
+        line = wait.line
+        decision = _decide(line, ends, here)
+        action = decision["action"]
+        label = wait.decision.get("label") or line["id"]
+        if action == "keep":
+            said[wait.key] = (members.HERE, "")
+        elif action == "conflict":
+            said[wait.key] = (
+                members.CONFLICT,
+                f"{label[0].upper()}{label[1:]} is here already, and isn't the same work: Iki "
+                "won't merge two records of a step's work.",
+            )
+        elif action == "add" and _drawn(context, ends, line):
+            adding.append(_row(context, line, {**decision, "label": label}))
+            said[wait.key] = (members.WRITTEN, "")
+        else:
+            said[wait.key] = (members.STILL, "")
+    if context.write and adding:
+        list(
+            Entity.objects.select_for_update(no_key=True)
+            .filter(pk__in=sorted({w.entity_id for w in adding}))
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+        NotebookStepWork.objects.bulk_create(adding)
+    return said
+
+
+def _drawn(context: members.Completing, ends: _Ends, line: dict[str, Any]) -> bool:
+    """Whether a draw's movement is here (or its stock comes, while an import is planned):
+    its stock may be here with its ledger still waiting, as a ledger in conflict does."""
+    m = line["movement"]
+    return not m or m["id"] in ends.movements or context.coming(m["entity"])
+
+
 members.register(
     members.Member(
         name=NAME,
@@ -385,5 +454,6 @@ members.register(
         plan=_plan,
         apply=_apply,
         follow=_follow,
+        complete=_complete,
     )
 )

@@ -303,7 +303,9 @@ def test_a_core_and_the_lab_it_serves_move_in_either_order(
         assert not Intake.objects.filter(project=core).exists()
 
     second = imported(api, *order[1])
-    assert second["plan"]["waiting"] == {"count": 0, "first": []}
+    assert (second["plan"]["waiting"]["count"], second["plan"]["waiting"]["first"]) == (0, [])
+    # What the first left waiting is complete: the second's bundle carried it too.
+    assert second["plan"]["completes"]["count"] == first["plan"]["waiting"]["count"]
     assert second["plan"]["sections"]["requests"]["add"] == 1
     assert state_of(moved.request) == moved.state
     # The core's queue has it again, its tubes with it, and the lab its line's states.
@@ -416,7 +418,8 @@ def test_what_only_the_core_can_read_comes_in_the_cores_bundle(
 ) -> None:
     """The core scanned a QC tube of its own as an extra, which the lab's Admin can't read:
     the lab's bundle carries the request withheld, without its rows, and the core's, which
-    names the tube, brings it."""
+    names the tube, brings it: kept waiting from the core's import, and written once the
+    lab's arrives, without importing the core's again."""
     moved = plasma_sent_to_the_core(world, tmp_path, released=False, extra=True)
     (line,) = reading.read(moved.lab, {}, limit=1024**3).lines("requests.ndjson")
     assert (line["withheld"], line["lines"], line["receipts"]) == (True, [], [])
@@ -425,14 +428,24 @@ def test_what_only_the_core_can_read_comes_in_the_cores_bundle(
     assert QC in {checked["code"] for checked in theirs["receipts"][0]["lines"]}
     api = Api(world.browser("admin"))
     core = core_here(world)
-    imported(api, core, moved.core)
+    first = imported(api, core, moved.core)
+    assert first["plan"]["sections"]["requests"]["waits"] == 1
     lab = imported(api, world.project, moved.lab)
     (waits,) = lab["plan"]["waiting"]["first"]
     assert waits["label"] == (
         f"{moved.hrid}: its receipts name what only {CORE} can read, so {CORE}'s bundle brings it"
     )
-    assert not Request.objects.filter(entity_id=moved.request).exists()
-    # The core's bundle again: here already but for the request, which it now completes.
-    again = imported(api, core, moved.core)
-    assert again["plan"]["sections"]["requests"]["add"] == 1
+    assert any(
+        row["member"] == "requests" and row["completes"]
+        for row in lab["plan"]["completes"]["first"]
+    )
+    # The core's import kept it whole: the lab's arriving wrote it, and its own withheld copy
+    # found it here.
     assert state_of(moved.request) == moved.state
+    for made_import in (first, lab):
+        shown = Api(world.browser("admin")).get(f"/imports/{made_import['id']}").json()
+        rows = [r for r in shown["plan"]["waiting"]["first"] if r["member"] == "requests"]
+        assert [r["state"] for r in rows] == ["completed"]
+    # The core's bundle again adds nothing.
+    again = imported(api, core, moved.core)
+    assert again["plan"]["sections"]["requests"]["here"] == 1

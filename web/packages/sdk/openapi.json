@@ -17533,6 +17533,74 @@
         "title": "ImageBlock",
         "type": "object"
       },
+      "ImportCompletes": {
+        "properties": {
+          "conflicts": {
+            "description": "Those it would let be written that would still wait, as what's here differs from them. They don't stop the import.",
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "count": {
+            "description": "The rows earlier imports left waiting for this bundle's project or records (ADR 0378) that importing it completes.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "first": {
+            "description": "The first 100.",
+            "items": {
+              "$ref": "#/components/schemas/ImportCompletesRow"
+            },
+            "title": "First",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "conflicts",
+          "first"
+        ],
+        "title": "ImportCompletes",
+        "type": "object"
+      },
+      "ImportCompletesRow": {
+        "properties": {
+          "completes": {
+            "description": "Whether importing this completes it; if not, it waits on, saying why.",
+            "title": "Completes",
+            "type": "boolean"
+          },
+          "import_id": {
+            "description": "The earlier import that left it waiting.",
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "What waits, in words.",
+            "title": "Label",
+            "type": "string"
+          },
+          "member": {
+            "description": "The optional member (ADR 0378) whose row it is.",
+            "title": "Member",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it would still wait: what here differs from it.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "member",
+          "label",
+          "import_id",
+          "completes",
+          "why"
+        ],
+        "title": "ImportCompletesRow",
+        "type": "object"
+      },
       "ImportCounts": {
         "properties": {
           "conflict": {
@@ -18075,6 +18143,13 @@
             "title": "Applicable",
             "type": "boolean"
           },
+          "completes": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImportCompletes"
+              }
+            ]
+          },
           "counts": {
             "$ref": "#/components/schemas/ImportCounts"
           },
@@ -18470,6 +18545,12 @@
       },
       "ImportWaiting": {
         "properties": {
+          "completed": {
+            "default": 0,
+            "description": "Of them, once it's applied, how many have since been completed, by the import that brought what they join.",
+            "title": "Completed",
+            "type": "integer"
+          },
           "count": {
             "description": "The rows joining its records to another project's (ADR 0378) that wait for that project to be imported here. They don't stop the import.",
             "title": "Count",
@@ -18493,6 +18574,19 @@
       },
       "ImportWaitingRow": {
         "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was completed or replaced.",
+            "title": "Ended At"
+          },
           "label": {
             "description": "What waits, in words.",
             "title": "Label",
@@ -18521,6 +18615,23 @@
             },
             "title": "Records",
             "type": "array"
+          },
+          "state": {
+            "default": "waiting",
+            "description": "Once the import is applied: whether it still waits, was completed (written, or found here, once what it joins was imported), or a later import's copy of it replaced it.",
+            "enum": [
+              "waiting",
+              "completed",
+              "abandoned"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "description": "Why it still waits though what it joins is here: what here differs from it. Iki doesn't merge, so it waits until that's put right.",
+            "title": "Why",
+            "type": "string"
           }
         },
         "required": [
@@ -29099,9 +29210,11 @@
             "title": "Type"
           },
           "why": {
+            "description": "Why it isn't in the bundle. `ledger`: another project's record only a ledger's rows name, which wait for it here and are completed once it's imported.",
             "enum": [
               "another-project",
               "history",
+              "ledger",
               "purged",
               "run",
               "unfinished",

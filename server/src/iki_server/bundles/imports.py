@@ -36,7 +36,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
-from iki_server.bundles import amendments, entry_history, members, reading
+from iki_server.bundles import amendments, entry_history, members, reading, waiting
 from iki_server.bundles.models import (
     BundleImport,
     EntityPlan,
@@ -71,7 +71,7 @@ OUTSIDE_KINDS = ("record", "file", "run")
 #: How many references outside the bundle the plan lists; it counts them all.
 OUTSIDE_SHOWN = 200
 #: The rows waiting for another project the plan lists; it counts the rest.
-WAITING_SHOWN = 100
+WAITING_SHOWN = members.WAITING_SHOWN
 
 
 def start(by: User, project: Project, *, name: str, size: int, sha256: str) -> BundleImport:
@@ -422,6 +422,8 @@ class _Planner:
             "outside": outside,
             "sections": sections,
             "waiting": _waiting(sections),
+            # What earlier imports left waiting that this one completes (ADR 0378).
+            "completes": waiting.preview(self.made, self.bundle, members.fates(self.made)),
             # What the source project had that no bundle carries yet: it stays there.
             "not_carried": self.bundle.manifest.get("not_carried", {}),
             "signing_keys": listed.new,
@@ -1005,11 +1007,14 @@ class _Planner:
         }
         # Values refer to them now (history's references needn't resolve): they must be here.
         # A file or run only a notebook names needn't: the gap is listed, and its readers
-        # show it once it's here.
+        # show it once it's here. Nor need a record only a ledger names: its rows wait for it
+        # (ADR 0378).
         missing = [
             i
             for i in items
-            if not i["here"] and i["kind"] == "record" and i["why"] not in ("history", "run")
+            if not i["here"]
+            and i["kind"] == "record"
+            and i["why"] not in ("history", "run", "ledger")
         ]
         if missing:
             named = ", ".join(i["hrid"] or i["id"] for i in missing[:5])

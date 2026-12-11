@@ -49,6 +49,8 @@ Precedent:
 project: every record it owns that isn't purged, plus what they refer to.
 This adds to the collection and hand-picked selections. Only the archive's
 size limit bounds it (`IKI_BUNDLE_MAX_BYTES`), not the 10,000-pick cap.
+A project with no records yet goes too: its setup, saved searches and
+collection rules are its lab's work. Picked records still need at least one.
 A sample project (ADR 0360) can't be exported whole: samples stay behind
 when the work moves.
 
@@ -230,11 +232,10 @@ carries each request it sent and each one sent to it, keyed by source ID.
   whole, once its record, its service project and every record its rows
   name are on the target. A project is found by its source ID: the
   import's own, or the project an applied import of that project went
-  into. Until then the plan lists the request as _waiting_ for the
-  project that isn't here yet, by its source slug and ID, and that
-  doesn't stop the import. The later bundle that brings the other end
-  carries the same rows and completes it. So two projects can be imported
-  in either order, as far as their requests go.
+  into. Until then the request _waits_ for the project that isn't here
+  yet, and that doesn't stop the import: it's written once the other end
+  arrives (see "Rows that wait for another project" below). So two
+  projects can be imported in either order, as far as their requests go.
 - **Here already, it adds nothing; diverged, it's a conflict.** A request
   whose rows here are the bundle's (people compared by email, agents by
   key) is left as it is, so a second bundle carrying it adds nothing. One
@@ -253,8 +254,8 @@ carries each request it sent and each one sent to it, keyed by source ID.
   record only the service can read, such as an extra tube it scanned.
   Then the asking project's bundle carries the request _withheld_,
   without its rows, and the service's bundle, which names them, creates
-  it. Imported in the other order, the service's bundle is imported
-  again to complete it: the plan says so.
+  it. Imported in the other order, the service's import keeps the
+  request whole, waiting, and the asking project's import writes it.
 - **`intakes.ndjson`, what a service takes.** A whole project's bundle
   carries its own intake, and each other project's that names it as a
   source, with it as the only source. The intake arrives where its
@@ -263,9 +264,8 @@ carries each request it sent and each one sent to it, keyed by source ID.
   says so. Each source joins as its project arrives. A request type not
   installed here is kept, inert, and taken once its plugin is deployed.
 
-Join rows in other members follow the same rule, and the plan gathers
-every member's waiting rows into one list (`waiting`), which the import
-page shows.
+Join rows in other members follow the same rule: see "Rows that wait for
+another project" below.
 
 What ordering can't fix: a service's results and work items name their
 request in a required `ref` field, which the database holds to a record
@@ -331,8 +331,8 @@ Where it's imported:
 - **A firing comes once**, by its ID, and joins the target's trigger of
   its name if the project has one. A firing that names a record, file or
   run that's neither in the bundle nor here (a request another project
-  sent, say) waits: the plan names that project by its slug and ID, and
-  importing the bundle again once it's here brings the firing.
+  sent, say) waits for that project, and is written, settled, once it's
+  here (see "Rows that wait for another project" below).
 
 **What moves, what stays, and what is rebuilt.** Every table with a
 foreign key to an entity, revision, run or project is classified in
@@ -356,6 +356,8 @@ foreign key to an entity, revision, run or project is classified in
   - app drafts: a preview for one person, for a day, never a record
     (ADR 0090); the app saved from one goes;
   - signings in progress (below);
+  - the rows an import left waiting for another project, kept with the
+    import (below);
   - collection rules' dry-run listings, which a rule approved on the
     target makes again;
   - run batches and workflows, which each run keeps as facts (ADR 0096);
@@ -363,7 +365,9 @@ foreign key to an entity, revision, run or project is classified in
   added later and not carried yet: a whole project's bundle lists how many
   rows the project has of each (`not_carried` in `bundle.json`), and
   `verify_bundle` and the import plan show them, so nobody believes they
-  moved.
+  moved. It lists the same way the rows the project's own imports left
+  waiting that are still waiting: they're here only as those rows, not as
+  the project's data yet.
 
   The content-addressed run snapshots have no key to any of these and are
   listed apart (`UNKEYED`).
@@ -409,12 +413,11 @@ captured and the bench work done from its steps (ADR 0335).
   another project's. The bundle of each project holding an end carries the
   line, and an import writes the row once both ends are on the target.
 
-  Until then, the plan's `steps` section lists the row as waiting for
-  the other project, by its source ID and slug (`waiting_for`). The import
-  still goes ahead. The later bundle that brings the other end writes the
-  row. A second copy of the same work adds nothing, and work that differs
-  from the row here is a problem. Because step work is append-only, an
-  import never fills in a row later: it writes the whole row once.
+  Until then the row waits for the other project, and the import still
+  goes ahead (see "Rows that wait for another project" below). A second
+  copy of the same work adds nothing, and work that differs from the row
+  here is a problem. Because step work is append-only, an import never
+  fills in a row later: it writes the whole row once.
 
 - **What a run or batch launched is kept, even when it can't come.**
   - A finished run goes with the bundle, followed from the step work.
@@ -504,6 +507,82 @@ folders can make a rule's collections number in the hundreds of thousands.
   ID, or editions that went their own ways, is a conflict the plan names:
   Iki won't merge two collection histories. A rule in another project here
   is a conflict too.
+
+### Rows that wait for another project
+
+Requests, intakes, step work, trigger firings and the two ledgers have rows
+that join a project's records to another project's. Projects that refer to
+each other can't all go first, so such a row never stops an import. It
+_waits_, the same way for every member.
+
+- **Planned.** The member's plan section has `waiting` (`count`, and the
+  first 100, each with a `label`, the `project` it waits for by its source
+  ID, slug and name, or else the `records` it names by HRID). The plan
+  gathers them into one list, `waiting`, shown on the import page under
+  "Waiting for other projects". The row's decision says what it waits for:
+  the projects (by source ID), records, runs and files (by ID).
+- **Kept.** Applying keeps each waiting row in `iki_bundle_waiting_row`
+  with:
+  - its member and its source ID among the member's rows;
+  - the line as the bundle carried it, and the plan's decision;
+  - what it waits for;
+  - who the people and agents it names were for that import.
+
+  The table only grows. A row ends once (`completed`, or `abandoned` when
+  the same bundle, imported again, leaves the same row waiting instead),
+  with the import that ended it and when; triggers refuse every other
+  change, and any delete, to every role. The other project's copy of a
+  row waits beside it, since one may hold what the other can't.
+
+- **Completed, whatever brings the other end.** After any import is
+  applied, in its transaction, Iki offers each member its waiting rows
+  whose ends are all here now. A project is here once an applied import of
+  it, from the same deployment, put it in a project here. Earlier imports'
+  rows go first, the import's own last: a row it completes can be what its
+  own waits for, as a request a core's import kept lets the lab's withheld
+  copy end. The member writes each row exactly as its import would have:
+  - people as that import mapped them, never as whoever completes it;
+  - recorded times kept;
+  - nothing fires.
+
+  A row the other project's bundle carried too is found here already, by
+  its source ID, and ends without being written again. `bundle.imported`
+  counts what the import completed, what it left waiting, and what still
+  conflicts (`waiting`).
+
+- **A conflict waits on.** A row whose writing would clash with what's
+  here, such as a tube moved here since, isn't merged. It stays waiting,
+  saying why. The import that would have completed it still goes ahead,
+  and its plan lists it under `completes` with the reason. The original
+  import's page shows each row's state, and why one still waits.
+- **Ledgers don't wait for another project's records first.** Records only
+  a ledger names, such as what a draw was used in or the box a tube was
+  kept in, are listed as outside with `why: ledger` and don't stop the
+  import (values that name a record outside still do; cycles between
+  projects' values are 3c's).
+  - A movement's link to such a record (counterpart, what it was used in,
+    its lot) is written empty. It's filled in once the record arrives, by
+    `iki_amount_movement_link_arrived`. That function is the only way the
+    app's role can change a movement: one link, only while it's empty, and
+    only to a record that's here. The movement's append-only trigger, which
+    binds every role, allows that one change and no other, and the graph
+    gains the link's edge as if it had been there from the start. So the
+    ledger arrives whole and in order.
+  - A storage event or place needs its container, and an entity's storage
+    ledger waits as a unit, so it never arrives with a hole. Its own grid,
+    if it's a container, comes at once, for what's kept in it.
+- **Moved again before it's completed.** A row still waiting is here only
+  as that row, not yet as the project's data. A whole project's bundle
+  counts them as staying behind (`not_carried`, as
+  `iki_bundles.WaitingRow`), so the next deployment knows.
+
+Alternatives considered:
+
+- Re-importing the first bundle once the other project is here. Rejected:
+  it depends on someone remembering, and a bundle of picked records may
+  not be at hand.
+- A row waiting until both projects' bundles carry it. Rejected: a trigger
+  firing or a tube's storage ledger is only in one of them.
 
 ### Review assignments, counts, the trail and offline checks (part 3a-2)
 

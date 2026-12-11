@@ -15,7 +15,7 @@ from iki_server.api.files import PartOut, PartsIn, _invalid, _storage
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
-from iki_server.bundles import applying, exports, imports
+from iki_server.bundles import applying, exports, imports, waiting
 from iki_server.bundles.models import (
     BundleExport,
     BundleImport,
@@ -244,7 +244,12 @@ class OutsideRef(Schema):
     revision: int | None = Field(
         description="The revision a record was at when the bundle was made, if it says."
     )
-    why: Literal["another-project", "history", "purged", "run", "unfinished", "unreadable"]
+    why: Literal[
+        "another-project", "history", "ledger", "purged", "run", "unfinished", "unreadable"
+    ] = Field(
+        description="Why it isn't in the bundle. `ledger`: another project's record only a "
+        "ledger's rows name, which wait for it here and are completed once it's imported."
+    )
     here: bool = Field(description="Whether a record, file or run with its ID is here.")
 
 
@@ -272,6 +277,18 @@ class ImportWaitingRow(Schema):
     records: list[str] = Field(
         description="Or the records it waits for, by HRID, when it's records it names."
     )
+    state: Literal["waiting", "completed", "abandoned"] = Field(
+        "waiting",
+        description="Once the import is applied: whether it still waits, was completed (written, "
+        "or found here, once what it joins was imported), or a later import's copy of it "
+        "replaced it.",
+    )
+    why: str = Field(
+        "",
+        description="Why it still waits though what it joins is here: what here differs from "
+        "it. Iki doesn't merge, so it waits until that's put right.",
+    )
+    ended_at: datetime | None = Field(None, description="When it was completed or replaced.")
 
 
 class ImportWaiting(Schema):
@@ -279,7 +296,34 @@ class ImportWaiting(Schema):
         description="The rows joining its records to another project's (ADR 0378) that wait "
         "for that project to be imported here. They don't stop the import.",
     )
+    completed: int = Field(
+        0,
+        description="Of them, once it's applied, how many have since been completed, by the "
+        "import that brought what they join.",
+    )
     first: list[ImportWaitingRow] = Field(description=f"The first {imports.WAITING_SHOWN}.")
+
+
+class ImportCompletesRow(Schema):
+    member: str = Field(description="The optional member (ADR 0378) whose row it is.")
+    label: str = Field(description="What waits, in words.")
+    import_id: UUID = Field(alias="import", description="The earlier import that left it waiting.")
+    completes: bool = Field(
+        description="Whether importing this completes it; if not, it waits on, saying why."
+    )
+    why: str = Field(description="Why it would still wait: what here differs from it.")
+
+
+class ImportCompletes(Schema):
+    count: int = Field(
+        description="The rows earlier imports left waiting for this bundle's project or "
+        "records (ADR 0378) that importing it completes."
+    )
+    conflicts: int = Field(
+        description="Those it would let be written that would still wait, as what's here "
+        "differs from them. They don't stop the import."
+    )
+    first: list[ImportCompletesRow] = Field(description=f"The first {imports.WAITING_SHOWN}.")
 
 
 class ImportSigningKey(Schema):
@@ -301,7 +345,12 @@ class ImportPlan(Schema):
         description="What each of the bundle's optional members (ADR 0378) adds, and what "
         "conflicts, by the member's name.",
     )
-    waiting: ImportWaiting = Field(default_factory=lambda: ImportWaiting(count=0, first=[]))
+    waiting: ImportWaiting = Field(
+        default_factory=lambda: ImportWaiting(count=0, completed=0, first=[])
+    )
+    completes: ImportCompletes = Field(
+        default_factory=lambda: ImportCompletes(count=0, conflicts=0, first=[])
+    )
     not_carried: dict[str, int] = Field(
         default_factory=dict,
         description="For a whole project's bundle (ADR 0378): how many rows the source project "
@@ -378,7 +427,13 @@ class ImportOut(Schema):
 
     @staticmethod
     def resolve_plan(made: BundleImport) -> dict[str, Any] | None:
-        return made.plan or None
+        plan: dict[str, Any] = made.plan
+        if not plan:
+            return None
+        if made.state == ImportState.APPLIED and (now := waiting.of_import(made)) is not None:
+            # What it left waiting, as it is now: some may have been completed since.
+            return {**plan, "waiting": now}
+        return plan
 
 
 class ImportStartedOut(ImportOut):

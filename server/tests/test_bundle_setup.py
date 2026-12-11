@@ -333,9 +333,7 @@ def test_a_whole_projects_setup_arrives_as_its_people_left_it(world: World, tmp_
         "kept": 0,
         "firings": 2,
         "firings_here": 0,
-        "waiting": 0,
         "paused": [],
-        "waiting_for": [],
     }
     assert sections["mappings"]["add"] == 1
     assert sections["spreadsheets"] == {

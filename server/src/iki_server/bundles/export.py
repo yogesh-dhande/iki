@@ -119,6 +119,10 @@ class _Found:
     #: What optional members' lines will name (ADR 0378), such as a movement's
     #: counterpart: as a current value's, each must be in the bundle or where it's imported.
     member_refs: set[uuid.UUID] = field(default_factory=set)
+    #: What ledgers' rows name (ADR 0378), such as what a draw was used in or the box a tube
+    #: was put in: the project's go, and another's needn't be where it's imported, since the
+    #: rows wait for it.
+    ledger_refs: set[uuid.UUID] = field(default_factory=set)
     #: The runs notebook documents name (ADR 0378): the project's finished ones go.
     named_runs: set[uuid.UUID] = field(default_factory=set)
     #: What else notebook documents and members' lines name, besides records (ADR 0378):
@@ -244,12 +248,10 @@ def _collect(
     found = _find(project, picked, named)
     entry_histories = _entry_histories(project, found)
     amendments = notebook_amendments.chains(by, found.entities.values())
-    if not found.entities:
-        raise ExportError(
-            f"There's nothing to export: {project.name} has no records yet."
-            if whole
-            else "There's nothing to export: pick at least one entity."
-        )
+    if not found.entities and not whole:
+        # A whole project goes even with no records yet: its setup, saved searches and
+        # collection rules are its lab's work too (ADR 0378).
+        raise ExportError("There's nothing to export: pick at least one entity.")
     listed: list[dict[str, Any]] = []
     revisions = list(
         Revision.objects.filter(entity_id__in=found.entities).order_by("entity_id", "number")
@@ -453,7 +455,9 @@ def _find(project: Project, picked: list[Entity], named: set[uuid.UUID]) -> _Fou
         queue.extend(records)
         found.member_refs |= records
     referred: set[uuid.UUID] = set()
-    following = [m.follow for m in members.registered() if m.follow is not None]
+    following = [
+        (m.follow, m.waits_for_follow) for m in members.registered() if m.follow is not None
+    ]
     while queue or (queue := _runs(project, found)):
         batch = [
             i
@@ -538,12 +542,15 @@ def _find(project: Project, picked: list[Entity], named: set[uuid.UUID]) -> _Fou
         # What the optional members' lines about them will name (ADR 0378): records, as
         # references are, and the project's files and runs, as a notebook document's.
         going = [i for i in batch if i in found.entities]
-        for follow in following:
+        for follow, waits in following:
             if going and (named := set(follow(going))):
                 records = _documents_named(project, found, named)
                 found.named_now |= named - records
                 queue.extend(records)
-                found.member_refs |= records
+                if waits:
+                    found.ledger_refs |= records
+                else:
+                    found.member_refs |= records
         missing = set(batch) - set(found.entities) - set(found.outside) - set(found.entries)
         for gone in missing:
             found.outside[gone] = "unreadable"
@@ -557,6 +564,13 @@ def _find(project: Project, picked: list[Entity], named: set[uuid.UUID]) -> _Fou
         ):
             # Only a run read it: the run's record keeps it, and importing doesn't need it.
             found.outside[target] = "run"
+        elif (
+            target in found.ledger_refs
+            and target not in found.value_refs | found.member_refs
+            and why == "another-project"
+        ):
+            # Only a ledger's rows name it: they wait for it where it's imported (ADR 0378).
+            found.outside[target] = "ledger"
     _files_and_runs(project, found)
     return found
 

@@ -331,7 +331,8 @@ def test_an_elisa_entry_arrives_with_its_plate_capture_and_step_work(
         "rows": 96,
     }
     work = plan["sections"]["steps"]
-    assert (work["work"], work["add"], work["waiting"], work["kept_as_facts"]) == (2, 2, 0, 0)
+    assert (work["work"], work["add"], work["kept_as_facts"]) == (2, 2, 0)
+    assert plan["waiting"]["count"] == 0
     assert applied(api, made)["state"] == "applied"
 
     # The capture, row by row, with the records and revisions each made.
@@ -396,17 +397,21 @@ def test_a_draw_from_another_projects_stock_waits_for_that_projects_bundle(
     work = made["plan"]["sections"]["steps"]
     assert made["plan"]["applicable"], made["plan"]["problems"]
     inventory_id, slug = there["inventory"]
-    assert (work["add"], work["waiting"]) == (0, 1)
-    assert work["waiting_for"] == [{"id": inventory_id, "slug": slug, "work": 1}]
+    assert work["add"] == 0
+    (waits,) = made["plan"]["waiting"]["first"]
+    assert waits["member"] == "steps"
+    assert waits["project"] == {"id": inventory_id, "slug": slug, "name": "Reagent Inventory"}
     assert applied(api, made)["state"] == "applied"
     assert not NotebookStepWork.objects.exists()
 
-    # Later, the inventory moves here too, into a project of its own: the draw is written.
+    # Later, the inventory moves here too, into a project of its own: the draw is written,
+    # and what the entry's import left waiting is complete.
     reagents = Project.objects.create(team=world.project.team, name="Reagent Inventory")
     reagents.memberships.create(user=world.users["admin"], role=ProjectRole.ADMIN)
     made = upload(api, reagents, two)
     assert made["plan"]["applicable"], made["plan"]["problems"]
     assert made["plan"]["sections"]["steps"]["add"] == 1
+    assert made["plan"]["completes"]["count"] == 1
     assert applied(api, made)["state"] == "applied"
     assert work_of(there["entry"]) == there["work"]
     (draw,) = NotebookStepWork.objects.filter(entity_id=there["entry"])

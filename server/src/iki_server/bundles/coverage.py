@@ -187,6 +187,8 @@ DEPLOYMENT: dict[str, str] = {
     "iki_bundles.ImportPerson": "with its import",
     "iki_bundles.ImportedEvent": "with its import: the source's events as it kept them; a later "
     "bundle of the records carries them in audit.ndjson, naming where they happened",
+    "iki_bundles.WaitingRow": "with its import: a row it left waiting for another project, "
+    "which a bundle carrying it again brings again (ADR 0378)",
     "iki_signatures.Signing": "a sign-in at this deployment's identity provider, bound to a "
     "browser session here (ADR 0124): a finished one's signature goes in signatures.ndjson, and "
     "the audit log says what happened to the rest",
@@ -200,6 +202,11 @@ CLASSES = {
     "deployment": DEPLOYMENT,
     "not yet": NOT_YET,
 }
+
+
+def unclassified() -> list[str]:
+    """The tables that hold a project's work and aren't classified yet."""
+    return sorted(set(tracked()) - set(classified()))
 
 
 def classified() -> dict[str, str]:
@@ -254,10 +261,20 @@ _OWNER = {
 
 def not_carried(project: models.Model) -> dict[str, int]:
     """How many rows of each table no bundle carries yet (:data:`NOT_YET`) belong to
-    ``project``, by label, leaving out those with none: a whole project's bundle lists
-    them, so nobody takes a move for more than it was."""
+    ``project``, by label, leaving out those with none, and how many rows its imports left
+    waiting still wait: a whole project's bundle lists them, so nobody takes a move for more
+    than it was."""
+    from iki_server.bundles.models import WaitingRow, WaitingState
+
     paths = tracked()
     found = {}
+    # What its imports left waiting for other projects is here only as those rows: listed
+    # too, as staying behind, until they're completed (ADR 0378).
+    waiting = WaitingRow.objects.filter(
+        bundle_import__project_id=project.pk, state=WaitingState.WAITING
+    ).count()
+    if waiting:
+        found[WaitingRow._meta.label] = waiting
     for label in sorted(NOT_YET):
         steps = [step.split(" -> ") for step in paths[label]]
         names = [name for name, _ in steps]

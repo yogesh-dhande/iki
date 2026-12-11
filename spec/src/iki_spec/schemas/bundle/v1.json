@@ -1117,8 +1117,16 @@
           "minimum": 1
         },
         "why": {
-          "description": "`another-project`: owned by another project. `history`: only an earlier revision refers to it. `purged`: its plugin's data was purged. `run`: only a run's inputs or lineage refer to it. `unfinished`: a run of the project that hadn't finished, which doesn't go. `unreadable`: the exporter can't read it.",
-          "enum": ["another-project", "history", "purged", "run", "unfinished", "unreadable"]
+          "description": "`another-project`: owned by another project. `history`: only an earlier revision refers to it. `ledger`: another project's record that only a ledger's rows name, such as what a draw was used in or the box a tube was kept in: they wait for it where the bundle is imported (ADR 0378). `purged`: its plugin's data was purged. `run`: only a run's inputs or lineage refer to it. `unfinished`: a run of the project that hadn't finished, which doesn't go. `unreadable`: the exporter can't read it.",
+          "enum": [
+            "another-project",
+            "history",
+            "ledger",
+            "purged",
+            "run",
+            "unfinished",
+            "unreadable"
+          ]
         }
       },
       "additionalProperties": false
@@ -3149,10 +3157,11 @@
     "stepWorkProject": {
       "description": "The project an end of a step's work is in, where the bundle is from: what an import waiting for it names.",
       "type": ["object", "null"],
-      "required": ["id", "slug"],
+      "required": ["id", "slug", "name"],
       "properties": {
         "id": { "$ref": "#/$defs/uuid" },
-        "slug": { "type": "string", "maxLength": 100 }
+        "slug": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 }
       },
       "additionalProperties": false
     },
@@ -3371,15 +3380,16 @@
         "disabled_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
         "disabled_reason": { "type": "string" },
         "elsewhere": {
-          "description": "The records its firings name that aren't the project's, by ID: each one's HRID, and the project it's in there.",
+          "description": "The records its firings name that aren't the project's, by ID: each one's HRID, and the project it's in there (its ID, slug and name), which a firing waiting for it names.",
           "type": "object",
           "additionalProperties": {
             "type": "object",
-            "required": ["hrid", "project", "slug"],
+            "required": ["hrid", "project", "slug", "name"],
             "properties": {
               "hrid": { "type": "string" },
               "project": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
-              "slug": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+              "slug": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+              "name": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
             },
             "additionalProperties": false
           }

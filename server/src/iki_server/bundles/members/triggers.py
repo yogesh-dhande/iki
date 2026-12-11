@@ -20,7 +20,8 @@ Where it's imported:
   that trigger: its state is the project's here, and the bundle's firings join its history.
 - **A firing comes once.** One here already (by its ID) is left. One naming a record, file
   or run that's neither in the bundle nor here waits: the plan names the project its records
-  are in, and importing this bundle again once they're here brings it.
+  are in, and it's kept and written once they're here, whatever import brings them
+  (:mod:`..waiting`).
 """
 
 from __future__ import annotations
@@ -124,6 +125,7 @@ def _elsewhere(project: Project, named: set[Any]) -> dict[str, dict[str, str | N
             "hrid": e.hrid,
             "project": str(e.owner_project_id) if e.owner_project_id else None,
             "slug": e.owner_project.slug if e.owner_project is not None else None,
+            "name": e.owner_project.name if e.owner_project is not None else None,
         }
         for e in rows
     }
@@ -155,20 +157,19 @@ def _firing(f: TriggerFiring) -> dict[str, Any]:
 
 def _plan(context: members.Planning) -> dict[str, Any]:
     section: dict[str, Any] = dict.fromkeys(
-        ("triggers", "add", "here", "kept", "firings", "firings_here", "waiting"), 0
+        ("triggers", "add", "here", "kept", "firings", "firings_here"), 0
     )
     section["paused"] = []
-    section["waiting_for"] = []
+    waiting = members.Waiting()
     lines = list(context.lines())
     if not lines:
-        return section
+        return {**section, "waiting": waiting.section()}
     project = context.made.project
     people = _setup.people(context.made)
     names = _ledgers.Names(context)
     here = {r.trigger: r for r in ProjectTrigger.objects.filter(project=project)}
     taken = _setup.taken(ProjectTrigger, [line["id"] for line in lines])
     present = _Present(context, lines)
-    waiting: dict[str, dict[str, Any]] = {}
     for line in lines:
         section["triggers"] += 1
         label = f"the trigger {line['trigger']}"
@@ -204,23 +205,30 @@ def _plan(context: members.Planning) -> dict[str, Any]:
         decision["firings"] = adds
         section["firings"] += len(adds)
         section["firings_here"] += stays
-        section["waiting"] += len(missing)
         for firing in missing:
-            for gone in present.absent(firing):
-                where = line["elsewhere"].get(gone) or {}
-                key = where.get("project") or ""
-                wait = waiting.setdefault(
-                    key,
-                    {"project": where.get("project"), "slug": where.get("slug"), "records": []},
-                )
-                record = where.get("hrid") or names.of(gone)
-                if record not in wait["records"]:
-                    wait["records"].append(record)
+            ends = present.ends(firing)
+            gone = [*ends.records, *ends.files, *ends.runs]
+            where = next(
+                (line["elsewhere"][g] for g in gone if line["elsewhere"].get(g, {}).get("name")),
+                None,
+            )
+            other = (
+                {"id": where["project"], "slug": where["slug"], "name": where["name"]}
+                if where is not None
+                else None
+            )
+            records = [(line["elsewhere"].get(g) or {}).get("hrid") or names.of(g) for g in gone]
+            label = _firing_label(line, firing)
+            decision.setdefault("waiting_firings", {})[firing["id"]] = members.waiting(
+                waiting.add(label, other, records), ends, label=label
+            )
         context.decisions[line["id"]] = decision
-    section["waiting_for"] = sorted(
-        waiting.values(), key=lambda w: (w["slug"] or "", w["project"] or "")
-    )
-    return section
+    return {**section, "waiting": waiting.section()}
+
+
+def _firing_label(line: dict[str, Any], firing: dict[str, Any]) -> str:
+    when = (firing["fired_at"] or firing["created_at"] or "")[:10]
+    return f"{line['trigger']}'s firing of {when}" if when else f"a firing of {line['trigger']}"
 
 
 def _cant_run(
@@ -284,6 +292,22 @@ class _Present:
         if runs - self.runs:
             self.runs |= runs & _ids(context.bundle.lines("runs.ndjson"))
 
+    def ends(self, firing: dict[str, Any]) -> members.Ends:
+        """What a firing waits for: what it names that's neither in the bundle nor here."""
+        return members.Ends(
+            records=tuple(
+                i
+                for i in (firing["entity"], firing["source"])
+                if i is not None and i not in self.records
+            ),
+            files=(firing["file"],)
+            if firing["file"] is not None and firing["file"] not in self.files
+            else (),
+            runs=(firing["run"],)
+            if firing["run"] is not None and firing["run"] not in self.runs
+            else (),
+        )
+
     def absent(self, firing: dict[str, Any]) -> list[str]:
         """What the firing names that's neither in the bundle nor here."""
         return [
@@ -340,6 +364,11 @@ def _apply(context: members.Applying) -> dict[str, int]:
     firings: list[TriggerFiring] = []
     for line in context.lines():
         decision = context.decisions.get(line["id"], {})
+        waits = decision.get("waiting_firings", {})
+        for f in line["firings"]:
+            if f["id"] in waits:
+                # Kept, and written once what it names is here (ADR 0378).
+                context.wait(f["id"], f, {**waits[f["id"]], "trigger": decision["trigger"]})
         if decision.get("action") == "add":
             row = _trigger(context, line, decision, project, now)
             made.append(row)
@@ -404,7 +433,41 @@ def _trigger(
     return row
 
 
-def _row(context: members.Applying, trigger: str, f: dict[str, Any]) -> TriggerFiring:
+def _complete(context: members.Completing, waits: list[members.Wait]) -> dict[str, members.Outcome]:
+    """Firings an import left waiting, now that what they name is here: each written settled,
+    as it was there, so nothing launches it, or here already."""
+    ids = [w.key for w in waits]
+    here = _setup.taken(TriggerFiring, ids)
+    triggers_here = _setup.taken(ProjectTrigger, [w.decision["trigger"] for w in waits])
+    said: dict[str, members.Outcome] = {}
+    adding: list[TriggerFiring] = []
+    for wait in waits:
+        f = wait.line
+        trigger = wait.decision["trigger"]
+        label = wait.decision.get("label") or f["id"]
+        if wait.key in here or (
+            f["file"] is not None
+            and TriggerFiring.objects.filter(trigger_id=trigger, file_id=f["file"]).exists()
+        ):
+            said[wait.key] = (members.HERE, "")
+        elif trigger not in triggers_here:
+            said[wait.key] = (
+                members.CONFLICT,
+                f"{label[0].upper()}{label[1:]}: its trigger isn't in the project here any more.",
+            )
+        else:
+            # What it names is here: it's offered only then (:mod:`..waiting`).
+            adding.append(_row(context, trigger, f))
+            said[wait.key] = (members.WRITTEN, "")
+    if context.write and adding:
+        # Settled, so nothing launches them: they're what the automation did there.
+        TriggerFiring.objects.bulk_create(adding)
+    return said
+
+
+def _row(
+    context: members.Applying | members.Completing, trigger: str, f: dict[str, Any]
+) -> TriggerFiring:
     return TriggerFiring(
         id=f["id"],
         trigger_id=trigger,
@@ -434,5 +497,6 @@ members.register(
         plan=_plan,
         apply=_apply,
         names=lambda project: {*_runs(project), *_files(project)},
+        complete=_complete,
     )
 )

@@ -14,9 +14,10 @@ to it; a bundle of picked records carries the requests among them.
   with its lines and every observation. A request is created here only whole, once all its
   ends are: its record, its service project, and every record its rows name. Until then
   the plan lists it as waiting for the project that isn't here yet (by its slug and ID
-  where the bundle is from), and doesn't let that stop the import: the later bundle that
-  brings the other end carries the same rows and completes it. So two projects that sent
-  each other requests can be imported in either order.
+  where the bundle is from), and doesn't let that stop the import. It's kept, and written
+  once its ends are here, whatever import brings them (:mod:`..waiting`); a later bundle that
+  carries the same rows finds it here then. So two projects that sent each other requests
+  can be imported in either order.
 - **Here already, it's left as it is.** A request whose rows here are the bundle's adds
   nothing, so importing a bundle again changes nothing. One whose rows here differ is a
   problem the plan names: Iki doesn't merge two copies of one request's history.
@@ -48,7 +49,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
@@ -58,7 +59,7 @@ from iki_server.accounts.models import User
 from iki_server.audit.models import Agent
 from iki_server.bundles import members, reading
 from iki_server.bundles.members._ledgers import ident, stamp
-from iki_server.bundles.models import BundleImport, EntityPlan, ImportEntity, ImportState
+from iki_server.bundles.models import EntityPlan, ImportEntity
 from iki_server.entities import access, registry
 from iki_server.entities.models import (
     Entity,
@@ -77,8 +78,6 @@ REQUESTS = "requests"
 INTAKES = "intakes"
 #: Requests read or written at a time.
 BATCH = 200
-#: The rows waiting for another project the plan lists by name; it counts the rest.
-WAITING_SHOWN = 100
 
 #: The fields of each kind of row that name a person, and an agent, by their IDs.
 _PEOPLE = {
@@ -92,43 +91,7 @@ _PEOPLE = {
 _AGENTS = {"request": ("agent",), "event": ("agent",)}
 
 
-# --- Projects ----------------------------------------------------------------------------------
-
-
-def _project(project: Project) -> dict[str, str]:
-    return {"id": str(project.pk), "slug": project.slug, "name": project.name}
-
-
-class _Projects:
-    """The projects here that a bundle's projects went to: the import's own, and each that an
-    applied import of the same project, from the same deployment, went into."""
-
-    def __init__(self, made: BundleImport, bundle: reading.Bundle) -> None:
-        self._made = made
-        self._own = str(bundle.manifest["project"]["id"])
-        self._deployment = bundle.source
-        self._found: dict[str, Project | None] = {}
-
-    def here(self, source: str) -> Project | None:
-        if source == self._own:
-            return self._made.project
-        if source not in self._found:
-            earlier = (
-                BundleImport.objects.filter(
-                    state=ImportState.APPLIED,
-                    source__project__id=source,
-                    source__deployment=self._deployment,
-                )
-                .select_related("project")
-                .order_by("-applied_at", "-pk")
-                .first()
-            )
-            self._found[source] = earlier.project if earlier is not None else None
-        return self._found[source]
-
-
-def _waits_for(project: Mapping[str, str]) -> dict[str, Any]:
-    return {"id": project["id"], "slug": project["slug"], "name": project["name"]}
+_project = members.project_of
 
 
 # --- Export ------------------------------------------------------------------------------------
@@ -477,30 +440,6 @@ _NESTED = {
 # --- Plan --------------------------------------------------------------------------------------
 
 
-@dataclass
-class _Waiting:
-    """The rows a member leaves waiting for another project, as the plan lists them."""
-
-    count: int = 0
-    first: list[dict[str, Any]] = field(default_factory=list)
-
-    def add(
-        self, label: str, project: Mapping[str, str] | None, records: Iterable[str] = ()
-    ) -> None:
-        self.count += 1
-        if len(self.first) < WAITING_SHOWN:
-            self.first.append(
-                {
-                    "label": label,
-                    "project": _waits_for(project) if project is not None else None,
-                    "records": sorted(records),
-                }
-            )
-
-    def section(self) -> dict[str, Any]:
-        return {"count": self.count, "first": self.first}
-
-
 class _Present:
     """Whether the records a request's rows name are here, or come with the import."""
 
@@ -523,8 +462,8 @@ class _Present:
 def _plan_requests(context: members.Planning) -> dict[str, Any]:
     section = dict.fromkeys(("requests", "add", "here", "waits", "left", "conflicts"), 0)
     rows = dict.fromkeys(("lines", "events", "results", "receipts", "observations"), 0)
-    waiting = _Waiting()
-    projects = _Projects(context.made, context.bundle)
+    waiting = members.Waiting()
+    projects = members.Projects(context.made)
     present = _Present(context)
     who: _Who | None = None
     hrids = dict(
@@ -553,13 +492,17 @@ def _plan_requests(context: members.Planning) -> dict[str, Any]:
             service = projects.here(unit["service"]["id"])
             if service is None:
                 section["waits"] += 1
-                waiting.add(f"{label}, sent to {unit['service']['name']}", unit["service"])
-                context.decisions[request] = {"label": label, "action": "wait"}
+                shown = waiting.add(f"{label}, sent to {unit['service']['name']}", unit["service"])
+                ends = members.Ends(
+                    projects=(unit["service"]["id"],), records=tuple(present.missing(named))
+                )
+                context.decisions[request] = members.waiting(shown, ends, label=label)
                 continue
             if present.missing([uuid.UUID(request)]):
                 section["waits"] += 1
-                waiting.add(f"{label}, sent by {unit['asking']['name']}", unit["asking"])
-                context.decisions[request] = {"label": label, "action": "wait"}
+                shown = waiting.add(f"{label}, sent by {unit['asking']['name']}", unit["asking"])
+                ends = members.Ends(records=tuple(present.missing(named)))
+                context.decisions[request] = members.waiting(shown, ends, label=label)
                 continue
             found = kept.get(request)
             if found is not None:
@@ -582,21 +525,25 @@ def _plan_requests(context: members.Planning) -> dict[str, Any]:
                 context.decisions[request] = {"label": label, "action": "here"}
                 continue
             if unit["withheld"]:
+                # Its rows are in the service's bundle, which writes it, or an import of it
+                # left waiting here: its project is here, so it's offered once that's written.
                 section["waits"] += 1
-                waiting.add(
+                shown = waiting.add(
                     f"{label}: its receipts name what only {unit['service']['name']} can read, "
                     f"so {unit['service']['name']}'s bundle brings it",
                     unit["service"],
                 )
-                context.decisions[request] = {"label": label, "action": "wait"}
+                ends = members.Ends(projects=(unit["service"]["id"],))
+                context.decisions[request] = members.waiting(shown, ends, label=label)
                 continue
             gone = present.missing(named)
             if gone:
                 section["waits"] += 1
-                waiting.add(
+                shown = waiting.add(
                     f"{label}, sent to {unit['service']['name']}", None, _labels(context, gone)
                 )
-                context.decisions[request] = {"label": label, "action": "wait"}
+                ends = members.Ends(records=tuple(gone))
+                context.decisions[request] = members.waiting(shown, ends, label=label)
                 continue
             if why := _unsound(unit) or _taken(unit):
                 section["conflicts"] += 1
@@ -666,6 +613,10 @@ def _apply_requests(context: members.Applying) -> dict[str, int]:
         ("requests", "links", "lines", "events", "results", "receipts", "observations"), 0
     )
     for batch in batched(context.lines(), BATCH):
+        for unit in batch:
+            decision = context.decisions.get(unit["request"], {})
+            if decision.get("action") == "wait":
+                context.wait(unit["request"], unit, decision)
         adding = [
             u for u in batch if context.decisions.get(u["request"], {}).get("action") == "add"
         ]
@@ -696,7 +647,9 @@ def _apply_requests(context: members.Applying) -> dict[str, int]:
     return written
 
 
-def _write(context: members.Applying, unit: Mapping[str, Any], service: Project) -> dict[str, int]:
+def _write(
+    context: members.Applying | members.Completing, unit: Mapping[str, Any], service: Project
+) -> dict[str, int]:
     request = Entity.objects.select_related("owner_project").get(pk=unit["request"])
     Request.objects.create(
         entity=request,
@@ -845,7 +798,7 @@ def _write(context: members.Applying, unit: Mapping[str, Any], service: Project)
     }
 
 
-def _who(context: members.Applying, person: str) -> User:
+def _who(context: members.Applying | members.Completing, person: str) -> User:
     user = context.user(person)
     if user is None:
         raise reading.BundleError(
@@ -855,96 +808,239 @@ def _who(context: members.Applying, person: str) -> User:
     return user
 
 
+def _complete_requests(
+    context: members.Completing, waits: list[members.Wait]
+) -> dict[str, members.Outcome]:
+    """Each request an import left waiting, now that its ends are here: written, as that
+    import would have, or here already from the other project's bundle."""
+    projects = members.Projects(context.made, also=context.by)
+    said: dict[str, members.Outcome] = {}
+    for wait in waits:
+        unit = wait.line
+        label = wait.decision.get("label") or unit["hrid"]
+        service = projects.here(unit["service"]["id"])
+        found = (
+            Request.objects.filter(entity_id=unit["request"])
+            .select_related("entity", "entity__owner_project", "service")
+            .first()
+        )
+        if found is not None:
+            said[wait.key] = _same(context, unit, found, service, label)
+            continue
+        named = _named(unit)
+        here = {str(i) for i in Entity.objects.filter(pk__in=named).values_list("pk", flat=True)}
+        absent = {str(i) for i in named} - here
+        if unit["withheld"] or service is None or any(not context.coming(i) for i in absent):
+            said[wait.key] = (members.STILL, "")
+            continue
+        if why := _unsound(unit) or _taken(unit):
+            said[wait.key] = (members.CONFLICT, f"{label}: {why}")
+            continue
+        if context.write:
+            list(
+                Entity.objects.select_for_update(of=("self",), no_key=True).filter(
+                    pk=unit["request"]
+                )
+            )
+            _write(context, unit, service)
+        said[wait.key] = (members.WRITTEN, "")
+    return said
+
+
+def _same(
+    context: members.Completing,
+    unit: Mapping[str, Any],
+    found: Request,
+    service: Project | None,
+    label: str,
+) -> members.Outcome:
+    """A waiting request that's here now, by the other project's bundle: the same, or not."""
+    people = {p: context.user(p) for p in _ids(unit, _PEOPLE)}
+    agents = {a: context.agent(a) for a in _ids(unit, _AGENTS)}
+    who = _Who(
+        {p: u.email.lower() for p, u in people.items() if u is not None},
+        {a: g.key for a, g in agents.items() if g is not None},
+    )
+    (mine,) = _units([found])
+    whole = not unit["withheld"]
+    if (service is None or found.service_id == service.pk) and _Who.here([mine]).same(
+        mine, whole=whole
+    ) == who.same(unit, whole=whole):
+        return (members.HERE, "")
+    return (
+        members.CONFLICT,
+        f"{label} is a request here already, and its history here isn't the bundle's: Iki "
+        "doesn't merge two copies of a request's lines, receipts and results.",
+    )
+
+
 # --- Intakes -----------------------------------------------------------------------------------
 
 
 def _plan_intakes(context: members.Planning) -> dict[str, Any]:
     section = dict.fromkeys(("intakes", "add", "here", "kept", "sources", "waits"), 0)
-    waiting = _Waiting()
-    projects = _Projects(context.made, context.bundle)
+    waiting = members.Waiting()
+    projects = members.Projects(context.made)
     installed = registry.types()
     not_installed: set[str] = set()
     for line in context.lines():
         section["intakes"] += 1
-        name = line["service"]["name"]
-        key = line["service"]["id"]
-        service = projects.here(line["service"]["id"])
-        if service is None:
+        decision = _decide_intake(line, projects)
+        context.decisions[line["service"]["id"]] = decision
+        action = decision["action"]
+        if action == "wait":
             section["waits"] += 1
-            waiting.add(f"What {name} takes as a service, and from whom", line["service"])
-            context.decisions[key] = {"label": f"{name}'s intake", "action": "wait"}
-            continue
-        here = Intake.objects.filter(project=service).first()
-        if here is None:
-            action = "add"
-        elif sorted(here.types) == line["types"] and here.from_registry == line["from_registry"]:
-            action = "here"
-        else:
-            # Its admins here set what it takes: the bundle's is left, as they set it.
-            section["kept"] += 1
-            context.decisions[key] = {"label": f"{name}'s intake", "action": "kept"}
+            decision.update(
+                members.waiting(
+                    waiting.add(decision["label"], line["service"]),
+                    _intake_ends(line, projects),
+                    label=decision["label"],
+                )
+            )
             continue
         section[action] += 1
+        if action == "kept":
+            continue
         not_installed.update(t for t in line["types"] if t not in installed)
-        sources: dict[str, str] = {}
-        kept = set(
-            IntakeSource.objects.filter(intake=here).values_list("project_id", flat=True)
-            if here is not None
-            else []
-        )
         for source in line["sources"]:
-            asking = projects.here(source["id"])
-            if asking is None:
+            joins = decision["sources"][source["id"]]
+            if joins == "wait":
                 section["waits"] += 1
-                waiting.add(f"{name} takes requests from {source['name']}", source)
-                sources[source["id"]] = "wait"
-            elif asking.pk == service.pk:
-                sources[source["id"]] = "leave"
-            elif asking.pk in kept:
-                sources[source["id"]] = "here"
-            else:
+                shown = waiting.add(_source_label(line, source), source)
+                decision.setdefault("waiting_sources", {})[source["id"]] = shown
+            elif joins not in ("leave", "here"):
                 section["sources"] += 1
-                sources[source["id"]] = str(asking.pk)
-        context.decisions[key] = {
-            "label": f"{name}'s intake",
-            "action": action,
-            "service": str(service.pk),
-            "sources": sources,
-        }
     return {**section, "types_not_here": sorted(not_installed), "waiting": waiting.section()}
+
+
+def _source_label(line: Mapping[str, Any], source: Mapping[str, str]) -> str:
+    return f"{line['service']['name']} takes requests from {source['name']}"
+
+
+def _intake_ends(line: Mapping[str, Any], projects: members.Projects) -> members.Ends:
+    """What an intake waits for: its service and the sources that aren't here."""
+    named = [line["service"]["id"], *(s["id"] for s in line["sources"])]
+    return members.Ends(projects=tuple(p for p in named if projects.here(p) is None))
+
+
+def _decide_intake(line: Mapping[str, Any], projects: members.Projects) -> dict[str, Any]:
+    """What importing an intake does: its service's, if it's here (``add`` it, or it's
+    ``here`` as the bundle has it, or ``kept`` as its admins here set it), with each source
+    (``wait``, ``leave``, ``here`` or the project it joins as); or it waits for its service."""
+    name = line["service"]["name"]
+    label = f"{name}'s intake"
+    service = projects.here(line["service"]["id"])
+    if service is None:
+        return {"label": label, "action": "wait"}
+    here = Intake.objects.filter(project=service).first()
+    if here is None:
+        action = "add"
+    elif sorted(here.types) == line["types"] and here.from_registry == line["from_registry"]:
+        action = "here"
+    else:
+        # Its admins here set what it takes: the bundle's is left, as they set it.
+        return {"label": label, "action": "kept"}
+    kept = set(
+        IntakeSource.objects.filter(intake=here).values_list("project_id", flat=True)
+        if here is not None
+        else []
+    )
+    sources: dict[str, str] = {}
+    for source in line["sources"]:
+        asking = projects.here(source["id"])
+        if asking is None:
+            sources[source["id"]] = "wait"
+        elif asking.pk == service.pk:
+            sources[source["id"]] = "leave"
+        elif asking.pk in kept:
+            sources[source["id"]] = "here"
+        else:
+            sources[source["id"]] = str(asking.pk)
+    return {"label": label, "action": action, "service": str(service.pk), "sources": sources}
 
 
 def _apply_intakes(context: members.Applying) -> dict[str, int]:
     written = {"intakes": 0, "sources": 0}
     for line in context.lines():
-        decision = context.decisions.get(line["service"]["id"], {})
+        key = line["service"]["id"]
+        decision = context.decisions.get(key, {})
+        if decision.get("action") == "wait":
+            context.wait(key, line, decision)
+            continue
+        for source, shown in decision.get("waiting_sources", {}).items():
+            # Each source not here yet joins once its project is: a row of its own.
+            alone = {**line, "sources": [s for s in line["sources"] if s["id"] == source]}
+            context.wait(
+                f"{key}:{source}",
+                alone,
+                members.waiting(shown, members.Ends(projects=(source,)), label=shown["label"]),
+            )
         if decision.get("action") not in ("add", "here"):
             continue
-        service = Project.objects.select_for_update().get(pk=decision["service"])
-        intake = Intake.objects.filter(project=service).first()
-        if intake is None:
-            if decision["action"] != "add":
-                raise reading.BundleError(
-                    f"{decision['label']} changed while the import was applied, so nothing was "
-                    "imported. Plan it again."
-                )
-            intake = Intake.objects.create(
-                project=service,
-                types=line["types"],
-                from_registry=line["from_registry"],
-                updated_by=context.user(line["updated_by"]),
-                updated_at=line["updated_at"],
-            )
-            written["intakes"] += 1
-        adding = {
-            uuid.UUID(p) for p in decision["sources"].values() if p not in ("wait", "leave", "here")
-        }
-        adding -= set(intake.sources.values_list("project_id", flat=True))
-        IntakeSource.objects.bulk_create(
-            IntakeSource(intake=intake, project_id=p) for p in sorted(adding)
-        )
-        written["sources"] += len(adding)
+        for name, n in _write_intake(context, line, decision).items():
+            written[name] += n
     return written
+
+
+def _write_intake(
+    context: members.Applying | members.Completing,
+    line: Mapping[str, Any],
+    decision: Mapping[str, Any],
+) -> dict[str, int]:
+    written = {"intakes": 0, "sources": 0}
+    service = Project.objects.select_for_update().get(pk=decision["service"])
+    intake = Intake.objects.filter(project=service).first()
+    if intake is None:
+        if decision["action"] != "add":
+            raise reading.BundleError(
+                f"{decision['label']} changed while the import was applied, so nothing was "
+                "imported. Plan it again."
+            )
+        intake = Intake.objects.create(
+            project=service,
+            types=line["types"],
+            from_registry=line["from_registry"],
+            updated_by=context.user(line["updated_by"]),
+            updated_at=line["updated_at"],
+        )
+        written["intakes"] += 1
+    adding = {
+        uuid.UUID(p) for p in decision["sources"].values() if p not in ("wait", "leave", "here")
+    }
+    adding -= set(intake.sources.values_list("project_id", flat=True))
+    IntakeSource.objects.bulk_create(
+        IntakeSource(intake=intake, project_id=p) for p in sorted(adding)
+    )
+    written["sources"] += len(adding)
+    return written
+
+
+def _complete_intakes(
+    context: members.Completing, waits: list[members.Wait]
+) -> dict[str, members.Outcome]:
+    """Each intake, or source of one, an import left waiting, now that its projects are here:
+    joined as that import would have, unless its service's admins here set it otherwise."""
+    projects = members.Projects(context.made, also=context.by)
+    said: dict[str, members.Outcome] = {}
+    for wait in waits:
+        decision = _decide_intake(wait.line, projects)
+        if decision["action"] == "wait":
+            said[wait.key] = (members.STILL, "")
+            continue
+        if decision["action"] == "kept":
+            # As its admins here set it: nothing of the bundle's joins it.
+            said[wait.key] = (members.HERE, "")
+            continue
+        joins = decision["sources"].values()
+        if context.write:
+            _write_intake(context, wait.line, decision)
+        if "wait" in joins:
+            said[wait.key] = (members.STILL, "")
+        elif decision["action"] == "here" and all(j in ("leave", "here") for j in joins):
+            said[wait.key] = (members.HERE, "")
+        else:
+            said[wait.key] = (members.WRITTEN, "")
+    return said
 
 
 members.register(
@@ -954,6 +1050,7 @@ members.register(
         export=_export_requests,
         plan=_plan_requests,
         apply=_apply_requests,
+        complete=_complete_requests,
     )
 )
 members.register(
@@ -963,5 +1060,6 @@ members.register(
         export=_export_intakes,
         plan=_plan_intakes,
         apply=_apply_intakes,
+        complete=_complete_intakes,
     )
 )
