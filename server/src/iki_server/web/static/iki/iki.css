@@ -2229,6 +2229,12 @@ main.admin-main {
   margin-bottom: 1rem;
 }
 
+/* Closed, it's going: a press on the page as it fades lands on what's under it, not on
+   the overlay, which would take it and do nothing. */
+.dialog-overlay[data-exiting] {
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .dialog-overlay[data-entering] {
     animation: dialog-fade 120ms ease-out;
