@@ -1354,7 +1354,7 @@ def stand_up(d: Deployment) -> None:
         "--namespace",
         "iki",
         "-f",
-        str(values / "values-production.yaml"),
+        str(REPO / "deploy/helm/values-production.yaml"),
         "-f",
         str(values / "values-gcp.yaml"),
         "-f",

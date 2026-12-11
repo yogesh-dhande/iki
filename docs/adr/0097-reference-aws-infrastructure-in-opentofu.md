@@ -47,8 +47,9 @@ holds one module per concern, each a few hundred lines Iki's tests cover:
 | `fsx`      | Optional FSx for Lustre, root squashed, linked to a bucket, for large reference data such as AlphaFold's                                         |
 
 `deploy/aws/production/` composes them into one deployment: a starting
-point the platform team copies, with the chart's production values beside
-it. What the chart must be told about the infrastructure (the bucket, the
+point the platform team copies. It uses the same
+[production chart values](../../deploy/helm/values-production.yaml) as Google
+Cloud. What the chart must be told about the infrastructure (the bucket, the
 Secrets' names, the ALB's settings, the networks pods may reach) comes out
 of OpenTofu as a values file, so it can't drift from what was applied. Its
 README is the runbook. `deploy/aws/bootstrap/` makes the state's bucket and
@@ -152,6 +153,9 @@ Thirty minutes is AWS's default. A deployment that needs less can turn on a
 cross-Region RDS read replica, promoted after losing a region as Google Cloud's
 is. That brings it to about 5 minutes, at the cost of a second database running
 in the DR region ([ADR 0368](0368-aws-can-keep-a-read-replica-in-its-other-region.md)).
+
+[Deployment cost floors](../deployment-costs.md) estimates the monthly
+base charges for the smaller configuration used in the reference drill.
 
 ## Consequences
 

@@ -1,9 +1,6 @@
-# The chart's production values on Google Cloud, beside what deploy/gcp/production writes:
-#   tofu output -raw helm_values > values-gcp.yaml
-#   helm upgrade --install iki deploy/helm/iki --namespace iki \
-#     -f values-production.yaml -f values-gcp.yaml
-# Everything here is a choice you may change; values-gcp.yaml is what the
-# infrastructure decided, so change that in OpenTofu instead.
+# Production chart values shared by AWS and Google Cloud. Apply the generated
+# cloud values after this file as each production runbook describes. Change
+# deployment choices here and infrastructure choices in OpenTofu.
 
 environment: production
 
