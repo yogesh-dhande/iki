@@ -73,7 +73,7 @@ def records(w: Watched, pages: dict[str, str]) -> None:
     w.act(
         "Opening a record from the list",
         lambda: page.locator("[role=row] a.grid-id", has_text=TUBE).click(),
-        ready=heading("Assay aliquot 01234"),
+        ready=heading("Development retain 01234"),
         loaded="A record opened from the list",
     )
 
