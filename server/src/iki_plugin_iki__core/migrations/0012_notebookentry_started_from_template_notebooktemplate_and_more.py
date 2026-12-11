@@ -39,6 +39,9 @@ class Migration(migrations.Migration):
                 ('sharing', models.JSONField(null=True)),
                 ('title', models.CharField(max_length=200)),
                 ('protocol', models.CharField(max_length=36, null=True)),
+                ('review', models.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_flow', models.CharField(db_index=True, max_length=50, null=True)),
+                ('review_procedure', models.CharField(db_index=True, max_length=160, null=True)),
             ],
             options={
                 'db_table': 'iki__core_notebooktemplate',
@@ -56,6 +59,9 @@ class Migration(migrations.Migration):
                 ('sharing', models.JSONField(null=True)),
                 ('title', models.TextField(null=True)),
                 ('protocol', models.TextField(null=True)),
+                ('review', models.TextField(null=True)),
+                ('review_flow', models.TextField(null=True)),
+                ('review_procedure', models.TextField(null=True)),
             ],
             options={
                 'db_table': 'iki__core_notebooktemplate__history',

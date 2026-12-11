@@ -7,7 +7,7 @@ import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
 const wasmDir = fileURLToPath(new URL("../web/packages/science/wasm/", import.meta.url));
-const digestFile = new URL("../plugins/dna/data/oligo-measurement.sha256", import.meta.url);
+const digestFile = new URL("../plugins/dna/data/oligo-measurement.wasm.sha256", import.meta.url);
 const generated = new URL(
   "../web/packages/science/generated/oligo-temperature.js",
   import.meta.url,

@@ -475,7 +475,7 @@ def _histories(entity: Entity) -> dict[str, list[dict[str, Any]]]:
                 "kind": _EVENTS[e.action],
                 "at": e.occurred_at,
                 "by": _person_out(e.actor) if e.actor is not None else None,
-                "agent": agent_out(e.agent, e.oauth_client),
+                "agent": agent_out(e.agent),
                 "assignee": person(e.data.get("assignee")),
                 "due_at": when(e.data.get("due_at")),
                 "previous_assignee": person(e.data.get("previous_assignee")),

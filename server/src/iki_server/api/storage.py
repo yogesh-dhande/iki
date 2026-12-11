@@ -465,7 +465,7 @@ def list_events(request: HttpRequest, ref: str, params: Query[PageParams]) -> di
             "user": e.user,
             "via": e.via,
             "client": e.client,
-            "agent": agent_out(e.agent, e.client),
+            "agent": agent_out(e.agent),
             "reason": e.reason,
             "created_at": e.created_at,
         }

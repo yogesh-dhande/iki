@@ -104,10 +104,6 @@ def recorded_problems(version: Version) -> list[str]:
     return problems
 
 
-def _strategy(build: SetupBuild, volume: str) -> str:
-    return str(build.spec["volumes"][volume].get("strategy", "clone_from_snapshot"))
-
-
 def template_of(build: SetupBuild) -> Template | None:
     return catalog.compute().templates.get(build.template)
 

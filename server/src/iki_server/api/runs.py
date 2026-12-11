@@ -1302,7 +1302,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "given_by": c.given_by,
             "given_at": c.given_at,
             "via": c.via,
-            "agent": agent_out(c.agent, c.client),
+            "agent": agent_out(c.agent),
             "statements": c.statements,
         }
         for c in ApiConsent.objects.filter(
@@ -1325,7 +1325,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
         {
             **{f: getattr(run, f) for f in _RUN_FIELDS},
             "status_info": RunStatus(run.status).wording(),
-            "agent": agent_out(run.agent, run.client),
+            "agent": agent_out(run.agent),
             "project_id": run.project_id,
             "requested_by": run.requested_by,
             "approval": held.get(run.approval_id) if run.approval_id else None,
@@ -1688,7 +1688,7 @@ def _batches_out(me: User, batches: list[RunBatch]) -> list[dict[str, Any]]:
         out.append(
             {
                 **{f: getattr(batch, f) for f in _BATCH_FIELDS},
-                "agent": agent_out(batch.agent, batch.client),
+                "agent": agent_out(batch.agent),
                 "project_id": batch.project_id,
                 "requested_by": batch.requested_by,
                 "statuses": counts,
@@ -1919,7 +1919,7 @@ def _approvals_out(me: User, ids: set[Any]) -> dict[Any, dict[str, Any]]:
             "id": a.pk,
             "state": a.state,
             "client": a.client,
-            "agent": agent_out(a.agent, a.client),
+            "agent": agent_out(a.agent),
             "trigger": trigger_ref(a.trigger) if a.trigger is not None else None,
             "decider": approvals.decider(a),
             "requested_by": a.requested_by,

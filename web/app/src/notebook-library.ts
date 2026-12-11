@@ -225,7 +225,6 @@ export function templateStatus(
     return current === undefined ? "Unavailable" : "Superseded";
   }
   if (template.review === "submitted") return "In review";
-  if (template.review === "legacy") return "Needs approval";
   if (template.edit_reason_required) return "Returned";
   return "Draft";
 }
@@ -267,9 +266,6 @@ export function templatePublishing(
     return research
       ? "Published by its author: entries start from this edition."
       : "Approved and published: entries start from this edition.";
-  }
-  if (template.review === "legacy") {
-    return "Written before templates were approved. Draft a new edition from it to approve it under the project’s template approval.";
   }
   if (template.review === "submitted") {
     return "Submitted. An approver who didn’t write it signs its approval, which publishes it, or returns it for correction with a reason.";

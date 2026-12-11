@@ -1252,18 +1252,15 @@ class HoldOccurrenceOut(Schema):
 
     id: UUID
     label: str
-    message: str | None = Field(description="What the save was told, when kept in the evidence.")
-    held_by: UserOut | None = Field(description="Who saved it, when known.")
+    message: str = Field(description="What the save was told.")
+    held_by: UserOut | None = Field(description="Who saved it, or null for Iki’s check.")
     agent: str | None = Field(None, description="The app or agent that saved it for them.")
-    held_at: datetime | None = Field(description="When the save was held, when known.")
-    reason: str | None = Field(description="Why it was saved anyway, when recorded.")
+    held_at: datetime = Field(description="When the save was held.")
+    reason: str = Field(description="Why it was saved anyway.")
     revision: int = Field(description="The record revision this evidence is about.")
     entry_id: UUID | None = Field(None, description="The registry entry read with the record.")
     entry_revision: int | None = Field(None, description="The registry entry revision, if known.")
     date_rule: DateRuleOut | None = None
-    legacy_gap: bool = Field(
-        False, description="Earlier repeated failures have incomplete evidence."
-    )
 
 
 class HoldLiftedOut(Schema):
@@ -1354,17 +1351,14 @@ class HeldOut(Schema):
     occurrence_id: UUID
     rule: str
     label: str
-    message: str | None = Field(description="What the save was told, when kept in the evidence.")
-    held_by: UserOut | None = Field(description="Who saved it, when known.")
+    message: str = Field(description="What the save was told.")
+    held_by: UserOut | None = Field(description="Who saved it, or null for Iki’s check.")
     agent: str | None = Field(None, description="The app or agent that saved it for them.")
-    held_at: datetime | None
-    reason: str | None = Field(description="Why it was saved anyway, when recorded.")
+    held_at: datetime
+    reason: str = Field(description="Why it was saved anyway.")
     revision: int = Field(description="The record revision this evidence is about.")
     entry_id: UUID | None = Field(None, description="The registry entry read with the record.")
     entry_revision: int | None = Field(None, description="The registry entry revision, if known.")
-    legacy_gap: bool = Field(
-        False, description="Earlier repeated failures have incomplete evidence."
-    )
     last_revision: int = Field(description="The latest revision that broke the rule again.")
     reviewer: UserOut | None = Field(description="Who reviewed it; null while it's held.")
     reviewed_at: datetime | None
@@ -2875,7 +2869,6 @@ def _hold_occurrence(occurrence: RuleHoldOccurrence, readable_entries: set[UUID]
         "revision": occurrence.revision,
         "entry_id": occurrence.entry_id if readable else None,
         "entry_revision": occurrence.entry_revision if readable else None,
-        "legacy_gap": occurrence.legacy_gap_ended_at is not None,
         "date_rule": occurrence.date_rule,
     }
 
@@ -4725,7 +4718,7 @@ def _revision(
         "user": revision.user,
         "via": revision.via,
         "client": revision.client,
-        "agent": agent_out(revision.agent, revision.client),
+        "agent": agent_out(revision.agent),
         "run": (run := runs.get((revision.entity_id, revision.number))) or None,
         "run_withheld": run is WITHHELD,
         "reason": revision.reason,

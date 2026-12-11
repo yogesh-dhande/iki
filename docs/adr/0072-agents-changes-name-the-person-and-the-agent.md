@@ -61,11 +61,6 @@ API gives each of these records an `agent`, and webhooks' events carry it.
 a client did, or everything one grant did. A person's **Account → Apps**
 links each of their grants to what it did.
 
-**Older records keep their label.** They were recorded as "Name (client
-ID)". Where the client ID can be read from the label, the API gives it as
-the agent's, with no grant or session, and the audit log's filters find
-them. Append-only records aren't rewritten.
-
 **Approvals stay human.** Deciding on an agent's request for runs (ADR 0050) still takes the web app. No token can, whoever's it is.
 
 **Unattended agents** acting for a person, through RFC 8693 token exchange

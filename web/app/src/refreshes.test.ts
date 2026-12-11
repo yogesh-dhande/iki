@@ -17,7 +17,6 @@ import { dashboardChoicesQuery, dashboardQuery } from "./apps";
 import { entitiesQuery, entityQuery } from "./entities";
 import { countsQuery } from "./lists";
 import { projectOverviewQuery } from "./project";
-import { projectChangesQuery } from "./project-page";
 import { REFRESHED_WHEN } from "./refreshed-when";
 import { REFRESHES, refreshesOf } from "./refreshes";
 import { batchRunsQuery, projectRunsQuery, projectWorkflowRunsQuery } from "./runs";
@@ -140,7 +139,6 @@ describe("the views a change refreshes", () => {
         refreshes(keys, entitiesQuery({ project: PROJECT, type: "lab.Sample" }).queryKey),
         ending,
       ).toBe(true);
-      expect(refreshes(keys, projectChangesQuery(PROJECT, 10).queryKey), ending).toBe(true);
       expect(refreshes(keys, projectRunsQuery(PROJECT, undefined).queryKey), ending).toBe(true);
     }
   });

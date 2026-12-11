@@ -151,7 +151,7 @@ installs the browsers' system libraries.
 `make test-wasm` builds the shared module for the browser and Python, then
 runs the checkout's standalone module builders (`scripts/build-<name>-wasm.sh`).
 Each standalone crate and builder needs a matching lock under `plugins/*/data/`.
-A pin may use `<name>.wasm.sha256` or the earlier `<name>.sha256` name.
+A module pin is named `<name>.wasm.sha256`.
 A bare digest pins the module delivered by the Python package, which also
 carries the Rust notice. A checksum record naming the module identifies
 the copies in the plugin and Python package. The gate verifies those copies

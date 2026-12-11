@@ -467,7 +467,7 @@ def _runs_out(me: User, found: list[WorkflowRun]) -> list[dict[str, Any]]:
                 "label": spec.label,
                 "project_id": run.project_id,
                 "requested_by": run.requested_by,
-                "agent": agent_out(run.agent, run.client),
+                "agent": agent_out(run.agent),
                 "inputs": inputs.get(run.pk, []),
                 "error": error,
                 "steps": [

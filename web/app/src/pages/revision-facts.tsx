@@ -29,16 +29,11 @@ function HoldsOpened({ revision }: { revision: Revision }) {
       {holds.map((h) => (
         <li key={h.occurrence_id}>
           Held for review: {h.label}. {h.message}{" "}
-          {h.legacy_gap
-            ? "Earlier hold evidence is incomplete"
-            : h.held_by
-              ? `Saved anyway by ${personName(h.held_by)}`
-              : "Held by Iki’s check of its plugins’ rules"}
-          {h.agent ? `, through ${h.agent}` : ""}
-          {h.reason === null ? ". Reason unavailable." : <>: “{h.reason}”</>}
-          {h.entry_revision == null
-            ? ""
-            : ` Registry entry revision ${String(h.entry_revision)}.`}{" "}
+          {h.held_by
+            ? `Saved anyway by ${personName(h.held_by)}`
+            : "Held by Iki’s check of its plugins’ rules"}
+          {h.agent ? `, through ${h.agent}` : ""}: “{h.reason}”
+          {h.entry_revision == null ? "" : ` Registry entry revision ${String(h.entry_revision)}.`}{" "}
           {h.reviewer && h.reviewed_at ? (
             <>
               Reviewed by {personName(h.reviewer)} <RelativeTime value={h.reviewed_at} />: “

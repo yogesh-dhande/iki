@@ -1262,27 +1262,6 @@ export interface EntryFilter {
   kind?: "note" | "experiment" | undefined;
 }
 
-export function entriesQuery(projectId: string, filter: EntryFilter, limit = 50) {
-  return queryOptions({
-    queryKey: [...NOTEBOOK, "entries", projectId, filter, limit],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/projects/{project_id}/notebook/entries", {
-          params: {
-            path: { project_id: projectId },
-            query: {
-              limit,
-              ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
-              ...(filter.archived ? { archived: true } : {}),
-              ...(filter.kind ? { entry_kind: filter.kind } : {}),
-            },
-          },
-          signal,
-        }),
-      ),
-  });
-}
-
 /** An entry's latest revisions, newest first: the ones to start from or compare. */
 export type StepOutcome = Schemas["ProtocolStepOut"];
 export type ProtocolRun = Schemas["ProtocolRunOut"];

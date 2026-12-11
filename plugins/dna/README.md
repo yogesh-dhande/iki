@@ -340,7 +340,7 @@ run** is the longest stretch of one base, four or more G being the one that can
 stack into a quadruplex.
 
 The plugin pins the SHA-256 of its Linux x86-64 build in
-`data/oligo-measurement.sha256`. When building a deployment, Iki takes the compiled
+`data/oligo-measurement.wasm.sha256`. When building a deployment, Iki takes the compiled
 measurement from the installed `iki-spec` distribution and includes
 `data/oligo-measurement.wasm` in both the worker image and downloadable plugin archive.
 Release builds on Linux x86-64 compare its bytes with the pin. Other developer hosts

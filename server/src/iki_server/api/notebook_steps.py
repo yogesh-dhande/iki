@@ -123,7 +123,7 @@ def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
                 "step": w.block_id,
                 "kind": w.kind,
                 "user": w.user,
-                "agent": agent_out(w.agent, w.client),
+                "agent": agent_out(w.agent),
                 "via": w.via,
                 "created_at": w.created_at,
                 "draw": {

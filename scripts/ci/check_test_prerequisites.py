@@ -74,18 +74,16 @@ def wasm() -> None:
     # This standalone is an individual Rust source. Its installed filename and pin
     # differ from its builder's stem, and the shared factory supplies its output path.
     oligo_builder = Path("scripts/build-oligo-wasm.sh")
-    oligo_pin = Path("plugins/dna/data/oligo-measurement.sha256")
+    oligo_pin = Path("plugins/dna/data/oligo-measurement.wasm.sha256")
     oligo_source = Path("worker/crates/iki-wasm/standalone/oligo.rs")
     if any(path.exists() for path in (oligo_builder, oligo_pin, oligo_source)):
         oligo_module(package, oligo_builder, oligo_pin)
     # A standalone crate or builder declares a module even if its lock was removed.
     # Other data files can have checksums too.
-    locks = sorted(Path("plugins").glob("*/data/*.sha256"))
-    modules = {
-        lock.name.removesuffix(".wasm.sha256")
-        for lock in locks
-        if lock.name.endswith(".wasm.sha256")
-    }
+    locks = sorted(
+        lock for lock in Path("plugins").glob("*/data/*.wasm.sha256") if lock != oligo_pin
+    )
+    modules = {lock.name.removesuffix(".wasm.sha256") for lock in locks}
     modules.update(
         p.parent.name for p in Path("worker/crates/iki-wasm/standalone").glob("*/Cargo.toml")
     )
@@ -96,12 +94,10 @@ def wasm() -> None:
     )
     for name in sorted(modules):
         builder = Path("scripts") / f"build-{name}-wasm.sh"
-        matching = [
-            lock for lock in locks if lock.name in (f"{name}.wasm.sha256", f"{name}.sha256")
-        ]
+        matching = [lock for lock in locks if lock.name == f"{name}.wasm.sha256"]
         if len(matching) != 1:
             raise SystemExit(
-                f"Module {name} needs exactly one {name}.sha256 or {name}.wasm.sha256 "
+                f"Module {name} needs exactly one {name}.wasm.sha256 "
                 f"under plugins/*/data. Found {matching}."
             )
         lock = matching[0]

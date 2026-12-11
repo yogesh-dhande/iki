@@ -213,7 +213,7 @@ def movement_out(m: Movement, refs: Collection[str]) -> dict[str, Any]:
         "user": m.user,
         "via": m.via,
         "client": m.client,
-        "agent": agent_out(m.agent, m.client),
+        "agent": agent_out(m.agent),
         "reason": m.reason,
         "date_rules": m.date_rules,
         "draw_calendar": m.draw_calendar,

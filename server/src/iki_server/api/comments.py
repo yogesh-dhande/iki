@@ -614,7 +614,7 @@ def list_comment_audit(
                 "actor_id": event.actor_id,
                 "actor_name": event.actor.name if event.actor else "",
                 "actor_email": event.actor_label,
-                "agent": agent_out(event.agent, event.oauth_client),
+                "agent": agent_out(event.agent),
             }
             for event in result["items"]
         ],

@@ -6,25 +6,10 @@
 import { unwrap, type Schemas } from "@ikisci/sdk";
 import { queryOptions } from "@tanstack/react-query";
 
-import { iki } from "./api";
 import { searchEntities, ENTITIES, personName, type Entity, type EntityType } from "./entities";
 import { sentBy, sentTo } from "./requests";
 
 export type ProjectChange = Schemas["ProjectChangeOut"];
-
-/** The latest changes to the project's records, newest first. */
-export function projectChangesQuery(projectId: string, limit = 8) {
-  return queryOptions({
-    queryKey: [...ENTITIES, "project-changes", projectId, limit],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/projects/{project_id}/changes", {
-          params: { path: { project_id: projectId }, query: { limit } },
-          signal,
-        }),
-      ).items,
-  });
-}
 
 /** The project's latest requests, sent to it or by it (ADR 0132), the latest changed first. */
 export function latestRequestsQuery(
