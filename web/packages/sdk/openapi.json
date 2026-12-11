@@ -11389,6 +11389,7 @@
               "discriminator": {
                 "mapping": {
                   "alignment": "#/components/schemas/AlignmentViewerOut",
+                  "gel": "#/components/schemas/GelViewerOut",
                   "sequence": "#/components/schemas/SequenceViewerOut",
                   "structure": "#/components/schemas/StructureViewerOut"
                 },
@@ -11403,6 +11404,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/AlignmentViewerOut"
+                },
+                {
+                  "$ref": "#/components/schemas/GelViewerOut"
                 }
               ]
             },
@@ -15601,6 +15605,33 @@
           }
         },
         "title": "FreezeIn",
+        "type": "object"
+      },
+      "GelViewerOut": {
+        "properties": {
+          "fragments": {
+            "description": "The field holding fragment rows, with part and length.",
+            "title": "Fragments",
+            "type": "string"
+          },
+          "label": {
+            "description": "What its tab is called.",
+            "title": "Label",
+            "type": "string"
+          },
+          "viewer": {
+            "const": "gel",
+            "description": "`gel`: recorded fragment sizes on a virtual gel.",
+            "title": "Viewer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "viewer",
+          "label",
+          "fragments"
+        ],
+        "title": "GelViewerOut",
         "type": "object"
       },
       "GivenOut": {
@@ -29273,6 +29304,39 @@
           "unless_same"
         ],
         "title": "OverlapOut",
+        "type": "object"
+      },
+      "OverlayOut": {
+        "properties": {
+          "field": {
+            "description": "The json field holding regions along the sequence.",
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the overlay is called.",
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field naming the source of the regions, if any.",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "field",
+          "label",
+          "source"
+        ],
+        "title": "OverlayOut",
         "type": "object"
       },
       "OverviewOut": {
@@ -48098,6 +48162,14 @@
             "description": "What its tab is called.",
             "title": "Label",
             "type": "string"
+          },
+          "overlays": {
+            "description": "Read-only overlays along the same sequence.",
+            "items": {
+              "$ref": "#/components/schemas/OverlayOut"
+            },
+            "title": "Overlays",
+            "type": "array"
           },
           "sequence": {
             "description": "The field holding the sequence.",

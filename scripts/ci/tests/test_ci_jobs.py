@@ -84,17 +84,44 @@ def test_image_publish_wraps_cosign_and_attestation_verification() -> None:
     assert all(command.startswith(f"{wrapper} ") for command in sigstore_calls)
 
 
-def test_publish_reruns_keep_attestations_on_the_same_digests() -> None:
-    steps = workflow("publish.yml")["jobs"]["publish"]["steps"]
-    attestations = [step for step in steps if step.get("uses", "").startswith("actions/attest")]
-    assert [step["with"]["subject-digest"] for step in attestations] == [
-        "${{ steps.index.outputs.digest }}",
-        "${{ steps.built.outputs.amd64 }}",
-        "${{ steps.built.outputs.arm64 }}",
-    ]
-    for step in attestations:
-        assert step["with"]["subject-name"] == "${{ steps.name.outputs.image }}"
-        assert step["with"]["push-to-registry"] == "true"
+@pytest.mark.parametrize(("filename", "chain_count"), [("publish.yml", 3), ("release.yml", 9)])
+def test_every_attestation_retries_the_same_pinned_action_and_inputs(
+    filename: str, chain_count: int
+) -> None:
+    first_attempts = []
+    for job_name, job in workflow(filename)["jobs"].items():
+        steps = job.get("steps", [])
+        calls = [
+            index
+            for index, step in enumerate(steps)
+            if step.get("uses", "").startswith("actions/attest")
+        ]
+        assert len(calls) % 3 == 0, job_name
+        for index in range(0, len(calls), 3):
+            start = calls[index]
+            assert calls[index : index + 3] == [start, start + 2, start + 4], job_name
+            first, wait, retry, wait_again, final = steps[start : start + 5]
+            first_attempts.append(first)
+            assert re.fullmatch(r"actions/attest(?:-build-provenance)?@[a-f0-9]{40}", first["uses"])
+            assert first["uses"] == retry["uses"] == final["uses"]
+            assert first["with"] == retry["with"] == final["with"]
+            assert first["continue-on-error"] == retry["continue-on-error"] == "true"
+            assert "continue-on-error" not in final
+            assert job.get("continue-on-error", "false") == "false"
+            assert wait["if"] == retry["if"] == f"steps.{first['id']}.outcome == 'failure'"
+            assert wait_again["if"] == final["if"] == f"steps.{retry['id']}.outcome == 'failure'"
+            assert (wait["run"], wait_again["run"]) == ("sleep 60", "sleep 180")
+    assert len(first_attempts) == chain_count
+
+    if filename == "publish.yml":
+        assert [step["with"]["subject-digest"] for step in first_attempts] == [
+            "${{ steps.index.outputs.digest }}",
+            "${{ steps.built.outputs.amd64 }}",
+            "${{ steps.built.outputs.arm64 }}",
+        ]
+        for step in first_attempts:
+            assert step["with"]["subject-name"] == "${{ steps.name.outputs.image }}"
+            assert step["with"]["push-to-registry"] == "true"
 
 
 REKOR_OUTAGE = (
@@ -170,7 +197,7 @@ def test_publish_reuses_a_verified_signature_on_retry_and_rerun(
         "sign_if_needed"
     ]
     ref = "ghcr.io/example/worker@sha256:" + "a" * 64
-    identity = "https://github.com/example/iki/.github/workflows/publish.yml@refs/heads/main"
+    identity = "https://github.com/example/lab-tools/.github/workflows/publish.yml@refs/heads/main"
 
     def sign() -> subprocess.CompletedProcess[str]:
         return sign_if_needed(ref, identity)

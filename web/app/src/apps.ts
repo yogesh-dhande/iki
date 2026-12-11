@@ -10,6 +10,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { everyPage, iki } from "./api";
 import { COMPONENT_NAME, ENTITIES, type Entity } from "./entities";
 import { newWorker } from "./reading";
+import type { ViewerName } from "./views";
 import expressionsUrl from "./workers/expressions.ts?worker&url";
 
 export const APP_TYPE = "iki/core.App";
@@ -35,7 +36,7 @@ export type Panel = { id: string; title?: string; width?: number } & (
   | { component: "iki.entities"; props: EntitiesProps }
   | {
       component: "iki.viewer";
-      props: { entity: string; viewer?: "sequence" | "structure" | "alignment" };
+      props: { entity: string; viewer?: ViewerName };
     }
   | { component: "iki.text"; props: { text: string } }
   | { component: `${string}/${string}`; props: PluginProps }

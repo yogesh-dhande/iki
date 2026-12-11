@@ -34,6 +34,7 @@ from iki_spec import (
     effective,
     groups,
     hrid_prefixes,
+    launch_checks,
     migration_api,
     naming,
     notifications,
@@ -84,6 +85,7 @@ from iki_spec.model import (
     HoldsSpec,
     LabRole,
     ListSpec,
+    Overlay,
     Plugin,
     PluginExport,
     ProteinExport,
@@ -416,10 +418,25 @@ def check_compiled_rules(plugin: Plugin, installed: Mapping[str, Plugin]) -> Plu
 
     for name, t in plugin.types.items():
         file_choices(t.fields, ("types", name, "fields"))
+        if t.viewers:
+            fields = semantics.effective_of(t).fields
+            semantics.viewers(t, source, {n: f for n, f in fields.items() if not f.removed})
     for i, extension in enumerate(plugin.extensions):
         file_choices(extension.fields, ("extensions", i, "fields"))
     for name, action in plugin.actions.items():
         file_choices(action.params, ("actions", name, "params"))
+        if action.checks:
+            document = {
+                n: {k: v for k, v in dataclasses.asdict(rule).items() if v is not None}
+                for n, rule in action.checks.items()
+            }
+            at = ("actions", name, "checks")
+            if issues := schemas.check("action", document, part="launchChecks"):
+                raise ValueError(f"{'.'.join(at)}: {issues[0].message}")
+            for put in action.inputs.values():
+                if put.type not in semantics.types:
+                    raise ValueError(f"{'.'.join(at)}: Unknown input type `{put.type}`.")
+            launch_checks.validate(semantics, action, source, at)
     types, extensions = rules.check(semantics)
     for problem in loaded.checker.problems:
         if problem.is_error:
@@ -1513,6 +1530,18 @@ _MEDIA_TREES = frozenset(
 )
 
 
+def _gel_fragments(f: Field) -> bool:
+    if not f.is_rows or f.items is None:
+        return False
+    columns = f.items.fields
+    return (
+        (part := columns.get("part")) is not None
+        and part.type == "string"
+        and (length := columns.get("length")) is not None
+        and length.type == "int"
+    )
+
+
 #: What each viewer's fields must be: (role, as it reads, test).
 _VIEWER_ROLES: dict[str, tuple[tuple[str, str, Callable[[Field], bool]], ...]] = {
     "sequence": (
@@ -1547,10 +1576,18 @@ _VIEWER_ROLES: dict[str, tuple[tuple[str, str, Callable[[Field], bool]], ...]] =
         ),
         ("reference", "a reference", lambda f: f.type == "ref"),
     ),
+    "gel": (
+        ("fragments", "a list of rows with a string part and an integer length", _gel_fragments),
+    ),
 }
 
 #: Each viewer's name, when a type doesn't give it one.
-VIEWER_LABELS = {"sequence": "Sequence", "structure": "Structure", "alignment": "Alignment"}
+VIEWER_LABELS = {
+    "sequence": "Sequence",
+    "structure": "Structure",
+    "alignment": "Alignment",
+    "gel": "Gel",
+}
 
 
 def _export(body: dict[str, Any], plugin: str) -> AnyExport:
@@ -1592,6 +1629,8 @@ def _viewer(body: dict[str, Any]) -> Viewer:
         tracks=tuple(
             Track(field=t["field"], label=t.get("label", "")) for t in body.get("tracks") or ()
         ),
+        overlays=tuple(Overlay(**item) for item in body.get("overlays") or ()),
+        fragments=body.get("fragments", ""),
     )
 
 
@@ -5177,6 +5216,14 @@ class _Semantics:
         seen: set[str] = set()
         for index, viewer in enumerate(entity_type.viewers):
             path: Path = ("display", "viewers", index)
+            if viewer.viewer not in _VIEWER_ROLES:
+                self.add(
+                    "viewer-kind",
+                    f"`{viewer.viewer}` isn't a viewer kind.",
+                    source,
+                    (*path, "viewer"),
+                )
+                continue
             if viewer.viewer in seen:
                 self.add(
                     "viewer-twice",
@@ -5232,6 +5279,44 @@ class _Semantics:
                         where,
                     )
                 tracked.add(track.field)
+            self.overlays(viewer, source, fields, path)
+
+    def overlays(
+        self, viewer: Viewer, source: Document, fields: Mapping[str, Field], path: Path
+    ) -> None:
+        shown = {viewer.features}
+        for i, overlay in enumerate(viewer.overlays):
+            position = (*path, "overlays", i)
+            for role, name, types in (
+                ("field", overlay.field, {"json"}),
+                ("source", overlay.source, {"string", "text"}),
+            ):
+                if not name:
+                    continue
+                found = fields.get(name)
+                if found is None:
+                    self.add(
+                        "unknown-field",
+                        f"This type has no field `{name}`.",
+                        source,
+                        (*position, role),
+                    )
+                elif found.type not in types:
+                    self.add(
+                        "viewer-field",
+                        f"`{name}` must be {' or '.join(sorted(types))} for an interval "
+                        f"overlay's `{role}`.",
+                        source,
+                        (*position, role),
+                    )
+            if overlay.field in shown:
+                self.add(
+                    "viewer-field",
+                    f"This viewer shows intervals from `{overlay.field}` already.",
+                    source,
+                    (*position, "field"),
+                )
+            shown.add(overlay.field)
 
     def format_viewer(self, field: Field, viewer: str) -> bool:
         if self.formats is None:

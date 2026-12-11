@@ -20,7 +20,7 @@ from iki_spec.model import (
     plugin_to_dict,
 )
 from iki_spec.problems import Severity
-from iki_spec.validate import Result, check_settings_text, load_plugin
+from iki_spec.validate import Result, check_compiled_rules, check_settings_text, load_plugin
 
 PLUGINS = Path(__file__).parent / "plugins"
 DNA, PROTEIN, PREDICTION = PLUGINS / "dna", PLUGINS / "protein", PLUGINS / "structure_prediction"
@@ -1139,6 +1139,38 @@ def test_a_plugin_declares_its_apis_and_actions_say_what_they_send(tmp_path: Pat
     assert action_from_dict(dataclasses.asdict(action)) == action
     # Runs that call outside APIs aren't retried by default: they'd pay again.
     assert action.retry_max == 0
+
+
+def test_action_checks_use_declared_params_and_input_fields(tmp_path: Path) -> None:
+    decl = (
+        ACTION
+        + """\
+params:
+  reason: { type: string }
+checks:
+  explanation:
+    when: inputs.assay[0].values.score == null
+    check: params.reason != null && size(params.reason.trim()) > 0
+    message: Explain why there is no score.
+    param: reason
+"""
+    )
+    valid = make(tmp_path, decl)
+    assert valid.problems == []
+    assert valid.plugin is not None
+    plugin = plugin_from_dict(plugin_to_dict(valid.plugin))
+    assert check_compiled_rules(plugin, {}) == plugin
+    invalid = make(tmp_path, decl.replace("values.score", "values.missing"))
+    assert [(p.code, p.path) for p in invalid.errors] == [
+        ("launch-check", ("checks", "explanation", "when"))
+    ]
+    invalid = make(tmp_path, decl.replace("param: reason", "param: missing"))
+    assert [p.code for p in invalid.errors] == ["unknown-param"]
+    action = plugin.actions["score"]
+    check = dataclasses.replace(action.checks["explanation"], check="params.missing != null")
+    changed = dataclasses.replace(action, checks={"explanation": check})
+    with pytest.raises(ValueError, match=r"actions\.score\.checks\.explanation\.check"):
+        check_compiled_rules(dataclasses.replace(plugin, actions={"score": changed}), {})
 
 
 def test_a_header_credential_has_no_prefix_unless_it_says(tmp_path: Path) -> None:

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from iki_spec import apis, schemas
+from iki_spec import apis, launch_checks, schemas
 from iki_spec import validate as _validate
 from iki_spec.model import (
     LIST_FIELDS,
@@ -29,6 +29,7 @@ from iki_spec.model import (
     HoldEffect,
     Input,
     Keeps,
+    LaunchCheck,
     Metric,
     Resources,
     Secret,
@@ -123,6 +124,7 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
     return Action(
         plugin=plugin,
         name=name,
+        checks={n: LaunchCheck(**spec) for n, spec in (body.get("checks") or {}).items()},
         project_calendar=bool(body.get("project_calendar", False)),
         annotations=dict(body.get("annotations") or {}),
         label=body.get("label") or name.replace("_", " ").capitalize(),
@@ -636,6 +638,7 @@ class _Rules:
                 )
             self.param(param, source, path)
         self.effects(action, source)
+        launch_checks.validate(self.s, action, source, ("checks",))
         self.runs_on(action, source)
         self.command(action, source)
         self.reach(action, source)
