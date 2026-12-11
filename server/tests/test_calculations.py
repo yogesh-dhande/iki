@@ -153,7 +153,7 @@ def test_an_edit_of_what_it_reads_works_it_out_again_and_no_other_does(
 def test_calculated_protein_properties_are_read_from_each_saved_revision(
     world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _weighing(monkeypatch, "host")
+    _weighing(monkeypatch)
     schedule = Mock(wraps=calculations._launch)
     monkeypatch.setattr(calculations, "_launch", schedule)
     editor, viewer = api_as(world, "editor"), api_as(world, "viewer")
@@ -203,9 +203,10 @@ def test_calculated_protein_properties_are_read_from_each_saved_revision(
     reads(history, first)
     calls(1)
 
-    changed = patch(editor, ref, {"values": {"host": "Escherichia coli"}}, f'"{at}"')
+    changed = patch(editor, ref, {"values": {"sequence": "MKVKITW"}}, f'"{at}"')
     assert changed.status_code == 200, changed.content
     second = finish()
+    assert second != first, f"Protein molecular weight measured {second} twice for two sequences"
     reads(page, second)
     reads(history, first)
     calls(2)
