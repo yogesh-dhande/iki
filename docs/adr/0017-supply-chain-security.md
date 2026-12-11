@@ -14,7 +14,9 @@ each artifact and where it came from.
 ## Decision
 
 - Every Iki image, binary and Helm chart is **signed with cosign**
-  (Sigstore's signing tool).
+  (Sigstore's signing tool). Workflows pin the installer action by commit SHA and
+  select the Cosign release explicitly. The installer verifies its bootstrap binary
+  against a pinned digest and checks the selected release's signed bundles.
 - Image publishing backs off on transport failures during signing and verification.
   On a rerun it reuses an image's existing signature after verifying the digest,
   issuer and workflow identity. GitHub's attestation actions use their own client
