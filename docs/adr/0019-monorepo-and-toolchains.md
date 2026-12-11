@@ -36,6 +36,10 @@ All code lives in one repo, `ikisci/iki`, with one workspace per language.
     inputs fail before merge. The job uses the Python shard planner and plain
     shard setup. The broader Python suites also run these checks under their
     existing post-merge and nightly selection rules.
+  - Post-merge and nightly Python browser jobs use the same browser installation,
+    system-package cache, and trace upload. The suite and shard identify its
+    artifact within each run attempt. Failed browser contexts are kept for three
+    days, including when a test passes on retry.
   - Dependabot updates dependencies for every ecosystem, including the
     pinned actions, after a 7-day cooldown.
 - **Dependencies**: all lockfiles are committed and CI installs from them

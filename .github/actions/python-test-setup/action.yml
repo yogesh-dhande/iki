@@ -10,6 +10,12 @@ inputs:
   helm-version:
     description: Pinned Helm version.
     required: true
+outputs:
+  trace-path:
+    description: Attempt directory for browser traces. Empty on other shards.
+    value: >-
+      ${{ inputs.kind == 'browser' &&
+      format('{0}/browser-failures/{1}/{2}', runner.temp, github.run_id, github.run_attempt) || '' }}
 runs:
   using: composite
   steps:
@@ -54,3 +60,30 @@ runs:
         pnpm --filter @ikisci/app build:web
         pnpm --filter @ikisci/component --filter @ikisci/science --filter @ikisci/ui build
         uv run --locked python scripts/ci/check_test_prerequisites.py web
+    # The browsers' system packages, kept between runs: Ubuntu's mirrors are
+    # sometimes too slow from the runners to download them in time.
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: apt-all
+      continue-on-error: true
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: 3
+      if: inputs.kind == 'browser'
+      with:
+        path: ~/.cache/ci-apt
+        key: apt-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('uv.lock') }}
+        restore-keys: apt-${{ runner.os }}-${{ runner.arch }}-all-
+    - name: Install browsers (Chromium, Firefox, WebKit)
+      shell: bash
+      if: inputs.kind == 'browser'
+      # Each try is bounded, so a stuck package mirror moves on rather than wait.
+      env:
+        UV_NO_SYNC: "1"
+        CI_APT_CACHE: ~/.cache/ci-apt
+      run: timeout --kill-after=30s 30m scripts/ci/install-browsers.sh chromium firefox webkit
+    # Saved at once, not at the job's end, so a job that fails later still keeps them.
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.kind == 'browser' && steps.apt-all.outputs.cache-hit != 'true' && steps.apt-all.outputs.cache-primary-key != ''
+      continue-on-error: true
+      with:
+        path: ~/.cache/ci-apt
+        key: ${{ steps.apt-all.outputs.cache-primary-key }}
