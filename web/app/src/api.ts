@@ -62,7 +62,7 @@ export const iki: IkiClient = createIkiClient({
 });
 
 /** What each write refreshes (refreshes.ts): loaded with the first write, not with the app,
- * as its keys come from modules only pages load. */
+ * using keys shared with the pages' domain modules. */
 let declared: Promise<typeof import("./refreshes").refreshesOf> | undefined;
 function refreshesOf(): NonNullable<typeof declared> {
   declared ??= import("./refreshes").then(
