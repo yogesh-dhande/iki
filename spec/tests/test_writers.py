@@ -43,7 +43,7 @@ def test_the_example_declares_its_writer_and_its_transfers_export_through_it(
     plugin: Path,
 ) -> None:
     result = load_plugin(plugin)
-    assert codes(result) == []
+    assert [(p.code, p.path) for p in result.problems] == [("provisional-key", ("writers",))]
     assert result.plugin is not None
     writer = result.plugin.writers["acme/liquid_handling.tecan_worklist"]
     assert (writer.format, writer.many, writer.memory) == (
@@ -260,4 +260,4 @@ def test_a_writer_pinning_iki_writer_by_a_path_patch_is_refused(plugin: Path) ->
     lock.write_text(pinned)
     result = load_plugin(plugin)
     assert codes(result) == ["writer-module"]
-    assert "with no checksum, as a path patch does" in result.problems[0].message
+    assert "with no checksum, as a path patch does" in result.errors[0].message

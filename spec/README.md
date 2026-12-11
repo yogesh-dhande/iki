@@ -3565,27 +3565,41 @@ validator refuses one that needs a later Iki.
 
 ### When each key came, and when it goes
 
+[ADR 0383](../docs/adr/0383-plugin-contracts-keep-their-meaning-across-releases.md) records the support
+window for source YAML, compiled and stored declarations, action run
+documents, component events, migration operations and writer ABIs. These
+contracts have separate version identifiers. Within `iki/v1`, forms
+remain readable and stable declarations keep their meaning. Incompatible
+source changes go in `iki/v2`. Iki keeps the preceding reader through
+the end of the first LTS line that ships the successor. The longer
+windows for retained records and migrations are in the ADR.
+
 The published schemas say how each key is versioned, and the validator
 checks a plugin's keys against its `iki:`:
 
 - **`x-iki-since`.** A key added after its kind's first release says the
   release it came in, such as `x-iki-since: "0.3"`. A plugin that uses it
-  while `iki:` admits an earlier release is refused (`iki-range`): it says
-  it loads on an Iki that doesn't know the key. Raise `iki:` to start at
-  the key's release.
+  while `iki:` admits an earlier release is refused (`iki-range`).
+  Raise `iki:` to start at the key's release.
 - **`deprecated`.** A deprecated key has `deprecated: true`, the release
   that deprecated it (`x-iki-deprecated-since`) and what to write instead
-  (`x-iki-use`). It works for one more minor release, and using it is a
-  warning (`deprecated-key`) that names the replacement. Editors that read
-  the schemas strike it through.
-- **`x-iki-provisional`.** A provisional key may change shape in a minor
-  release, with a codemod and a release note, before a second plugin has
-  tried it. A lab plugin that uses one is warned (`provisional-key`). They
-  are an entity type's `stock_catalogue`, `service.work_item` and `draws.purposes`.
+  (`x-iki-use`). The validator's `deprecated-key` warning names the change
+  and its replacement. Editors that read the schemas strike it through.
+  The key remains readable in v1.
+- **`x-iki-provisional`.** A provisional form is still gathering evidence
+  for a stable contract. A minor release can introduce a revised shape
+  with a codemod and release note while earlier v1 declarations remain
+  readable. Lab plugins get a `provisional-key` warning. The forms are a
+  type's `stock_catalogue`, `service.work_item` and `draws.purposes`,
+  workflow steps' `when`, `each` and `approval`, the plugin's Wasm
+  `writers`, and the component slots `search.results`, `project.page`
+  and `person.home`.
 
-Nothing in `iki/v1` is deprecated yet, and no provisional key may change,
-until `iki plugin upgrade` can rewrite a plugin's manifests for it. A REST
-operation that's deprecated says so in the OpenAPI document and in its
+The first deprecation or provisional shape change ships the `iki plugin
+upgrade` runner, its codemod, an upgrade test and release notes together
+([ADR 0293](../docs/adr/0293-a-plugin-made-for-one-iki-release-keeps-working-on-the-next.md)).
+The runner is planned and there are no deprecated v1 source forms yet.
+A deprecated REST operation also has an OpenAPI deprecation marker and
 `Deprecation` and `Sunset` response headers.
 
 ### Annotations and `x-` keys

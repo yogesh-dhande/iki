@@ -20,6 +20,9 @@ def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
 def broken(tmp_path: Path) -> Path:
     plugin = tmp_path / "protein"
     shutil.copytree(PLUGINS / "protein", plugin)
+    # The diagnostic comparisons use the one warning on the sample type.
+    shutil.rmtree(plugin / "workflows")
+    (plugin / "components" / "board.yaml").unlink()
     types = plugin / "types" / "protein.yaml"
     types.write_text(types.read_text().replace("unit: u,", "unit: Da,"))
     return plugin
@@ -28,10 +31,10 @@ def broken(tmp_path: Path) -> Path:
 def test_valid_plugins_pass(capsys: pytest.CaptureFixture[str]) -> None:
     code = main(["plugin", "validate", str(PLUGINS / "protein"), "--with", str(PLUGINS / "dna")])
     assert code == 0
-    # Its samples draw by purpose, a provisional key: a lab plugin is told (ADR 0293).
+    # One draw purpose, four workflow step keys and three component slots warn.
     assert capsys.readouterr().out.endswith(
         "✓ acme/protein 3.0.0 is valid: 31 entity types, 0 extensions, 0 settings, 13 actions, "
-        "1 environment, 6 workflows, 10 triggers, 2 components, 0 writers, with 1 warning.\n"
+        "1 environment, 6 workflows, 10 triggers, 2 components, 0 writers, with 8 warnings.\n"
     )
 
 
@@ -40,9 +43,12 @@ def test_the_summary_counts_a_plugins_writers(capsys: pytest.CaptureFixture[str]
     # The example's version moves with every change to it; the counts are what's tested.
     version = yaml.safe_load((example / "plugin.yaml").read_text())["version"]
     assert main(["plugin", "validate", str(example)]) == 0
-    assert capsys.readouterr().out == (
+    out = capsys.readouterr().out
+    assert "warning: `writers` is provisional:" in out
+    assert out.endswith(
         f"✓ acme/liquid_handling {version} is valid: 2 entity types, 0 extensions, 0 settings, "
-        "0 actions, 0 environments, 0 workflows, 0 triggers, 0 components, 1 writer.\n"
+        "0 actions, 0 environments, 0 workflows, 0 triggers, 0 components, 1 writer, "
+        "with 1 warning.\n"
     )
 
 
