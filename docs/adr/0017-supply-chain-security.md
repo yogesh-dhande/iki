@@ -17,6 +17,10 @@ each artifact and where it came from.
   (Sigstore's signing tool). Workflows pin the installer action by commit SHA and
   select the Cosign release explicitly. The installer verifies its bootstrap binary
   against a pinned digest and checks the selected release's signed bundles.
+- Image publishing backs off on transport failures during signing and verification.
+  On a rerun it reuses an image's existing signature after verifying the digest,
+  issuer and workflow identity. GitHub's attestation actions use their own client
+  retries and continue to attest the same digests when the job is rerun.
 - Each release artifact carries **SLSA provenance**: a signed statement of
   how, where and from which source commit it was built.
 - Each artifact ships a **CycloneDX SBOM** (software bill of materials: a
