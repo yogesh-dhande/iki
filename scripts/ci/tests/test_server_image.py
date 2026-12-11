@@ -192,6 +192,7 @@ def _classify(repo: Path, base: str, head: str, event: str = "pull_request") -> 
         ("new-build-assets/entrypoint.sh", "true", "true"),
         ("new-package/README.md", "false", "true"),
         ("docs/guide.md", "false", "false"),
+        (".agents/skills/iki-install/SKILL.md", "true", "true"),
         ("README.md", "false", "false"),
         ("deploy/dev/sso.py", "true", "false"),
     ],
@@ -232,6 +233,7 @@ def test_an_unknown_base_runs_both_job_groups(repo: Path) -> None:
     [
         ("web/app/src/App.tsx", "false"),
         ("docs/guide.md", "false"),
+        (".agents/skills/iki-install/SKILL.md", "false"),
         ("plugins/dna/migrations/0012_test.py", "true"),
         ("plugins/dna/plugin.yaml", "true"),
         ("deploy/dev/fixtures/plugins/worker_execution/plugin.yaml", "true"),
