@@ -497,21 +497,6 @@ export type WatchMode = Watching["mode"];
 export type NotificationSettings = Schemas["SettingsOut"];
 export type NotifyBy = Schemas["KindOut"]["delivery"];
 
-/** Whether you watch a record, or muted it (ADR 0129). */
-export function watchQuery(ref: string) {
-  return queryOptions({
-    queryKey: [...NOTIFICATIONS, "watch", ref],
-    meta: { background: true },
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/entities/{ref}/watch", {
-          params: { path: { ref } },
-          signal: signal,
-        }),
-      ),
-  });
-}
-
 export async function chooseWatch(ref: string, mode: WatchMode): Promise<Watching> {
   return unwrap(
     await iki.PUT("/api/v1/entities/{ref}/watch", { params: { path: { ref } }, body: { mode } }),

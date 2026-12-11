@@ -124,8 +124,8 @@ class AgentOut(TypedDict):
     """The agent that acted for the person (ADR 0072): an OAuth client, through one of
 the person's grants.
     """
-    #: The OAuth client's ID. Null for older records whose label doesn't name it.
-    client_id: str | None
+    #: The OAuth client's ID.
+    client_id: str
     #: The person's grant to the client it acted under, if recorded.
     grant: str | None
     #: The MCP session, if it came through one.
@@ -3458,20 +3458,18 @@ class HeldOut(TypedDict):
     entry_id: NotRequired[str | None]
     #: The registry entry revision, if known.
     entry_revision: NotRequired[int | None]
-    held_at: str | None
-    #: Who saved it, when known.
+    held_at: str
+    #: Who saved it, or null for Iki’s check.
     held_by: UserOut | None
     id: str
     label: str
     #: The latest revision that broke the rule again.
     last_revision: int
-    #: Earlier repeated failures have incomplete evidence.
-    legacy_gap: NotRequired[bool]
-    #: What the save was told, when kept in the evidence.
-    message: str | None
+    #: What the save was told.
+    message: str
     occurrence_id: str
-    #: Why it was saved anyway, when recorded.
-    reason: str | None
+    #: Why it was saved anyway.
+    reason: str
     #: Why the reviewer let it stand.
     review_reason: str
     reviewed_at: str | None
@@ -3597,18 +3595,16 @@ class HoldOccurrenceOut(TypedDict):
     entry_id: NotRequired[str | None]
     #: The registry entry revision, if known.
     entry_revision: NotRequired[int | None]
-    #: When the save was held, when known.
-    held_at: str | None
-    #: Who saved it, when known.
+    #: When the save was held.
+    held_at: str
+    #: Who saved it, or null for Iki’s check.
     held_by: UserOut | None
     id: str
     label: str
-    #: Earlier repeated failures have incomplete evidence.
-    legacy_gap: NotRequired[bool]
-    #: What the save was told, when kept in the evidence.
-    message: str | None
-    #: Why it was saved anyway, when recorded.
-    reason: str | None
+    #: What the save was told.
+    message: str
+    #: Why it was saved anyway.
+    reason: str
     #: The record revision this evidence is about.
     revision: int
 

@@ -128,10 +128,7 @@ measured. Holds and reviews are audited (`entity.held`,
 the message, which can quote values). The rule's reviewers are told in Iki.
 A record's history keeps each observation with the revision that recorded it
 (`holds` on its revisions). Once reviewed, it shows who reviewed the hold,
-when and why. Earlier holds may have incomplete evidence of repeated failures.
-Those gaps stay visible, and someone who contributed during that interval must
-leave the review to someone else. A review changes no record values and creates
-no revision.
+when and why. A review changes no record values and creates no revision.
 
 **Records saved before a rule are reported, not stranded.** `sync_plugins`
 checks every record again for each type whose checks, or whose plugins'

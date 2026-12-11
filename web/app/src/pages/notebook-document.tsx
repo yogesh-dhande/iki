@@ -111,18 +111,6 @@ function FileLine({
   );
 }
 
-/** A file block's file: its name, size, a preview where Iki can show it, and download. */
-export function NotebookFileCard({ id }: { id: string }) {
-  const file = useQuery(fileQuery(id));
-  if (file.error) return <p className="nb-missing">{problemOf(file.error).detail}</p>;
-  if (!file.data) return <Loading label="Loading the file…" />;
-  return (
-    <div className="nb-file">
-      <FileLine file={file.data} />
-    </div>
-  );
-}
-
 /** A protocol step's outcome as the page shows it: who recorded it named, not their ID. */
 export interface Outcome {
   status: "pending" | "done" | "done_with_deviation" | "skipped";

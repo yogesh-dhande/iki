@@ -63,7 +63,7 @@ class Agent(models.Model):
         return self.label()
 
     def label(self) -> str:
-        """As records named the client before agents were stored: "Name (client ID)"."""
+        """The client’s display label: "Name (client ID)"."""
         return f"{self.client_name} ({self.client_id[:40]})"[:254]
 
 

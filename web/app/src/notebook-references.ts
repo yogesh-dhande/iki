@@ -300,13 +300,6 @@ export function mentionSearchQuery(typed: string) {
   });
 }
 
-/** A choice as a screen reader hears it in the list, and as its option reads. */
-export function choiceLabel(choice: Choice): string {
-  return [choice.title, choice.hrid !== choice.title ? choice.hrid : null, choice.detail]
-    .filter(Boolean)
-    .join(", ");
-}
-
 /** What `typed` finds to show as a record block in entry `self`: as `rankChoices` orders
  * them, narrowed by what's typed while it's too little to search. */
 export function recordChoicesQuery(

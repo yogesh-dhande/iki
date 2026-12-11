@@ -62,7 +62,6 @@ from iki_server.entities import (
 )
 from iki_server.entities.models import (
     Entity,
-    ProjectLink,
     Revision,
     RevisionKind,
     UniqueValue,
@@ -1135,12 +1134,3 @@ def announce(entry_id: Any, revision: Revision, user: User | None) -> None:  # n
         replacement = Entity.objects.get(pk=entry.superseded_by_id)
         data["replacement"] = {"id": str(replacement.pk), "hrid": replacement.hrid}
     emit_to(event, data, projects=list(holders(entry)))
-
-
-def held_through(user: Any, entry: Entity) -> QuerySet[Project]:  # noqa: ANN401
-    """The projects the user reads the entry through: those with a record of it, their own
-    or shared with them, that the user can read."""
-    projects = access.readable_projects(user)
-    records = Entity.objects.filter(entry=entry, purged_at__isnull=True)
-    links = ProjectLink.objects.filter(project=OuterRef("pk"), entity__in=records)
-    return projects.filter(Exists(links))

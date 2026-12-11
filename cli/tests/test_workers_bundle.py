@@ -521,7 +521,7 @@ def test_only_the_pinned_dna_plugin_receives_the_installed_measurement(
     directory = tmp_path / "checkout"
     relative = Path("data/oligo-measurement.wasm")
     generated = directory / relative
-    marker = generated.with_suffix(".sha256")
+    marker = generated.with_suffix(".wasm.sha256")
     marker.parent.mkdir(parents=True)
     (directory / "plugin.yaml").write_text(
         "apiVersion: iki/v1\nkind: Plugin\nname: iki/dna\nversion: 1.0.0\n"
@@ -610,7 +610,7 @@ def test_measurement_uses_a_platform_specific_digest(
     checkout = tmp_path / "checkout"
     data = checkout / "data"
     data.mkdir(parents=True)
-    marker = data / "oligo-measurement.sha256"
+    marker = data / "oligo-measurement.wasm.sha256"
     package = tmp_path / "installed"
     package.mkdir()
     monkeypatch.setattr(workers, "files", lambda _name: package)
@@ -822,9 +822,8 @@ def test_an_older_plugin_excludes_an_unpinned_ignored_module(tmp_path: Path) -> 
     assert workers.prepared_source("iki/dna", directory, tmp_path / "tracked") == directory
 
 
-@pytest.mark.parametrize("marker_name", ["dna-annotation.wasm.sha256", "dna-annotation.sha256"])
 def test_preparing_an_annotation_requires_a_matching_digest_and_regular_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker_name: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = tmp_path / "source"
     data = source / "data"
@@ -837,7 +836,7 @@ def test_preparing_an_annotation_requires_a_matching_digest_and_regular_files(
     output = tmp_path / "prepared"
     assert workers.prepared_source("iki/plasmid", source, output) == source
 
-    marker = data / marker_name
+    marker = data / "dna-annotation.wasm.sha256"
     marker.write_text("0" * 64)
     assert workers.prepared_source("acme/plasmid", source, output) == source
     actual = hashlib.sha256(b"\0asm").hexdigest()

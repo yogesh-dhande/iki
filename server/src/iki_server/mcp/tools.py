@@ -2346,7 +2346,7 @@ def build() -> MCPServer:
     async def create_notebook_template_edition(
         ref: Ref, revision: Revision, changes: NotebookTemplateChanges | None = None
     ) -> CallToolResult:
-        """Copy a published edition or legacy template into a separately reviewed draft."""
+        """Copy a published edition into a separately reviewed draft."""
         return answer(
             await call(
                 "POST",

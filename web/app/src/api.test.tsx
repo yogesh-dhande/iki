@@ -20,10 +20,9 @@ import {
   queryClient,
   rolesQuery,
   useApiMutation,
-  watchQuery,
 } from "./api";
 import { entitiesQuery } from "./entities";
-import { intakeQuery, ownsRequestsQuery, queuedQuery, sentToQuery } from "./requests";
+import { intakeQuery, sentToQuery } from "./requests";
 import { answer, calls, page } from "./test-server";
 
 function Starter({
@@ -136,7 +135,6 @@ describe("queries belonging to the current page", () => {
     const intake = "/api/v1/projects/p/intake";
     const sentTo = "/api/v1/projects/p/sent-to";
     const projects = "/api/v1/projects";
-    answer(`GET ${watch}`, { mode: "watching" });
     answer(`PUT ${watch}`, { mode: "watching" });
     answer(`GET ${intake}`, { types: [] });
     answer(`GET ${sentTo}`, { items: [], next_cursor: null });
@@ -144,11 +142,9 @@ describe("queries belonging to the current page", () => {
     answer(`GET ${projects}`, { items: [] });
     transition("pagehide");
     const reads = Promise.all([
-      queryClient.query(watchQuery("TUB-1")),
       queryClient.query(intakeQuery("p")),
-      queryClient.query(queuedQuery("p")),
+      queryClient.infiniteQuery(entitiesQuery({})),
       queryClient.query(sentToQuery("p")),
-      queryClient.query(ownsRequestsQuery("p", ["Request"])),
       queryClient.infiniteQuery(projectPagesQuery({})),
     ]);
     try {
@@ -164,14 +160,14 @@ describe("queries belonging to the current page", () => {
       calls("GET")
         .map((request) => request.path)
         .sort(),
-    ).toEqual([watch, intake, sentTo, projects].sort());
-    expect(calls("POST", search)).toHaveLength(2);
+    ).toEqual([intake, sentTo, projects].sort());
+    expect(calls("POST", search)).toHaveLength(1);
   });
 
-  it("aborts an outstanding watch read and finishes it once the same document returns", async () => {
-    const watch = "/api/v1/entities/TUB-1/watch";
+  it("aborts an outstanding intake read and finishes it once the same document returns", async () => {
+    const intake = "/api/v1/projects/p/intake";
     const first = later<Request>();
-    answer(`GET ${watch}`, { mode: "watching" });
+    answer(`GET ${intake}`, { types: [] });
     const transport = vi.spyOn(globalThis, "fetch").mockImplementationOnce((input, init) => {
       const request = new Request(input, init);
       first.resolve(request);
@@ -182,7 +178,7 @@ describe("queries belonging to the current page", () => {
       });
     });
     try {
-      const result = queryClient.query(watchQuery("TUB-1"));
+      const result = queryClient.query(intakeQuery("p"));
       const pending = await first.promise;
       transition("pagehide");
       try {
@@ -191,7 +187,7 @@ describe("queries belonging to the current page", () => {
       } finally {
         transition("pageshow");
       }
-      await expect(result).resolves.toMatchObject({ mode: "watching" });
+      await expect(result).resolves.toMatchObject({ types: [] });
       expect(transport).toHaveBeenCalledTimes(2);
     } finally {
       transport.mockRestore();
@@ -207,7 +203,7 @@ describe("queries belonging to the current page", () => {
       return response.promise;
     });
     try {
-      const result = queryClient.query({ ...watchQuery("TUB-1"), retry: false });
+      const result = queryClient.query({ ...intakeQuery("p"), retry: false });
       await sent.promise;
       response.reject(failure);
       transition("pagehide");
@@ -274,15 +270,15 @@ describe("queries belonging to the current page", () => {
   it("drops a deferred read if its last observer has gone before restoration", async () => {
     transition("pagehide");
     try {
-      const observer = new QueryObserver(queryClient, watchQuery("TUB-1"));
+      const observer = new QueryObserver(queryClient, intakeQuery("p"));
       const unsubscribe = observer.subscribe(() => undefined);
       unsubscribe();
     } finally {
       transition("pageshow");
     }
-    const current = "/api/v1/entities/TUB-2/watch";
-    answer(`GET ${current}`, { mode: "default" });
-    await queryClient.query(watchQuery("TUB-2"));
+    const current = "/api/v1/projects/q/intake";
+    answer(`GET ${current}`, { types: [] });
+    await queryClient.query(intakeQuery("q"));
     expect(calls("GET").map((request) => request.path)).toEqual([current]);
   });
 

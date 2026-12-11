@@ -574,7 +574,7 @@ class NotebookEditOut(Schema):
 
     @staticmethod
     def resolve_agent(edit: NotebookEdit) -> dict[str, Any] | None:
-        return agent_out(edit.agent, edit.client)
+        return agent_out(edit.agent)
 
 
 class NotebookSavedEditOut(NotebookEditOut):

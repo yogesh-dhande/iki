@@ -460,16 +460,9 @@
         "description": "The agent that acted for the person (ADR 0072): an OAuth client, through one of\nthe person's grants.",
         "properties": {
           "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The OAuth client's ID. Null for older records whose label doesn't name it.",
-            "title": "Client Id"
+            "description": "The OAuth client's ID.",
+            "title": "Client Id",
+            "type": "string"
           },
           "grant": {
             "anyOf": [
@@ -16273,16 +16266,9 @@
             "title": "Entry Revision"
           },
           "held_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Held At"
+            "format": "date-time",
+            "title": "Held At",
+            "type": "string"
           },
           "held_by": {
             "anyOf": [
@@ -16293,7 +16279,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who saved it, when known."
+            "description": "Who saved it, or null for Iki’s check."
           },
           "id": {
             "format": "uuid",
@@ -16309,23 +16295,10 @@
             "title": "Last Revision",
             "type": "integer"
           },
-          "legacy_gap": {
-            "default": false,
-            "description": "Earlier repeated failures have incomplete evidence.",
-            "title": "Legacy Gap",
-            "type": "boolean"
-          },
           "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the save was told, when kept in the evidence.",
-            "title": "Message"
+            "description": "What the save was told.",
+            "title": "Message",
+            "type": "string"
           },
           "occurrence_id": {
             "format": "uuid",
@@ -16333,16 +16306,9 @@
             "type": "string"
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why it was saved anyway, when recorded.",
-            "title": "Reason"
+            "description": "Why it was saved anyway.",
+            "title": "Reason",
+            "type": "string"
           },
           "review_reason": {
             "description": "Why the reviewer let it stand.",
@@ -16852,17 +16818,10 @@
             "title": "Entry Revision"
           },
           "held_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the save was held, when known.",
-            "title": "Held At"
+            "description": "When the save was held.",
+            "format": "date-time",
+            "title": "Held At",
+            "type": "string"
           },
           "held_by": {
             "anyOf": [
@@ -16873,7 +16832,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who saved it, when known."
+            "description": "Who saved it, or null for Iki’s check."
           },
           "id": {
             "format": "uuid",
@@ -16884,35 +16843,15 @@
             "title": "Label",
             "type": "string"
           },
-          "legacy_gap": {
-            "default": false,
-            "description": "Earlier repeated failures have incomplete evidence.",
-            "title": "Legacy Gap",
-            "type": "boolean"
-          },
           "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the save was told, when kept in the evidence.",
-            "title": "Message"
+            "description": "What the save was told.",
+            "title": "Message",
+            "type": "string"
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why it was saved anyway, when recorded.",
-            "title": "Reason"
+            "description": "Why it was saved anyway.",
+            "title": "Reason",
+            "type": "string"
           },
           "revision": {
             "description": "The record revision this evidence is about.",
@@ -92857,7 +92796,7 @@
         ]
       },
       "post": {
-        "description": "Copy the latest publication or a legacy template into a separately reviewed draft.",
+        "description": "Copy the latest publication into a separately reviewed draft.",
         "operationId": "iki_server_api_notebook_templates_create_notebook_template_edition",
         "parameters": [
           {

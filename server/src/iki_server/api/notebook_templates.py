@@ -542,7 +542,7 @@ def create_notebook_template_edition(
     payload: NotebookTemplateChanges | None = None,
     if_match: IfMatch = None,
 ) -> Status[dict[str, Any]]:
-    """Copy the latest publication or a legacy template into a separately reviewed draft."""
+    """Copy the latest publication into a separately reviewed draft."""
     user = caller(request)
     source = _owned(user, ref)
     changes = payload.model_dump(mode="json", exclude_unset=True) if payload is not None else {}

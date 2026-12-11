@@ -4311,7 +4311,7 @@ export interface paths {
         put?: never;
         /**
          * Draft a successor template edition
-         * @description Copy the latest publication or a legacy template into a separately reviewed draft.
+         * @description Copy the latest publication into a separately reviewed draft.
          */
         post: operations["iki_server_api_notebook_templates_create_notebook_template_edition"];
         delete?: never;
@@ -8600,9 +8600,9 @@ export interface components {
         AgentOut: {
             /**
              * Client Id
-             * @description The OAuth client's ID. Null for older records whose label doesn't name it.
+             * @description The OAuth client's ID.
              */
-            client_id: string | null;
+            client_id: string;
             /**
              * Grant
              * @description The person's grant to the client it acted under, if recorded.
@@ -15576,9 +15576,12 @@ export interface components {
              * @description The registry entry revision, if known.
              */
             entry_revision?: number | null;
-            /** Held At */
-            held_at: string | null;
-            /** @description Who saved it, when known. */
+            /**
+             * Held At
+             * Format: date-time
+             */
+            held_at: string;
+            /** @description Who saved it, or null for Iki’s check. */
             held_by: components["schemas"]["UserOut"] | null;
             /**
              * Id
@@ -15593,16 +15596,10 @@ export interface components {
              */
             last_revision: number;
             /**
-             * Legacy Gap
-             * @description Earlier repeated failures have incomplete evidence.
-             * @default false
-             */
-            legacy_gap: boolean;
-            /**
              * Message
-             * @description What the save was told, when kept in the evidence.
+             * @description What the save was told.
              */
-            message: string | null;
+            message: string;
             /**
              * Occurrence Id
              * Format: uuid
@@ -15610,9 +15607,9 @@ export interface components {
             occurrence_id: string;
             /**
              * Reason
-             * @description Why it was saved anyway, when recorded.
+             * @description Why it was saved anyway.
              */
-            reason: string | null;
+            reason: string;
             /**
              * Review Reason
              * @description Why the reviewer let it stand.
@@ -15870,10 +15867,11 @@ export interface components {
             entry_revision?: number | null;
             /**
              * Held At
-             * @description When the save was held, when known.
+             * Format: date-time
+             * @description When the save was held.
              */
-            held_at: string | null;
-            /** @description Who saved it, when known. */
+            held_at: string;
+            /** @description Who saved it, or null for Iki’s check. */
             held_by: components["schemas"]["UserOut"] | null;
             /**
              * Id
@@ -15883,21 +15881,15 @@ export interface components {
             /** Label */
             label: string;
             /**
-             * Legacy Gap
-             * @description Earlier repeated failures have incomplete evidence.
-             * @default false
-             */
-            legacy_gap: boolean;
-            /**
              * Message
-             * @description What the save was told, when kept in the evidence.
+             * @description What the save was told.
              */
-            message: string | null;
+            message: string;
             /**
              * Reason
-             * @description Why it was saved anyway, when recorded.
+             * @description Why it was saved anyway.
              */
-            reason: string | null;
+            reason: string;
             /**
              * Revision
              * @description The record revision this evidence is about.
