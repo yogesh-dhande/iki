@@ -162,6 +162,9 @@ def _firefox_reads_aria_elements_in_one_world(
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
+        "--performance", action="store_true", help="Run the shared large performance checks."
+    )
+    parser.addoption(
         "--scale",
         action="store_true",
         help="Run the load tests (marked scale), such as importing 10M entities: "
@@ -187,6 +190,10 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if not config.getoption("--performance"):
+        deselected = [item for item in items if item.get_closest_marker("performance")]
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = [item for item in items if not item.get_closest_marker("performance")]
     opted = {
         "scale": (
             config.getoption("--scale"),
