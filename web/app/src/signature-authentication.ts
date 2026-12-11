@@ -41,6 +41,7 @@ function reported(auth: Authentication): { claim: string; value: string } | null
  * a signature whose check wasn't recorded, that it wasn't.
  */
 export function authenticationSummary(auth: Authentication): string {
+  if (auth.protocol === "webauthn") return "Signed with their passkey, verified on their device";
   if (auth.assurance === null) return "How this sign-in was authenticated wasn’t recorded";
   if (auth.assurance === "re_sign_in") {
     return "Signed by signing in again (no second factor required)";
@@ -58,6 +59,12 @@ function answer(auth: Authentication): string {
 
 /** What Iki checked, in full, for a signature's own page. */
 export function authenticationDetail(auth: Authentication, signer: string): string {
+  if (auth.protocol === "webauthn") {
+    return (
+      `Iki checked ${signer}'s passkey for this signature, and that their device verified ` +
+      "them (user verification: a PIN or biometric). The device checks that itself."
+    );
+  }
   const signedIn = `Iki checked that ${signer} signed in again at the identity provider for this signature`;
   switch (auth.assurance) {
     case null:
@@ -100,10 +107,12 @@ export function authenticationDetail(auth: Authentication, signer: string): stri
 /** The name of the claim a signature's context came from. */
 export function contextClaim(auth: Authentication): string {
   if (auth.protocol === "saml") return "AuthnContextClassRef";
+  if (auth.protocol === "webauthn") return "WebAuthn";
   return auth.assurance === "entra_acrs" ? "acrs" : "acr";
 }
 
 export const PROTOCOL_LABEL: Record<Authentication["protocol"], string> = {
   oidc: "OpenID Connect",
   saml: "SAML 2.0",
+  webauthn: "Passkey (WebAuthn)",
 };

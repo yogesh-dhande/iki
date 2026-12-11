@@ -10596,7 +10596,8 @@ class SignatureAuthenticationOut(TypedDict):
     issuer: str
     #: How, as the provider says (OIDC's `amr`).
     methods: list[str]
-    protocol: Literal['oidc', 'saml']
+    #: How they signed in again: at the identity provider (OIDC or SAML), or, on a personal install, with their passkey (WebAuthn, its issuer the install's origin).
+    protocol: Literal['oidc', 'saml', 'webauthn']
     #: Who the identity provider says signed in again.
     subject: str
 
