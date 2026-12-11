@@ -18,11 +18,11 @@ from ninja import Field, Query, Router, Schema
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller
-from iki_server.api.entities import RefOut, _find, _lookup
+from iki_server.api.entities import RefOut
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef
-from iki_server.entities import access, request_lines, requests
+from iki_server.entities import access, request_lines, requests, resolve
 from iki_server.entities.models import Entity, LineState, Request, RequestLine, RequestLineResult
 from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
 from iki_server.org.services import Refused
@@ -128,7 +128,7 @@ def lines_out(
         *(r.result_id for found in results.values() for r in found),
         *(also or set()),
     }
-    refs, _ = _lookup(user, {"ref": wanted, "file": set()})
+    refs, _ = resolve.lookup(user, {"ref": wanted, "file": set()})
     out = [
         {
             "id": line.pk,
@@ -154,7 +154,7 @@ def lines_out(
 
 
 def _request(user: User, ref: str) -> tuple[Entity, Request]:
-    entity = _find(user, ref)
+    entity = resolve.find(user, ref)
     if requests.spec_of(entity.type) is None:
         raise Problem(404, f"{entity.hrid} isn’t a request.")
     sent = Request.objects.select_related("service", "entity").filter(entity=entity).first()
@@ -259,7 +259,7 @@ def list_sent_in(request: HttpRequest, ref: str, params: Query[PageParams]) -> d
     """Newest first: each line the record went on, in the requests you can read, with its
     state and released results (ADR 0335)."""
     me = caller(request)
-    return sent_in(me, _find(me, ref), params)
+    return sent_in(me, resolve.find(me, ref), params)
 
 
 def sent_in(user: User, sample: Entity, params: PageParams) -> dict[str, Any]:
