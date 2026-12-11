@@ -40,8 +40,9 @@ each page:
 The browser measures itself. An init script observes Event Timing (`event`
 entries with `durationThreshold: 16`), Long Tasks and Long Animation Frames
 before the page's own scripts run. Chromium has all three. Each flow runs once
-unmeasured first, so the app's files are cached, as they are for anyone who has
-opened Iki before. The page data is not cached.
+unmeasured first. Its measured runs each open a fresh page in that browser
+context, so each fetches page data while reusing the app's static assets, as for
+anyone who has opened Iki before.
 
 | Budget         | What is measured                                                                                                                                                                                |    Limit |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------: |

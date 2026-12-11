@@ -60,20 +60,29 @@ def launch(engines: Playwright, name: str) -> Browser:
     return browser
 
 
-def run(browser: Browser, seed: Seeded, name: str, *, warm: bool) -> Measured:
-    """One run of the flow ``name`` in a fresh context, measured. ``warm``, it runs once
-    first, unmeasured: the app's files are then in the browser's cache, as they are for
-    anyone who has opened Iki before (they never change under a name)."""
+def run(
+    browser: Browser, seed: Seeded, name: str, *, warm: bool, samples: int = 1
+) -> list[Measured]:
+    """Open a fresh page for each sample, so each fetches its own data. When warm,
+    prime the static asset cache once in the context that all the samples use."""
     url = seed.server.url
     context = browser.new_context(base_url=url, viewport={"width": 1440, "height": 900})
+
+    def play() -> Measured:
+        page = context.new_page()
+        try:
+            measured = Measured()
+            FLOWS[name](Watched(page, measured), seed.pages)
+            return measured
+        finally:
+            page.close()
+
     try:
         context.add_cookies([{"name": "iki_session", "value": seed.session, "url": url}])
         context.add_init_script(OBSERVE)
         if warm:
-            FLOWS[name](Watched(context.new_page(), Measured()), seed.pages)
-        measured = Measured()
-        FLOWS[name](Watched(context.new_page(), measured), seed.pages)
-        return measured
+            play()
+        return [play() for _ in range(samples)]
     finally:
         context.close()
 
@@ -92,7 +101,7 @@ def test_the_main_thread_stays_free_and_long_lists_stay_bounded(
     chromium = launch(engines, "chromium")
     try:
         for name in FLOWS:
-            flow = run(chromium, seed, name, warm=True)
+            (flow,) = run(chromium, seed, name, warm=True)
             measured.long_tasks.update(flow.long_tasks)
             measured.rendered.update(flow.rendered)
     finally:
@@ -137,8 +146,7 @@ def test_interactions_and_pages_are_within_their_timing_budgets(
     chromium = launch(engines, "chromium")
     try:
         for name in FLOWS:
-            for index in range(RUNS):
-                flow = run(chromium, seed, name, warm=index == 0)
+            for flow in run(chromium, seed, name, warm=True, samples=RUNS):
                 for key, value in flow.interactions.items():
                     interactions.setdefault(key, []).append(value)
                 for key, value in flow.loads.items():
