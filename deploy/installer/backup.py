@@ -557,11 +557,6 @@ class Backups(install.ClusterTools):
             )
         self.state = loaded
         self.settings = install.Settings(**loaded.settings)
-        if self.settings.database != "bundled":
-            raise InstallError(
-                "This installation uses an external PostgreSQL, whose backups belong to its "
-                "operator. See 'Use services you already run' in docs/installer.md."
-            )
 
     # -- paths --
 
@@ -758,6 +753,78 @@ class Backups(install.ClusterTools):
 
     def key_versions(self) -> dict[str, str]:
         return install.secret_fingerprints(self.secret_values())
+
+    # -- the database --
+
+    @property
+    def external(self) -> bool:
+        return bool(self.settings.database != "bundled")
+
+    def database_uris(self) -> dict[str, install.DatabaseURI]:
+        """The external database's schema owner and app role, as Iki connects as them."""
+        found = {}
+        for what, name in (("migrator", "iki-db-migrator"), ("app", "iki-db-runtime")):
+            data = (self.get("secret", "-n", NAMESPACE, name) or {}).get("data", {})
+            if "uri" not in data:
+                raise InstallError(f"The {name} Secret is missing. Check the installation.")
+            uri = base64.b64decode(data["uri"]).decode().strip()
+            found[what] = install.database_uri(uri, f"{name} Secret's URI")
+        return found
+
+    def database_roles(self) -> dict[str, str]:
+        """Who owns Iki's schema and who Iki runs as: a point restores with them."""
+        if not self.external:
+            return {"owner": "iki", "app": "iki_app"}
+        uris = self.database_uris()
+        return {"owner": uris["migrator"].role, "app": uris["app"].role}
+
+    def server_major(self) -> str:
+        """The PostgreSQL major the database runs, as Iki finds it."""
+        if not self.external:
+            return str(self.dependencies["cloudnative_pg"]["postgresql_version"].split(".")[0])
+        code = (
+            "from django.db import connection; connection.ensure_connection(); "
+            "print(connection.pg_version // 10000)"
+        )
+        found = self.exec_web("shell", "-c", code).decode().split()
+        if not found or not found[-1].isdigit():
+            raise InstallError("Iki didn't report its database's PostgreSQL version.")
+        return found[-1]
+
+    @contextlib.contextmanager
+    def database(
+        self, *, major: str | None = None, target: str | None = None
+    ) -> Iterator[Database]:
+        """Iki's database: the bundled cluster's primary, or the external server through a
+        client pod of its major, as Iki's schema owner over verified TLS. ``target`` names
+        an external database a rollback restores into."""
+        if not self.external:
+            yield Database(self, self.database_pod(), "postgres", external=False)
+            return
+        migrator = self.database_uris()["migrator"]
+        image = install.postgresql_image(
+            self.dependencies["cloudnative_pg"], major or self.server_major()
+        )
+        name = f"iki-db-client-{secrets.token_hex(4)}"
+        uris = {"source": migrator.checked().encode()}
+        if target:
+            uris["target"] = migrator.checked(target).encode()
+        labels = {
+            "app.kubernetes.io/name": "iki",
+            "app.kubernetes.io/instance": install.RELEASE,
+            # The chart's egress policy lets maintenance pods reach the database.
+            "app.kubernetes.io/component": "maintenance",
+            JOB_LABEL: "database",
+        }
+        self.kubectl("create", "-f", "-", stdin=json.dumps(install.secret(name, uris)).encode())
+        try:
+            self.start_pod(database_client(name, image, labels))
+            yield Database(self, name, "postgres", external=True)
+        finally:
+            self.kubectl("-n", NAMESPACE, "delete", "pod", name, "--ignore-not-found",
+                         "--wait=false", check=False)  # fmt: skip
+            self.kubectl("-n", NAMESPACE, "delete", "secret", name, "--ignore-not-found",
+                         check=False)  # fmt: skip
 
     def secret_values(self, namespace: str = NAMESPACE) -> dict[str, dict[str, str]]:
         """The key Secrets' data, base64 as Kubernetes keeps it."""
@@ -1158,12 +1225,15 @@ class Backups(install.ClusterTools):
         return point
 
     def wait_for_iki(self) -> None:
-        """Iki and its database ready, as they are again a few minutes after a restart."""
+        """Iki and its database ready, as they are again a few minutes after a restart: an
+        external database is its operator's to keep running."""
         wait = f"--timeout={WAIT_FOR_IKI}s"
         self.kubectl(
             "-n", NAMESPACE, "wait", "--for=condition=Available",
             f"deploy/{install.RELEASE}-web", wait, timeout=WAIT_FOR_IKI + 60,
         )  # fmt: skip
+        if self.external:
+            return
         self.kubectl(
             "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
             "-l", f"cnpg.io/cluster={install.DATABASE_CLUSTER},cnpg.io/instanceRole=primary",
@@ -1190,24 +1260,18 @@ class Backups(install.ClusterTools):
                 raise InstallError("Iki wrote no recovery marker.")
             marker, marker_at = found[-1]
             restorable_at = install.now()
-            database_pod = self.database_pod()
-            size = int(
-                self.kubectl(
-                    "exec", "-n", NAMESPACE, database_pod, "-c", "postgres", "--",
-                    "psql", "-qtAX", "-d", "iki", "-c", "SELECT pg_database_size('iki')",
-                ).stdout.decode().strip()
-            )  # fmt: skip
-            dump = self.kubectl_command(
-                "exec", "-n", NAMESPACE, database_pod, "-c", "postgres", "--",
-                "pg_dump", "--format=custom", "--compress=0", "--dbname=iki",
-            )  # fmt: skip
-            database = summary(
-                self.restic(
-                    configuration, "backup", "--json", "--stdin-filename", "database.dump",
-                    "--tag", "iki-part=database", *tags, "--stdin-from-command", "--", *dump,
-                    timeout=6 * 3600,
-                ).stdout
-            )  # fmt: skip
+            major = self.server_major()
+            roles = self.database_roles()
+            with self.database(major=major) as source:
+                size = int(source.sql("SELECT pg_database_size(current_database())").strip())
+                dump = source.command("pg_dump", "--format=custom", "--compress=0")
+                database = summary(
+                    self.restic(
+                        configuration, "backup", "--json", "--stdin-filename", "database.dump",
+                        "--tag", "iki-part=database", *tags, "--stdin-from-command", "--",
+                        *dump, timeout=6 * 3600,
+                    ).stdout
+                )  # fmt: skip
         with stage("files"):
             files = self.backup_files(configuration, tags)
         with stage("keys"):
@@ -1229,6 +1293,9 @@ class Backups(install.ClusterTools):
                 "snapshot": database["snapshot_id"],
                 "bytes": int(database.get("total_bytes_processed", 0)),
                 "size": size,
+                # What its restore needs: a server of this major, and these roles.
+                "major": major,
+                "roles": roles,
             },
             "files": {k: v for k, v in files.items() if k not in {"listed_at", "objects"}},
             "keys": {"names": list(KEYS), "versions": versions},
@@ -1612,7 +1679,7 @@ class Backups(install.ClusterTools):
             if install.secret_fingerprints(keys) != point["keys"]["versions"]:
                 raise InstallError("The keys in the recovery point don't match its record.")
         with stage("database"):
-            self.create_restore_namespace(capacity, keys)
+            self.create_restore_namespace(capacity, keys, point)
             self.restore_database(configuration, point)
         pod = "iki-restore-verify"
         with stage("files"):
@@ -1674,10 +1741,21 @@ class Backups(install.ClusterTools):
             "versions": versions,
         }
 
-    def create_restore_namespace(self, capacity: str, keys: dict[str, dict[str, str]]) -> None:
-        """An isolated copy of Iki's data: its own PostgreSQL and object store on throwaway
-        volumes, the point's keys, and policies that keep it from production and the network."""
+    def point_database(self, point: dict[str, Any]) -> tuple[str, dict[str, str]]:
+        """The PostgreSQL major and roles a point's database restores with."""
+        database = point["database"]
+        bundled = self.dependencies["cloudnative_pg"]["postgresql_version"].split(".")[0]
+        roles = database.get("roles") or {"owner": "iki", "app": "iki_app"}
+        return str(database.get("major") or bundled), roles
+
+    def create_restore_namespace(
+        self, capacity: str, keys: dict[str, dict[str, str]], point: dict[str, Any]
+    ) -> None:
+        """An isolated copy of Iki's data: its own PostgreSQL, of the point's major and with
+        its roles, and object store on throwaway volumes, the point's keys, and policies that
+        keep it from production and the network."""
         pins = self.dependencies
+        major, roles = self.point_database(point)
         base = self.data / "restore-test"
         for name, uid in (("postgresql", install.POSTGRES_UID), ("objects", install.SEAWEEDFS_UID)):
             directory = base / name
@@ -1691,12 +1769,13 @@ class Backups(install.ClusterTools):
             secret["metadata"]["namespace"] = RESTORE_NAMESPACE
             self.kubectl("create", "-f", "-", stdin=json.dumps(secret).encode())
         password = install.token(32).decode()
+        app = roles["app"]
         role = install.secret(
             f"{RESTORE_DATABASE}-runtime-role",
-            {"username": b"iki_app", "password": password.encode()},
+            {"username": app.encode(), "password": password.encode()},
             "kubernetes.io/basic-auth",
         )
-        uri = f"postgresql://iki_app:{password}@{RESTORE_DATABASE}-rw.{RESTORE_NAMESPACE}:5432/iki"
+        uri = f"postgresql://{app}:{password}@{RESTORE_DATABASE}-rw.{RESTORE_NAMESPACE}:5432/iki"
         access, secret_key = "iki" + install.token(17).decode(), install.token(40).decode()
         config = {
             "identities": [
@@ -1738,8 +1817,9 @@ class Backups(install.ClusterTools):
             ),
         )  # fmt: skip
         cluster = install.database_cluster(
-            pins["cloudnative_pg"]["postgresql_image"], capacity,
-            name=RESTORE_DATABASE, namespace=RESTORE_NAMESPACE,
+            install.postgresql_image(pins["cloudnative_pg"], major), capacity,
+            name=RESTORE_DATABASE, namespace=RESTORE_NAMESPACE, owner=roles["owner"],
+            app_role=app,
         )  # fmt: skip
         self.apply(
             cluster, *restore_objects(pins["seaweedfs"]["image"], capacity, self.settings.bucket)
@@ -1795,21 +1875,24 @@ class Backups(install.ClusterTools):
         return sorted(found | set(self.settings.addresses))
 
     def restore_database(self, configuration: Configuration, point: dict[str, Any]) -> None:
+        """The point's dump, restored as its schema owner, as a rollback restores it: what
+        the owner can't recreate fails the test."""
         pod = self.database_pod(RESTORE_NAMESPACE, RESTORE_DATABASE)
+        _, roles = self.point_database(point)
 
         def role_ready() -> bool:
             # The dump grants to Iki's runtime role, which the operator creates after start.
             found = self.kubectl(
-                "exec", "-n", RESTORE_NAMESPACE, pod, "-c", "postgres", "--",
-                "psql", "-qtAX", "-d", "iki", "-c",
-                "SELECT count(*) FROM pg_roles WHERE rolname = 'iki_app'",
+                "exec", "-i", "-n", RESTORE_NAMESPACE, pod, "-c", "postgres", "--",
+                "psql", "-qtAX", "-v", f"role={roles['app']}", "-d", "iki", "-f", "-",
+                stdin=b"SELECT count(*) FROM pg_roles WHERE rolname = :'role';\n",
             ).stdout  # fmt: skip
             return found.strip() == b"1"
 
         self.wait_until("the restore test's database role", role_ready, timeout=300)
         consumer = self.kubectl_command(
             "exec", "-i", "-n", RESTORE_NAMESPACE, pod, "-c", "postgres", "--",
-            "pg_restore", "--exit-on-error", "--dbname=iki",
+            "pg_restore", "--exit-on-error", f"--role={roles['owner']}", "--dbname=iki",
         )  # fmt: skip
         self.pipe(
             self.restic_command(
@@ -1989,6 +2072,111 @@ STAGES = {
     "record": "recording the result",
     "cleanup": "removing the test copy",
 }
+
+
+class Database:
+    """Iki's database as the installer reaches it: the bundled cluster's primary, as
+    PostgreSQL's superuser over its socket, or the external server from a client pod, as Iki's
+    schema owner, whose connections the pod's environment holds."""
+
+    def __init__(self, backups: Backups, pod: str, container: str, *, external: bool) -> None:
+        self.backups = backups
+        self.pod = pod
+        self.container = container
+        self.external = external
+
+    def command(
+        self, program: str, *args: str, database: str | None = None, stdin: bool = False
+    ) -> list[str]:
+        """kubectl's command line for a PostgreSQL program on Iki's database, or with
+        ``database="target"``, an external rollback's: never a password in it."""
+        exec_ = ["exec", *(["-i"] if stdin else []), "-n", NAMESPACE, self.pod,
+                 "-c", self.container, "--"]  # fmt: skip
+        if not self.external:
+            return self.backups.kubectl_command(
+                *exec_, program, *args, f"--dbname={database or 'iki'}"
+            )
+        if database not in {None, "target"}:
+            raise InstallError("The installer reaches an external database's other databases "
+                               "only as a rollback's target.")  # fmt: skip
+        variable = "IKI_DB_TARGET" if database else "IKI_DB_SOURCE"
+        return self.backups.kubectl_command(
+            *exec_, "sh", "-c", f'exec "$@" --dbname="${variable}"', "sh", program, *args
+        )
+
+    def sql(self, sql: str, *, database: str | None = None) -> bytes:
+        argv = self.command("psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-c", sql,
+                            database=database)  # fmt: skip
+        return self.backups.run(*argv).stdout
+
+    def script(self, sql: str, *, database: str | None = None, **variables: str) -> bytes:
+        """SQL on stdin, with values as psql variables: quoted by psql, never by us."""
+        names = [arg for name, value in variables.items() for arg in ("-v", f"{name}={value}")]
+        argv = self.command("psql", "-qtAX", "-v", "ON_ERROR_STOP=1", *names, "-f", "-",
+                            database=database, stdin=True)  # fmt: skip
+        return self.backups.run(*argv, stdin=sql.encode()).stdout
+
+
+#: The client pod's only writable directory: an emptyDir, its own.
+HOME = "/tmp"  # noqa: S108 - the pod's own emptyDir, mounted there
+
+
+def database_client(name: str, image: str, labels: dict[str, str]) -> dict[str, Any]:
+    """A pod with PostgreSQL's own client programs, of the database's major, connecting as
+    Iki's schema owner with the URIs in its Secret; it idles until the installer is done."""
+    ca_directory = str(Path(install.DATABASE_CA_PATH).parent)
+    environment = [
+        {"name": f"IKI_DB_{key.upper()}",
+         "valueFrom": {"secretKeyRef": {"name": name, "key": key, "optional": key == "target"}}}
+        for key in ("source", "target")
+    ]  # fmt: skip
+    return {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": name, "namespace": NAMESPACE, "labels": labels},
+        "spec": {
+            "restartPolicy": "Never",
+            "terminationGracePeriodSeconds": 5,
+            "activeDeadlineSeconds": 12 * 3600,
+            "automountServiceAccountToken": False,
+            "enableServiceLinks": False,
+            "securityContext": {
+                "runAsNonRoot": True,
+                "runAsUser": install.POSTGRES_UID,
+                "runAsGroup": install.POSTGRES_UID,
+                "seccompProfile": {"type": "RuntimeDefault"},
+            },
+            "containers": [
+                {
+                    "name": "postgres",
+                    "image": image,
+                    "command": ["sleep", "43200"],
+                    "env": [
+                        *environment,
+                        {"name": "PGCONNECT_TIMEOUT", "value": "30"},
+                        {"name": "HOME", "value": HOME},
+                    ],
+                    "volumeMounts": [
+                        {"name": "ca", "mountPath": ca_directory, "readOnly": True},
+                        {"name": "home", "mountPath": HOME},
+                    ],
+                    "securityContext": {
+                        "allowPrivilegeEscalation": False,
+                        "readOnlyRootFilesystem": True,
+                        "capabilities": {"drop": ["ALL"]},
+                    },
+                    "resources": {
+                        "requests": {"cpu": "100m", "memory": "128Mi"},
+                        "limits": {"memory": "1Gi"},
+                    },
+                }
+            ],
+            "volumes": [
+                {"name": "ca", "secret": {"secretName": "iki-db-ca", "defaultMode": 0o444}},
+                {"name": "home", "emptyDir": {"sizeLimit": "64Mi"}},
+            ],
+        },
+    }
 
 
 def summary_of(point: dict[str, Any]) -> dict[str, Any]:
