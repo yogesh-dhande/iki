@@ -54,7 +54,15 @@ from iki_server.entities import (
 )
 from iki_server.entities import search as entity_search
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
-from iki_server.entities.values import Invalid, RowProblems, ids_in, problems_of, shape, to_json
+from iki_server.entities.values import (
+    Invalid,
+    RowProblems,
+    ids_in,
+    problems_of,
+    shape,
+    subtypes,
+    to_json,
+)
 from iki_server.entities.working_math import WorkingProblemKind
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
@@ -1697,23 +1705,33 @@ def _notebook_project(request: HttpRequest, project_id: UUID) -> Any:  # noqa: A
     return project(caller(request), project_id, Action.PROJECT_READ)
 
 
-def _entries_in(user: User, target: Any, filters: NotebookEntryFilters) -> QuerySet[NotebookEntry]:  # noqa: ANN401 - Project
-    entries = NotebookEntry.objects.filter(
+def _entries_in(user: User, target: Project, filters: NotebookEntryFilters) -> QuerySet[Entity]:
+    # Use the owning project's index to pick notebook IDs. The notebook-specific
+    # columns are looked up by those keys, without scanning notebook rows elsewhere.
+    entries = Entity.objects.filter(
         owner_project=target,
+        type__in=sorted(subtypes(notebooks.ENTRY)),
         purged_at__isnull=True,
         archived_at__isnull=not filters.archived,
     )
+    notebook = NotebookEntry.objects.filter(pk=OuterRef("pk"))
     if filters.entry_kind is not None:
-        entries = entries.filter(entry_kind=filters.entry_kind)
+        of_kind = notebook.filter(entry_kind=filters.entry_kind).values("pk")[:1]
+        entries = entries.filter(pk=Subquery(of_kind))
     if q := filters.q.strip():
+        by_title = notebook.filter(title__icontains=q).values("pk")[:1]
         entries = entries.filter(
             Q(hrid__icontains=q)
-            | Q(title__icontains=q)
+            | Q(pk=Subquery(by_title))
             | Q(pk__in=notebook_search.matching(user, q, project=target.pk).values("pk"))
         )
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
     revised = Revision.objects.filter(entity_id=OuterRef("pk")).order_by("-number")
     return entries.annotate(
+        title=Subquery(notebook.values("title")[:1]),
+        entry_kind=Subquery(notebook.values("entry_kind")[:1]),
+        review=Subquery(notebook.values("review")[:1]),
+        part_of_id=Subquery(notebook.values("part_of_id")[:1]),
         saved_at=Subquery(latest.values("created_at")[:1]),
         saver=Subquery(latest.values("user")[:1]),
         last_revision=Subquery(latest.values("revision")[:1]),
