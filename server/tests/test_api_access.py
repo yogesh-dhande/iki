@@ -1041,6 +1041,11 @@ def launch_run(w: World) -> tuple[str, Any]:
     return "/actions/acme/protein.compute_properties/runs", body
 
 
+def check_run(w: World) -> tuple[str, Any]:
+    path, body = launch_run(w)
+    return f"{path}/check", body
+
+
 def launch_batch(w: World) -> tuple[str, Any]:
     body = {"project": str(w.project.pk), "each": "protein", "entities": [str(_protein(w).pk)]}
     return "/actions/acme/protein.compute_properties/runs/batch", body
@@ -2418,6 +2423,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/actions/{name}/runs",
         launch_run,
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
+    ),
+    (
+        "POST",
+        "/actions/{name}/runs/check",
+        check_run,
+        visible(403, **dict.fromkeys(ENTITY_EDITORS, 200)),
     ),
     (
         "POST",

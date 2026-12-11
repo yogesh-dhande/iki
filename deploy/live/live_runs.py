@@ -45,6 +45,7 @@ SHARED = (
     "deploy/helm/",
     "deploy/stock-plugins/",
     "deploy/live/iki_live.py",
+    "deploy/sql/",
     "deploy/plugins.Dockerfile",
     "deploy/worker.Dockerfile",
     "server/Dockerfile",

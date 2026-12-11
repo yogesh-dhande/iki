@@ -318,6 +318,19 @@ def test_only_someone_who_can_read_every_entity_it_shows_reads_a_view(world: Wor
         record,
         entry,
     }
+    assert (
+        access.project_reference_ids(
+            world.project, {only_if_readable}, prospective_links=(only_if_readable,)
+        )
+        == set()
+    )
+    antigen_id = UUID(antigen["id"])
+    assert access.project_reference_ids(
+        world.project, {antigen_id, only_if_readable}, prospective_links=(antigen_id,)
+    ) == {antigen_id, only_if_readable}
+    assert access.project_reference_ids(
+        elsewhere, {record, entry}, prospective_links=(record,)
+    ) == {record, entry}
     search = {
         "type": "iki/core.View",
         "where": {"field": "targets", "op": "has", "value": abl["id"]},

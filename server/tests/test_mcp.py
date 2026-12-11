@@ -20,6 +20,7 @@ from iki_server.mcp import runtime
 from iki_server.oauth.models import Client
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import catalog
+from iki_server.runs.models import ActionRun
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -298,6 +299,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "list_runs",
         "get_run",
         "get_run_log",
+        "check_action_run",
         "run_action",
         "run_batch",
         "get_batch",
@@ -1895,6 +1897,18 @@ async def test_agents_run_actions_and_costly_runs_wait_for_the_person(
     abl, src, lck = await sync_to_async(proteins)()
     token = await token_for(world, "runner", scope="read write run")
     project = str(world.project.pk)
+
+    check = {
+        "name": "acme/protein.compute_properties",
+        "project": project,
+        "inputs": {"protein": abl["id"]},
+    }
+    assert data(await tool(token, "check_action_run", **check)) == {"ok": True}
+    invalid = await tool(token, "check_action_run", **check, params={"unknown": 0})
+    assert "#/params/unknown" in error(invalid)
+    limited = await token_for(world, "runner", scope="read")
+    assert "403" in error(await tool(limited, "check_action_run", **check))
+    assert not await ActionRun.objects.aexists()
 
     # The backend tier runs at once.
     computed = await tool(

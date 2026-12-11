@@ -369,12 +369,7 @@ def make_copies(d: RecoveryDeployment) -> dict[str, Any]:
     rs, side = d.rs, d.side
     r = rs.restored
     work = r.workdir
-    shutil.copytree(
-        REPO / "deploy" / "gcp",
-        work / "deploy" / "gcp",
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns(".terraform", "*.tfstate*", "terraform.tfvars*"),
-    )
+    iki_live.copy_cloud_deployment("gcp", work)
     boot = (
         "-var",
         f"project_id={r.project}",
@@ -1265,7 +1260,7 @@ def install_restored(d: RecoveryDeployment, registry: str, ca: Path) -> tuple[st
         "--namespace",
         "iki",
         "-f",
-        str(values / "values-production.yaml"),
+        str(REPO / "deploy/helm/values-production.yaml"),
         "-f",
         str(values / "values-gcp.yaml"),
         "-f",

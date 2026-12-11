@@ -17,6 +17,9 @@ installation needs four usable CPUs, eight GiB of available RAM and forty
 GiB of available data space. Allow additional RAM for Ubuntu itself. The
 installer refuses a machine that already runs k3s or another installation.
 
+[Deployment cost floors](deployment-costs.md) gives examples of monthly
+charges for a cloud VM and managed Kubernetes deployments.
+
 ## Verify the archive
 
 On a machine with an authenticated GitHub CLI, download the versioned asset

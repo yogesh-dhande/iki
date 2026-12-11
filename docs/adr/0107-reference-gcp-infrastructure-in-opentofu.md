@@ -35,6 +35,8 @@ alone.** `deploy/gcp/modules/` holds one module per concern,
 on the APIs, makes the service agents and makes the state's bucket and
 key. The Google provider (and, in the bootstrap only, google-beta) is
 pinned (8.x) with its checksums in each committed lock file.
+The Helm deployment uses the [shared production values](../../deploy/helm/values-production.yaml)
+with the values OpenTofu generates for Google Cloud.
 
 | Module                 | What it makes                                                                                                                    |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -155,6 +157,9 @@ chart values are checked against a file the chart's tests render, and
 Checkov's Google checks run with every skip given a reason. OpenTofu's
 tests can't import, so a recovery's imports are checked only for the
 names they look for.
+
+[Deployment cost floors](../deployment-costs.md) estimates the monthly
+base charges for the smaller configuration used in the reference drill.
 
 ## Consequences
 
