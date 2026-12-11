@@ -2498,6 +2498,10 @@ class ErrorOut(TypedDict):
     #: For `invalid_output` and `schema_changed`.
     errors: NotRequired[list[OutputErrorOut]]
     message: str
+    #: Whether the same request may succeed when tried later.
+    retryable: NotRequired[bool | None]
+    #: The outside service named in a fetch failure.
+    service: NotRequired[str | None]
 
 
 class EstimateOut(TypedDict):

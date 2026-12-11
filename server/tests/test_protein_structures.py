@@ -782,7 +782,7 @@ def test_waits_and_asks_again_when_rcsb_is_busy(tmp_path: Path, rcsb: Any) -> No
         (
             "1ABC 9ZZZ",
             "::error The PDB has no entry 9ZZZ: it may have been made obsolete. Search for "
-            "it at https://www.rcsb.org.",
+            "it at https://www.rcsb.org. [iki-service:outside_record_not_found:RCSB]",
         ),
         ("1ABC hemoglobin", "::error HEMOGLOBIN isn't a PDB ID, such as 4HHB or pdb_00004hhb."),
         ("pdb_1abc", "::error PDB_1ABC isn't a PDB ID, such as 4HHB or pdb_00004hhb."),
@@ -937,7 +937,7 @@ def test_waits_and_asks_again_when_alphafold_db_is_busy(tmp_path: Path, alphafol
         (
             "P01542 Q00000",
             "::error AlphaFold DB has no prediction of Q00000. Search for it at "
-            "https://alphafold.ebi.ac.uk.",
+            "https://alphafold.ebi.ac.uk. [iki-service:outside_record_not_found:AlphaFold DB]",
         ),
         (
             "P69905-2",

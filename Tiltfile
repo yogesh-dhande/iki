@@ -56,6 +56,7 @@ if fixtures == '1':
         'deploy/dev/fixtures/namespaces.yaml',
         'deploy/dev/fixtures/fake-lims.yaml',
         'deploy/dev/fixtures/fake-foldcloud.yaml',
+        'deploy/dev/fixtures/fake-pubchem.yaml',
         'deploy/dev/manifests/shared-filesystem.yaml',
         'deploy/dev/manifests/bucket.yaml',
     ])
@@ -109,6 +110,13 @@ if fixtures == '1':
         labels=['deps'],
         links=[link('http://localhost:8092/requests', 'Fake FoldCloud requests')],
     )
+    watch_file('deploy/dev/fixtures/pubchem')
+    k8s_yaml(local(
+        'kubectl create configmap fake-pubchem --namespace iki'
+        + ' --from-file=deploy/dev/fixtures/pubchem --dry-run=client -o yaml',
+        quiet=True,
+    ))
+    k8s_resource('fake-pubchem', objects=['fake-pubchem:configmap'], labels=['deps'])
 # Iki's Grafana dashboard (ADR 0098), from the chart's own file, for otel-lgtm to load.
 watch_file('deploy/helm/iki/files/dashboards')
 k8s_yaml(local(
