@@ -2947,13 +2947,6 @@ def test_a_proteins_sequence_in_its_viewer(open_as: Any, world: World, color_sch
 
 #: Stands in for the clipboard, keeping what the page copies: a test can't read the
 #: system's in every browser.
-# Whether the element is (at least partly) in the window, read at once: no waiting for it to
-# come back into view.
-IN_VIEW = """(selector) => {
-  const box = document.querySelector(selector)?.getBoundingClientRect();
-  return !!box && box.bottom > 0 && box.top < innerHeight;
-}"""
-
 CLIPBOARD = """() => {
   window.__copied = [];
   navigator.clipboard.writeText = (text) => {
@@ -3084,19 +3077,16 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     row.get_by_role("cell", name="4984..5002", exact=True).wait_for()
     row.get_by_role("cell", name="forward", exact=True).wait_for()
     show = row.get_by_role("button", name="Show T7 promoter")
-    show.focus()
     show.press("Enter")
-    assert (
-        row.get_by_role("button", name="Hide T7 promoter").get_attribute("aria-pressed") == "true"
+    expect(row.get_by_role("button", name="Hide T7 promoter")).to_have_attribute(
+        "aria-pressed", "true"
     )
-    # Where it is read from its box.
-    shown = '.feature-shown[title="T7 promoter (promoter, 4984..5002)"]'
-    page.locator(shown).wait_for()
-    assert page.evaluate(IN_VIEW, shown)
-    tabs = page.locator("nav.record-tabs")
-    tabs.wait_for()
+    # Rendering the highlighted residues can finish before the viewer scrolls to them.
+    shown = page.locator('.feature-shown[title="T7 promoter (promoter, 4984..5002)"]')
+    expect(shown).to_be_in_viewport()
+    expect(page.locator("nav.record-tabs")).to_be_visible()
     assert lineage == []
-    assert page.evaluate(IN_VIEW, shown)
+    expect(shown).to_be_in_viewport()
     assert page.get_by_role("heading", name="Features", exact=True).is_visible()
     assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth <= 1")
     assert_clean(page)

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import ast
-import importlib.util
+import importlib
 import json
 import re
 import shlex
@@ -28,27 +28,23 @@ FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.S | re.M)
 SHELL = re.compile(r"^(?:\d?>|>|\||&&|;|<)")
 
 
-def load(name: str, path: Path) -> ModuleType:
-    """The installer's modules as the extracted package loads them: by file, side by side."""
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
+def installer(name: str) -> ModuleType:
+    """An installer module, imported as the package the extracted installer is. The docs
+    job runs pytest without the project's settings, so the repository root goes on the
+    path here."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    return importlib.import_module(f"deploy.installer.{name}")
 
 
 @pytest.fixture(scope="module")
 def install() -> ModuleType:
-    return load("iki_installer_install", INSTALLER / "install.py")
+    return installer("install")
 
 
 @pytest.fixture(scope="module")
-def preflight(install: ModuleType) -> ModuleType:
-    return sys.modules["iki_installer_preflight"]
+def preflight() -> ModuleType:
+    return installer("preflight")
 
 
 def blocks(path: Path, *languages: str) -> list[str]:
