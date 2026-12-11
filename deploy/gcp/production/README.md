@@ -83,6 +83,9 @@ to private GHCR packages through the chart's `imagePullSecrets`.
 
 ## 4. Secrets and the database's roles, once
 
+Keep the [shared role setup SQL](../../sql/create-database-roles.sql) in
+`deploy/sql` if you copy the deployment scripts.
+
 ```console
 eval "$(out put_secrets)"
 eval "$(out create_database_roles)"

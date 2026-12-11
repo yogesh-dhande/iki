@@ -58,7 +58,6 @@ import ipaddress
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 import time
@@ -1078,14 +1077,7 @@ def stand_up(d: Deployment) -> None:
     """The runbook, steps 1 to 5, in the work directory's copy of deploy/aws."""
     s, aws = d.settings, d.aws
     work = s.workdir
-    shutil.copytree(
-        REPO / "deploy" / "aws",
-        work / "deploy" / "aws",
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns(
-            ".terraform", "*.tfstate*", "terraform.tfvars*", "backend.hcl"
-        ),
-    )
+    iki_live.copy_cloud_deployment("aws", work, "backend.hcl")
     (work / "aws-facts.json").write_text("{}")
 
     # EC2 Auto Scaling's service-linked role, which the nodes' disk key names: AWS makes
