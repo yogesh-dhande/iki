@@ -182,7 +182,8 @@ def test_a_taken_hrid_alone_is_renumbered(world: World, tmp_path: Path) -> None:
     (row,) = entities_of(Api(world.browser("admin")), made)
     assert row["action"] == "new" and row["hrid_here"] == ""
     assert row["why"] == (
-        f"{line['hrid']} is another entity's HRID here: it's registered with a new one."
+        f"{line['hrid']} is another entity's HRID here: it's registered with a new one, with "
+        "its history (1 revision)."
     )
     assert made["plan"]["counts"]["renumbered"] == 1 and made["plan"]["applicable"] is True
 

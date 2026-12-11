@@ -25,9 +25,9 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import keys
+from iki_server.bundles import coverage, keys, members
 from iki_server.core.snapshots import snapshot
-from iki_server.entities import access, registry
+from iki_server.entities import access, notebook_references, notebooks, registry
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Part, Shape, shape
@@ -100,8 +100,8 @@ class _Found:
     """What the picked entities, and what they refer to, come to."""
 
     entities: dict[uuid.UUID, Entity] = field(default_factory=dict)
-    #: The registry entries of the records going (ADR 0115): their values go, not their
-    #: history, which is the registry's, not the project's.
+    #: The registry entries of the records going (ADR 0115): their values go, and their
+    #: history when the project is told all of it (:func:`_entry_histories`).
     entries: dict[uuid.UUID, Entity] = field(default_factory=dict)
     #: Each entity's history rows, by table, oldest first.
     history: dict[uuid.UUID, list[tuple[Part, dict[str, Any]]]] = field(default_factory=dict)
@@ -116,11 +116,16 @@ class _Found:
     run_refs: set[uuid.UUID] = field(default_factory=set)
     #: What the entities' current values refer to.
     value_refs: set[uuid.UUID] = field(default_factory=set)
+    #: What optional members' lines will name (ADR 0378), such as a movement's
+    #: counterpart: as a current value's, each must be in the bundle or where it's imported.
+    member_refs: set[uuid.UUID] = field(default_factory=set)
+    #: The runs notebook documents name (ADR 0378): the project's finished ones go.
+    named_runs: set[uuid.UUID] = field(default_factory=set)
 
 
 def write(
     project: Project,
-    picked: Iterable[Entity],
+    picked: Iterable[Entity] | None,
     out: Path,
     *,
     by: User,
@@ -130,7 +135,9 @@ def write(
     export_id: uuid.UUID | None = None,
 ) -> Exported:
     """Writes the bundle of ``picked`` (all owned by ``project``) and what they refer to in
-    it to ``out``, and records it in the audit log."""
+    it to ``out``, and records it in the audit log. With ``picked`` None, it's the bundle of
+    the whole project (ADR 0378): every record it owns that isn't purged, as it is when the
+    bundle reads it."""
     reason = reason.strip()
     if not reason:
         raise ExportError("Say why you're exporting these: the bundle and the audit log keep it.")
@@ -150,7 +157,14 @@ def write(
         # meanwhile can't put one revision's metadata beside another's values.
         with snapshot():
             paths, blobs, manifest, references, scanned_blobs = _collect(
-                project, list(picked), by, reason, selection, signing, bundle_id, work
+                project,
+                None if picked is None else list(picked),
+                by,
+                reason,
+                selection,
+                signing,
+                bundle_id,
+                work,
             )
         _archive(out, paths, blobs, manifest, signing)
     sha, size = _digest(out)
@@ -198,7 +212,7 @@ def _archive(
 
 def _collect(
     project: Project,
-    picked: list[Entity],
+    picked: list[Entity] | None,
     by: User,
     reason: str,
     selection: str,
@@ -210,11 +224,21 @@ def _collect(
     blobs whose contents go, and the manifest."""
     from iki_server.entities import notebook_amendments
 
+    whole = picked is None
+    if picked is None:
+        picked = list(
+            Entity.objects.filter(owner_project=project, purged_at__isnull=True).order_by("pk")
+        )
     found = _find(project, picked)
+    entry_histories = _entry_histories(project, found)
     amendments = notebook_amendments.chains(by, found.entities.values())
     if not found.entities:
-        raise ExportError("There's nothing to export: pick at least one entity.")
-    members: list[dict[str, Any]] = []
+        raise ExportError(
+            f"There's nothing to export: {project.name} has no records yet."
+            if whole
+            else "There's nothing to export: pick at least one entity."
+        )
+    listed: list[dict[str, Any]] = []
     revisions = list(
         Revision.objects.filter(entity_id__in=found.entities).order_by("entity_id", "number")
     )
@@ -253,6 +277,21 @@ def _collect(
             references.update(signatures.signed_references(signature))
     except proof.Unexplained as error:
         raise ExportError("A signature in this bundle needs verified reference history.") from error
+    # The optional members (ADR 0378), before the people and agents their lines name go
+    # with the bundle's others, and the records they identify are checked with the rest.
+    exporting = members.Exporting(
+        project=project,
+        whole_project=whole,
+        by=by,
+        entities=found.entities,
+        entries=found.entries,
+        runs=found.runs,
+    )
+    optional = [
+        (m, *_write_counted(work / m.path, m.path, m.export(exporting)))
+        for m in members.registered()
+    ]
+    references.update(exporting.references)
     if not access.all_references_readable(by, references):
         raise ExportError("This bundle refers to a record you can't read.")
     scanned_blobs = {f.blob_id for f in files}
@@ -262,6 +301,7 @@ def _collect(
     except Problem as error:
         raise ExportError(error.detail) from error
     withdrawals = [w for s in signed if (w := _withdrawal_of(s)) is not None]
+    entry_revisions = [r for revisions, _ in entry_histories.values() for r in revisions]
     people = (
         {by.pk}
         | _run_people(runs)
@@ -273,14 +313,26 @@ def _collect(
                 *(f.created_by_id for f in files),
                 *(s.signer_id for s in signed),
                 *(w.by_id for w in withdrawals),
+                *(found.entries[e].created_by_id for e in entry_histories),
+                *(r.user_id for r in entry_revisions),
             ]
             if u is not None
         }
         | found.named
+        | exporting.people
     )
-    agents = {
-        a for a in [*(r.agent_id for r in revisions), *(f.agent_id for f in files)] if a
-    } | _run_agents(runs)
+    agents = (
+        {
+            a
+            for a in [
+                *(r.agent_id for r in [*revisions, *entry_revisions]),
+                *(f.agent_id for f in files),
+            ]
+            if a
+        }
+        | _run_agents(runs)
+        | exporting.agents
+    )
     by_entity: dict[uuid.UUID, list[Revision]] = {}
     for r in revisions:
         by_entity.setdefault(r.entity_id, []).append(r)
@@ -289,7 +341,10 @@ def _collect(
         "people.ndjson": (_person(u) for u in User.objects.filter(pk__in=people).order_by("pk")),
         "agents.ndjson": (_agent(a) for a in Agent.objects.filter(pk__in=agents).order_by("pk")),
         "files.ndjson": (_file(f) for f in sorted(files, key=lambda f: f.pk)),
-        "entries.ndjson": (_entry(e) for e in sorted(found.entries.values(), key=lambda e: e.pk)),
+        "entries.ndjson": (
+            _entry(e, entry_histories.get(e.pk))
+            for e in sorted(found.entries.values(), key=lambda e: e.pk)
+        ),
         "entities.ndjson": (
             {
                 **_entity(e, by_entity.get(e.pk, []), found.history[e.pk]),
@@ -310,10 +365,20 @@ def _collect(
     paths = {}
     for name, rows in lines.items():
         paths[name] = work / name
-        members.append(_write_lines(paths[name], name, rows))
+        listed.append(_write_lines(paths[name], name, rows))
+    for member, written, _ in optional:
+        paths[member.path] = work / member.path
+        listed.append(written)
     blobs = sorted(
         {f.blob for f in files if not f.blob.registered_external}, key=lambda b: b.sha256
     )
+    size = sum(m["size"] for m in listed) + sum(b.size for b in blobs)
+    if size > settings.IKI_BUNDLE_MAX_BYTES:
+        raise ExportError(
+            f"It would come to {size:,} bytes, more than the {settings.IKI_BUNDLE_MAX_BYTES:,} "
+            "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). Export fewer records at a time, "
+            "or ask your administrator to raise the limit."
+        )
     manifest: dict[str, Any] = {
         "apiVersion": "iki/v1",
         "kind": "Bundle",
@@ -334,6 +399,7 @@ def _collect(
             "slug": project.slug,
         },
         "selection": selection[:2000],
+        **({"not_carried": coverage.not_carried(project)} if whole else {}),
         "plugins": _plugins(found),
         "signing_keys": _signing_keys(signature_lines),
         "counts": {
@@ -344,9 +410,10 @@ def _collect(
             "outside": len(found.outside),
             "runs": len(runs),
             "signatures": len(signed),
+            **{m.name: count for m, _, count in optional},
         },
         "members": [
-            *members,
+            *listed,
             *({"path": _blob_path(b.sha256), "sha256": b.sha256, "size": b.size} for b in blobs),
         ],
     }
@@ -370,6 +437,7 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
     queue = [e.pk for e in picked]
     found.value_refs |= set(queue)
     referred: set[uuid.UUID] = set()
+    following = [m.follow for m in members.registered() if m.follow is not None]
     while queue or (queue := _runs(project, found)):
         batch = [
             i
@@ -381,6 +449,11 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
                 record_id__in=batch, entity__owner_project=project, entity__purged_at__isnull=True
             ).values_list("entity_id", flat=True)
         )
+        # What notebook documents name (ADR 0378): ``writing``, as they are now; ``written``,
+        # in any revision. They're followed as references are, once it's known which are
+        # records, files and runs.
+        writing: set[uuid.UUID] = set()
+        written: set[uuid.UUID] = set()
         for entity in Entity.objects.filter(pk__in=batch).select_related("entry"):
             if entity.purged_at is not None:
                 found.outside[entity.pk] = "purged"
@@ -419,6 +492,7 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             latest: dict[str, dict[str, Any]] = {}
             for part, values in rows:
                 latest[part.name] = values
+                written |= _in_document(part, values)
                 found.named |= {p for f, value in _named(part, values) for p in _uuids(value)}
                 for f, value in _of(part, values):
                     targets = _uuids(value)
@@ -426,9 +500,10 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
                         found.files |= targets
                     else:
                         referred |= targets
+            parts = {part.name: part for part in shape(entity.type).parts}
             current = {
                 target
-                for part in shape(entity.type).parts
+                for part in parts.values()
                 if part.name in latest
                 for f, value in _of(part, latest[part.name])
                 if f.type == "ref" or (f.items is not None and f.items.type == "ref")
@@ -437,16 +512,59 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             }
             queue.extend(current)
             found.value_refs |= current
+            writing |= {i for p, values in latest.items() for i in _in_document(parts[p], values)}
+        if written:
+            records = _documents_named(project, found, written)
+            queue.extend(writing & records)
+            found.value_refs |= writing & records
+            referred |= records
+        # What the optional members' lines about them will name (ADR 0378).
+        going = [i for i in batch if i in found.entities]
+        for follow in following:
+            if going and (named := set(follow(going))):
+                queue.extend(named)
+                found.member_refs |= named
         missing = set(batch) - set(found.entities) - set(found.outside) - set(found.entries)
         for gone in missing:
             found.outside[gone] = "unreadable"
     for target in referred - set(found.entities) - set(found.outside) - set(found.entries):
         found.outside[target] = "history"
     for target, why in list(found.outside.items()):
-        if target in found.run_refs and target not in found.value_refs and why != "history":
+        if (
+            target in found.run_refs
+            and target not in found.value_refs | found.member_refs
+            and why != "history"
+        ):
             # Only a run read it: the run's record keeps it, and importing doesn't need it.
             found.outside[target] = "run"
     return found
+
+
+def _in_document(part: Part, row: dict[str, Any]) -> set[uuid.UUID]:
+    """What a history row's notebook document names: the records, files and runs of its
+    mentions, record blocks, working tables and pins, which are text, not ``ref`` values."""
+    f = part.fields.get(notebooks.BODY)
+    body = row.get(notebooks.BODY)
+    if f is None or f.removed or not notebook_references.is_document(body):
+        return set()
+    return notebook_references.named(body)
+
+
+def _documents_named(project: Project, found: _Found, ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Of what notebook documents name, the records, to follow as references are. The
+    project's own files they name go, as a file field's do, and its finished runs, as the
+    runs that made what goes do; another project's stay there, where its readers see them
+    as they can."""
+    records = set(Entity.objects.filter(pk__in=ids).values_list("pk", flat=True))
+    rest = ids - records
+    if rest:
+        found.files |= set(
+            access.project_files(project).filter(pk__in=rest).values_list("pk", flat=True)
+        )
+        found.named_runs |= set(
+            ActionRun.objects.filter(pk__in=rest, project=project).values_list("pk", flat=True)
+        )
+    return records
 
 
 def _entry_values(entry: Entity) -> dict[str, Any]:
@@ -486,7 +604,7 @@ def _runs(project: Project, found: _Found) -> list[uuid.UUID]:
         RunEffect.objects.filter(entity_id__in=list(found.entities))
         .exclude(run_id__in=list(found.runs))
         .values_list("run_id", flat=True)
-    )
+    ) | (found.named_runs - found.runs.keys())
     if not ids:
         return []
     runs = list(
@@ -690,37 +808,44 @@ def _entity(
         "archived_at": _json(entity.archived_at),
         "has_been_locked": entity.has_been_locked,
         **({"entry": str(entity.entry_id)} if entity.entry_id is not None else {}),
-        "revisions": [
-            {
-                "id": str(r.pk),
-                "number": r.number,
-                "kind": r.kind,
-                "changed_fields": list(r.changed_fields),
-                "user": _json(r.user_id),
-                "via": r.via,
-                "client": r.client,
-                "agent": _json(r.agent_id),
-                "reason": r.reason,
-                **({"date_rules": r.date_rules} if r.date_rules else {}),
-                "created_at": r.created_at.isoformat(),
-                **(
-                    {"state": {"field": r.state_field, "from": r.state_from, "to": r.state_to}}
-                    if r.state_field
-                    else {}
-                ),
-                **({"signatures": [str(i) for i in r.signatures]} if r.signatures else {}),
-            }
-            for r in revisions
-        ],
-        "history": [
-            {
-                "table": part.name,
-                "revision": row["revision"],
-                "values": {name: _json(row.get(name)) for name in part.fields},
-            }
-            for part, row in rows
-        ],
+        "revisions": [_revision(r) for r in revisions],
+        "history": _history_lines(rows),
     }
+
+
+def _revision(r: Revision) -> dict[str, Any]:
+    """A revision, an entity's or a registry entry's: who made it, when, how and why."""
+    return {
+        "id": str(r.pk),
+        "number": r.number,
+        "kind": r.kind,
+        "changed_fields": list(r.changed_fields),
+        "user": _json(r.user_id),
+        "via": r.via,
+        "client": r.client,
+        "agent": _json(r.agent_id),
+        "reason": r.reason,
+        **({"date_rules": r.date_rules} if r.date_rules else {}),
+        "created_at": r.created_at.isoformat(),
+        **(
+            {"state": {"field": r.state_field, "from": r.state_from, "to": r.state_to}}
+            if r.state_field
+            else {}
+        ),
+        **({"signatures": [str(i) for i in r.signatures]} if r.signatures else {}),
+    }
+
+
+def _history_lines(rows: list[tuple[Part, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Each table's values at each revision that changed it, as history keeps them."""
+    return [
+        {
+            "table": part.name,
+            "revision": row["revision"],
+            "values": {name: _json(row.get(name)) for name in part.fields},
+        }
+        for part, row in rows
+    ]
 
 
 def _withdrawal_of(signature: Signature) -> Withdrawal | None:
@@ -792,15 +917,79 @@ def _signing_keys(lines: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [{"key": k, "deployment": trusted[k]} for k in used if k in trusted]
 
 
-def _entry(entry: Entity) -> dict[str, Any]:
+def _entry(
+    entry: Entity,
+    history: tuple[list[Revision], list[tuple[Part, dict[str, Any]]]] | None = None,
+) -> dict[str, Any]:
     """A registry entry the bundle's records are of: its identity, derived values and facts,
-    which an import registers, or finds registered, in its project's registry."""
-    return {
+    which an import registers, or finds registered, in its project's registry; and its
+    history, if it goes (:func:`_entry_histories`), as an entity's goes (ADR 0378)."""
+    line: dict[str, Any] = {
         "id": str(entry.pk),
         "type": entry.type,
         "hrid": entry.hrid,
         "values": {n: _json(v) for n, v in sorted(_entry_values(entry).items())},
     }
+    if history is not None:
+        revisions, rows = history
+        line.update(
+            created_at=entry.created_at.isoformat(),
+            created_by=_json(entry.created_by_id),
+            revisions=[_revision(r) for r in revisions],
+            history=_history_lines(rows),
+        )
+    return line
+
+
+def _entry_histories(
+    project: Project, found: _Found
+) -> dict[uuid.UUID, tuple[list[Revision], list[tuple[Part, dict[str, Any]]]]]:
+    """The history that goes with each registry entry (ADR 0378), by its ID: its revisions
+    and its tables' rows, as an entity's go. The files its past values named go too, and
+    the people they named, and what else they referred to is listed as outside, as an
+    entity's history's is.
+
+    An entry goes without its history, as before, when the history isn't the project's to
+    give:
+
+    - a lab list's option (ADR 0270) goes by its code: its history is its curators', of a
+      list the deployment configures, and the importing registry's list has its own;
+    - a superseded entry: an import registers an identity afresh, never one superseded;
+    - an entry with a revision made through another project: who made that, and when, is
+      told only to that project (ADR 0115), and a bundle tells no more than its project's
+      readers are told."""
+    ids = [
+        pk
+        for pk, entry in found.entries.items()
+        if entry.superseded_by_id is None and not registry.is_lab_list(entry.type)
+    ]
+    if not ids:
+        return {}
+    withheld = set(
+        Revision.objects.filter(entity_id__in=ids)
+        .exclude(entity_services.disclosing([project.pk]))
+        .values_list("entity_id", flat=True)
+    )
+    revisions: dict[uuid.UUID, list[Revision]] = {}
+    for r in Revision.objects.filter(entity_id__in=set(ids) - withheld).order_by(
+        "entity_id", "number"
+    ):
+        revisions.setdefault(r.entity_id, []).append(r)
+    out: dict[uuid.UUID, tuple[list[Revision], list[tuple[Part, dict[str, Any]]]]] = {}
+    referred: set[uuid.UUID] = set()
+    for pk, made in revisions.items():
+        rows = _history(shape(found.entries[pk].type), pk)
+        out[pk] = (made, rows)
+        for part, values in rows:
+            found.named |= {p for _, value in _named(part, values) for p in _uuids(value)}
+            for f, value in _of(part, values):
+                if f.type == "file" or (f.items is not None and f.items.type == "file"):
+                    found.files |= _uuids(value)
+                else:
+                    referred |= _uuids(value)
+    for target in referred - set(found.entities) - set(found.outside) - set(found.entries):
+        found.outside[target] = "history"
+    return out
 
 
 def _run_lines(found: _Found) -> list[dict[str, Any]]:
@@ -1088,15 +1277,24 @@ def _outside(entity_id: uuid.UUID, why: str, by: User) -> dict[str, Any]:
 
 
 def _write_lines(path: Path, name: str, rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """Writes a member's lines, and gives its entry in ``bundle.json``'s members."""
+    return _write_counted(path, name, rows)[0]
+
+
+def _write_counted(
+    path: Path, name: str, rows: Iterable[dict[str, Any]]
+) -> tuple[dict[str, Any], int]:
+    """:func:`_write_lines`, and how many lines it wrote."""
     sha = hashlib.sha256()
-    size = 0
+    size = count = 0
     with path.open("wb") as stream:
         for row in rows:
             line = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
             sha.update(line)
             size += len(line)
+            count += 1
             stream.write(line)
-    return {"path": name, "sha256": sha.hexdigest(), "size": size}
+    return {"path": name, "sha256": sha.hexdigest(), "size": size}, count
 
 
 def _blob_path(sha256: str) -> str:

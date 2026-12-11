@@ -574,6 +574,8 @@ def _record(
         who = comment["actor"] or "System"
         if agent := comment["agent"]:
             who = f"{who}, through {agent['name']}"
+        if where := comment.get("imported_from"):
+            who = f"{who}, at {where} (imported)"
         pdf.paragraph(f"{_when(comment['at'])} · {label} · {who}")
         pdf.paragraph(f"Thread {comment['thread']} · revision {comment['revision']}")
         if comment["action"] == "comment.opened" and comment["anchor"]:

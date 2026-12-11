@@ -120,6 +120,18 @@ class CompositionPersonOut(Schema):
     name: str
 
 
+class CompositionImportOut(Schema):
+    deployment: str = Field(description="The deployment it was composed at.")
+    bundle_import: UUID | None = Field(
+        description="The import that brought it, if you may see it: an Org Admin who is the "
+        "project's Admin."
+    )
+    project_slug: str | None = Field(
+        description="The project it was imported into, for the import's link: null when "
+        "`bundle_import` is."
+    )
+
+
 class CompositionVersionOut(Schema):
     version: int
     procedure: str = Field(description="The procedure version it installed.")
@@ -130,6 +142,10 @@ class CompositionVersionOut(Schema):
     composed_at: datetime
     reason: str
     changes: list[str] = Field(description="What changed from the version it was based on.")
+    imported_from: CompositionImportOut | None = Field(
+        description="For a version a bundle import brought (ADR 0378): where it was composed. "
+        "Who composed it and when are as it was composed there."
+    )
 
 
 class CompositionCurrentOut(Schema):
@@ -193,7 +209,19 @@ def _person(user: User) -> dict[str, Any]:
     return {"id": user.pk, "name": user.name or user.email}
 
 
-def _version_out(row: Composition) -> dict[str, Any]:
+def _imported_from(me: User, row: Composition) -> dict[str, Any] | None:
+    made = row.bundle_import
+    if made is None:
+        return None
+    shown = permissions.can(me, Action.PROJECT_IMPORT, made.project)
+    return {
+        "deployment": str(made.source.get("deployment", "")),
+        "bundle_import": made.pk if shown else None,
+        "project_slug": made.project.slug if shown else None,
+    }
+
+
+def _version_out(me: User, row: Composition) -> dict[str, Any]:
     return {
         "version": row.version,
         "procedure": row.procedure_id,
@@ -204,6 +232,7 @@ def _version_out(row: Composition) -> dict[str, Any]:
         "composed_at": row.composed_at,
         "reason": row.reason,
         "changes": list(row.changes),
+        "imported_from": _imported_from(me, row),
     }
 
 
@@ -278,7 +307,7 @@ def composition(me: User, project: Any, type_name: str) -> dict[str, Any]:  # no
         "current": None,
         "draft": None,
         "next_version": compose.next_version(project, type_name),
-        "versions": [_version_out(r) for r in rows],
+        "versions": [_version_out(me, r) for r in rows],
     }
     if now is None:
         return out
@@ -300,7 +329,7 @@ def composition(me: User, project: Any, type_name: str) -> dict[str, Any]:  # no
         "plugin": None if made is not None else procedure.plugin,
         "inherited": now.project_id != (project.pk if project else None)
         or now.entity_type != type_name,
-        "composed": _version_out(made) if made is not None else None,
+        "composed": _version_out(me, made) if made is not None else None,
     }
     out["draft"] = _draft_out(compose.draft_of(procedure, now.flow, binding))
     return out

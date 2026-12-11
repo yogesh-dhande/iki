@@ -11,8 +11,10 @@ and shows the new plan. Otherwise it writes:
 - each agent its revisions name, matched by its key;
 - each file it names, with its bytes stored once by SHA-256 (or registered where it is);
 - each registry entry its records are of that the project's registry doesn't have
-  (ADR 0115), registered by the import's applier, with its ID and HRID when they're free
-  here; an entry the registry has gets the values it lacks, as registering it again would;
+  (ADR 0115), with its ID and HRID when they're free here: with its history, every
+  revision with its author, time, means and reason, when the bundle has it (ADR 0378),
+  or else registered by the import's applier. An entry the registry has gets the values
+  it lacks, as registering it again would, and keeps its own history;
 - each new entity, with its ID, its HRID (or a new one, when its own is taken here), every
   revision with its author, time, means and reason, and each table's history; and, for an
   entity here from an earlier import, the revisions it doesn't have yet.
@@ -49,7 +51,7 @@ from iki_server.accounts.models import SERVICE_ACCOUNT_DOMAIN, Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import reading
+from iki_server.bundles import members, reading
 from iki_server.bundles.imports import _current, _Planner, _typed, archive_hold, check_archive
 from iki_server.bundles.models import (
     BundleImport,
@@ -63,15 +65,19 @@ from iki_server.entities import (
     breaches,
     computing,
     hrids,
+    identity,
     lists,
+    notebook_references,
+    notebooks,
     registry,
     requests,
     standing,
     states,
+    unique,
 )
 from iki_server.entities import services as entity_services
 from iki_server.entities.dashboards import APP
-from iki_server.entities.models import Entity, ProjectLink, Revision
+from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.pipeline import quietly, set_value, use_files, write_list
 from iki_server.entities.services import identity_lock
 from iki_server.entities.values import Shape, clear_rows, shape
@@ -103,12 +109,17 @@ from iki_server.runs.models import (
     RunInput,
     RunOutput,
 )
+from iki_server.signatures import proof
 from iki_server.tasks import task
 from iki_server.tasks.backend import Retry
 from iki_spec import schemas
 from iki_spec.model import LIST_CODE, Field, stored_in_list_table
 
 logger = structlog.get_logger("iki.bundles")
+
+#: A registry entry's revisions made by its registrars, or the system, through no project
+#: (ADR 0115).
+_REGISTRARS = frozenset({RevisionKind.CURATED, RevisionKind.SUPERSEDED, RevisionKind.MIGRATED})
 
 UNEXPECTED = (
     "Something went wrong on Iki's side, so nothing was imported. Try again; if it happens "
@@ -379,9 +390,10 @@ class _Writer:
     #: Each registry entry's ID here, by its ID in the bundle, where they differ.
     renamed: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
-    def write(self) -> dict[str, int]:
+    def write(self) -> dict[str, Any]:
         self._people()
         self._agents()
+        before = self._members(first=True)
         self._files()
         planned = {
             str(r.entity_id): r
@@ -404,6 +416,7 @@ class _Writer:
         self._signatures(planned)
         for run in self.bundle.lines("runs.ndjson"):
             self._run(run)
+        brought = {**before, **self._members(first=False)}
         self._rename_in_apps()
         # Their computed values by this deployment's expressions (ADR 0297), after their
         # history from there, before they're checked against its rules.
@@ -425,6 +438,7 @@ class _Writer:
             "registered": self.counts["registered"],
             "updated": self.counts["updated"],
             "revisions": self.counts["revisions"],
+            "entry_revisions": self.counts["entry_revisions"],
             "files": self.counts["files"],
             "placeholders": self.counts["placeholders"],
             "runs": self.counts["runs"],
@@ -432,6 +446,31 @@ class _Writer:
             "signatures": self.counts["signatures"],
             "breaking": self.counts["breaking"],
             "held": self.counts["held"],
+            **brought,
+        }
+
+    # Optional members (ADR 0378) ----------------------------------------------------------
+
+    def _members(self, *, first: bool) -> dict[str, dict[str, int]]:
+        """Each optional member's rows, after the entities and runs they belong to, before
+        what is worked out again from them; or, ``first``, those the entities' own rows
+        need, before them: what each wrote, by member."""
+        plan = self.made.plan
+        return {
+            m.name: m.apply(
+                members.Applying(
+                    made=self.made,
+                    bundle=self.bundle,
+                    member=m,
+                    section=plan.get("sections", {}).get(m.name, {}),
+                    decisions=plan.get("members", {}).get(m.name, {}),
+                    user=self._user,
+                    agent=self._agent,
+                    renamed=self.renamed,
+                )
+            )
+            for m in members.registered()
+            if m.first == first
         }
 
     # Who --------------------------------------------------------------------------------
@@ -614,7 +653,9 @@ class _Writer:
         for row, line in rows:
             form = shape(line["type"])
             values = self._remap(form, _typed(form, line["values"]))
-            if row.registers:
+            if row.registers and line.get("revisions"):
+                self._register(form, line, row, values)
+            elif row.registers:
                 entry, _ = entity_services._new_entry(
                     by, form, project, values, reason, False, pk=row.entry_id, hrid=row.hrid_here
                 )
@@ -633,6 +674,48 @@ class _Writer:
                     project=project,
                     reason=reason,
                 )
+
+    def _register(
+        self, form: Shape, line: dict[str, Any], row: ImportEntity, values: dict[str, Any]
+    ) -> None:
+        """Registers a bundle's entry with its history (ADR 0378), as :meth:`_create` makes an
+        entity: its values as they are now, with every revision by its author, at its time,
+        and each of its tables' history. As registering it would, it's refused when a
+        registry fact it holds is another entry's here, and it gets its identity hash; the
+        database's triggers keep its unique values. Like every record an import makes, it
+        fires no trigger (``quietly``), ``entity.registered`` among them."""
+        project = self.made.project
+        registry_id = registry_of(project)
+        fields = form.entry_fields()
+        clashes = unique.taken(
+            registry_id, form, {n: v for n, v in values.items() if n in fields}, holder=project
+        )
+        if clashes:
+            # Planned as a conflict, unless another entry took the fact since.
+            name, (said, *_) = next(iter(clashes.items()))
+            raise reading.BundleError(
+                f"{line['hrid']} can't be registered here ({name}: {said}) Plan the import again."
+            )
+        revisions = sorted(line["revisions"], key=lambda r: int(r["number"]))
+        instance = entity_services._entry_instance(form, values)
+        # Its root table's ID: each table below takes it from there.
+        instance.id = row.entry_id  # type: ignore[attr-defined]
+        instance.hrid = row.hrid_here  # type: ignore[attr-defined]
+        instance.registry_id = registry_id  # type: ignore[attr-defined]
+        instance.created_by = self._user(line["created_by"])  # type: ignore[attr-defined]
+        instance.created_at = line["created_at"]  # type: ignore[attr-defined]
+        instance.revision = len(revisions)  # type: ignore[attr-defined]
+        instance.updated_at = revisions[-1]["created_at"]  # type: ignore[attr-defined]
+        instance.identity_hash = identity.hash_for(  # type: ignore[attr-defined]
+            instance, form.entity_type, entity_services._lists(form, values)
+        )
+        instance.save()
+        self._extensions_and_lists(form, instance.pk, values, fresh=True, entry=True)
+        self._history(form, instance.pk, line, revisions, after=0, entry=True)
+        if not row.hrid_here:
+            row.hrid_here = instance.hrid  # type: ignore[attr-defined]
+            row.save(update_fields=["hrid_here"])
+        self.counts["registered"] += 1
 
     def _options(self, lines: Iterable[dict[str, Any]]) -> None:
         """The lab lists' options (ADR 0270) the bundle's records name, by the option of the
@@ -661,6 +744,8 @@ class _Writer:
                 continue
             if f.is_rows and f.items is not None:
                 out[name] = [self._row(f.items, r, name, ids) for r in value]
+                if name == notebooks.BODY:
+                    out[name] = self._document(name, out[name], ids)
             elif f.type == "person":
                 out[name] = _noted(ids, name, None, value, self._person(value))
             elif f.type == "list" and f.items is not None and f.items.type == "person":
@@ -687,6 +772,23 @@ class _Writer:
             elif cell.type == "ref" and self.renamed:
                 out[name] = _noted(ids, field, name, values[name], self._renamed(values[name]))
         return out
+
+    def _document(self, name: str, body: Any, ids: _Ids | None = None) -> Any:  # noqa: ANN401 - JSON
+        """A notebook document naming the registry entries it names by their IDs here
+        (ADR 0378), as :meth:`_remap` names them in references: its mentions, record blocks,
+        working tables and pins are text, not ``ref`` values."""
+        if not self.renamed or not notebook_references.is_document(body):
+            return body
+        anew = {
+            str(old): str(new)
+            for old in notebook_references.named(body)
+            if (new := self.renamed.get(old)) is not None
+        }
+        if not anew:
+            return body
+        if ids is not None:
+            ids.documents.setdefault(name, {}).update(anew)
+        return proof.renamed_in_document(body, anew)
 
     def _person(self, value: Any) -> Any:  # noqa: ANN401 - a UUID, or its text
         """Someone a value names, as they are here: by their ID, as the value had it."""
@@ -782,11 +884,18 @@ class _Writer:
 
     @staticmethod
     def _extensions_and_lists(
-        form: Shape, entity_id: uuid.UUID, values: dict[str, Any], *, fresh: bool
+        form: Shape,
+        entity_id: uuid.UUID,
+        values: dict[str, Any],
+        *,
+        fresh: bool,
+        entry: bool = False,
     ) -> None:
+        """The extensions' rows and the lists of a record's tables, or with ``entry``, of a
+        registry entry's."""
         for part in form.parts:
-            if part.entry:
-                continue  # The entry's: registered, or filled, with it.
+            if part.entry != entry:
+                continue  # The other's: a record's entry is registered, or filled, with it.
             if part.extension and any(values.get(n) is not None for n in part.fields):
                 ext = part.model._default_manager.filter(entity_id=entity_id).first()
                 ext = ext or part.model(entity_id=entity_id)
@@ -810,10 +919,17 @@ class _Writer:
         revisions: list[dict[str, Any]],
         *,
         after: int,
+        entry: bool = False,
     ) -> None:
+        """Its revisions after ``after``, and each table's history then. A registry entry's
+        (``entry``) made through the bundle's project were made through this one; a
+        registrar's through none (ADR 0115). An entry registered with another ID than its
+        own, which is something else's here, takes new revision IDs too, as its own are
+        likely that thing's revisions'."""
+        renamed = entry and str(entity_id) != line["id"]
         Revision.objects.bulk_create(
             Revision(
-                id=r["id"],
+                id=uuid.uuid5(self.made.pk, f"revision:{r['id']}") if renamed else r["id"],
                 entity_id=entity_id,
                 number=r["number"],
                 kind=r["kind"],
@@ -826,6 +942,7 @@ class _Writer:
                 date_rules=r.get("date_rules", []),
                 created_at=r["created_at"],
                 signatures=r.get("signatures") or [],
+                project=self.made.project if entry and r["kind"] not in _REGISTRARS else None,
                 **(
                     {
                         "state_field": r["state"]["field"],
@@ -839,7 +956,9 @@ class _Writer:
             for r in revisions
             if int(r["number"]) > after
         )
-        self.counts["revisions"] += sum(1 for r in revisions if int(r["number"]) > after)
+        self.counts["entry_revisions" if entry else "revisions"] += sum(
+            1 for r in revisions if int(r["number"]) > after
+        )
         parts = {p.name: p for p in form.parts}
         fields = form.fields()
         for h in line["history"]:
@@ -862,8 +981,8 @@ class _Writer:
         """The bundle's electronic signatures on the records it brings (ADR 0126), as they
         were signed, by the keys its source trusts: each checked before it's kept, so an
         import never brings one that doesn't verify."""
-        from iki_server.signatures import proof, signing_keys
         from iki_server.signatures import services as signature_services
+        from iki_server.signatures import signing_keys
         from iki_server.signatures.models import ForeignSigningKey, Signature, Withdrawal
 
         # What migrations here do to its record's history from now on, it's read through,
@@ -1343,10 +1462,12 @@ class _Ids:
     here: str
     fields: dict[str, dict[str, str]] = field(default_factory=dict)
     cells: dict[str, dict[str, dict[str, str]]] = field(default_factory=dict)
+    #: The records a notebook document names anew, by its field (ADR 0378).
+    documents: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def changes(self) -> list[dict[str, Any]]:
         """As ``proof.migrated`` reads them: one change, if any ID is named anew."""
-        if not self.fields and not self.cells:
+        if not self.fields and not self.cells and not self.documents:
             return []
         return [
             {
@@ -1355,6 +1476,7 @@ class _Ids:
                 "at": project_date(deployment_zone()).today.isoformat(),
                 "fields": self.fields,
                 "cells": self.cells,
+                **({"documents": self.documents} if self.documents else {}),
             }
         ]
 

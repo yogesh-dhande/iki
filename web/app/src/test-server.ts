@@ -433,6 +433,8 @@ const composedFixtures = [
   // Every record has a discussion, empty until a test says otherwise (ADR 0362).
   [/^\/api\/v1\/entities\/([^/]+)\/comment-threads$/, () => page([])],
   [/^\/api\/v1\/entities\/([^/]+)\/comment-audit$/, () => page([])],
+  // Made here, with nothing from another deployment, until a test says otherwise (ADR 0378).
+  [/^\/api\/v1\/entities\/([^/]+)\/imported-history$/, () => page([])],
   // Nothing done at the bench from an entry's steps, until a test says otherwise (ADR 0335).
   [/^\/api\/v1\/notebook-entries\/([^/]+)\/step-work$/, () => ({ ...page([]), refs: {} })],
 ] as const;
