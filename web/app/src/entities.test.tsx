@@ -1491,6 +1491,53 @@ describe("an entity's page", () => {
     expect(within(values).getByText(/^420 residues\./)).toBeInTheDocument();
   });
 
+  it("counts the intervals of a layer its sequence viewer declares, and opens them there", async () => {
+    signedIn();
+    const viewed: Schemas["EntityTypeOut"] = {
+      ...PROTEIN,
+      fields: [
+        ...PROTEIN.fields,
+        field({ name: "predicted_sites", label: "Predicted sites", type: "json" }),
+      ],
+      viewers: [
+        {
+          viewer: "sequence",
+          label: "Sequence",
+          sequence: "sequence",
+          alphabet: "protein",
+          strands: null,
+          topology: null,
+          features: null,
+          tracks: [],
+          overlays: [{ field: "predicted_sites", label: "Predicted sites", source: null }],
+        },
+      ],
+    };
+    answer("GET /api/v1/entity-types", page([viewed]));
+    answer("GET /api/v1/components", page([]));
+    answer(
+      "GET /api/v1/entities/PRT-000001",
+      entity({
+        values: {
+          name: "Synthetic kinase",
+          sequence: "MKVLAAGGHHHHHH",
+          predicted_sites: [{ type: "binding", name: "Synthetic site", start: 3, end: 6 }],
+        },
+      }),
+    );
+    answer("GET /api/v1/entities/PRT-000001/provenance", {});
+    answer("GET /api/v1/entities/PRT-000001/projects", page([]));
+    await renderApp("/entities/PRT-000001/");
+    const values = await screen.findByRole("region", { name: "Values" });
+    const row = within(values).getByText("Predicted sites").closest<HTMLElement>(".field-row");
+    if (!row) throw new Error("No Predicted sites row");
+    expect(row).toHaveTextContent("1 feature. Open in Sequence");
+    expect(within(row).getByRole("link", { name: "Open in Sequence" })).toHaveAttribute(
+      "href",
+      "/entities/PRT-000001/viewers/sequence/",
+    );
+  });
+
   it("shows each revision's own failing observation and the hold review", async () => {
     onStructure();
     const hold = {

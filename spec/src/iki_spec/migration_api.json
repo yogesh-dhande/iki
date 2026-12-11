@@ -5,7 +5,7 @@
       "release": "0.1",
       "migration": "0001_iki_0_1",
       "after": {
-        "iki__core": "0018_notebookentry_history_amendment_and_more",
+        "iki__core": "0019_remove_view_iki__core_view__viewers__item_values_and_more",
         "iki_accounts": "0011_people_across_providers",
         "iki_amounts": "0006_project_calendar",
         "iki_audit": "0006_via_calculation",

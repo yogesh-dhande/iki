@@ -73,12 +73,18 @@ def _pointed(pointer: str, detail: str) -> str:
 
 
 #: What each viewer keeps in a version 1 view's state (of one entity), besides its version.
-VIEW_STATE = {"sequence": {"feature"}, "structure": {"camera"}, "alignment": {"position"}}
+VIEW_STATE = {
+    "sequence": {"feature"},
+    "structure": {"camera"},
+    "alignment": {"position"},
+    "gel": set(),
+}
 #: What each viewer keeps of each entity in a version 2 view's ``state.targets``.
 TARGET_STATE = {
     "sequence": {"label", "feature"},
     "structure": {"label", "colour", "hidden", "transform", "superposed", "selection"},
     "alignment": {"label", "position"},
+    "gel": {"label"},
 }
 
 

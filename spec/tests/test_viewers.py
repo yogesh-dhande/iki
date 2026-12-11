@@ -3,7 +3,7 @@
 import textwrap
 from pathlib import Path
 
-from iki_spec.model import Track, Viewer, plugin_from_dict, plugin_to_dict
+from iki_spec.model import Overlay, Track, Viewer, plugin_from_dict, plugin_to_dict
 from iki_spec.validate import Result, load_plugin
 
 PLUGIN = """\
@@ -25,6 +25,14 @@ fields:
   transcript: {{ type: string, format: rna_sequence }}
   name: {{ type: string }}
   features: {{ type: json }}
+  predictions: {{ type: json }}
+  fragments:
+    type: list
+    items:
+      type: row
+      fields:
+        part: {{ type: string }}
+        length: {{ type: int }}
   model: {{ type: file, media_types: [chemical/x-mmcif, chemical/x-pdb] }}
   map: {{ type: file, media_types: [chemical/x-mmcif, application/octet-stream] }}
   anything: {{ type: file }}
@@ -162,6 +170,30 @@ def test_a_track_is_a_json_field_of_one_number_per_residue(tmp_path: Path) -> No
     assert codes(made(tmp_path, twice)) == ["viewer-field"]
     structure = "[{ viewer: structure, structure: model, tracks: [{ field: charge }] }]"
     assert codes(made(tmp_path, structure)) == ["schema"]
+
+
+def test_sequence_overlays_and_gels_round_trip_as_declarations(tmp_path: Path) -> None:
+    sequence = (
+        "{ viewer: sequence, sequence: bases, features: features,"
+        " overlays: [{ field: predictions, label: Predicted, source: name }] }"
+    )
+    gel = "{ viewer: gel, fragments: fragments }"
+    result = made(tmp_path, f"[{sequence}, {gel}]")
+    assert result.problems == []
+    assert result.plugin is not None
+    plugin = plugin_from_dict(plugin_to_dict(result.plugin))
+    viewer, gel_viewer = plugin.types["acme/lab.Plasmid"].viewers
+    assert viewer.feature_fields == ("features", "predictions")
+    assert viewer.overlays == (Overlay(field="predictions", label="Predicted", source="name"),)
+    assert gel_viewer == Viewer(viewer="gel", label="Gel", fragments="fragments")
+    assert codes(made(tmp_path, f"[{sequence.replace('predictions', 'features')}]")) == [
+        "viewer-field"
+    ]
+    assert codes(made(tmp_path, f"[{sequence.replace('source: name', 'source: model')}]")) == [
+        "viewer-field"
+    ]
+    assert codes(made(tmp_path, "[{ viewer: gel, fragments: names }]")) == ["viewer-field"]
+    assert codes(made(tmp_path, "[{ viewer: gel }]")) == ["schema"]
 
 
 def test_an_alignment_viewer_names_its_file_and_rows(tmp_path: Path) -> None:

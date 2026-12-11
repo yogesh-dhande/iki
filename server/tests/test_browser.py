@@ -2991,8 +2991,9 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     open_as: Any, world: World, color_scheme: str, tmp_path: Path
 ) -> None:
     """Show the source sequence, launch annotation, and locate the T7 promoter the source
-    record OL989372.1 places at 4984..5002. Inject the first-party result and action into
-    the browser server's fixture plugin. The dev cluster runs the actual worker action.
+    record OL989372.1 places at 4984..5002. Inject the first-party overlay declaration,
+    result and action into the browser server's fixture plugin. The dev cluster runs the
+    actual worker action.
     """
     accession = "OL989372.1"
     hrid, _ = _record(
@@ -3015,13 +3016,35 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
         updates=[{"input": "sequence", "fields": ["library_features"]}],
     )
 
+    def declare_library(sequence: dict[str, Any]) -> None:
+        """As iki/dna's DNA sequence declares its library matches: a read-only overlay."""
+        fields = sequence["fields"]
+        original = next(f for f in fields if f["name"] == "features")
+        fields.append({**original, "name": "library_features", "computed": True})
+        fields.append(
+            {
+                **original,
+                "name": "library_annotated_with",
+                "label": "Library annotated with",
+                "type": "string",
+                "computed": True,
+            }
+        )
+        viewer = next(v for v in sequence["viewers"] if v["viewer"] == "sequence")
+        viewer["overlays"] = [
+            {
+                "field": "library_features",
+                "label": "Library features",
+                "source": "library_annotated_with",
+            }
+        ]
+
     def with_library_field(route: Route) -> None:
         response = route.fetch()
         types = response.json()
         # The installed types come a page at a time (ADR 0291): the plasmid's is on one.
         for sequence in (t for t in types["items"] if t["name"] == type_name):
-            original = next(f for f in sequence["fields"] if f["name"] == "features")
-            sequence["fields"].append({**original, "name": "library_features", "computed": True})
+            declare_library(sequence)
         route.fulfill(response=response, json=types)
 
     def with_library_action(route: Route) -> None:
@@ -3032,9 +3055,7 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
         answer = response.json()
         entity = answer["record"]
         if answer["type"] is not None:
-            fields = answer["type"]["fields"]
-            original = next(field for field in fields if field["name"] == "features")
-            fields.append({**original, "name": "library_features", "computed": True})
+            declare_library(answer["type"])
         entity["values"].update(
             library_features=result,
             library_annotated_with="Routine cloning-vector features 1.0"
@@ -3049,15 +3070,19 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     page.set_viewport_size({"width": 390, "height": 844})
     viewer = f"/entities/{hrid}/viewers/sequence/?project=kinase-atlas"
     page.goto(viewer)
-    panel = page.locator("section", has=page.get_by_role("heading", name="Library features"))
-    panel.get_by_text("No library search has run.").wait_for()
-    launch = page.get_by_role("link", name="Annotate from library")
+    panel = page.locator(
+        "section", has=page.get_by_role("heading", name="Library features", exact=True)
+    )
+    panel.get_by_text("None recorded yet.").wait_for()
+    # The search is run like any action on the record, from its header.
+    launch = page.get_by_role("link", name="Run action")
     launch.wait_for()
+    assert page.get_by_role("link", name="Annotate from library").count() == 0
     assert_clean(page)
     launch.click()
     page.get_by_role("heading", level=2, name="Run an action").wait_for()
     action = page.get_by_role("combobox", name="Action")
-    action.wait_for()
+    action.select_option(label="Annotate from feature library")
     assert action.input_value() == action_name
     page.get_by_role("group", name="Sequence").get_by_text(accession).wait_for()
 
@@ -3082,8 +3107,12 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
         }
     ]
     page.goto(viewer)
-    panel.get_by_text("Routine cloning-vector features 1.0").wait_for()
-    row = panel.get_by_role("row").filter(has_text="Cloning vector pET-28a-ZaTdT12")
+    panel.get_by_text("Library annotated with: Routine cloning-vector features 1.0").wait_for()
+    row = (
+        page.get_by_role("table", name="Library features")
+        .get_by_role("row")
+        .filter(has_text="Cloning vector pET-28a-ZaTdT12")
+    )
     row.get_by_role("cell", name="4984..5002", exact=True).wait_for()
     row.get_by_role("cell", name="forward", exact=True).wait_for()
     show = row.get_by_role("button", name="Show T7 promoter")
@@ -3092,7 +3121,9 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
         "aria-pressed", "true"
     )
     # Rendering the highlighted residues can finish before the viewer scrolls to them.
-    shown = page.locator('.feature-shown[title="T7 promoter (promoter, 4984..5002)"]')
+    shown = page.locator(
+        '.feature-shown[title="T7 promoter (promoter, 4984..5002) · Library features"]'
+    )
     expect(shown).to_be_in_viewport()
     expect(page.locator("nav.record-tabs")).to_be_visible()
     assert lineage == []

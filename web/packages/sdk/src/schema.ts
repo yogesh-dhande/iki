@@ -13598,7 +13598,7 @@ export interface components {
              * Viewers
              * @description Iki's own viewers on its entities' pages, each a tab: its own, or its nearest parent's.
              */
-            viewers: (components["schemas"]["SequenceViewerOut"] | components["schemas"]["StructureViewerOut"] | components["schemas"]["AlignmentViewerOut"])[];
+            viewers: (components["schemas"]["SequenceViewerOut"] | components["schemas"]["StructureViewerOut"] | components["schemas"]["AlignmentViewerOut"] | components["schemas"]["GelViewerOut"])[];
         };
         /** EntryCan */
         EntryCan: {
@@ -15390,6 +15390,24 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** GelViewerOut */
+        GelViewerOut: {
+            /**
+             * Fragments
+             * @description The field holding fragment rows, with part and length.
+             */
+            fragments: string;
+            /**
+             * Label
+             * @description What its tab is called.
+             */
+            label: string;
+            /**
+             * @description `gel`: recorded fragment sizes on a virtual gel. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            viewer: "gel";
         };
         /** GivenOut */
         GivenOut: {
@@ -21560,6 +21578,24 @@ export interface components {
              * @description Ranges don't clash with the same values of these (ADR 0327): two pulls of one tube from the same storage may overlap.
              */
             unless_same: string[];
+        };
+        /** OverlayOut */
+        OverlayOut: {
+            /**
+             * Field
+             * @description The json field holding regions along the sequence.
+             */
+            field: string;
+            /**
+             * Label
+             * @description What the overlay is called.
+             */
+            label: string;
+            /**
+             * Source
+             * @description The field naming the source of the regions, if any.
+             */
+            source: string | null;
         };
         /** OverviewOut */
         OverviewOut: {
@@ -29170,6 +29206,11 @@ export interface components {
              * @description What its tab is called.
              */
             label: string;
+            /**
+             * Overlays
+             * @description Read-only overlays along the same sequence.
+             */
+            overlays?: components["schemas"]["OverlayOut"][];
             /**
              * Sequence
              * @description The field holding the sequence.

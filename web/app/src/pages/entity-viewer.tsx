@@ -1,45 +1,21 @@
 /**
  * Iki's own viewers on an entity's page, as its type configures them: the sequence
- * viewer, with the sequence's features and its tracks of per-residue values along it, the
- * structure viewer, and the alignment viewer. Each is a tab of the entity's.
+ * viewer, with the sequence's features, the read-only layers its type declares beside them,
+ * and its tracks of per-residue values along it, the structure viewer, the alignment viewer
+ * and the virtual gel. Each is a tab of the entity's. What can be run on it, such as a
+ * search that adds a layer, is the record header's Run action.
  */
 
-import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import type { SequenceViewerElement } from "@ikisci/science/sequence-viewer";
 import { useCallback, useMemo, useRef } from "react";
-import type { Entity } from "../entities";
 import { useFeatureEditor } from "../feature-editor";
 import { usePageTitle } from "../layout";
-import { actionsTakingQuery } from "../runs";
-import { buttonClass } from "../ui";
 import type { Capture } from "../views";
 import { useEntity } from "./entity-header";
 import { NoSuchTab } from "./errors";
 import { SavedViews } from "./saved-views";
-import { hasFeatureLibrary, ViewerBody, type FeatureEditing } from "./viewer-body";
-
-const LIBRARY_ACTION = "iki/plasmid.annotate_dna_sequence";
-
-function AnnotateFromLibrary({ entity }: { entity: Entity }) {
-  const { data: action } = useQuery({
-    ...actionsTakingQuery([entity.type]),
-    select: (actions) => actions.find((a) => a.name === LIBRARY_ACTION),
-  });
-  if (!action || !entity.owner_project) return null;
-  return (
-    <p>
-      <Link
-        to="/projects/$slug/runs/new/"
-        params={{ slug: entity.owner_project.slug }}
-        search={{ action: action.name, entities: entity.hrid }}
-        className={buttonClass()}
-      >
-        Annotate from library
-      </Link>
-    </p>
-  );
-}
+import { ViewerBody, type FeatureEditing } from "./viewer-body";
 
 export function EntityViewer() {
   const { entity, type } = useEntity();
@@ -79,13 +55,6 @@ export function EntityViewer() {
   if (!viewer || !type) return <NoSuchTab />;
   return (
     <>
-      {viewer.viewer === "sequence" &&
-      hasFeatureLibrary(type, viewer) &&
-      entity.owner_project &&
-      entity.can.edit &&
-      !entity.archived ? (
-        <AnnotateFromLibrary entity={entity} />
-      ) : null}
       <ViewerBody
         source={entity}
         type={type}
