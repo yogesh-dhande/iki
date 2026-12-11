@@ -48,6 +48,13 @@ class ExportIn(Schema):
         max_length=exports.MAX_PICKED,
         description="Or entities owned by the project, by ID or HRID.",
     )
+    whole_project: bool = Field(
+        False,
+        description="Or the whole project (ADR 0378): every record it owns that isn't purged, "
+        "as it is when the bundle is written, with what they refer to. No pick limit applies, "
+        "only the archive's size (IKI_BUNDLE_MAX_BYTES). A sample project can't be exported "
+        "whole.",
+    )
 
 
 class ExportCounts(Schema):
@@ -114,10 +121,10 @@ def _export(request: HttpRequest, export_id: UUID) -> BundleExport:
 
 @router.post("/projects/{project_id}/bundles", response={202: ExportOut}, summary="Export a bundle")
 def start_export(request: HttpRequest, project_id: UUID, payload: ExportIn) -> Status[Any]:
-    """Asks for a bundle of a collection or of entities, with every revision, the files they
-    name and who made them, and what they refer to in the project (ADR 0096). It's written in
-    the background (202): read the export until it's ready, then download it. Needs the
-    project's Admin role, and a token's admin scope."""
+    """Asks for a bundle of a collection, of entities or of the whole project (ADR 0378), with
+    every revision, the files they name and who made them, and what they refer to in the
+    project (ADR 0096). It's written in the background (202): read the export until it's
+    ready, then download it. Needs the project's Admin role, and a token's admin scope."""
     me = caller(request)
     target = project(me, project_id, Action.PROJECT_EXPORT)
     _storage()
@@ -128,6 +135,7 @@ def start_export(request: HttpRequest, project_id: UUID, payload: ExportIn) -> S
             reason=payload.reason,
             collection=payload.collection,
             entities=payload.entities,
+            whole_project=payload.whole_project,
         )
     except Refused as error:
         raise _invalid(error) from None
@@ -248,6 +256,16 @@ class ImportPlan(Schema):
     types: list[ImportType]
     files: ImportFiles
     outside: ImportOutside
+    sections: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="What each of the bundle's optional members (ADR 0378) adds, and what "
+        "conflicts, by the member's name.",
+    )
+    not_carried: dict[str, int] = Field(
+        default_factory=dict,
+        description="For a whole project's bundle (ADR 0378): how many rows the source project "
+        "had of each table no bundle carries yet, by the table's model label. They stay there.",
+    )
     signing_keys: list[ImportSigningKey] = Field(
         description="The signing keys it brings that this deployment doesn't trust yet: "
         "importing trusts each for the signatures it brings, and records it in the audit log. "

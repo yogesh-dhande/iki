@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from iki_server.bundles import keys
+from iki_server.bundles import keys, members
 from iki_spec import schemas
 
 #: The most ``bundle.json`` may be.
@@ -57,16 +57,31 @@ class Bundle:
     manifest: dict[str, Any]
     #: The deployment this one trusts it as, or None if it doesn't trust the key.
     trusted_as: str | None
+    #: ``bundle.json`` and ``bundle.json.sig`` as they are in the archive: an import keeps
+    #: them, so what it brought can be checked against the source's signature later.
+    manifest_bytes: bytes = b""
+    signature: bytes = b""
 
     @property
     def source(self) -> str:
         return str(self.manifest["source"]["deployment"])
 
     def lines(self, member: str) -> Iterator[dict[str, Any]]:
-        """Each line of an NDJSON member, checked against its schema."""
-        part = _LINES[member]
+        """Each line of an NDJSON member, checked against its schema: one of the members every
+        bundle has, or an optional one (:mod:`.members`). A bundle without it has none."""
+        for _, row in self.texts(member):
+            yield row
+
+    def texts(self, member: str) -> Iterator[tuple[bytes, dict[str, Any]]]:
+        """:meth:`lines`, each with its bytes as they are in the archive, line end included."""
+        optional = members.line_of(member) if member not in _LINES else None
+        part = _LINES.get(member) or optional
+        if part is None:
+            raise KeyError(member)
         if not any(m["path"] == member for m in self.manifest["members"]):
             return
+        if optional and self.manifest.get("counts", {}).get(member.removesuffix(".ndjson")) == 0:
+            return  # signed as having none: no pass over the archive to find so
         with tarfile.open(self.path, "r|gz") as tar:
             stream = _open(tar, member)
             for number, line in enumerate(_split(stream, member), start=1):
@@ -77,7 +92,7 @@ class Bundle:
                 issues = schemas.check("bundle", row, part=part)
                 if issues:
                     raise BundleError(f"Line {number} of {member}: {issues[0].message}")
-                yield row
+                yield line, row
 
     def blobs(self, wanted: Collection[str]) -> Iterator[tuple[str, Iterator[bytes]]]:
         """The bytes of the files with the SHA-256s ``wanted``, each in chunks, in one pass
@@ -191,6 +206,8 @@ def read(path: Path, trusted: Mapping[str, tuple[str, ...]], *, limit: int) -> B
         size=size,
         manifest=manifest,
         trusted_as=source if key in trusted.get(source, ()) else None,
+        manifest_bytes=manifest_bytes,
+        signature=signature,
     )
 
 

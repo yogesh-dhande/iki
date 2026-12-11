@@ -20,9 +20,10 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
+    from iki_server.org.models import Project
     from iki_server.samples.loading import Loaded
 
-__all__ = ["add_owner", "load"]
+__all__ = ["add_owner", "is_sample", "load"]
 
 
 def load(key: str = "", *, for_user: User | None = None) -> Loaded:
@@ -38,3 +39,11 @@ def add_owner(user: User) -> None:
     from iki_server.samples import loading
 
     loading.add_owner(user)
+
+
+def is_sample(project: Project) -> bool:
+    """Whether ``project`` is a sample's (``loading.is_sample``): samples stay where they were
+    loaded, so a sample's project isn't exported whole (ADR 0378)."""
+    from iki_server.samples import loading
+
+    return loading.is_sample(project)

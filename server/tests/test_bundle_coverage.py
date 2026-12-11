@@ -1,0 +1,86 @@
+"""Every table that holds a project's work is classified: moved by a bundle, rebuilt by an
+import, the deployment's own, or not carried yet (ADR 0378)."""
+
+from collections import Counter
+
+import pytest
+
+from iki_server.bundles import coverage, members
+
+
+def test_every_table_of_a_projects_work_is_classified() -> None:
+    tracked = coverage.tracked()
+    classified = coverage.classified()
+    unclassified = sorted(set(tracked) - set(classified))
+    assert not unclassified, (
+        f"Classify {', '.join(unclassified)} in iki_server/bundles/coverage.py: does a bundle "
+        "carry it, does an import rebuild it, is it the deployment's own, or not carried yet? "
+        f"(It's reached by {' and '.join(' / '.join(tracked[m]) for m in unclassified)}.)"
+    )
+    gone = sorted(set(classified) - set(tracked))
+    assert not gone, (
+        f"{', '.join(gone)} no longer hold a project's work (or no longer exist): take them "
+        "out of iki_server/bundles/coverage.py."
+    )
+    twice = [
+        label
+        for label, n in Counter(
+            label for labels in coverage.CLASSES.values() for label in labels
+        ).items()
+        if n > 1
+    ]
+    assert not twice, f"{', '.join(twice)} are in more than one class."
+
+
+def test_a_table_reached_through_another_is_classified_too() -> None:
+    # A comment's mentions hang off its message, which hangs off its thread, which is pinned
+    # to a revision: moving comments means moving them all.
+    tracked = coverage.tracked()
+    assert tracked["iki_entities.CommentMention"] == [
+        "message -> iki_entities.CommentMessage",
+        "thread -> iki_entities.CommentThread",
+        "pin -> iki_entities.Revision",
+    ]
+    assert coverage.classified()["iki_entities.CommentMention"] == "carried"
+    # A plugin's generated tables are its types' history, which entities.ndjson carries.
+    assert not any(label.startswith("acme__") for label in tracked)
+
+
+def test_each_member_carries_the_tables_it_says() -> None:
+    # Each optional member is the member file of a table classified as carried.
+    carried = {**coverage.CARRIED, **coverage.UNKEYED}
+    carriers = {reason.split(":")[0] for reason in carried.values()}
+    for member in members.registered():
+        assert member.path in carriers, member.name
+
+
+def test_what_a_member_carries_without_a_key_has_none() -> None:
+    # Were it keyed to a project's work, the inventory would find it, and it'd be classified.
+    assert not set(coverage.UNKEYED) & set(coverage.tracked())
+
+
+@pytest.mark.django_db
+def test_a_project_counts_its_rows_of_each_table_not_carried_yet() -> None:
+    # Every not-yet table's way to its project is a lookup the database answers: a project
+    # with none of them lists none.
+    from iki_server.org.models import Project, Team
+
+    team = Team.objects.create(name="Structural biology")
+    project = Project.objects.create(team=team, name="Cryo-EM of GPCRs")
+    assert coverage.not_carried(project) == {}
+
+
+def test_every_kind_of_revision_can_travel() -> None:
+    # A bundle's revision lines take every kind a revision may have here: a record put on
+    # hold, or a request sent, moves with its project like any other.
+    import json
+    from pathlib import Path
+
+    import iki_spec
+    from iki_server.entities.models import RevisionKind
+
+    schema = json.loads(
+        (Path(iki_spec.__file__).parent / "schemas" / "bundle" / "v1.json").read_text()
+    )
+    kinds = schema["$defs"]["revision"]["properties"]["kind"]["enum"]
+    assert sorted(kinds) == sorted(RevisionKind.values)

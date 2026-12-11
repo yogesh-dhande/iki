@@ -107,8 +107,11 @@ class ReviewedPlan:
                         yield f"How the import stores or reuses {label} changed."
                     elif group == "runs":
                         yield f"How the import handles run {label} and its HRID changed."
-                    else:
+                    elif group == "entries":
                         yield f"The registry decision for {label} changed."
+                    else:
+                        # An optional member's row (ADR 0378), such as a comment or folder.
+                        yield f"What the import does with {label} changed."
 
         if "members" not in self.summary:
             yield "This earlier plan needs a fresh review of its members."

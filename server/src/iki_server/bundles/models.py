@@ -38,6 +38,9 @@ class BundleExport(models.Model):
     #: What was picked, in words, as the bundle says it.
     selection = models.TextField()
     picked = ArrayField(models.UUIDField())
+    #: The selection is the whole project (ADR 0378): its records are found as the bundle is
+    #: written, so ``picked`` is empty.
+    whole_project = models.BooleanField(default=False, db_default=False)
     #: The local identities needed to read the exact retained archive.
     references = ArrayField(models.UUIDField(), null=True)
     #: The immutable sources checked before the archive was written, including registrations.
@@ -139,6 +142,11 @@ class BundleImport(models.Model):
     source = models.JSONField(default=dict, blank=True)
     #: The trusted deployment its signature is from.
     trusted_as = models.CharField(max_length=100, blank=True, default="")
+    #: ``bundle.json`` and its signature as they were in the archive, kept once it's planned,
+    #: so what it brought can be checked against the source's signature after the archive is
+    #: gone (``iki-server verify_imported_history``, ADR 0378).
+    manifest = models.BinaryField(null=True, blank=True)
+    signature = models.BinaryField(null=True, blank=True)
     #: The plan's summary: its counts, its types, files and what's outside it, and the
     #: problems that keep it from being applied.
     plan = models.JSONField(default=dict, blank=True)
@@ -235,3 +243,61 @@ class ImportPerson(models.Model):
 
     def __str__(self) -> str:
         return self.email
+
+
+class ImportedEvent(models.Model):
+    """One of the source's audit events, as an applied import brought it (ADR 0378):
+    provenance, never part of this deployment's audit log, which is never backdated.
+
+    Each row is a line of the bundle's ``audit.ndjson``: its exact bytes, as signed, and the
+    fields read from it. Every line of every applied import is kept, so each import's member
+    rehashes to the SHA-256 its signed ``bundle.json`` lists. An event a later import brings
+    again is stored again for that import; readers show each source event once, as its
+    first import's row (the lowest ``id``). Rows are never changed or deleted: the app's
+    role may only INSERT and SELECT them, and triggers refuse the rest to every role.
+    """
+
+    APPEND_ONLY = True
+
+    id = models.BigAutoField(primary_key=True)
+    bundle_import = models.ForeignKey(BundleImport, on_delete=models.PROTECT, related_name="+")
+    number = models.PositiveIntegerField(db_comment="Its line's number in audit.ndjson, from 1.")
+    #: The line exactly as it was in the archive, its line end included.
+    line = models.BinaryField()
+    event_id = models.UUIDField(db_comment="The event's ID where it was recorded.")
+    occurred_at = models.DateTimeField()
+    action = models.CharField(max_length=64)
+    via = models.CharField(max_length=16)
+    target_type = models.CharField(max_length=32, blank=True)
+    target_id = models.CharField(max_length=64, blank=True)
+    target_label = models.CharField(max_length=254, blank=True)
+    data = models.JSONField(default=dict, blank=True)
+    request_id = models.CharField(max_length=128, blank=True)
+    #: The deployment that recorded it, when that isn't the import's source: an event the
+    #: source had itself imported from a third, before it moved again.
+    origin = models.CharField(max_length=100, blank=True)
+    #: The actor's email address there, when they acted.
+    actor_label = models.CharField(max_length=254, blank=True)
+    #: Who the actor is here, as the import matched them (or their placeholder).
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    agent = models.ForeignKey(
+        "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        db_table = "iki_bundle_imported_event"
+        db_table_comment = "Audit events from other deployments, as imports brought them."
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["bundle_import", "number"], name="iki_bundle_imported_event_line"
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["target_id", "occurred_at"], name="iki_imported_event_target"),
+            models.Index(fields=["event_id", "id"], name="iki_imported_event_first"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.occurred_at:%Y-%m-%d %H:%M:%S} {self.actor_label or 'system'} {self.action}"
