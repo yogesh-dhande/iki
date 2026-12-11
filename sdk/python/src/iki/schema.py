@@ -9282,7 +9282,7 @@ class RunCan(TypedDict):
     cancel: bool
     #: You may reproduce it exactly: it ran (or reused a run that did) with code this deployment still has, and you may run its tier in its project.
     reproduce: bool
-    #: It reused another run's results, and you may launch its action in its project: launching it with `reuse: false` runs it after all.
+    #: It reused another run's results, or failed with a `retryable` error, and you may launch its action in its project: launching it again on its inputs with `reuse: false` runs it after all.
     run_again: bool
 
 
