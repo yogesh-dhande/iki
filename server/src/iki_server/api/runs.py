@@ -212,6 +212,7 @@ class ActionOut(Schema):
     params_schema: dict[str, Any] = Field(
         description="The params as JSON Schema (2020-12), as entity types' `values_schema`."
     )
+    has_launch_checks: bool = Field(description="Whether this action declares launch checks.")
     creates: list[CreatesOut]
     updates: list[UpdatesOut]
     metrics: list[MetricOut] = Field(
@@ -277,6 +278,7 @@ def _action_out(action: Action) -> dict[str, Any]:
             for name, p in action.params.items()
         ],
         "params_schema": schema.for_params(action.label or action.name, dict(action.params)),
+        "has_launch_checks": bool(action.checks),
         "creates": [
             {
                 "type": c.type,
@@ -390,7 +392,7 @@ def output_review(
 # --- Runs --------------------------------------------------------------------------------------
 
 
-class RunIn(Schema):
+class RunCheckIn(Schema):
     project: UUID = Field(description="Where it runs. Entities it creates belong to it.")
     inputs: dict[str, UUID | list[UUID]] = Field(
         default_factory=dict,
@@ -402,18 +404,25 @@ class RunIn(Schema):
         max_length=2000,
         description="The operator's reason. Required when changing an input whose lock was lifted.",
     )
+    add_to_project: bool = Field(
+        False,
+        description="A run reads only what's in its project (ADR 0066). Set true to share "
+        "inputs from other projects with its members. Launching adds the links and audits "
+        "each as `entity.linked`. Without it, such inputs are refused with 409 "
+        "`inputs_outside_project`, which lists them.",
+    )
+
+
+class RunCheckOut(Schema):
+    ok: Literal[True]
+
+
+class RunIn(RunCheckIn):
     reuse: bool = Field(
         True,
         description="For a deterministic action: reuse the results of an identical run that "
         "succeeded, which you can read, instead of running again (ADR 0057). The run ends at "
         "once, with `reused_from`. Set false to run it anyway.",
-    )
-    add_to_project: bool = Field(
-        False,
-        description="A run reads only what's in its project (ADR 0066). Set true to add "
-        "inputs from other projects to it first, which its members can then read; each is "
-        "audited as `entity.linked`. Without it, such inputs are refused with 409 "
-        "`inputs_outside_project`, which lists them.",
     )
     labels: list[str] = Field(
         default_factory=list,
@@ -1556,6 +1565,44 @@ def invalid_problem(error: Invalid) -> Problem:
     )
 
 
+def _run_request(
+    request: HttpRequest, name: str, payload: RunCheckIn
+) -> tuple[User, Action, Project, dict[str, list[UUID]]]:
+    me = caller(request)
+    action = _action(name)
+    target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
+    inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
+    return me, action, target, inputs
+
+
+@router.post(
+    "/actions/{qualified:name}/runs/check",
+    response=RunCheckOut,
+    summary="Check an action's inputs and launch rules",
+    tags=["runs"],
+)
+def check_run(request: HttpRequest, name: str, payload: RunCheckIn) -> RunCheckOut:
+    """Preview the launch checks on the current input revisions and params. This read-only
+    operation requires the same project role as launching the action. The launch checks
+    the actual inputs again when it queues the run."""
+    me, action, target, inputs = _run_request(request, name, payload)
+    try:
+        services.check_launch(
+            me,
+            action,
+            target,
+            inputs,
+            payload.params,
+            reason=payload.reason,
+            add_to_project=payload.add_to_project,
+        )
+    except Invalid as error:
+        raise invalid_problem(error) from None
+    except services.OutsideProject as error:
+        raise outside_problem(error) from None
+    return RunCheckOut(ok=True)
+
+
 @router.post(
     "/actions/{qualified:name}/runs", response={201: RunOut}, summary="Run an action", tags=["runs"]
 )
@@ -1566,10 +1613,7 @@ def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpRe
     for the records the action creates. Give the operator's reason if
     an input it changes has been unlocked. Iki records that reason on the revision. Inputs from
     other projects need `add_to_project`."""
-    me = caller(request)
-    action = _action(name)
-    target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
-    inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
+    me, action, target, inputs = _run_request(request, name, payload)
 
     def launch() -> ActionRun:
         return services.launch(
