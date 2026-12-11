@@ -4,12 +4,15 @@ An Admin may turn one off in a project, with a reason; a record whose calculatio
 run says so, and why."""
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from api_client import problem
 from org_world import World
 from test_api_entities import api_as, create, patch
+from test_protein_actions import script
 from test_runs import COMPUTE, protein
 from test_triggers import weigh
 from test_workers import keep_connection, worker, world
@@ -19,7 +22,7 @@ from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
 from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
-from iki_server.runs import catalog, triggers
+from iki_server.runs import calculations, catalog, triggers
 from iki_server.runs.models import ActionRun, Recalculation, RunBatch, TriggerFiring
 from iki_spec.model import Keeps
 
@@ -145,6 +148,67 @@ def test_an_edit_of_what_it_reads_works_it_out_again_and_no_other_does(
         428,
         "precondition_required",
     )
+
+
+def test_calculated_protein_properties_are_read_from_each_saved_revision(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _weighing(monkeypatch, "host")
+    schedule = Mock(wraps=calculations._launch)
+    monkeypatch.setattr(calculations, "_launch", schedule)
+    editor, viewer = api_as(world, "editor"), api_as(world, "viewer")
+    protein_record = protein(editor, world.project, name="kit")
+    ref = protein_record["id"]
+    pod = worker(world)
+    compute = Mock(wraps=script)
+
+    def finish() -> float:
+        leased = pod.lease()
+        assert leased.status_code == 200, leased.content
+        job = leased.json()
+        process, result = compute(tmp_path, "proteins.py", job, "properties")
+        assert process.returncode == 0 and result, process.stderr
+        values = result["updates"]["protein"][0]["values"]
+        weight = float(values["molecular_weight"])
+        # The fixture type declares just this subset of the shipped script's output.
+        result["updates"]["protein"][0]["values"] = {"molecular_weight": weight}
+        report = pod.report(job, "complete", output=result)
+        assert report.status_code == 200 and report.json()["run_status"] == "succeeded", (
+            report.content
+        )
+        return weight
+
+    def reads(path: str, expected: float) -> None:
+        for _ in range(3):
+            response = viewer.get(path)
+            assert response.status_code == 200, response.content
+            body = response.json()
+            record = body.get("record", body)
+            assert record["values"]["molecular_weight"] == expected
+            assert not record.get("needs_recalculation")
+
+    def calls(budget: int) -> None:
+        launched = len(runs_of(protein_record))
+        assert (compute.call_count, schedule.call_count, launched) == (budget, budget, budget), (
+            f"{COMPUTE}: budget {budget} worker calls, scheduling calls and launches; "
+            f"measured {compute.call_count}, {schedule.call_count} and {launched}"
+        )
+
+    first = finish()
+    saved = viewer.get(f"/entities/{ref}").json()
+    at = saved["revision"]
+    history = f"/entities/{ref}/revisions/{at}"
+    page = f"/entities/{ref}/page"
+    reads(page, first)
+    reads(history, first)
+    calls(1)
+
+    changed = patch(editor, ref, {"values": {"host": "Escherichia coli"}}, f'"{at}"')
+    assert changed.status_code == 200, changed.content
+    second = finish()
+    reads(page, second)
+    reads(history, first)
+    calls(2)
 
 
 def test_a_change_to_what_it_reads_through_a_reference_works_out_the_records_referring(
