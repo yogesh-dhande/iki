@@ -182,5 +182,11 @@ def test_result_import_checks_the_review_choice_after_launch(
     assert reported.status_code == 200, reported.content
     seen = finished(world, run)
     assert seen["status"] == "rejected"
-    assert seen["error"] == {"code": "conflict", "message": detail, "errors": []}
+    assert seen["error"] == {
+        "code": "conflict",
+        "message": detail,
+        "service": None,
+        "retryable": None,
+        "errors": [],
+    }
     assert not Entity.objects.filter(type=PURITY).exists()

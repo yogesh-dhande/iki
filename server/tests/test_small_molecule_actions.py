@@ -2003,27 +2003,45 @@ def test_pubchem_is_asked_by_what_each_identifier_is(
     assert scripts.import_module("pubchem").namespace(identifier) == namespace
 
 
+@pytest.mark.parametrize("answer", [Answer(status=404), Answer({"PropertyTable": {}})])
 def test_what_pubchem_doesnt_have_fails_the_fetch_naming_it(
-    scripts: Any, monkeypatch: pytest.MonkeyPatch
+    scripts: Any, monkeypatch: pytest.MonkeyPatch, answer: Answer
 ) -> None:
-    fake(monkeypatch, {f"{PUG}/name/property/": [Answer(status=404)]})
+    fake(monkeypatch, {f"{PUG}/name/property/": [answer]})
     pubchem = scripts.import_module("pubchem")
-    chemistry = scripts.import_module("chemistry")
     with pytest.raises(
-        chemistry.UnreadableError, match="PubChem has no compound with the name zzz"
-    ):
+        pubchem.iki.OutsideRecordNotFound, match="PubChem has no compound with the name zzz"
+    ) as failure:
         pubchem.fetch({"params": {"identifiers": "zzz"}})
+    assert failure.value.service == "PubChem"
 
 
+@pytest.mark.parametrize("status", [500, 503])
 def test_pubchem_that_stays_busy_fails_the_fetch(
-    scripts: Any, monkeypatch: pytest.MonkeyPatch
+    scripts: Any, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    service = fake(monkeypatch, {f"{PUG}/cid/property/": [Answer(status=503)]})
+    service = fake(monkeypatch, {f"{PUG}/cid/property/": [Answer(status=status)]})
     pubchem = scripts.import_module("pubchem")
-    chemistry = scripts.import_module("chemistry")
-    with pytest.raises(chemistry.UnreadableError, match="PubChem answered 503 Busy"):
+    with pytest.raises(pubchem.iki.OutsideServiceUnavailable, match="PubChem isn't answering"):
         pubchem.fetch({"params": {"identifiers": "2244"}})
     assert len(service.asked) == 4
+
+
+@pytest.mark.parametrize(
+    "error",
+    [TimeoutError(), ConnectionRefusedError(), urllib.error.URLError(ConnectionRefusedError())],
+)
+def test_pubchem_connection_failure_reports_unavailable(
+    scripts: Any, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr("urllib.request.urlopen", unavailable)
+    pubchem = scripts.import_module("pubchem")
+    with pytest.raises(pubchem.iki.OutsideServiceUnavailable) as failure:
+        pubchem.fetch({"params": {"identifiers": "caffeine"}})
+    assert str(failure.value) == "PubChem isn't answering right now. Try again in a few minutes."
 
 
 CHEMBL = "https://www.ebi.ac.uk/chembl/api/data"

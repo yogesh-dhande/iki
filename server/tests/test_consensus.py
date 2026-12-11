@@ -1,5 +1,5 @@
 """An alignment's consensus, registered as a sequence: the dna plugin's for alignments of DNA,
-the protein plugin's for proteins, one script that both ship.
+the protein plugin's for proteins, with one runtime implementation.
 
 The rule is Geneious's (its manual, "Consensus sequences"): a column's residue is the
 fewest commonest residues that reach the threshold's share of its rows, as their
@@ -120,10 +120,6 @@ def made(output: dict[str, Any] | None) -> dict[str, Any]:
     (created,) = output["creates"]
     values: dict[str, Any] = created["values"]
     return values
-
-
-def test_both_plugins_ship_the_same_script() -> None:
-    assert SCRIPT.read_bytes() == PROTEIN_SCRIPT.read_bytes()
 
 
 @pytest.mark.parametrize(

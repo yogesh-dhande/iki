@@ -490,7 +490,10 @@ again. Two submissions of one key at once serialize on the key's unique index: t
 loses rolls its work back and answers with the first's. A key names one piece of work: sent
 again for another step, another record or another kind of work, or by someone else, it's
 refused. The web keeps a draw's key for the life of its dialog, and a run's in the run form's
-address, so a reload resends the same one.
+address, so a reload resends the same one. The MCP tools `draw_amount`, `run_action`,
+and `run_batch` accept the same `step` object. To create and send a request in one
+operation, `create_entity` accepts `step` and `send_to`. These tools call the same
+REST routes and record the authorizing person and the agent on the work.
 
 Work is recorded only while the entry can change. A locked or released entry refuses it, as it
 refuses any change: a later draw for its work goes through an amendment (ADR 0361). The table

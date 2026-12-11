@@ -12591,7 +12591,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "structure-pdb",
-        "order": 0
+        "order": 0,
+        "opens_in": null
       },
       "iki/core.mmcif": {
         "id": "iki/core.mmcif",
@@ -12606,7 +12607,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "structure-mmcif",
-        "order": 1
+        "order": 1,
+        "opens_in": null
       },
       "iki/core.mol": {
         "id": "iki/core.mol",
@@ -12620,7 +12622,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 2
+        "order": 2,
+        "opens_in": null
       },
       "iki/core.sdf": {
         "id": "iki/core.sdf",
@@ -12634,7 +12637,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 3
+        "order": 3,
+        "opens_in": null
       },
       "iki/core.mol2": {
         "id": "iki/core.mol2",
@@ -12649,7 +12653,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 4
+        "order": 4,
+        "opens_in": null
       },
       "iki/core.xyz": {
         "id": "iki/core.xyz",
@@ -12663,7 +12668,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 5
+        "order": 5,
+        "opens_in": null
       },
       "iki/core.cml": {
         "id": "iki/core.cml",
@@ -12677,7 +12683,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 6
+        "order": 6,
+        "opens_in": null
       },
       "iki/core.smiles": {
         "id": "iki/core.smiles",
@@ -12691,7 +12698,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 7
+        "order": 7,
+        "opens_in": null
       },
       "iki/core.nucleotide_fasta": {
         "id": "iki/core.nucleotide_fasta",
@@ -12707,7 +12715,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "alignment",
-        "order": 8
+        "order": 8,
+        "opens_in": null
       },
       "iki/core.protein_fasta": {
         "id": "iki/core.protein_fasta",
@@ -12723,7 +12732,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "alignment",
-        "order": 9
+        "order": 9,
+        "opens_in": null
       },
       "iki/core.fasta": {
         "id": "iki/core.fasta",
@@ -12738,7 +12748,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "alignment",
-        "order": 10
+        "order": 10,
+        "opens_in": null
       },
       "iki/core.genbank": {
         "id": "iki/core.genbank",
@@ -12753,7 +12764,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 11
+        "order": 11,
+        "opens_in": null
       },
       "iki/core.snapgene": {
         "id": "iki/core.snapgene",
@@ -12772,7 +12784,8 @@
         ],
         "reader": null,
         "viewer": null,
-        "order": 12
+        "order": 12,
+        "opens_in": null
       },
       "iki/core.fastq": {
         "id": "iki/core.fastq",
@@ -12787,7 +12800,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 13
+        "order": 13,
+        "opens_in": null
       },
       "iki/core.sam": {
         "id": "iki/core.sam",
@@ -12801,7 +12815,8 @@
         "signatures": [],
         "reader": "sam",
         "viewer": null,
-        "order": 14
+        "order": 14,
+        "opens_in": null
       },
       "iki/core.bam": {
         "id": "iki/core.bam",
@@ -12815,7 +12830,8 @@
         "signatures": [],
         "reader": "sam",
         "viewer": null,
-        "order": 15
+        "order": 15,
+        "opens_in": null
       },
       "iki/core.abif": {
         "id": "iki/core.abif",
@@ -12836,7 +12852,8 @@
         ],
         "reader": "abif",
         "viewer": "chromatogram-abif",
-        "order": 16
+        "order": 16,
+        "opens_in": null
       },
       "iki/core.vcf": {
         "id": "iki/core.vcf",
@@ -12850,7 +12867,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 17
+        "order": 17,
+        "opens_in": null
       },
       "iki/core.fcs": {
         "id": "iki/core.fcs",
@@ -12886,7 +12904,11 @@
         ],
         "reader": "fcs",
         "viewer": null,
-        "order": 18
+        "order": 18,
+        "opens_in": {
+          "software": "FlowJo or FCS Express",
+          "noun": null
+        }
       },
       "iki/core.mzml": {
         "id": "iki/core.mzml",
@@ -12900,7 +12922,8 @@
         "signatures": [],
         "reader": "mzml",
         "viewer": "spectrum-mzml",
-        "order": 19
+        "order": 19,
+        "opens_in": null
       },
       "iki/core.jcamp_dx": {
         "id": "iki/core.jcamp_dx",
@@ -12916,7 +12939,8 @@
         "signatures": [],
         "reader": "jcamp-dx",
         "viewer": "spectrum-jcamp-dx",
-        "order": 20
+        "order": 20,
+        "opens_in": null
       },
       "iki/core.hdf5": {
         "id": "iki/core.hdf5",
@@ -12932,7 +12956,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 21
+        "order": 21,
+        "opens_in": null
       },
       "iki/core.czi": {
         "id": "iki/core.czi",
@@ -12951,7 +12976,11 @@
         ],
         "reader": "czi",
         "viewer": null,
-        "order": 22
+        "order": 22,
+        "opens_in": {
+          "software": "ZEN or Fiji",
+          "noun": "Zeiss CZI image"
+        }
       },
       "iki/core.nd2": {
         "id": "iki/core.nd2",
@@ -12970,7 +12999,11 @@
         ],
         "reader": null,
         "viewer": null,
-        "order": 23
+        "order": 23,
+        "opens_in": {
+          "software": "NIS-Elements or Fiji",
+          "noun": "Nikon ND2 image"
+        }
       },
       "iki/core.tiff": {
         "id": "iki/core.tiff",
@@ -13004,7 +13037,8 @@
         ],
         "reader": "image",
         "viewer": "image-tiff",
-        "order": 24
+        "order": 24,
+        "opens_in": null
       },
       "iki/core.jpeg": {
         "id": "iki/core.jpeg",
@@ -13024,7 +13058,8 @@
         ],
         "reader": "image",
         "viewer": "image",
-        "order": 25
+        "order": 25,
+        "opens_in": null
       },
       "iki/core.png": {
         "id": "iki/core.png",
@@ -13043,7 +13078,8 @@
         ],
         "reader": null,
         "viewer": "image",
-        "order": 26
+        "order": 26,
+        "opens_in": null
       },
       "iki/core.csv": {
         "id": "iki/core.csv",
@@ -13057,7 +13093,8 @@
         "signatures": [],
         "reader": "csv",
         "viewer": "table-csv",
-        "order": 27
+        "order": 27,
+        "opens_in": null
       },
       "iki/core.tsv": {
         "id": "iki/core.tsv",
@@ -13071,7 +13108,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "table-tsv",
-        "order": 28
+        "order": 28,
+        "opens_in": null
       },
       "iki/core.json": {
         "id": "iki/core.json",
@@ -13085,7 +13123,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 29
+        "order": 29,
+        "opens_in": null
       },
       "iki/core.xlsx": {
         "id": "iki/core.xlsx",
@@ -13099,7 +13138,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "table-xlsx",
-        "order": 30
+        "order": 30,
+        "opens_in": null
       },
       "iki/core.xlsm": {
         "id": "iki/core.xlsm",
@@ -13113,7 +13153,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "table-xlsx",
-        "order": 31
+        "order": 31,
+        "opens_in": null
       },
       "iki/core.xls": {
         "id": "iki/core.xls",
@@ -13127,7 +13168,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 32
+        "order": 32,
+        "opens_in": null
       },
       "iki/core.parquet": {
         "id": "iki/core.parquet",
@@ -13150,7 +13192,8 @@
         ],
         "reader": null,
         "viewer": null,
-        "order": 33
+        "order": 33,
+        "opens_in": null
       },
       "iki/core.pdf": {
         "id": "iki/core.pdf",
@@ -13164,7 +13207,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "pdf",
-        "order": 34
+        "order": 34,
+        "opens_in": null
       },
       "iki/core.text": {
         "id": "iki/core.text",
@@ -13184,7 +13228,8 @@
         "signatures": [],
         "reader": null,
         "viewer": "alignment",
-        "order": 35
+        "order": 35,
+        "opens_in": null
       },
       "iki/core.gzip": {
         "id": "iki/core.gzip",
@@ -13201,7 +13246,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 36
+        "order": 36,
+        "opens_in": null
       },
       "iki/core.zip": {
         "id": "iki/core.zip",
@@ -13215,7 +13261,8 @@
         "signatures": [],
         "reader": null,
         "viewer": null,
-        "order": 37
+        "order": 37,
+        "opens_in": null
       }
     },
     "apis": {},

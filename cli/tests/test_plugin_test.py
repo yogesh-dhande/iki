@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from iki_cli import upgrade_test, workers
+from iki_cli import upgrade_test
 from iki_cli.main import main
+from iki_spec import modules
 from iki_spec.builtin import CORE_DIRECTORY, core_plugin
 
 PLUGINS = Path(__file__).parents[2] / "spec" / "tests" / "plugins"
@@ -233,7 +234,7 @@ def test_first_party_dependency_cycle_is_a_cli_error(
     assert "cycle" in capsys.readouterr().err.lower()
 
 
-def test_only_selected_annotation_tests_need_the_installed_module(
+def test_action_tests_use_the_modules_declared_by_any_plugin(
     plugin: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = manifest(plugin.parent / "plasmid", "iki/plasmid")
@@ -258,10 +259,10 @@ def test_only_selected_annotation_tests_need_the_installed_module(
     installed.mkdir()
     module = installed / "dna-annotation.wasm"
     module.write_bytes(b"\0asm\x01\0\0\0")
-    (installed / "rust-standard-library.html").write_text("Rust standard library")
+    (installed / "dna-annotation.wasm.notices.html").write_text("Rust standard library")
     digest = hashlib.sha256(module.read_bytes()).hexdigest()
     (source / "data" / "dna-annotation.wasm.sha256").write_text(digest + "\n")
-    monkeypatch.setattr(workers, "files", lambda _package: installed)
+    monkeypatch.setattr(modules, "BUILT", installed)
     answers: dict[str, dict[str, object]] = {
         "iki/plasmid.annotate_dna_sequence": {"output": OUTPUT, "annotation_digest": digest},
         "iki/plasmid.register_plasmid": {"output": OUTPUT},
@@ -272,6 +273,8 @@ def test_only_selected_annotation_tests_need_the_installed_module(
     assert main([*command, "annotate_dna_sequence"]) == 0
     assert not (source / "data" / module.name).exists()
     module.unlink()
+    assert main([*command, "register_plasmid"]) == 1
+    (source / "data" / "dna-annotation.wasm.sha256").unlink()
     assert main([*command, "register_plasmid"]) == 0
 
 

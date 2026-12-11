@@ -23,7 +23,7 @@ networkPolicy:
     - podSelector:
         matchLabels: { app.kubernetes.io/name: fake-foldcloud }
   egress:
-    # Runs still reach public HTTPS endpoints as well as the two fake services.
+    # Runs still reach public HTTPS endpoints as well as the fake services.
     egressProxy:
       ports: [443]
       to:
@@ -40,3 +40,5 @@ networkPolicy:
             matchLabels: { app.kubernetes.io/name: fake-lims }
         - podSelector:
             matchLabels: { app.kubernetes.io/name: fake-foldcloud }
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: fake-pubchem }

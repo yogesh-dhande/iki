@@ -12,4 +12,4 @@ description: Biopython 1.88 and Wasmtime 50.0.1 on Python 3.12.
 tiers: [backend, self_hosted]
 # What it needs at least: the library, a plasmid and its alignments fit in 512 MiB.
 resources: { cpu: 0.25, memory: 512Mi }
-python: { version: "3.12", requirements: requirements.txt }
+python: { version: "3.12", requirements: requirements.txt, iki_runtime: true }

@@ -337,6 +337,11 @@ class FileSignatureOut(Schema):
     hex: str
 
 
+class DesktopSoftwareOut(Schema):
+    software: str = Field(description="Desktop software a lab uses to open the file.")
+    noun: str | None = Field(description="The file as a noun phrase, if the format provides one.")
+
+
 class InstalledFormatOut(Schema):
     id: str
     label: str
@@ -346,6 +351,7 @@ class InstalledFormatOut(Schema):
     signatures: list[FileSignatureOut]
     reader: str | None
     viewer: str | None
+    opens_in: DesktopSoftwareOut | None
     parsers: list[str] = Field(description="Installed actions whose file inputs accept the format.")
 
 
@@ -1175,6 +1181,7 @@ def installed_formats(request: HttpRequest, params: Query[PageParams]) -> dict[s
             "signatures": fmt.signatures,
             "reader": fmt.reader,
             "viewer": fmt.viewer,
+            "opens_in": fmt.opens_in,
             "parsers": catalog.parsers(fmt.id),
         }
         for _, fmt in found["items"]

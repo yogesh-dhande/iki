@@ -346,7 +346,7 @@ measurement from the installed `iki-spec` distribution and includes
 Release builds on Linux x86-64 compare its bytes with the pin. Other developer hosts
 require the built module and report why they skip that comparison. The dev cluster
 gets the verified Linux x86-64 bytes from Docker.
-The Rust standard library notice accompanies it in `data/rust-standard-library.html`.
+The Rust standard library notice accompanies it in `data/oligo-measurement.wasm.notices.html`.
 The worker runs it offline with the Wasmtime wheel in `sequence-tools`. The browser and
 server compile the same Rust source. In the Iki source checkout, `scripts/build-wasm.sh`
 builds the modules and places an ignored copy in the plugin for direct action invocations.
@@ -577,9 +577,10 @@ releases in the repository's dev dependencies, where
 `server/tests/test_dna_reads.py` runs `align_reads`,
 `server/tests/test_dna_alignment.py` `align_pair` and `align_multiple`,
 `server/tests/test_dna_codon_optimization.py` `optimize_codons`, and
-`server/tests/test_consensus.py` `consensus` (whose script the protein plugin
-ships too, the same file, as that test checks): `make check-deps` checks they
-match, and that each is at least 3 days old.
+`server/tests/test_consensus.py` checks the consensus action, which shares its
+implementation with the protein plugin through `iki_runtime.consensus`.
+`make check-deps` checks that the pinned package versions match and are at least
+3 days old.
 
 MAFFT's image is built from `images/alignment-tools` (CI builds it and runs its
 `check.py`, which aligns through `scripts/multiple.py`), and published, signed,
