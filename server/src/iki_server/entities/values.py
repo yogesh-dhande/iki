@@ -42,7 +42,7 @@ from iki_spec.model import (
     split_entry,
     stored_in_list_table,
 )
-from iki_spec.validate import value_problems
+from iki_spec.values import value_problems
 
 
 class Invalid(Exception):  # noqa: N818 - reads as "the values are invalid"

@@ -29,6 +29,7 @@ from iki_spec.model import (
     qualify,
 )
 from iki_spec.problems import Path
+from iki_spec.values import value_problems
 
 if TYPE_CHECKING:
     from iki_spec.yamlsource import Document
@@ -376,7 +377,7 @@ class _Rules:
                     path,
                 )
             return
-        for message in _validate.value_problems(wanted, literal(value)):
+        for message in value_problems(wanted, literal(value)):
             self.add("workflow-invalid-param", f"The value {message}", source, path)
 
     def condition(
@@ -424,7 +425,7 @@ class _Rules:
                         where,
                     )
                 continue
-            problems = _validate.value_problems(_loose(compared), literal(operand))
+            problems = value_problems(_loose(compared), literal(operand))
             for message in problems:
                 self.add("workflow-condition-type", f"The value {message}", source, where)
 

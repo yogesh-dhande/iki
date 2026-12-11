@@ -33,7 +33,6 @@ from iki_spec import (
     conditions,
     effective,
     groups,
-    helm,
     hrid_prefixes,
     migration_api,
     naming,
@@ -110,7 +109,6 @@ from iki_spec.model import (
     entered_unit_field,
     lab_role_name,
     list_fields,
-    matches_format,
     names_people,
     qualify,
     row_identity,
@@ -119,6 +117,7 @@ from iki_spec.model import (
     with_entered_units,
 )
 from iki_spec.problems import Location, Path, Problem, Severity, describe_path
+from iki_spec.values import field_kind_with_article, pattern_problems, takes_default, value_problems
 from iki_spec.writers import manifest as writer_manifest
 from iki_spec.yamlsource import Document, parse_documents, read_documents
 
@@ -4500,7 +4499,7 @@ class _Semantics:
         ):
             self.add(
                 "role-field",
-                f"`{name}` is {_a(found.type)} cell"
+                f"`{name}` is {field_kind_with_article(found.type)} cell"
                 + (
                     ": the atoms a part loses are a string with `format: atom_loss_formula`, "
                     "such as H2O."
@@ -6245,8 +6244,9 @@ class _Semantics:
             if cell.type in FOREIGN_KEY_TYPES:
                 self.add(
                     "refines-cell-reference",
-                    f"`{cell_name}` is {_a(cell.type)} cell. A cell a subtype adds holds a "
-                    "value: what a row refers to is its parent's cells, which Iki's graph, "
+                    f"`{cell_name}` is {field_kind_with_article(cell.type)} cell. "
+                    "A cell a subtype adds holds a value: "
+                    "what a row refers to is its parent's cells, which Iki's graph, "
                     "searches and access read from one table for every subtype.",
                     source,
                     (*where, "type"),
@@ -6348,7 +6348,7 @@ class _Semantics:
                 self.add(
                     "refines-not-enum",
                     f"`values` narrows an enum, or a list of them, and `{name}` is "
-                    f"{_a(above.type)} field.",
+                    f"{field_kind_with_article(above.type)} field.",
                     source,
                     (*at, "values"),
                     key=True,
@@ -6373,7 +6373,7 @@ class _Semantics:
                 self.add(
                     "refines-not-a-number",
                     f"`{bound}` narrows a number or a quantity, and `{name}` is "
-                    f"{_a(above.type)} field.",
+                    f"{field_kind_with_article(above.type)} field.",
                     source,
                     (*at, bound),
                     key=True,
@@ -6416,10 +6416,11 @@ class _Semantics:
                     (*at, "default"),
                     key=True,
                 )
-            elif not _takes_default(above):
+            elif not takes_default(above):
                 self.add(
                     "refines-default",
-                    f"`{name}` is {_a(above.type)} field, which takes no default.",
+                    f"`{name}` is {field_kind_with_article(above.type)} field, "
+                    "which takes no default.",
                     source,
                     (*at, "default"),
                     key=True,
@@ -6846,127 +6847,6 @@ def looks_secret(name: str) -> bool:
     return any(pair == tuple(words[i : i + 2]) for pair in SECRET_PAIRS for i in range(len(words)))
 
 
-_UNPORTABLE = (
-    (re.compile(r"\(\?[=!]"), "lookahead (`(?=` or `(?!`)"),
-    (re.compile(r"\(\?<[=!]"), "lookbehind (`(?<=` or `(?<!`)"),
-    (re.compile(r"\(\?P?<[A-Za-z_]"), "named groups"),
-    (re.compile(r"\(\?P[=>]"), "named group references"),
-    (re.compile(r"\\[1-9]"), "backreferences"),
-    (re.compile(r"\(\?[aiLmsux-]+[:)]"), "inline flags"),
-    (re.compile(r"\\[AZzG]"), "`\\A`, `\\Z`, `\\z` or `\\G` anchors"),
-    (re.compile(r"[*+?}]\+"), "possessive quantifiers"),
-    (re.compile(r"\(\?>"), "atomic groups"),
-)
-
-
-def pattern_problems(pattern: str) -> list[str]:
-    try:
-        re.compile(pattern)
-    except re.error as error:
-        return [f"`pattern` isn't a valid regular expression: {error}."]
-    return [
-        f"`pattern` uses {what}, which PostgreSQL can't check."
-        for regex, what in _UNPORTABLE
-        if regex.search(pattern)
-    ]
-
-
-def value_problems(f: Field, value: Any) -> list[str]:  # noqa: ANN401 - manifest data is JSON-shaped
-    """Why `value` doesn't fit `f`, as sentences that follow "The value " or "The default "."""
-    kind = f.type
-    if kind in ("string", "text"):
-        if not isinstance(value, str):
-            return ["must be text."]
-        problems = []
-        if value == "" and f.min_length != 0:
-            return ["can't be empty; leave it out instead."]
-        if f.type == "string" and ("\n" in value or "\r" in value):
-            problems.append("must be one line; use a `text` field for longer text.")
-        if f.min_length is not None and len(value) < f.min_length:
-            problems.append(f"must be at least {f.min_length} characters long.")
-        if f.max_length is not None and len(value) > f.max_length:
-            problems.append(f"must be at most {f.max_length} characters long.")
-        if f.format == "helm":
-            if (wrong := helm.problem(value)) is not None:
-                problems.append(wrong)
-        elif f.format == "ucum":
-            try:
-                units.parse(value)
-            except units.UnitError as error:
-                problems.append(f"isn't a UCUM unit: {error.message}")
-        elif f.format and not matches_format(value, f.format):
-            problems.append(f"isn't a valid {f.format.replace('_', ' ')}.")
-        if f.pattern and not pattern_problems(f.pattern) and re.fullmatch(f.pattern, value) is None:
-            problems.append(
-                f"must use {f.pattern_help}."
-                if f.pattern_help
-                else f"doesn't match the pattern `{f.pattern}`."
-            )
-        return problems
-    if kind in ("int", "float", "quantity"):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return ["must be a number."]
-        if kind == "int" and not isinstance(value, int):
-            return ["must be a whole number."]
-        problems = []
-        if f.min is not None and value < f.min:
-            problems.append(f"must be at least {f.min}.")
-        if f.max is not None and value > f.max:
-            problems.append(f"must be at most {f.max}.")
-        return problems
-    if kind == "bool":
-        return [] if isinstance(value, bool) else ["must be `true` or `false`."]
-    if kind == "enum":
-        if value not in f.values:
-            return [f"must be one of: {', '.join(f'`{v}`' for v in f.values)}."]
-        return []
-    if kind == "state":
-        if value not in f.live_states:
-            return [f"must be one of its states: {', '.join(f'`{v}`' for v in f.live_states)}."]
-        return []
-    if kind == "date":
-        return (
-            [] if isinstance(value, str) and _is_date(value) else ["must be a date (YYYY-MM-DD)."]
-        )
-    if kind == "row":
-        if not isinstance(value, dict):
-            return ["must be an object of the row's fields."]
-        problems = [f"has no field `{k}`." for k in value if k not in f.fields]
-        for name, cell in f.fields.items():
-            if value.get(name) is None:
-                if cell.required and not cell.has_default:
-                    problems.append(f"needs `{name}`.")
-                continue
-            problems.extend(f"`{name}` {m}" for m in value_problems(cell, value[name]))
-        return problems
-    if kind == "list":
-        if not isinstance(value, list):
-            return ["must be a list."]
-        problems = []
-        if f.min_items is not None and len(value) < f.min_items:
-            problems.append(f"needs at least {f.min_items} item(s).")
-        if f.max_items is not None and len(value) > f.max_items:
-            problems.append(f"can have at most {f.max_items} items.")
-        if f.items is not None:
-            for index, item in enumerate(value):
-                problems.extend(f"item {index + 1} {m}" for m in value_problems(f.items, item))
-        return problems
-    return []  # pragma: no cover (other types take no default or value here)
-
-
-def _a(kind: str) -> str:
-    """A field kind with its article: "an enum", "a string"."""
-    return f"an {kind}" if kind[0] in "aeiou" else f"a {kind}"
-
-
-def _takes_default(f: Field) -> bool:
-    """Whether a field of ``f``'s kind can have a default: not a reference, file, person,
-    datetime, json or state, nor a list of those or of rows, which have tables of their own."""
-    if f.type == "list":
-        return f.items is not None and f.items.type not in ("ref", "file", "person", "row")
-    return f.type in ("string", "text", "int", "float", "bool", "enum", "date", "quantity")
-
-
 def _list_tables(fields: dict[str, Field]) -> list[Field]:
     """Lists of references, files, people and rows, which get a table of their own."""
     return [
@@ -6974,16 +6854,6 @@ def _list_tables(fields: dict[str, Field]) -> list[Field]:
         for f in fields.values()
         if f.type == "list" and f.items and f.items.type in ("ref", "file", "person", "row")
     ]
-
-
-def _is_date(value: str) -> bool:
-    import datetime as dt
-
-    try:
-        dt.date.fromisoformat(value)
-    except ValueError:
-        return False
-    return re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is not None
 
 
 def _suggest_prefix(name: str) -> str:

@@ -41,6 +41,7 @@ from iki_spec.model import (
     qualify,
 )
 from iki_spec.problems import Path, Severity
+from iki_spec.values import value_problems
 
 if TYPE_CHECKING:
     from iki_spec.yamlsource import Document
@@ -813,7 +814,7 @@ class _Rules:
         if param.type == "quantity":
             self.s.quantity(param, source, path)
         if param.has_default:
-            for message in _validate.value_problems(param, param.default):
+            for message in value_problems(param, param.default):
                 self.add("invalid-default", f"The default {message}", source, (*path, "default"))
 
     def match_on(self, name: str, target: EntityType, source: Document, path: Path) -> None:

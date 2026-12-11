@@ -17,7 +17,7 @@ from iki_server.plugins.preflight_types import Finding, Record
 from iki_spec import units
 from iki_spec.model import Field, stored_in_list_table
 from iki_spec.units import UnitError
-from iki_spec.validate import value_problems
+from iki_spec.values import value_problems
 
 
 def amount_findings(
