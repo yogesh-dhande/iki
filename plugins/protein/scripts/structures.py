@@ -950,17 +950,23 @@ def download(url: str, to: Path, label: str, source: str, missing: str, gunzip: 
         except urllib.error.HTTPError as error:
             error.close()
             if error.code == 404:
-                raise UnreadableError(missing) from None
-            if attempt < ATTEMPTS and (error.code == 429 or error.code >= 500):
-                time.sleep(2**attempt)
-                continue
+                raise iki.OutsideRecordNotFound(source, missing) from None
+            if error.code == 429 or 500 <= error.code < 600:
+                if attempt < ATTEMPTS:
+                    time.sleep(2**attempt)
+                    continue
+                raise iki.OutsideServiceUnavailable(source) from None
             raise UnreadableError(f"{source} answered {error.code} {error.reason}.") from None
-        except (urllib.error.URLError, TimeoutError, EOFError, gzip.BadGzipFile) as error:
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt < ATTEMPTS:
                 time.sleep(2**attempt)
                 continue
-            reason = getattr(error, "reason", error)
-            raise UnreadableError(f"Couldn't fetch {label} from {source}: {reason}.") from None
+            raise iki.OutsideServiceUnavailable(source) from None
+        except (EOFError, gzip.BadGzipFile) as error:
+            if attempt < ATTEMPTS:
+                time.sleep(2**attempt)
+                continue
+            raise UnreadableError(f"Couldn't fetch {label} from {source}: {error}.") from None
     raise AssertionError("unreachable")
 
 
@@ -1040,20 +1046,22 @@ def _answer(accession: str) -> bytes:
         except urllib.error.HTTPError as error:
             error.close()
             if error.code in (400, 404):
-                raise UnreadableError(
+                raise iki.OutsideRecordNotFound(
+                    "AlphaFold DB",
                     f"AlphaFold DB has no prediction of {accession}. Search for it at "
-                    "https://alphafold.ebi.ac.uk."
+                    "https://alphafold.ebi.ac.uk.",
                 ) from None
-            if attempt < ATTEMPTS and (error.code == 429 or error.code >= 500):
-                time.sleep(2**attempt)
-                continue
+            if error.code == 429 or 500 <= error.code < 600:
+                if attempt < ATTEMPTS:
+                    time.sleep(2**attempt)
+                    continue
+                raise iki.OutsideServiceUnavailable("AlphaFold DB") from None
             raise UnreadableError(f"AlphaFold DB answered {error.code} {error.reason}.") from None
-        except (urllib.error.URLError, TimeoutError) as error:
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt < ATTEMPTS:
                 time.sleep(2**attempt)
                 continue
-            reason = getattr(error, "reason", error)
-            raise UnreadableError(f"Couldn't reach AlphaFold DB: {reason}.") from None
+            raise iki.OutsideServiceUnavailable("AlphaFold DB") from None
         if len(data) > MAX_ANSWER:
             raise UnreadableError(f"AlphaFold DB's answer for {accession} is over 16 MiB.")
         return data
@@ -1067,8 +1075,12 @@ def predictions(accession: str) -> list[dict[str, Any]]:
         answer = json.loads(_answer(accession))
     except ValueError:
         raise UnreadableError(f"AlphaFold DB's answer for {accession} isn't JSON.") from None
-    if not isinstance(answer, list) or not answer:
-        raise UnreadableError(f"AlphaFold DB has no prediction of {accession}.")
+    if not isinstance(answer, list):
+        raise UnreadableError(f"AlphaFold DB's answer for {accession} isn't a list of predictions.")
+    if not answer:
+        raise iki.OutsideRecordNotFound(
+            "AlphaFold DB", f"AlphaFold DB has no prediction of {accession}."
+        )
     for model in answer:
         given = model if isinstance(model, dict) else {}
         model_id, version, url = (

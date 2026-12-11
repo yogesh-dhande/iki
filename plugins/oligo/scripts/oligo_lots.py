@@ -4,7 +4,7 @@ difference from it, exactly as the two decimals differ, which the type's rule ho
 tolerance; and its yield in nmol from its OD260 and ε260 (nmol = OD × 10⁶ / ε, an OD260
 unit being an absorbance of 1 over 1 cm in 1 mL). Each run reads its input and writes its
 output with Iki's action helper, iki_action.py, and what every lot calculation shares is
-in lot.py."""
+in iki_runtime.lot."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from decimal import Decimal
 from typing import Any
 
 import iki_action as iki
-from lot import Lot, compute, exact, included, number, shown
+
+from iki_runtime.lot import Lot, compute, exact, included, number, shown
 
 
 def nanodaltons(value: float) -> int:

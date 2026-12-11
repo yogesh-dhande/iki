@@ -1,39 +1,15 @@
 """Every plugin weighs by one table of atomic weights (ADR 0272): CIAAW's standard atomic
-weights 2024, each plugin's copy the same, and the web packages' too."""
+weights 2024, shared by the runtime and the web package."""
 
 import ast
-import importlib
 import re
-import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
+from iki_runtime import weights
+
 ROOT = Path(__file__).resolve().parents[2]
-COPIES = sorted(
-    [
-        *ROOT.glob("plugins/*/scripts/weights.py"),
-        *ROOT.glob("examples/plugins/*/scripts/weights.py"),
-    ]
-)
-#: The plugins that weigh a molecule's average mass, which must each have the table. A
-#: conjugate is weighed by the complex plugin, as any complex is (ADR 0326).
-WEIGHERS = {"biologics_ms", "complex", "oligo", "protein", "small_molecule"}
-
-
-def table() -> ModuleType:
-    sys.path.insert(0, str(COPIES[0].parent))
-    try:
-        return importlib.import_module("weights")
-    finally:
-        sys.path.remove(str(COPIES[0].parent))
-
-
-def test_every_plugin_that_weighs_has_the_same_table() -> None:
-    assert {p.parents[1].name for p in COPIES} >= WEIGHERS
-    first = COPIES[0].read_bytes()
-    assert [p.relative_to(ROOT) for p in COPIES if p.read_bytes() != first] == []
 
 
 @pytest.mark.parametrize(
@@ -50,13 +26,13 @@ def test_every_plugin_that_weighs_has_the_same_table() -> None:
     ],
 )  # fmt: skip
 def test_the_table_is_ciaaws(element: str, weight: float) -> None:
-    assert table().AVERAGE[element] == weight
+    assert weights.AVERAGE[element] == weight
 
 
 def test_an_element_without_a_standard_atomic_weight_has_none() -> None:
     # Technetium, promethium and every element past uranium but thorium and protactinium.
-    assert not {"Tc", "Pm", "Po", "Rn", "Pu"} & table().AVERAGE.keys()
-    assert len(table().AVERAGE) == 84
+    assert not {"Tc", "Pm", "Po", "Rn", "Pu"} & weights.AVERAGE.keys()
+    assert len(weights.AVERAGE) == 84
 
 
 def test_trastuzumab_weighs_the_same_in_every_plugin() -> None:
@@ -65,7 +41,7 @@ def test_trastuzumab_weighs_the_same_in_every_plugin() -> None:
     conjugate plugin gave 145,529.81, 145,532.15 and 145,531.86:
     6470 × 12.011 + 10012 × 1.008 + 1726 × 14.007 + 2013 × 15.999 + 42 × 32.06."""
     formula = {"C": 6470, "H": 10012, "N": 1726, "O": 2013, "S": 42}
-    assert table().average_mass(formula) == pytest.approx(145531.855, abs=1e-6)
+    assert weights.average_mass(formula) == pytest.approx(145531.855, abs=1e-6)
 
 
 def _ts_record(source: str, name: str) -> dict[str, str]:
@@ -76,7 +52,6 @@ def _ts_record(source: str, name: str) -> dict[str, str]:
 
 def test_the_web_packages_weigh_by_the_same_table() -> None:
     source = (ROOT / "web/packages/science/src/molecular-data.ts").read_text()
-    weights = table()
     average = _ts_record(source, "AVERAGE")
     assert {k: float(v) for k, v in average.items()} == {k: weights.AVERAGE[k] for k in average}
     residues = _ts_record(source, "RESIDUES")

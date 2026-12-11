@@ -1203,7 +1203,12 @@ def test_waits_and_asks_again_when_ncbi_says_to_slow_down(tmp_path: Path, ncbi: 
 @pytest.mark.parametrize(
     ("accessions", "email", "error"),
     [
-        ("L09137 X99999", "lab@example.com", "::error NCBI has no nucleotide record X99999."),
+        (
+            "L09137 X99999",
+            "lab@example.com",
+            "::error NCBI has no nucleotide record X99999. "
+            "[iki-service:outside_record_not_found:NCBI]",
+        ),
         (
             "L09137 not-one",
             "lab@example.com",

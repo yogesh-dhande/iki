@@ -45,9 +45,9 @@ from typing import Any
 
 from rdkit import Chem, RDLogger
 from rdkit.Chem import Descriptors, rdCIPLabeler
-from weights import AVERAGE
 
 from iki_runtime import helm as iki_helm
+from iki_runtime.weights import AVERAGE
 
 RDLogger.DisableLog("rdApp.*")  # type: ignore[attr-defined]
 
@@ -706,7 +706,7 @@ def atom_counts(mol: Chem.Mol) -> Counter[str]:
 
 def average_weight(mol: Chem.Mol) -> float:
     """Its average molecular weight, g/mol, from CIAAW's standard atomic weights (the table
-    every Iki plugin weighs by, weights.py), and each labelled isotope's nuclide mass."""
+    every Iki plugin weighs by, iki_runtime.weights), and each labelled isotope's nuclide mass."""
     table = Chem.GetPeriodicTable()
     terms: list[float] = []
     unknown = set()

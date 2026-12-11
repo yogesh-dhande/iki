@@ -16,7 +16,6 @@ import contextlib
 import fcntl
 import hashlib
 import http.client
-import importlib.util
 import ipaddress
 import json
 import os
@@ -37,20 +36,21 @@ from base64 import b64encode, urlsafe_b64encode
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
+from importlib.machinery import ModuleSpec
+from importlib.util import module_from_spec
 from pathlib import Path
 from typing import IO, Any, Never
 
-try:
-    from . import preflight
-except ImportError:  # Run as a script from the extracted package.
-    _spec = importlib.util.spec_from_file_location(
-        "iki_installer_preflight", Path(__file__).resolve().with_name("preflight.py")
-    )
-    if _spec is None or _spec.loader is None:
-        raise
-    preflight = importlib.util.module_from_spec(_spec)
-    sys.modules[_spec.name] = preflight  # dataclasses look their module up there.
-    _spec.loader.exec_module(preflight)
+if not __package__:
+    # An isolated script has no package or script directory on sys.path. Register
+    # the extracted directory and give sibling modules the same install module.
+    _package = ModuleSpec("iki_installer", loader=None, is_package=True)
+    _package.submodule_search_locations = [str(Path(__file__).resolve().parent)]
+    sys.modules[_package.name] = module_from_spec(_package)
+    __package__ = _package.name
+    sys.modules[f"{__package__}.install"] = sys.modules[__name__]
+
+from . import preflight
 
 SCHEMA_VERSION = 1
 NAMESPACE = "iki"
@@ -279,6 +279,8 @@ def mirror(value: str) -> tuple[str, str]:
 
 
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    from . import backup as backups
+
     parser = InstallParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     install = commands.add_parser("install", help="install Iki, or resume an interrupted install")
@@ -347,7 +349,6 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="pull REGISTRY's images through an HTTPS mirror first: REGISTRY=URL",
     )
     registries.add_argument("--registry-ca", type=Path, help="CA that signs the mirrors")
-    backups = backup_module()
     backups.add_options(install, install_command=True)
     status = commands.add_parser("status", help="report this machine's installation")
     status.add_argument("--json", action="store_true", help="report as JSON")
@@ -433,50 +434,6 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         configure.validating = True
         backups.validate_options(configure, args)
     return args
-
-
-def backup_module() -> Any:  # noqa: ANN401 - the sibling module, loaded as the package allows
-    """deploy/installer/backup.py: imported in the package, or loaded beside this script."""
-    try:
-        from . import backup
-
-        return backup
-    except ImportError:
-        sys.modules.setdefault("iki_installer_install", sys.modules[__name__])
-        found = sys.modules.get("iki_installer_backup")
-        if found is not None:
-            return found
-        spec = importlib.util.spec_from_file_location(
-            "iki_installer_backup", Path(__file__).resolve().with_name("backup.py")
-        )
-        if spec is None or spec.loader is None:
-            raise
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        return module
-
-
-def upgrade_module() -> Any:  # noqa: ANN401 - the sibling module, loaded as the package allows
-    """deploy/installer/upgrade.py, which uses backup.py: imported or loaded as it is."""
-    backup_module()
-    try:
-        from . import upgrade
-
-        return upgrade
-    except ImportError:
-        found = sys.modules.get("iki_installer_upgrade")
-        if found is not None:
-            return found
-        spec = importlib.util.spec_from_file_location(
-            "iki_installer_upgrade", Path(__file__).resolve().with_name("upgrade.py")
-        )
-        if spec is None or spec.loader is None:
-            raise
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        return module
 
 
 def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -1939,7 +1896,9 @@ class Installer(ClusterTools):
             )
         if state is not None and state.completed_at:
             if self.args.backup_target:
-                chosen = asdict(backup_module().Configuration.from_args(self.args))
+                from . import backup
+
+                chosen = asdict(backup.Configuration.from_args(self.args))
                 if (state.backup or {}).get("configuration") != chosen:
                     raise InstallError(
                         "Iki is installed. Configure or change its backups with "
@@ -2894,7 +2853,9 @@ class Installer(ClusterTools):
         return detail
 
     def configure_backups(self) -> dict[str, Any]:
-        backups = backup_module().Backups(
+        from . import backup
+
+        backups = backup.Backups(
             package=self.package,
             paths=self.paths,
             runner=self.run,
@@ -2907,11 +2868,11 @@ class Installer(ClusterTools):
                 "The first restore test failed (see above). Correct the cause and run the "
                 "same command again."
             )
-        backup = self.state.backup or {}
+        recorded = self.state.backup or {}
         return {
-            "target": backup["configuration"]["target"]["location"],
-            "repository_id": backup["repository_id"],
-            "kit_issued_at": backup["kit_issued_at"],
+            "target": recorded["configuration"]["target"]["location"],
+            "repository_id": recorded["repository_id"],
+            "kit_issued_at": recorded["kit_issued_at"],
         }
 
     def write_receipt(self, checks: list[dict[str, Any]]) -> dict[str, str]:
@@ -3285,9 +3246,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "stop":
             return stop(Paths())
         if args.command in {"backup", "restore-test"}:
-            return int(backup_module().main(args, package))
+            from . import backup
+
+            return backup.main(args, package)
         if args.command == "upgrade":
-            return int(upgrade_module().main(args, package))
+            from . import upgrade
+
+            return upgrade.main(args, package)
         if args.command in {"owner-reset", "samples", "switch-to-sso"}:
             return Personal(Paths(), package).run(args)
         installer = Installer(args, package=package)

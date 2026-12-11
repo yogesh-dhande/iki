@@ -70,8 +70,9 @@ def by_name(name: str) -> tuple[str, int]:
             ids = list(dict.fromkeys(str(m["molecule_chembl_id"]) for m in molecules))
             return ids[0], len(ids)
         time.sleep(PAUSE)
-    raise UnreadableError(
-        f"ChEMBL has no molecule named {name}. Search for it at https://www.ebi.ac.uk/chembl."
+    raise iki.OutsideRecordNotFound(
+        SERVICE,
+        f"ChEMBL has no molecule named {name}. Search for it at https://www.ebi.ac.uk/chembl.",
     )
 
 
@@ -90,8 +91,9 @@ def molecule(identifier: str, messages: Messages) -> tuple[dict[str, Any], bytes
         return get_json(f"{API}/molecule/{urllib.parse.quote(key)}.json", SERVICE, AGENT)
     except NotFound:
         named = key if key == identifier.upper() else f"{key} (for {identifier})"
-        raise UnreadableError(
-            f"ChEMBL has no molecule {named}. Search for it at https://www.ebi.ac.uk/chembl."
+        raise iki.OutsideRecordNotFound(
+            SERVICE,
+            f"ChEMBL has no molecule {named}. Search for it at https://www.ebi.ac.uk/chembl.",
         ) from None
 
 

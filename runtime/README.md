@@ -1,7 +1,6 @@
 # iki-plugin-runtime
 
-The readers Iki's plugins' actions share, so that two analyses of the same file read it
-alike:
+Shared readers and calculations for Iki's plugin actions:
 
 - `iki_runtime.text`: a file's text or bytes, decompressed by its first bytes (gzip and
   BGZF, bzip2, xz), whatever its name says.
@@ -9,6 +8,10 @@ alike:
 - `iki_runtime.airr`: AIRR rearrangement files, and a row's locus.
 - `iki_runtime.helm`: HELM, read by iki-wasm as Iki reads it, into its canonical
   reading: polymers, monomers at canonical positions, connections and groups.
+
+- `iki_runtime.weights`: the standard atomic weights and residue formulas (ADR 0272).
+- `iki_runtime.consensus`: the consensus calculation shared by DNA and protein actions.
+- `iki_runtime.lot`: the lot calculation helpers (ADR 0317).
 
 It uses Python's standard library only, for Python 3.8 or later. Only its HELM reader
 needs more: wasmtime (`iki-plugin-runtime[helm]`), which it imports when it reads HELM,

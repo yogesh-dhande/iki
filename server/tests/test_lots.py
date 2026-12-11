@@ -64,7 +64,7 @@ def calculation_script(kind: str) -> Path:
 
 
 def _calculation(kind: str) -> Any:
-    # The worker runs it from its plugin's scripts directory, where it imports lot.py,
+    # The worker runs it from its plugin's scripts directory, where it imports its action helper,
     # the action helper and, for a protein, `weights` beside it. Those are each plugin's
     # own copies, so none is kept for the next plugin's script.
     path = calculation_script(kind)
