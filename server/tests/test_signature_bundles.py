@@ -358,7 +358,7 @@ def test_a_signature_row_must_name_its_signed_deployment(
 
 
 def test_an_import_brings_signatures_that_still_verify(world: World, tmp_path: Path) -> None:
-    # Its signers sign in here through the same provider, by the same IDs (ADR 0379).
+    # Its signers sign in here through the same provider, by the same IDs (ADR 0382).
     ready(world)
     path = bundle_of(world, tmp_path, lambda: signed_lot(world), source=SOURCE)
     assert not Signature.objects.exists() and not SigningKey.objects.exists()
@@ -537,7 +537,7 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
     from iki_server.org.models import Project, ProjectRole
 
     admin = world.users["admin"]
-    # Both deployments' provider verified Ada's address (ADR 0379); Rosalind's, nobody did.
+    # Both deployments' provider verified Ada's address (ADR 0382); Rosalind's, nobody did.
     vouching = provider()
     # The world's people sign in here and there through it, by the same IDs.
     ready(world, vouching)

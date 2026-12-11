@@ -409,7 +409,7 @@
       "additionalProperties": false
     },
     "person": {
-      "description": "A line of `people.ndjson`: someone a record names, and how the deployment the bundle is from knew them (ADR 0379). The importing deployment matches them by what their identity provider vouched for, strongest first: an ID the same provider gave them, then an address verified there and here; otherwise by the email mapping its admin reviews, or as a placeholder. A line without `email_verified_by` is someone whose address nobody verified.",
+      "description": "A line of `people.ndjson`: someone a record names, and how the deployment the bundle is from knew them (ADR 0382). The importing deployment matches them by what their identity provider vouched for, strongest first: an ID the same provider gave them, then an address verified there and here; otherwise by the email mapping its admin reviews, or as a placeholder. A line without `email_verified_by` is someone whose address nobody verified.",
       "type": "object",
       "required": ["id", "kind", "email", "name"],
       "properties": {

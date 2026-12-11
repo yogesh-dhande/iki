@@ -337,7 +337,7 @@ def test_a_firing_about_another_projects_request_completes_when_that_project_arr
 def told(entity: Any) -> list[dict[str, Any]]:
     """A tube's storage ledger, with whoever did each by their email: a person's account here
     is the one the import mapped them to, and a placeholder's address is theirs at the
-    source (ADR 0379)."""
+    source (ADR 0382)."""
     emails = {
         pk: (identity or {}).get("email") or email
         for pk, email, identity in User.objects.values_list("pk", "email", "imported_identity")

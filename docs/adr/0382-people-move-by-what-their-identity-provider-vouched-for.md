@@ -1,4 +1,4 @@
-# 0379. People move by what their identity provider vouched for
+# 0382. People move by what their identity provider vouched for
 
 - Status: Accepted
 - Date: 2026-12-11

@@ -3819,7 +3819,7 @@ class ImportCounts(TypedDict):
     mapped: NotRequired[int]
     new: int
     people: int
-    #: People nobody here is: a placeholder is made for each (ADR 0379).
+    #: People nobody here is: a placeholder is made for each (ADR 0382).
     placeholders: int
     #: New ones whose HRID is another entity's here.
     renumbered: int
@@ -3904,7 +3904,7 @@ class ImportOut(TypedDict):
     id: str
     #: The archive's file name, as uploaded.
     name: str
-    #: The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one.
+    #: The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one.
     people_mapping: PeopleMappingOut | None
     #: Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be).
     plan: ImportPlan | None
@@ -3949,7 +3949,7 @@ class ImportPersonOut(TypedDict):
     #: The rule that says who they are here, strongest first: the bundle is from this deployment; an earlier import from the same deployment; an ID the same identity provider gave them; their sign-in name there; an address verified there and here; a service account's address; the reviewed mapping. None: a placeholder nobody named.
     matched_by: Literal['here', 'imported', 'external_id', 'user_name', 'email', 'address', 'mapping'] | None
     name: str
-    #: Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0379).
+    #: Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0382).
     placeholder: bool
     #: Someone here with their address, whom no rule matched: name them in the mapping if it's them.
     suggested: PersonRef | None
@@ -4022,7 +4022,7 @@ class ImportStartedOut(TypedDict):
     name: str
     #: Every part of the archive, with where to send it.
     parts: list[PartOut]
-    #: The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one.
+    #: The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one.
     people_mapping: PeopleMappingOut | None
     #: Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be).
     plan: ImportPlan | None
@@ -4790,10 +4790,10 @@ class MeOut(TypedDict):
     can: MeCan
     #: For a token an agent got by acting for you (ADR 0073), your delegation to it. Null otherwise.
     delegation: MeDelegationOut | None
-    #: For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
+    #: For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
     email: str
     id: str
-    #: A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
+    #: A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
     imported_from: str
     kind: Literal['person', 'service']
     name: str
@@ -10159,10 +10159,10 @@ class ServiceAccountOut(TypedDict):
     created_at: str
     created_by: UserOut | None
     description: str
-    #: For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
+    #: For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
     email: str
     id: str
-    #: A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
+    #: A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
     imported_from: str
     kind: Literal['person', 'service']
     name: str
@@ -12037,10 +12037,10 @@ class UserFilters(TypedDict):
 
 class UserOut(TypedDict):
     active: bool
-    #: For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
+    #: For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
     email: str
     id: str
-    #: A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
+    #: A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
     imported_from: str
     kind: Literal['person', 'service']
     name: str

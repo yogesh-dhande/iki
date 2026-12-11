@@ -273,7 +273,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
                     raise sign_in_error(request, "email_unverified", email=email)
                 # Someone a bundle's records named (ADR 0096), by what the provider vouches
                 # for: the same ID it gave them where they came from, or a verified address
-                # that one claims (ADR 0379).
+                # that one claims (ADR 0382).
                 claim = linking.placeholder_for(provider, vouched.ids, email, verified)
                 others = email_owners.exclude(pk=claim.account.pk) if claim else email_owners
                 if others.exists():
@@ -292,7 +292,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
                     user = placeholder
                 else:
                     user = sociallogin.user
-        # Who vouches for their address now (ADR 0379): this provider, if it verified it;
+        # Who vouches for their address now (ADR 0382): this provider, if it verified it;
         # or still whoever did, SCIM included, if it hasn't changed.
         verified_by = (
             provider

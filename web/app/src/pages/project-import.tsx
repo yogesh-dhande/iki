@@ -446,7 +446,7 @@ function People({ made }: { made: Import }) {
   );
 }
 
-/** The reviewed email mapping (ADR 0379): who people are here when no identity provider
+/** The reviewed email mapping (ADR 0382): who people are here when no identity provider
  * vouched for it, such as a personal install's owner. Changing it plans the import again. */
 function PeopleMapping({ made }: { made: Import }) {
   const id = useId();

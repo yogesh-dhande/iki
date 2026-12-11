@@ -1,6 +1,6 @@
 # 0096. Bundles carry entities between deployments, with their history
 
-- Status: Accepted (identities amended by [0115](0115-registries-keep-identities-projects-keep-records.md); whole projects and their history by [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md); people matched across identity providers by [0379](0379-people-move-by-what-their-identity-provider-vouched-for.md))
+- Status: Accepted (identities amended by [0115](0115-registries-keep-identities-projects-keep-records.md); whole projects and their history by [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md); people matched across identity providers by [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md))
 - Date: 2026-11-15
 - Refines: [0015](0015-gitops-config-and-export-import-bundles.md)
 
@@ -98,7 +98,7 @@ anything changes:
   in, or the identity provider provisions them, they take over the
   placeholder and its records, as GitHub's mannequin reclaiming does
   (`user.placeholder_claimed`). _Amended by
-  [ADR 0379](0379-people-move-by-what-their-identity-provider-vouched-for.md):
+  [ADR 0382](0382-people-move-by-what-their-identity-provider-vouched-for.md):
   a person is matched by what their identity provider vouched for (the same
   provider's ID, then an address verified on both sides), or by an email
   mapping the admin reviews; an unverified address matches nobody, and

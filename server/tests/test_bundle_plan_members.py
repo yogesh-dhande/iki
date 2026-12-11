@@ -30,7 +30,7 @@ def test_changed_author_matches_require_confirmation_with_the_same_placeholder_c
     first, second = world.users["editor"], world.users["runner"]
     first_email, second_email = first.email, second.email
     # Both deployments' identity provider verified everyone's addresses: that's what matches
-    # them here (ADR 0379), and what SCIM changes.
+    # them here (ADR 0382), and what SCIM changes.
     vouching = provider()
     User.objects.filter(pk__in=[u.pk for u in world.users.values()]).update(
         email_verified_by=vouching

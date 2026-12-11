@@ -59,7 +59,7 @@ class _UndoError(Exception):
 
 def same_people(world: World) -> None:
     """The world's people sign in at Lab A and here through the same identity provider,
-    which verified their addresses: an import matches them by it (ADR 0379)."""
+    which verified their addresses: an import matches them by it (ADR 0382)."""
     from test_signatures import provider
 
     User.objects.filter(pk__in=[u.pk for u in world.users.values()]).update(
@@ -454,7 +454,7 @@ def test_applying_makes_its_entities_with_their_history_files_and_authors(
     chemist = revisions[0].user
     assert chemist is not None and chemist.is_placeholder and not chemist.is_active
     # Nobody vouched for her address there, so it's kept as hers there, and claims nothing
-    # here (ADR 0379).
+    # here (ADR 0382).
     assert (chemist.imported_identity["email"], chemist.imported_from) == (
         "rosalind@lab-a.example",
         "test",

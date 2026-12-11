@@ -2558,7 +2558,7 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.get_by_role("cell", name=re.compile("ABL1")).wait_for()
     assert_clean(page)
 
-    # Who its people are here can be said in a reviewed email mapping (ADR 0379), which
+    # Who its people are here can be said in a reviewed email mapping (ADR 0382), which
     # plans it again.
     mapping = tmp_path / "people.csv"
     mapping.write_text(f"source,target\n{admin.email},{admin.email}\n")

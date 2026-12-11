@@ -1,4 +1,4 @@
-"""Who each person a bundle names is here (ADR 0379), and the email mapping an admin reviews.
+"""Who each person a bundle names is here (ADR 0382), and the email mapping an admin reviews.
 
 A bundle's ``people.ndjson`` says how its source knew each person: their address, the
 identity provider that verified it (or that a personal install's owner typed it, and

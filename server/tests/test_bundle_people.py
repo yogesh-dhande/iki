@@ -1,4 +1,4 @@
-"""Who a bundle's people are where it's imported (ADR 0379): matched by what their identity
+"""Who a bundle's people are where it's imported (ADR 0382): matched by what their identity
 provider vouched for, or by an email mapping the admin reviews; anyone else a placeholder,
 claimed across providers by the same ladder. What was recorded about them never changes."""
 

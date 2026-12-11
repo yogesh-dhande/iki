@@ -17667,7 +17667,7 @@
             "type": "integer"
           },
           "placeholders": {
-            "description": "People nobody here is: a placeholder is made for each (ADR 0379).",
+            "description": "People nobody here is: a placeholder is made for each (ADR 0382).",
             "title": "Placeholders",
             "type": "integer"
           },
@@ -18006,7 +18006,7 @@
                 "type": "null"
               }
             ],
-            "description": "The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one."
+            "description": "The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one."
           },
           "plan": {
             "anyOf": [
@@ -18207,7 +18207,7 @@
             "type": "string"
           },
           "placeholder": {
-            "description": "Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0379).",
+            "description": "Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0382).",
             "title": "Placeholder",
             "type": "boolean"
           },
@@ -18527,7 +18527,7 @@
                 "type": "null"
               }
             ],
-            "description": "The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one."
+            "description": "The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one."
           },
           "plan": {
             "anyOf": [
@@ -21938,7 +21938,7 @@
             "description": "For a token an agent got by acting for you (ADR 0073), your delegation to it. Null otherwise."
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).",
             "title": "Email",
             "type": "string"
           },
@@ -21948,7 +21948,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).",
             "title": "Imported From",
             "type": "string"
           },
@@ -48526,7 +48526,7 @@
             "type": "string"
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).",
             "title": "Email",
             "type": "string"
           },
@@ -48536,7 +48536,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).",
             "title": "Imported From",
             "type": "string"
           },
@@ -57145,7 +57145,7 @@
             "type": "boolean"
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).",
             "title": "Email",
             "type": "string"
           },
@@ -57155,7 +57155,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).",
             "title": "Imported From",
             "type": "string"
           },
@@ -85832,7 +85832,7 @@
     },
     "/api/v1/imports/{import_id}/people": {
       "get": {
-        "description": "Each matched to someone here by what their identity provider vouched for, or by the\nreviewed email mapping, or else a placeholder who can't sign in (ADR 0379).",
+        "description": "Each matched to someone here by what their identity provider vouched for, or by the\nreviewed email mapping, or else a placeholder who can't sign in (ADR 0382).",
         "operationId": "iki_server_api_bundles_import_people",
         "parameters": [
           {
@@ -86122,7 +86122,7 @@
         ]
       },
       "put": {
-        "description": "Gives a planned import a reviewed email mapping (ADR 0379), replacing any it had, and\nplans it again (202): the new plan has a new ``planned_at``. Each line maps one of the\nbundle's people to an account here, or names the address that takes over their\nplaceholder; the plan says what each line does, and what keeps it from being applied.",
+        "description": "Gives a planned import a reviewed email mapping (ADR 0382), replacing any it had, and\nplans it again (202): the new plan has a new ``planned_at``. Each line maps one of the\nbundle's people to an account here, or names the address that takes over their\nplaceholder; the plan says what each line does, and what keeps it from being applied.",
         "operationId": "iki_server_api_bundles_set_people_mapping",
         "parameters": [
           {

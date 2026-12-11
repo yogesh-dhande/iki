@@ -93,7 +93,7 @@ def test_without_scim_people_get_accounts_on_first_sign_in(
 
 def placeholder(address: str, **identity: Any) -> User:
     """Someone a bundle from another deployment named, whom nobody here was (ADR 0096), and
-    whose address the provider there verified (ADR 0379)."""
+    whose address the provider there verified (ADR 0382)."""
     made = User(
         email=address,
         name="Rosalind Franklin",
@@ -128,7 +128,7 @@ def test_signing_in_with_the_id_the_same_provider_gave_claims_a_placeholder_at_a
     admin_browser: Browser, fake_idp: FakeIdP
 ) -> None:
     """Rosalind signed in to the lab's server through the same realm; she has a new address
-    now, which the realm doesn't say it verified. Her ID there is still hers (ADR 0379)."""
+    now, which the realm doesn't say it verified. Her ID there is still hers (ADR 0382)."""
     stood_in = placeholder(
         "rosalind@lab-a.example",
         identities=[{"issuer": fake_idp.issuer, "protocol": "oidc", "ids": ["r-1"]}],

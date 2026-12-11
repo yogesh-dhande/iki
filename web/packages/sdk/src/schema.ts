@@ -3342,7 +3342,7 @@ export interface paths {
         /**
          * Who the bundle's people are here
          * @description Each matched to someone here by what their identity provider vouched for, or by the
-         *     reviewed email mapping, or else a placeholder who can't sign in (ADR 0379).
+         *     reviewed email mapping, or else a placeholder who can't sign in (ADR 0382).
          */
         get: operations["iki_server_api_bundles_import_people"];
         put?: never;
@@ -3363,7 +3363,7 @@ export interface paths {
         get?: never;
         /**
          * Say who an import's people are here
-         * @description Gives a planned import a reviewed email mapping (ADR 0379), replacing any it had, and
+         * @description Gives a planned import a reviewed email mapping (ADR 0382), replacing any it had, and
          *     plans it again (202): the new plan has a new ``planned_at``. Each line maps one of the
          *     bundle's people to an account here, or names the address that takes over their
          *     placeholder; the plan says what each line does, and what keeps it from being applied.
@@ -16478,7 +16478,7 @@ export interface components {
             people: number;
             /**
              * Placeholders
-             * @description People nobody here is: a placeholder is made for each (ADR 0379).
+             * @description People nobody here is: a placeholder is made for each (ADR 0382).
              */
             placeholders: number;
             /**
@@ -16670,7 +16670,7 @@ export interface components {
              * @description The archive's file name, as uploaded.
              */
             name: string;
-            /** @description The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one. */
+            /** @description The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one. */
             people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /** @description Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be). */
             plan: components["schemas"]["ImportPlan"] | null;
@@ -16773,7 +16773,7 @@ export interface components {
             name: string;
             /**
              * Placeholder
-             * @description Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0379).
+             * @description Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0382).
              */
             placeholder: boolean;
             /** @description Someone here with their address, whom no rule matched: name them in the mapping if it's them. */
@@ -16930,7 +16930,7 @@ export interface components {
              * @description Every part of the archive, with where to send it.
              */
             parts: components["schemas"]["PartOut"][];
-            /** @description The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one. */
+            /** @description The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one. */
             people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /** @description Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be). */
             plan: components["schemas"]["ImportPlan"] | null;
@@ -18532,7 +18532,7 @@ export interface components {
             delegation: components["schemas"]["MeDelegationOut"] | null;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -18542,7 +18542,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**
@@ -29328,7 +29328,7 @@ export interface components {
             description: string;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -29338,7 +29338,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**
@@ -33235,7 +33235,7 @@ export interface components {
             active: boolean;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -33245,7 +33245,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**

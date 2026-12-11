@@ -7,7 +7,7 @@ given. Then, in one transaction, holding its types' identity locks, it plans it 
 against what's here now. If anything changed so that it can't be applied, it stops
 and shows the new plan. Otherwise it writes:
 
-- a placeholder for each person nobody here is, who can't sign in (ADR 0379);
+- a placeholder for each person nobody here is, who can't sign in (ADR 0382);
 - each agent its revisions name, matched by its key;
 - each file it names, with its bytes stored once by SHA-256 (or registered where it is);
 - each registry entry its records are of that the project's registry doesn't have
@@ -384,7 +384,7 @@ def _apply(made: BundleImport, bundle: reading.Bundle, tmp: Path) -> str:
             data={
                 **data,
                 "planned_at": locked.planned_at.isoformat() if locked.planned_at else None,
-                # Who the reviewed mapping said the bundle's people are here (ADR 0379).
+                # Who the reviewed mapping said the bundle's people are here (ADR 0382).
                 **_mapped(locked),
             },
         )
@@ -1543,7 +1543,7 @@ def proof_document(text: str) -> dict[str, Any]:
 
 def _placeholder(person: ImportPerson, source: str) -> User:
     """Someone the bundle names whom nobody here is: their name, and who they were there,
-    signing in as nobody until the person they stand for does (ADR 0096, ADR 0379).
+    signing in as nobody until the person they stand for does (ADR 0096, ADR 0382).
 
     Its address is the one whose verified owner takes it over: their own, if their provider
     verified it there, or the one the reviewed mapping names. Otherwise, or when someone here
@@ -1584,7 +1584,7 @@ def _placeholder_address(claimable_by: str) -> str:
 
 
 def _imported_identity(person: ImportPerson, source: str) -> dict[str, Any]:
-    """Who the bundle's source knew them as, kept with their placeholder (ADR 0379)."""
+    """Who the bundle's source knew them as, kept with their placeholder (ADR 0382)."""
     return {
         "deployment": source,
         "source_id": str(person.source_id),
@@ -1596,7 +1596,7 @@ def _imported_identity(person: ImportPerson, source: str) -> dict[str, Any]:
 
 def _claimable(user: User, person: ImportPerson, made: BundleImport) -> None:
     """The reviewed mapping names the address that takes over a placeholder an earlier import
-    made (ADR 0379). Its records stay as they are: only who may take it over changes."""
+    made (ADR 0382). Its records stay as they are: only who may take it over changes."""
     before = str(user.imported_identity.get("claimable_by") or "")
     user.imported_identity = {**user.imported_identity, "claimable_by": person.claimable_by}
     fields = ["imported_identity"]
