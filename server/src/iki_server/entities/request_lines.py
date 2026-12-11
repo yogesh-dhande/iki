@@ -153,7 +153,7 @@ def sent_again(user: User, request: Request, values: Mapping[str, Any]) -> None:
     now and didn't before, and those it took off withdrawn."""
     named = material(request.entity, values)
     items = {i for i, _ in named}
-    lines = list(RequestLine.objects.select_for_update().filter(request=request))
+    lines = list(RequestLine.objects.select_for_update(no_key=True).filter(request=request))
     for line in lines:
         if line.item_id not in items and line.state not in FINAL:
             _change(line, LineState.WITHDRAWN, TAKEN_OFF, user=user)
@@ -383,7 +383,7 @@ def received(user: User, receipt: Any, checked: Sequence[Any]) -> None:  # noqa:
         else:
             state = LineState.RECEIVED
             reason = f"Damaged: {checked_line.note}" if checked_line.outcome == "damaged" else ""
-        for line in RequestLine.objects.select_for_update().filter(
+        for line in RequestLine.objects.select_for_update(no_key=True).filter(
             request=request, item_id=checked_line.entity_id, state=LineState.EXPECTED
         ):
             _change(line, state, reason, user=user, receipt=receipt)
@@ -399,7 +399,7 @@ def released(
 
     if material is None:
         return []
-    lines = list(RequestLine.objects.select_for_update().filter(request=request))
+    lines = list(RequestLine.objects.select_for_update(no_key=True).filter(request=request))
     if not lines:
         return []
     subjects = {line.sample_id for line in lines} | {line.item_id for line in lines}
