@@ -12,7 +12,7 @@ import { exactFirst } from "./exact-first";
 import { searchWords, validateFilters, type Filter } from "./filter-words";
 import { objectList, objectListText } from "./object-lists";
 import { fetchPageRead } from "./page-reads";
-import { stepSearch, type StepSearch } from "./pages/new-run-search";
+import { stepSearch, type StepSearch } from "./step-search";
 
 export type EntityType = Schemas["EntityTypeOut"];
 export type FieldDef = Schemas["FieldOut"];
