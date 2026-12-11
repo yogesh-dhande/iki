@@ -65,7 +65,7 @@ class Command(BaseCommand):
         try:
             with snapshot(recovered):
                 if receipts:
-                    report = self._write(
+                    report = self._emit_receipts(
                         _missing(
                             (
                                 Receipt.model_validate_json(line)
@@ -77,7 +77,7 @@ class Command(BaseCommand):
                     )
                 elif since is not None:
                     with snapshot():
-                        report = self._write(
+                        report = self._emit_receipts(
                             _missing(_audit_receipts(DEFAULT_DB_ALIAS, since), recovered)
                         )
         except ValidationError as error:
@@ -87,7 +87,7 @@ class Command(BaseCommand):
         else:
             self.stderr.write(json.dumps({"missing": report, "evidence": "source_audit"}))
 
-    def _write(self, receipts: Iterable[Receipt]) -> int:
+    def _emit_receipts(self, receipts: Iterable[Receipt]) -> int:
         count = 0
         for receipt in receipts:
             self.stdout.write(receipt.model_dump_json())

@@ -2905,10 +2905,22 @@ def test_migration_rejects_incomplete_or_conflicting_recovery_values(
     assert "migrate.recovery" in render({"migrate": {"recovery": recovery}}, ok=False)
 
 
-def test_provider_access_is_exclusive_to_the_backup_collector() -> None:
+@pytest.mark.parametrize("with_authority", [False, True])
+def test_provider_access_is_exclusive_to_the_backup_collector_and_authority(
+    with_authority: bool,
+) -> None:
     docs = manifests(
         {
-            "backupHealth": {"provider": "aws", "database": "iki-test", "region": "eu-west-1"},
+            "backupHealth": {
+                "provider": "aws",
+                "database": "iki-test",
+                "region": "eu-west-1",
+                "authority": (
+                    {"bucket": "recovery", "key": "authority", "generation": "one"}
+                    if with_authority
+                    else None
+                ),
+            },
             "networkPolicy": {
                 "egress": {"backupProvider": {"to": [{"ipBlock": {"cidr": "10.0.0.0/24"}}]}}
             },
@@ -2922,7 +2934,12 @@ def test_provider_access_is_exclusive_to_the_backup_collector() -> None:
     assert pod["serviceAccountName"] == "iki-backup-health"
     assert pod["containers"][0]["args"] == ["collect_backup_health"]
     policy = named(docs, "NetworkPolicy", "iki-backup-provider")["spec"]
-    assert policy["podSelector"]["matchLabels"]["app.kubernetes.io/component"] == "backup-health"
+    components = ["backup-health", "recovery-authority"] if with_authority else ["backup-health"]
+    assert policy["podSelector"]["matchExpressions"] == [
+        {"key": "app.kubernetes.io/name", "operator": "In", "values": ["iki"]},
+        {"key": "app.kubernetes.io/instance", "operator": "In", "values": ["iki"]},
+        {"key": "app.kubernetes.io/component", "operator": "In", "values": components},
+    ]
     assert policy["egress"] == [
         {"to": [{"ipBlock": {"cidr": "10.0.0.0/24"}}], "ports": [{"protocol": "TCP", "port": 443}]}
     ]
