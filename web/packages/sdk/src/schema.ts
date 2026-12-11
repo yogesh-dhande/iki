@@ -9540,19 +9540,19 @@ export interface components {
             alert: string | null;
             /**
              * At
-             * @description The time the reading is of.
+             * @description The reading's time, or the verified standby cutoff during a fence.
              */
             at: string | null;
             /**
              * Key
-             * @description database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
+             * @description database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too. A recovery standby adds recovery_standby, recovery_authority, standby_wal, standby_apply, standby_locked_backup and standby_recovery_window.
              */
             key: string;
             /** Label */
             label: string;
             /**
              * Measured
-             * @description The reading, in unit: an age, a lag or a count.
+             * @description The reading in its unit, such as lag or the share of reserved WAL held.
              */
             measured: number | null;
             /**
@@ -9560,6 +9560,11 @@ export interface components {
              * @description Why it's in this state, in a sentence.
              */
             note: string;
+            /**
+             * Reason
+             * @description Whether a release or promotion has paused the standby.
+             */
+            reason?: ("release" | "promotion") | null;
             /**
              * State
              * @description unknown: it can't be read.
@@ -9575,7 +9580,7 @@ export interface components {
              * Unit
              * @enum {string}
              */
-            unit: "seconds" | "days" | "count";
+            unit: "seconds" | "days" | "count" | "percent";
         };
         /** BackupHealthOut */
         BackupHealthOut: {

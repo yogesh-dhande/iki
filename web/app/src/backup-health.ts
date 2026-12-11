@@ -52,26 +52,24 @@ export function reading(check: BackupCheck): string | null {
   if (check.key === "backup_copy") {
     return check.state === "good" ? "Off this machine" : "On this machine";
   }
-  // Who's in charge, the space held for the standby and its pace are facts, not numbers.
+  // The authority and the standby's rate of apply use words.
   if (check.key === "recovery_authority") {
     if (check.state === "good") return "This deployment is in charge";
     if (check.state === "failing") return "Replaced by recovery";
     return null;
-  }
-  if (check.key === "standby_wal") {
-    if (check.state === "failing") return "Over three quarters used";
-    return check.state === "warning" ? "Over half used" : null;
   }
   if (check.key === "standby_apply") {
     return check.state === "good" ? null : "Slower than this database";
   }
   const measured = check.measured;
   if (measured === null) return null;
+  if (check.unit === "percent") return `${String(measured)}% of reserve used`;
   if (check.key === "backup_files") return plural(measured, "version");
   if (check.unit === "count") return `${measured.toLocaleString("en-GB")} failed`;
   if (check.unit === "days") return plural(measured, "day");
   if (check.key === "restore_drill") return `${duration(measured)} ago`;
-  if (check.key === "locked_backup") return `${duration(measured)} old`;
+  if (check.key === "locked_backup" || check.key === "standby_locked_backup")
+    return `${duration(measured)} old`;
   return `${duration(measured)} behind`;
 }
 
@@ -79,12 +77,13 @@ export function reading(check: BackupCheck): string | null {
 export function atLabel(check: BackupCheck): string {
   if (check.key === "database") return "Restorable to";
   // The newest change from this database the standby has durably applied.
-  if (check.key === "recovery_standby") return "Last applied";
+  if (check.key === "recovery_standby") return check.reason ? "Verified cutoff" : "Last applied";
   if (check.key === "recovery_authority") return "Checked";
   if (check.key === "restore_drill") {
     return check.alert === "restore_test_failed" ? "Failed" : "Verified";
   }
-  if (check.key === "locked_backup" || check.key === "backup_files") return "Taken";
+  if (["locked_backup", "standby_locked_backup", "backup_files"].includes(check.key))
+    return "Taken";
   return "At";
 }
 
@@ -203,36 +202,14 @@ const STANDBY_KEYS = new Set([
   "standby_apply",
   "recovery_authority",
 ]);
+const STANDBY_HISTORY = new Set(["standby_recovery_window", "standby_locked_backup"]);
 
-/**
- * With a standby, the locked recovery window and the newest locked copy are the standby's
- * own backups, in its recovery account: this database's are no longer locked separately.
- */
-const STANDBY_HISTORY = new Set(["recovery_window", "locked_backup"]);
-
-/**
- * The deployment's checks split in two: this database's, and its recovery standby's, which
- * are none where it has no standby.
- */
 export function standbySplit(checks: BackupCheck[]): {
   own: BackupCheck[];
   standby: BackupCheck[];
 } {
-  const hasStandby = checks.some((c) => STANDBY_KEYS.has(c.key));
-  const isStandby = (c: BackupCheck) =>
-    STANDBY_KEYS.has(c.key) || (hasStandby && STANDBY_HISTORY.has(c.key));
+  const isStandby = (c: BackupCheck) => STANDBY_KEYS.has(c.key) || STANDBY_HISTORY.has(c.key);
   return { own: checks.filter((c) => !isStandby(c)), standby: checks.filter(isStandby) };
-}
-
-/** The standby's checks whose server names are its machinery, in plain words. */
-const STANDBY_LABEL: Record<string, string> = {
-  standby_wal: "Space held for the standby",
-  standby_apply: "Standby keeping up",
-};
-
-/** What the page calls the check. */
-export function label(check: BackupCheck): string {
-  return STANDBY_LABEL[check.key] ?? check.label;
 }
 
 /** Where the standby lives, as each cloud names it. */
@@ -279,9 +256,7 @@ const STANDBY_REASON: Record<string, Explain> = {
     next: `Ask your recovery administrators to ${RESEED}.`,
   }),
   standby_slot_lost: () => ({
-    says:
-      "The standby was disconnected so long that this database stopped keeping the changes it " +
-      "hadn’t received. It can’t catch up by itself.",
+    says: "This database stopped keeping changes the standby hadn’t received. It can’t catch up by itself.",
     next:
       `Ask your recovery administrators to ${RESEED}. Until then, recovering from it would ` +
       "lose the changes made after its last applied point.",
@@ -313,10 +288,12 @@ const STANDBY_REASON: Record<string, Explain> = {
       "If it doesn’t catch up within a few minutes, ask your recovery administrators whether " +
       "the standby is disconnected or needs more capacity.",
   }),
-  standby_disconnected: () => ({
+  standby_disconnected: (_home, check) => ({
     says:
-      "The standby isn’t connected to this database. It’s still within its target, and " +
-      "catches up by itself once it reconnects.",
+      "The standby isn’t connected to this database. " +
+      (check.measured !== null && check.target !== null && check.measured > check.target
+        ? "It’s already behind its target."
+        : "It can catch up once it reconnects."),
     next:
       "If it stays disconnected, ask your recovery administrators to check the connection " +
       "between the two.",
@@ -342,14 +319,20 @@ const STANDBY_REASON: Record<string, Explain> = {
       "be rebuilt.",
     next: "Ask your recovery administrators to reconnect the standby now.",
   }),
-  standby_fence_overdue: () => ({
-    says:
-      "The standby has been paused for a release for longer than planned. Recovery can still " +
-      "use the point verified before the release.",
-    next:
-      "Ask whoever is running the release to finish it or roll it back, so the standby can " +
-      "resume.",
-  }),
+  standby_fence_overdue: (_home, check) =>
+    check.reason === "promotion"
+      ? {
+          says: "Promotion has taken longer than the recovery target.",
+          next: "Ask your recovery administrators to check the promotion’s progress.",
+        }
+      : {
+          says:
+            "The standby has been paused for a release for longer than planned. Recovery can still " +
+            "use the point verified before the release.",
+          next:
+            "Ask whoever is running the release to finish it or roll it back, so the standby can " +
+            "resume.",
+        },
   recovery_authority_unknown: (home) => ({
     says:
       `Iki can’t read the record in the ${home} that says which deployment is in charge. ` +
@@ -377,7 +360,7 @@ export function standbyGuide(check: BackupCheck, source: string): StandbyGuide |
       next: "Use the recovered deployment instead. Ask your recovery administrators for its address.",
     };
   }
-  // A planned pause or a short disconnection within target: the server's note says which.
+  // The server’s note describes a planned pause.
   if (check.state === "warning") return null;
   // A reason added later still gets a next step, beside the server's own words for it.
   return {

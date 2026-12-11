@@ -1,7 +1,7 @@
 """A recovery journal outage preserves the source's locally observed authority."""
 
 from datetime import timedelta
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
 import pytest
 from django.utils import timezone
@@ -93,8 +93,149 @@ def test_source_reports_current_verification_and_locked_protection(
     assert checks["recovery_standby"].at == now
     assert checks["recovery_standby"].measured is not None
     assert checks["recovery_standby"].target == 1800
-    assert checks["locked_backup"].state == "good"
-    assert checks["recovery_window"].state == "good"
+    assert checks["standby_locked_backup"].state == "good"
+    assert checks["standby_recovery_window"].state == "good"
+    assert checks["standby_wal"].measured == 75
+    assert checks["standby_wal"].unit == "percent"
+    assert checks["standby_wal"].label == "Space held for the standby"
+    assert checks["standby_apply"].label == "Standby keeping up"
     assert {"standby_falling_behind", "standby_wal_critical"} <= {
         signal.code for signal in health.alerts
     }
+
+
+@pytest.mark.parametrize(
+    ("fields", "alert", "state"),
+    [
+        ({"age": 120}, "standby_observer_stale", "unknown"),
+        ({"source_heartbeat_missing": True}, "standby_heartbeat_missing", "unknown"),
+        ({"apply_stalled": True}, "standby_apply_stalled", "failing"),
+        ({"apply_errors": 1, "subscription_enabled": False}, "standby_apply_stalled", "failing"),
+        ({"relation_missing": True}, "standby_relation_missing", "failing"),
+        ({"slot": "lost"}, "standby_slot_lost", "failing"),
+        ({"slot": "disconnected"}, "standby_disconnected", "warning"),
+        ({"slot": "disconnected", "lag": 1801}, "standby_disconnected", "failing"),
+        ({"apply_errors": 5, "subscription_enabled": True}, None, "good"),
+    ],
+)
+def test_standby_reports_the_specific_live_condition(
+    settings: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: dict[str, Any],
+    alert: str | None,
+    state: str,
+) -> None:
+    settings.IKI_BACKUP_HEALTH = CONFIG
+    now = timezone.now()
+    fields = fields.copy()
+    report = recovery_authority.StandbyReading.model_validate(
+        {
+            "observed_at": now - timedelta(seconds=fields.pop("age", 0)),
+            "applied_at": now - timedelta(seconds=fields.pop("lag", 0)),
+            "slot": "streaming",
+            **fields,
+        }
+    )
+    monkeypatch.setattr(
+        recovery_authority,
+        "_read",
+        lambda _: recovery_authority.Authority(generation="source", deposed=set(), reading=report),
+    )
+
+    recovery_authority.poll(AUTHORITY)
+
+    health = status()
+    checks = {check.key: check for check in health.checks}
+    assert checks["recovery_standby"].state == state
+    assert checks["recovery_standby"].alert == alert
+    assert checks["standby_locked_backup"].state == "unknown"
+    assert checks["standby_recovery_window"].state == "unknown"
+    assert "locked_backup" not in checks
+    assert "recovery_window" not in checks
+    if alert == "standby_disconnected":
+        signal = next(signal for signal in health.alerts if signal.code == alert)
+        assert signal.severity == ("warning" if state == "warning" else "critical")
+
+
+@pytest.mark.parametrize(
+    ("state", "reason", "limit"),
+    [
+        ("migrating", "release", recovery_authority.RELEASE_FENCE_LIMIT),
+        ("promoting", "promotion", recovery_authority.PROMOTION_FENCE_LIMIT),
+    ],
+)
+def test_planned_fence_exposes_verified_cutoff_and_reports_overdue(
+    settings: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    state: Literal["migrating", "promoting"],
+    reason: str,
+    limit: timedelta,
+) -> None:
+    settings.IKI_BACKUP_HEALTH = CONFIG
+    now = timezone.now()
+    cutoff = now - timedelta(minutes=20)
+    authority = recovery_authority.Authority(
+        generation="source",
+        deposed={"source"} if state == "promoting" else set(),
+        state=state,
+        fence_started_at=now,
+        selected=recovery_authority.RecoveryPoint(
+            generation="source", marker="verified", cutoff_at=cutoff, build="release", backup="old"
+        ),
+        reading=recovery_authority.StandbyReading(
+            observed_at=now, applied_at=now, slot="disconnected"
+        ),
+    )
+    monkeypatch.setattr(recovery_authority, "_read", lambda _: authority)
+    recovery_authority.poll(AUTHORITY)
+    check = next(check for check in status().checks if check.key == "recovery_standby")
+    assert (check.state, check.at, check.reason, check.alert) == ("warning", cutoff, reason, None)
+    assert check.measured is None
+    if state == "migrating":
+        assert check.note == (
+            "Paused while a release is applied. Recovery can use the point verified before it."
+        )
+
+    authority.fence_started_at = now - limit
+    recovery_authority.poll(AUTHORITY)
+    check = next(check for check in status().checks if check.key == "recovery_standby")
+    assert (check.state, check.at, check.reason, check.alert) == (
+        "failing",
+        cutoff,
+        reason,
+        "standby_fence_overdue",
+    )
+
+
+def test_verification_records_a_schema_mismatch_for_backup_health(
+    settings: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings.IKI_BACKUP_HEALTH = CONFIG
+    now = timezone.now()
+    point = recovery_authority.RecoveryPoint(
+        generation="source", marker="candidate", cutoff_at=now, build="release"
+    )
+    authority = recovery_authority.Authority(
+        generation="source",
+        deposed=set(),
+        state="verifying",
+        pending=point,
+    )
+    monkeypatch.setattr(recovery_authority, "read_version", lambda _: (authority, "version"))
+
+    def store(_: object, record: recovery_authority.Authority, *, expected: str) -> None:
+        assert expected == "version"
+        monkeypatch.setattr(recovery_authority, "_read", lambda _: record)
+
+    monkeypatch.setattr(recovery_authority, "store", store)
+    recovery_authority.finish_verification(
+        AUTHORITY,
+        generation="source",
+        point=point,
+        differences=("plugin_table",),
+        failure="standby_schema_mismatch",
+    )
+    recovery_authority.poll(AUTHORITY)
+    check = next(check for check in status().checks if check.key == "recovery_standby")
+    assert (check.state, check.alert) == ("failing", "standby_schema_mismatch")

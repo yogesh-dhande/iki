@@ -190,6 +190,16 @@ resource "aws_db_parameter_group" "standby" {
     name  = "password_encryption"
     value = "scram-sha-256"
   }
+  parameter {
+    name         = "log_parameter_max_length"
+    value        = "0"
+    apply_method = "immediate"
+  }
+  parameter {
+    name         = "log_parameter_max_length_on_error"
+    value        = "0"
+    apply_method = "immediate"
+  }
   tags = var.tags
 }
 

@@ -22,6 +22,7 @@ class Change(BaseModel):
     disposition: str | None = None
     point: journal.RecoveryPoint | None = None
     reason: str = ""
+    failure: journal.StandbyFailure | None = None
 
 
 class Command(BaseCommand):
@@ -118,19 +119,47 @@ def _transition(current: journal.Authority, action: str, change: Change) -> jour
                 "selected": None,
                 "pending": None,
                 "reading": None,
+                "fence_started_at": None,
+                "failure": None,
                 "detail": "The new writer needs an independently owned standby.",
             }
         )
     if action == "begin-release" and current.state == "current" and point and point.backup:
-        return current.model_copy(update={"state": "migrating", "selected": point, "pending": None})
+        return current.model_copy(
+            update={
+                "state": "migrating",
+                "selected": point,
+                "pending": None,
+                "fence_started_at": timezone.now(),
+            }
+        )
     if action == "applied" and current.state in {"migrating", "degraded"} and point is not None:
-        return current.model_copy(update={"state": "verifying", "pending": point})
+        return current.model_copy(
+            update={
+                "state": "verifying",
+                "pending": point,
+                "fence_started_at": None,
+                "failure": None,
+            }
+        )
     if action == "verified" and current.state == "verifying" and point == current.pending:
         return current.model_copy(
-            update={"state": "current", "selected": point, "pending": None, "detail": ""}
+            update={
+                "state": "current",
+                "selected": point,
+                "pending": None,
+                "detail": "",
+                "failure": None,
+            }
         )
     if action == "degraded" and change.reason:
         return current.model_copy(
-            update={"state": "degraded", "pending": None, "detail": change.reason[:1024]}
+            update={
+                "state": "degraded",
+                "pending": None,
+                "detail": change.reason[:1024],
+                "fence_started_at": None,
+                "failure": change.failure,
+            }
         )
     raise ValueError("The requested transition does not match the recovery journal and evidence.")

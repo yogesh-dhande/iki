@@ -18,7 +18,6 @@ import {
   every,
   hasTarget,
   kept,
-  label,
   reading,
   standbyGuide,
   standbySplit,
@@ -137,6 +136,7 @@ function standbyChecks(
     state?: BackupCheck["state"];
     note?: string;
     target?: number;
+    reason?: BackupCheck["reason"];
     applied?: number;
     lockedEvery?: number;
     lockedAge?: number;
@@ -151,11 +151,12 @@ function standbyChecks(
       state: fields.state ?? "good",
       note: fields.note ?? "Current.",
       at: ago(applied),
-      measured: applied,
+      measured: fields.reason ? null : applied,
+      reason: fields.reason ?? null,
       target: fields.target ?? 1800,
     }),
     check({
-      key: "recovery_window",
+      key: "standby_recovery_window",
       label: "Locked recovery window",
       note: "As long as configured.",
       measured: 35,
@@ -163,7 +164,7 @@ function standbyChecks(
       unit: "days",
     }),
     check({
-      key: "locked_backup",
+      key: "standby_locked_backup",
       label: "Newest locked database copy",
       note: "Within its interval.",
       at: ago(lockedAge),
@@ -282,26 +283,16 @@ describe("backup health's words", () => {
       atLabel(authority("good")),
       hasTarget(authority("good")),
     ]).toEqual(["This deployment is in charge", "Replaced by recovery", null, "Checked", false]);
-    const space = (state: BackupCheck["state"]) =>
-      check({ key: "standby_wal", label: "Replication slot WAL", state });
-    expect([reading(space("good")), reading(space("warning")), reading(space("failing"))]).toEqual([
-      null,
-      "Over half used",
-      "Over three quarters used",
+    const space = (measured: number) =>
+      check({ key: "standby_wal", label: "Space held for the standby", unit: "percent", measured });
+    expect([reading(space(10)), reading(space(56)), reading(space(80))]).toEqual([
+      "10% of reserve used",
+      "56% of reserve used",
+      "80% of reserve used",
     ]);
-    expect([label(space("warning")), hasTarget(space("warning"))]).toEqual([
-      "Space held for the standby",
-      false,
-    ]);
-    const pace = check({ key: "standby_apply", label: "Standby apply", state: "warning" });
-    expect([reading(pace), label(pace), hasTarget(pace)]).toEqual([
-      "Slower than this database",
-      "Standby keeping up",
-      false,
-    ]);
-    expect(label(check({ key: "recovery_standby", label: "Recovery standby" }))).toBe(
-      "Recovery standby",
-    );
+    expect(hasTarget(space(56))).toBe(false);
+    const pace = check({ key: "standby_apply", label: "Standby keeping up", state: "warning" });
+    expect([reading(pace), hasTarget(pace)]).toEqual(["Slower than this database", false]);
     // The source database's own point-in-time recovery is restorable to a time.
     expect(atLabel(check({ key: "database", label: "" }))).toBe("Restorable to");
   });
@@ -316,11 +307,17 @@ describe("backup health's words", () => {
     expect(standbySplit(own)).toEqual({ own, standby: [] });
     const standby = check({ key: "recovery_standby", label: "" });
     const authority = check({ key: "recovery_authority", label: "" });
-    const split = standbySplit([...own, standby, authority]);
-    expect(split.own.map((c) => c.key)).toEqual(["database", "locked_files"]);
+    const split = standbySplit([
+      ...own,
+      check({ key: "standby_recovery_window", label: "" }),
+      check({ key: "standby_locked_backup", label: "" }),
+      standby,
+      authority,
+    ]);
+    expect(split.own).toEqual(own);
     expect(split.standby.map((c) => c.key)).toEqual([
-      "recovery_window",
-      "locked_backup",
+      "standby_recovery_window",
+      "standby_locked_backup",
       "recovery_standby",
       "recovery_authority",
     ]);
@@ -333,7 +330,7 @@ describe("backup health's words", () => {
       key: "recovery_standby",
       label: "",
       state: "warning",
-      note: "Applying the release. Prior cutoff retained.",
+      note: "Paused while a release is applied. Recovery can use the point verified before it.",
     });
     expect(standbyGuide(fence, "aws")).toBeNull();
     // Not the standby's: the database's own checks keep their notes.
@@ -541,11 +538,12 @@ describe("Admin → Backup health", () => {
   });
 
   it("shows a planned fence for a release as a warning, at its verified point", async () => {
-    const fence = "Applying the release. Prior cutoff retained.";
+    const fence =
+      "Paused while a release is applied. Recovery can use the point verified before it.";
     answer(
       "GET /api/v1/backup-health",
       health({
-        checks: standbyChecks({ state: "warning", note: fence, applied: 240 }),
+        checks: standbyChecks({ state: "warning", note: fence, reason: "release", applied: 240 }),
       }),
     );
     signedIn({ can: { ...ME.can, manage_org: true } });
@@ -555,7 +553,7 @@ describe("Admin → Backup health", () => {
     expect(standby?.[0]).toBe(`Recovery standby${fence}`);
     expect(standby?.slice(1, 4)).toEqual([
       "Warning",
-      expect.stringMatching(/^4 minutes behindLast applied /),
+      expect.stringMatching(/^Verified cutoff /),
       "Within 30 minutes",
     ]);
   });
@@ -597,7 +595,7 @@ describe("Admin → Backup health", () => {
       "standby_slot_lost",
       "recovery_standby",
       "failing",
-      "The standby was disconnected so long that this database stopped keeping the changes it hadn’t received.",
+      "This database stopped keeping changes the standby hadn’t received.",
       "Until then, recovering from it would lose the changes made after its last applied point.",
     ],
     [
@@ -632,7 +630,7 @@ describe("Admin → Backup health", () => {
       "standby_disconnected",
       "recovery_standby",
       "warning",
-      "The standby isn’t connected to this database. It’s still within its target",
+      "The standby isn’t connected to this database. It’s already behind its target.",
       "If it stays disconnected, ask your recovery administrators to check the connection between the two.",
     ],
     [
@@ -679,8 +677,8 @@ describe("Admin → Backup health", () => {
       label:
         {
           recovery_standby: "Recovery standby",
-          standby_apply: "Standby apply",
-          standby_wal: "Replication slot WAL",
+          standby_apply: "Standby keeping up",
+          standby_wal: "Space held for the standby",
           recovery_authority: "Recovery authority",
         }[key] ?? key,
       state,

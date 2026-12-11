@@ -55,7 +55,11 @@ class Command(BaseCommand):
                 report = standby_verify.compare(marker, standby, publication)
             if generation is not None and point is not None:
                 journal.finish_verification(
-                    config, generation=generation, point=point, differences=report.differences
+                    config,
+                    generation=generation,
+                    point=point,
+                    differences=report.differences,
+                    failure=report.failure,
                 )
         except (ValueError, TimeoutError) as error:
             raise CommandError(str(error)) from error

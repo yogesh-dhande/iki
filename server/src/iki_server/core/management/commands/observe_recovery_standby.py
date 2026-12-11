@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from iki_server.core import recovery_authority as journal
 from iki_server.core.backup_health import LockedReading, recovery_standby_backups
-from iki_server.core.standby_metrics import observe_growth, sample
+from iki_server.core.standby_metrics import apply_stalled, observe_growth, sample
 
 
 class Command(BaseCommand):
@@ -78,7 +78,11 @@ class Command(BaseCommand):
                     reading = sample(DEFAULT_DB_ALIAS, standby, slot)
                 except DatabaseError:
                     reading = journal.StandbyReading(observed_at=timezone.now())
-                reading.falling_behind = observe_growth(window, reading)
+                if current.state == "migrating":
+                    window.clear()
+                else:
+                    reading.falling_behind = observe_growth(window, reading)
+                    reading.apply_stalled = apply_stalled(window, reading)
                 if vault:
                     now = timezone.now()
                     if checked_at is None or now - checked_at >= timedelta(minutes=5):
@@ -88,15 +92,9 @@ class Command(BaseCommand):
                     reading.locked_window_days = locked.days
                     reading.lock_target_days = window_days
                 updates: dict[str, object] = {"reading": reading}
-                if reading.slot == "lost" or reading.apply_errors:
-                    updates.update(
-                        state="degraded",
-                        detail=(
-                            "The source replication slot is lost."
-                            if reading.slot == "lost"
-                            else "The standby subscription reported an apply error."
-                        ),
-                    )
+                failure = _failure(current, reading)
+                if failure:
+                    updates.update(state="degraded", pending=None, failure=failure)
                 try:
                     journal.store(config, current.model_copy(update=updates), expected=version)
                 except journal.JournalConflictError:
@@ -108,3 +106,21 @@ class Command(BaseCommand):
             if once:
                 return
             time.sleep(journal.POLL_SECONDS)
+
+
+def _failure(
+    current: journal.Authority, reading: journal.StandbyReading
+) -> journal.StandbyFailure | None:
+    if reading.slot == "lost":
+        return "standby_slot_lost"
+    # A release intentionally pauses apply and modifies the two catalogs in sequence.
+    if current.state == "migrating" or reading.subscriber_unreadable:
+        return None
+    if reading.relation_missing:
+        return "standby_relation_missing"
+    if reading.apply_errors and (
+        reading.subscription_enabled is False
+        or (current.reading and reading.apply_errors > current.reading.apply_errors)
+    ):
+        return "standby_apply_stalled"
+    return None

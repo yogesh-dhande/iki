@@ -28,15 +28,10 @@ def create_seed(
     database = connections[using]
     with transaction.atomic(using=using):
         database.ensure_connection()
-        # Keep the connection string out of Django's SQL tracing and PostgreSQL's
-        # parameter and DDL audit logs. Refuse to send it if the role cannot set these.
+        # Use the recovery-owned defaults when set. Managed administrators may be
+        # unable to SET these parameters even when the group already has the safe values.
         with Cursor(database.connection) as cursor:
-            cursor.execute("SET LOCAL log_parameter_max_length = 0")
-            cursor.execute("SET LOCAL log_parameter_max_length_on_error = 0")
-            cursor.execute("SELECT current_setting('pgaudit.log', true)")
-            audit = cursor.fetchone()
-            if audit is not None and audit[0] is not None:
-                cursor.execute("SET LOCAL pgaudit.log = 'none'")
+            _suppress_conninfo_logging(cursor)
             cursor.execute("SELECT set_config('iki.recovery_seed_conninfo', %s, true)", [conninfo])
             cursor.execute("SELECT set_config('iki.recovery_seed_name', %s, true)", [subscription])
             cursor.execute("SELECT set_config('iki.recovery_seed_pub', %s, true)", [publication])
@@ -58,6 +53,18 @@ def create_seed(
                         USING ERRCODE = SQLSTATE;
                 END $seed$
             """)
+
+
+def _suppress_conninfo_logging(cursor: Cursor[tuple[object, ...]]) -> None:
+    for name in ("log_parameter_max_length", "log_parameter_max_length_on_error"):
+        cursor.execute("SELECT current_setting(%s)", [name])
+        setting = cursor.fetchone()
+        if setting is None or setting[0] != "0":
+            cursor.execute(sql.SQL("SET LOCAL {} = 0").format(sql.Identifier(name)))
+    cursor.execute("SELECT current_setting('pgaudit.log', true)")
+    audit = cursor.fetchone()
+    if audit is not None and audit[0] not in (None, "none"):
+        cursor.execute("SET LOCAL pgaudit.log = 'none'")
 
 
 def start_seed(

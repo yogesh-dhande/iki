@@ -22,6 +22,8 @@ from iki_server.google_http import credential_request, restrict_google_session
 
 POLL_SECONDS = 30
 STALE_AFTER = timedelta(seconds=POLL_SECONDS * 3)
+RELEASE_FENCE_LIMIT = timedelta(minutes=5)
+PROMOTION_FENCE_LIMIT = timedelta(hours=4)
 MAX_BYTES = 64 * 1024
 logger = structlog.get_logger("iki.recovery.authority")
 
@@ -34,6 +36,14 @@ class RecoveryPoint(BaseModel):
     backup: str = ""
 
 
+StandbyFailure = Literal[
+    "standby_slot_lost",
+    "standby_apply_stalled",
+    "standby_relation_missing",
+    "standby_schema_mismatch",
+]
+
+
 class StandbyReading(BaseModel):
     observed_at: datetime
     applied_at: datetime | None = None
@@ -41,6 +51,11 @@ class StandbyReading(BaseModel):
     reserve_bytes: int | None = Field(default=None, gt=0)
     slot: Literal["streaming", "disconnected", "lost", "unknown"] = "unknown"
     falling_behind: bool = False
+    source_heartbeat_missing: bool = False
+    subscriber_unreadable: bool = False
+    subscription_enabled: bool | None = None
+    relation_missing: bool = False
+    apply_stalled: bool = False
     apply_errors: int = Field(default=0, ge=0)
     locked_at: datetime | None = None
     locked_window_days: int | None = Field(default=None, ge=1)
@@ -64,6 +79,8 @@ class Authority(BaseModel):
     incoming: str | None = None
     state: Literal["current", "migrating", "verifying", "degraded", "promoting"] = "current"
     detail: str = Field(default="", max_length=1024)
+    fence_started_at: datetime | None = None
+    failure: StandbyFailure | None = None
     reading: StandbyReading | None = None
 
 
@@ -196,6 +213,7 @@ def begin_promotion(
             "incoming": incoming,
             "selected": selected,
             "state": "promoting",
+            "fence_started_at": timezone.now(),
             "detail": f"Source confirmed {disposition}.",
         }
     )
@@ -207,6 +225,7 @@ def finish_verification(
     generation: str,
     point: RecoveryPoint,
     differences: tuple[str, ...],
+    failure: StandbyFailure | None = None,
 ) -> None:
     """Select a checked point, or return the standby to the common reseed workflow."""
     for _ in range(3):
@@ -218,9 +237,20 @@ def finish_verification(
         ):
             raise JournalConflictError("The standby generation changed during verification.")
         update = (
-            {"state": "degraded", "pending": None, "detail": "The standby checksum did not match."}
+            {
+                "state": "degraded",
+                "pending": None,
+                "detail": "The standby checksum did not match.",
+                "failure": failure,
+            }
             if differences
-            else {"state": "current", "selected": point, "pending": None, "detail": ""}
+            else {
+                "state": "current",
+                "selected": point,
+                "pending": None,
+                "detail": "",
+                "failure": None,
+            }
         )
         try:
             store(config, current.model_copy(update=update), expected=version)
@@ -256,9 +286,21 @@ def poll(config: Mapping[str, Any]) -> None:
             mode.authority_checked_at = started
             mode.authority_readable = readable
             if readable and authority is not None:
-                mode.authority_standby = authority.model_dump(
-                    mode="json", include={"state", "reading"}
+                standby = authority.model_dump(
+                    mode="json", include={"state", "reading", "failure", "fence_started_at"}
                 )
+                if authority.state in ("migrating", "promoting"):
+                    if authority.selected:
+                        standby["cutoff_at"] = authority.selected.cutoff_at.isoformat()
+                    if standby["fence_started_at"] is None:
+                        previous = mode.authority_standby
+                        prior = (
+                            previous.get("fence_started_at")
+                            if previous.get("state") == authority.state
+                            else None
+                        )
+                        standby["fence_started_at"] = prior or started.isoformat()
+                mode.authority_standby = standby
             mode.save(
                 update_fields=[
                     "authority_generation",

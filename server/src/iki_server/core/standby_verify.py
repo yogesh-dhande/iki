@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from pydantic.config import ConfigDict
 
 from iki_server.core import cutover_data, fence, read_only, recovery_mode, standby_seed
+from iki_server.core.recovery_authority import StandbyFailure
 
 
 class Verification(BaseModel):
@@ -18,6 +19,7 @@ class Verification(BaseModel):
     marker: UUID
     tables_checked: int
     differences: tuple[str, ...]
+    failure: StandbyFailure | None = None
 
 
 def wait_for_marker(marker: UUID, *, using: str, timeout: float) -> None:
@@ -81,11 +83,24 @@ def compare(marker: UUID, standby: str, publication: str) -> Verification:
     if not source:
         raise ValueError("The source publication is missing or empty.")
     differences = []
+    missing = source.keys() - target.keys()
+    schema_differs = False
     for name, oid in sorted(source.items()):
-        if name not in target or cutover_data.table_evidence(
-            name, oid, binary_text_cast=source_cast
-        ) != cutover_data.table_evidence(
-            name, target[name], binary_text_cast=target_cast, using=standby
-        ):
+        if name in missing:
             differences.append(name)
-    return Verification(marker=marker, tables_checked=len(source), differences=tuple(differences))
+            continue
+        left = cutover_data.table_evidence(name, oid, binary_text_cast=source_cast)
+        right = cutover_data.table_evidence(
+            name, target[name], binary_text_cast=target_cast, using=standby
+        )
+        if left != right:
+            differences.append(name)
+            schema_differs |= left.definition != right.definition
+    failure: StandbyFailure | None = None
+    if missing:
+        failure = "standby_relation_missing"
+    elif schema_differs:
+        failure = "standby_schema_mismatch"
+    return Verification(
+        marker=marker, tables_checked=len(source), differences=tuple(differences), failure=failure
+    )

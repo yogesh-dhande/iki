@@ -21,7 +21,6 @@ import {
   every,
   hasTarget,
   kept,
-  label,
   overall,
   reading,
   recoveryHome,
@@ -181,7 +180,7 @@ function CheckRow({
   return (
     <tr>
       <th scope="row">
-        <span className="backup-check-label">{label(check)}</span>
+        <span className="backup-check-label">{check.label}</span>
         <span className="backup-narrow backup-check-state">{badge}</span>
         <span className="backup-check-note">{guide ? guide.says : check.note}</span>
         {since && check.state !== "good" ? (
@@ -203,7 +202,7 @@ function CheckRow({
       </th>
       <td className="backup-wide">{badge}</td>
       <td>
-        {read ?? <span className="muted">No reading</span>}
+        {read ?? (check.reason && check.at ? null : <span className="muted">No reading</span>)}
         {check.at ? (
           <span className="backup-check-note">
             {atLabel(check)} <When value={check.at} />

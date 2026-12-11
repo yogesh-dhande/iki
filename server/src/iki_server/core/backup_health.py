@@ -75,7 +75,14 @@ REPLICA_BROKEN = frozenset(
 TELL_AFTER = {"critical": timedelta(minutes=5), "warning": timedelta(minutes=10)}
 
 ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
-    "standby_unknown": ("warning", "The recovery standby could not be observed."),
+    "standby_observer_stale": ("warning", "The standby observer has not reported recently."),
+    "standby_heartbeat_missing": ("warning", "The recovery standby has no recent heartbeat."),
+    "standby_apply_stalled": ("critical", "The recovery standby has stopped applying changes."),
+    "standby_relation_missing": ("critical", "A published table is missing from the standby."),
+    "standby_slot_lost": ("critical", "The standby's source replication slot is lost."),
+    "standby_schema_mismatch": ("critical", "The source and standby database schemas differ."),
+    "standby_disconnected": ("critical", "The standby subscription is disconnected."),
+    "standby_fence_overdue": ("critical", "The recovery standby has been paused too long."),
     "standby_degraded": ("critical", "The recovery standby needs to be reseeded."),
     "standby_falling_behind": ("warning", "The recovery standby cannot keep up with the source."),
     "standby_wal_warning": ("warning", "The replication slot has consumed 50% of its WAL reserve."),
@@ -149,7 +156,8 @@ Replica = Literal["measured", "missing", "broken", "unavailable", "unknown"]
 Severity = Literal["warning", "critical"]
 #: A check's state: "unknown" is one that can't be read.
 State = Literal["good", "warning", "failing", "unknown"]
-Unit = Literal["seconds", "days", "count"]
+Unit = Literal["seconds", "days", "count", "percent"]
+CheckReason = Literal["release", "promotion"]
 #: Whether the provider's readings are current: none are collected for a deployment whose
 #: provider isn't read (unknown, disabled or the single-machine installer).
 Freshness = Literal["current", "stale", "never", "not_collected"]
@@ -190,6 +198,7 @@ class Check:
     unit: Unit = "seconds"
     #: The alert it raises, if any.
     alert: str | None = None
+    reason: CheckReason | None = None
 
 
 @dataclass(frozen=True)
@@ -1022,43 +1031,37 @@ def _locked(
     copy: tuple[datetime | None, int | None, int | None],
     file_lag: int | None,
     *,
-    include_files: bool = True,
+    standby: bool = False,
 ) -> list[Check]:
     """The independent, locked copies' checks (ADR 0349)."""
     days, expected = window
     at, age, interval = copy
     found: list[Check] = []
+    key = "standby_recovery_window" if standby else "recovery_window"
     label = "Locked recovery window"
     reading: dict[str, Any] = {"measured": days, "target": expected, "unit": "days"}
     if days is None:
         code = "recovery_window_unknown"
-        found.append(
-            _check("recovery_window", label, "unknown", _message(code, goals), code, **reading)
-        )
+        found.append(_check(key, label, "unknown", _message(code, goals), code, **reading))
     elif expected and days < expected:
         code = "recovery_window_short"
-        found.append(
-            _check("recovery_window", label, "failing", _message(code, goals), code, **reading)
-        )
+        found.append(_check(key, label, "failing", _message(code, goals), code, **reading))
     else:
-        found.append(_check("recovery_window", label, "good", "As long as configured.", **reading))
+        found.append(_check(key, label, "good", "As long as configured.", **reading))
 
+    key = "standby_locked_backup" if standby else "locked_backup"
     label = "Newest locked database copy"
     reading = {"at": at, "measured": age, "target": interval}
     if age is None:
         code = "locked_backup_unknown"
-        found.append(
-            _check("locked_backup", label, "unknown", _message(code, goals), code, **reading)
-        )
+        found.append(_check(key, label, "unknown", _message(code, goals), code, **reading))
     elif interval and age > interval:
         code = "locked_backup_lag"
-        found.append(
-            _check("locked_backup", label, "failing", _message(code, goals), code, **reading)
-        )
+        found.append(_check(key, label, "failing", _message(code, goals), code, **reading))
     else:
-        found.append(_check("locked_backup", label, "good", "Within its interval.", **reading))
+        found.append(_check(key, label, "good", "Within its interval.", **reading))
 
-    if not include_files:
+    if standby:
         return found
     label = "Locked file replication lag"
     target = int(goals.files.total_seconds())
@@ -1311,6 +1314,88 @@ def _installer_checks(
     return checks
 
 
+def _standby_status(
+    stored: dict[str, Any],
+    report: recovery_authority.StandbyReading | None,
+    now: datetime,
+    goals: Targets,
+) -> Check:
+    key, label = "recovery_standby", "Recovery standby"
+    state = stored.get("state")
+    at = report.applied_at if report else None
+    lag = _age(now, at)
+    target = int(goals.replica.total_seconds())
+    reading = {"at": at, "measured": lag, "target": target}
+
+    if state in ("migrating", "promoting"):
+        reason: CheckReason = "release" if state == "migrating" else "promotion"
+        note = (
+            "Paused while a release is applied. Recovery can use the point verified before it."
+            if reason == "release"
+            else "Promotion is in progress at the selected recovery point."
+        )
+        limit = (
+            recovery_authority.RELEASE_FENCE_LIMIT
+            if reason == "release"
+            else recovery_authority.PROMOTION_FENCE_LIMIT
+        )
+        started = stored.get("fence_started_at")
+        cutoff = stored.get("cutoff_at")
+        code = "standby_fence_overdue" if started and now - _aware(started) > limit else None
+        if reason == "release" and report and report.slot == "lost":
+            code = "standby_slot_lost"
+        return _check(
+            key,
+            label,
+            "failing" if code else "warning",
+            note,
+            code,
+            at=_aware(cutoff) if cutoff else None,
+            target=target,
+            reason=reason,
+        )
+
+    code = stored.get("failure") if state == "degraded" else None
+    if report and report.slot == "lost":
+        code = "standby_slot_lost"
+    if state == "degraded" or code:
+        code = code or "standby_degraded"
+        return _check(key, label, "failing", _message(code, goals), code, **reading)
+
+    if (
+        report is None
+        or now - report.observed_at > recovery_authority.STALE_AFTER
+        or report.subscriber_unreadable
+        or report.slot == "unknown"
+    ):
+        code = "standby_observer_stale"
+        return _check(key, label, "unknown", _message(code, goals), code, target=target)
+    if report.relation_missing:
+        code = "standby_relation_missing"
+        return _check(key, label, "failing", _message(code, goals), code, **reading)
+    if report.apply_stalled or (report.apply_errors and report.subscription_enabled is not True):
+        code = "standby_apply_stalled"
+        return _check(key, label, "failing", _message(code, goals), code, **reading)
+    if report.slot == "disconnected" or report.subscription_enabled is False:
+        code = "standby_disconnected"
+        return _check(
+            key,
+            label,
+            "failing" if lag is not None and lag > target else "warning",
+            _message(code, goals),
+            code,
+            **reading,
+        )
+    if lag is None or report.source_heartbeat_missing:
+        code = "standby_heartbeat_missing"
+        return _check(key, label, "unknown", _message(code, goals), code, **reading)
+    if lag > target:
+        code = "standby_rpo"
+        return _check(key, label, "failing", _message(code, goals), code, **reading)
+    note = "Current, verifying." if state == "verifying" else "Current."
+    return _check(key, label, "good", note, None, **reading)
+
+
 def _standby_checks(generation: str, now: datetime, goals: Targets, provider: str) -> list[Check]:
     stored = (
         DeploymentMode.objects.filter(pk=1, authority_generation=generation)
@@ -1318,72 +1403,41 @@ def _standby_checks(generation: str, now: datetime, goals: Targets, provider: st
         .first()
         or {}
     )
-    state = stored.get("state")
-    report = stored.get("reading")
-    marker = recovery_authority.StandbyReading.model_validate(report) if report else None
-    label = "Recovery standby"
-    key = "recovery_standby"
-    applied = marker.applied_at if marker is not None else None
-    lag = _age(now, applied)
-    reading: dict[str, Any] = {
-        "at": applied,
-        "measured": lag,
-        "target": int(goals.replica.total_seconds()),
-    }
-    if state == "degraded":
-        checks = [
+    reading = stored.get("reading")
+    observed = recovery_authority.StandbyReading.model_validate(reading) if reading else None
+    checks = [_standby_status(stored, observed, now, goals)]
+
+    # Standby-owned history is present even before the first successful vault read.
+    fresh = observed is not None and now - observed.observed_at <= recovery_authority.STALE_AFTER
+    report = observed if fresh else None
+    lock_target = observed.lock_target_days if observed else None
+    at = report.locked_at if report and lock_target is not None else None
+    days = report.locked_window_days if report and lock_target is not None else None
+    interval = 3600 if provider == "aws" else 21600
+    if report and report.reserve_bytes is not None and report.retained_bytes is not None:
+        code = report.reserve_alert()
+        severity: State = "warning" if code else "good"
+        if code == "standby_wal_critical":
+            severity = "failing"
+        checks.append(
             _check(
-                key, label, "failing", "Degraded. Reseed required.", "standby_degraded", **reading
+                "standby_wal",
+                "Space held for the standby",
+                severity,
+                _message(code, goals) if code else "Below half of the reserve.",
+                code,
+                unit="percent",
+                measured=report.retained_bytes * 100 // report.reserve_bytes,
             )
-        ]
-    elif state == "migrating":
-        checks = [
-            _check(key, label, "warning", "Applying the release. Prior cutoff retained.", **reading)
-        ]
-    elif marker is None or now - marker.observed_at > recovery_authority.STALE_AFTER:
-        return [_check(key, label, "unknown", "Standby observations are stale.", "standby_unknown")]
-    elif marker.slot == "unknown":
-        checks = [_check(key, label, "unknown", "Can't read the standby.", "standby_unknown")]
-    else:
-        if lag is None or lag > goals.replica.total_seconds():
-            checks = [
-                _check(
-                    key,
-                    label,
-                    "failing",
-                    "Replication is outside the RPO.",
-                    "standby_rpo",
-                    **reading,
-                )
-            ]
-        elif marker.slot == "disconnected":
-            checks = [_check(key, label, "warning", "The subscription is disconnected.", **reading)]
-        else:
-            detail = "Current, verifying." if state == "verifying" else "Current."
-            checks = [_check(key, label, "good", detail, **reading)]
-    if marker is not None:
-        if code := marker.reserve_alert():
-            severity: State = "failing" if code == "standby_wal_critical" else "warning"
-            checks.append(
-                _check("standby_wal", "Replication slot WAL", severity, ALERTS[code][1], code)
-            )
-        if marker.falling_behind:
-            code = "standby_falling_behind"
-            checks.append(
-                _check("standby_apply", "Standby apply", "warning", ALERTS[code][1], code)
-            )
-        if marker.lock_target_days is not None:
-            at = marker.locked_at
-            interval = 3600 if provider == "aws" else 21600
-            checks.extend(
-                _locked(
-                    goals,
-                    (marker.locked_window_days, marker.lock_target_days),
-                    (at, _age(now, at), interval),
-                    None,
-                    include_files=False,
-                )
-            )
+        )
+    if report and report.falling_behind:
+        code = "standby_falling_behind"
+        checks.append(
+            _check("standby_apply", "Standby keeping up", "warning", ALERTS[code][1], code)
+        )
+    checks.extend(
+        _locked(goals, (days, lock_target), (at, _age(now, at), interval), None, standby=True)
+    )
     return checks
 
 
@@ -1511,7 +1565,14 @@ def status() -> Health:
 
     since = dict(BackupAlert.objects.values_list("code", "raised_at"))
     alerts = [
-        Signal(c.alert, ALERTS[c.alert][0], _message(c.alert, goals), since.get(c.alert))
+        Signal(
+            c.alert,
+            "warning"
+            if c.alert == "standby_disconnected" and c.state == "warning"
+            else ALERTS[c.alert][0],
+            _message(c.alert, goals),
+            since.get(c.alert),
+        )
         for c in checks
         if c.alert
     ]

@@ -45,6 +45,16 @@ run "private_recovery_owned_copy" {
     error_message = "The standby must be private, encrypted, and protected against unintended deletion."
   }
   assert {
+    condition = (
+      aws_db_instance.standby.parameter_group_name == aws_db_parameter_group.standby.name &&
+      alltrue([
+        for name in ["log_parameter_max_length", "log_parameter_max_length_on_error"] :
+        one([for p in aws_db_parameter_group.standby.parameter : p.value if p.name == name]) == "0"
+      ])
+    )
+    error_message = "The recovery-owned subscriber parameter group must suppress bind parameter values in normal and error logs."
+  }
+  assert {
     condition     = aws_backup_vault_lock_configuration.standby.changeable_for_days == 3 && aws_backup_vault_lock_configuration.standby.min_retention_days == var.window_days
     error_message = "The recovery vault must enforce compliance retention."
   }

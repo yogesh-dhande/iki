@@ -1,10 +1,13 @@
 """The WAL reserve and the quiet-window seed boundary used on both clouds."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import pytest
+from psycopg import Cursor
 
 from iki_server.core.recovery_standby import MIB, SeedBoundary, SeedCommit, WalReserve
+from iki_server.core.standby_subscription import _suppress_conninfo_logging
 
 
 def test_wal_reserve_uses_the_measured_rate_and_the_longer_seed_horizon() -> None:
@@ -63,3 +66,16 @@ def test_seed_boundary_refuses_a_short_window_or_a_slot_created_too_late() -> No
         SeedBoundary.choose(before, after, slot_consistent_lsn=32, max_clock_error=timedelta())
     with pytest.raises(ValueError, match="ordered boundary"):
         SeedBoundary.choose(before, after, slot_consistent_lsn=100, max_clock_error=timedelta())
+
+
+def test_subscription_bootstrap_uses_preconfigured_rds_logging_defaults() -> None:
+    cursor = Mock(spec=Cursor)
+    cursor.fetchone.side_effect = [("0",), ("0",), ("none",)]
+
+    _suppress_conninfo_logging(cursor)
+
+    assert [call.args[0] for call in cursor.execute.call_args_list] == [
+        "SELECT current_setting(%s)",
+        "SELECT current_setting(%s)",
+        "SELECT current_setting('pgaudit.log', true)",
+    ]

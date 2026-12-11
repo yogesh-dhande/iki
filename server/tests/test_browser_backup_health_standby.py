@@ -210,7 +210,7 @@ def test_a_degraded_standby_running_out_of_space_says_what_to_do(
     expect(page.get_by_role("status", name="Summary")).to_contain_text("2 failing")
     degraded = standby_cells(page, STANDBY)
     assert degraded[0].startswith(
-        "Recovery standby\nThe standby can’t be trusted until it’s rebuilt."
+        "Recovery standby\nThis database stopped keeping changes the standby hadn’t received."
     ), degraded
     assert (
         "What to do: Ask your recovery administrators to rebuild it from a fresh copy of this "
@@ -221,12 +221,12 @@ def test_a_degraded_standby_running_out_of_space_says_what_to_do(
     space = standby_cells(page, SPACE)
     assert "over three quarters of the space it sets aside" in space[0], space
     assert "What to do: Ask your recovery administrators to reconnect the standby now." in space[0]
-    assert space[1:4] == ["Failing", "Over three quarters used", "No target"], space
+    assert space[1:4] == ["Failing", "80% of reserve used", "No target"], space
     # The server's words, which name its machinery, are behind Details.
     card = page.get_by_role("region", name=STANDBY)
-    expect(card.get_by_text("Degraded. Reseed required.")).to_be_hidden()
+    expect(card.get_by_text("The standby's source replication slot is lost.")).to_be_hidden()
     card.get_by_text("Details").first.click()
-    expect(card.get_by_text("Degraded. Reseed required.")).to_be_visible()
+    expect(card.get_by_text("The standby's source replication slot is lost.")).to_be_visible()
     assert_clean(page)
     at_phone_width(page)
     narrow = standby_cells(page, SPACE)
@@ -240,9 +240,9 @@ def test_an_unreadable_authority_leaves_the_standby_unknown_and_this_deployment_
 ) -> None:
     observe(lambda _now: None)
     page = open_as("org_admin", "/admin/backup-health/", color_scheme)
-    expect(page.get_by_role("status", name="Summary")).to_contain_text("2 can’t be read")
+    expect(page.get_by_role("status", name="Summary")).to_contain_text("4 can’t be read")
     unknown = standby_cells(page, STANDBY)
-    assert "Iki can’t tell how current the standby is." in unknown[0], unknown
+    assert "The recovery account hasn’t reported on the standby recently" in unknown[0], unknown
     assert unknown[1:3] == ["Can’t be read", "No reading"], unknown
     authority = standby_cells(page, "Recovery authority")
     assert "Iki can’t read the record in the recovery account" in authority[0], authority

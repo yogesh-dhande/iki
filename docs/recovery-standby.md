@@ -30,7 +30,10 @@ the measured apply rate or catch-up target requires it.
 
 With the source schema installed, run `configure_standby_publisher --publication
 PUBLICATION --reader SOURCE_REPLICATION_ROLE`. Create the named `pgoutput`
-slot on the source through its managed replication administrator. Only its
+slot on the source through its managed replication administrator. On Cloud SQL,
+explicitly grant the slot operator and dedicated publisher login the PostgreSQL
+`REPLICATION` attribute. On RDS, use the managed `rds_replication` role.
+Only its
 recovery subscriber uses that slot. Record source instance, timeline,
 confirmed-flush LSN and slot name in the recovery generation's evidence.
 Create a different slot for a new seed so an existing consumer cannot advance
@@ -59,7 +62,10 @@ A disconnected standby with an intact slot uses the same slot to reconnect.
    storage and subsequent backups remain usable after those grants are removed.
 3. Verify the candidate is private. With publisher egress closed, remove
    inherited source logins and provision recovery-owned database roles. Set
-   `database.publisher_egress` on the selected recovery candidate.
+   `database.publisher_egress` on the selected recovery candidate in a second
+   apply. Cloud SQL attaches outbound PSC to the provisioned instance in this
+   update. When using hostname-verified TLS on Cloud SQL, preserve the final
+   dot in the provider's DNS name so it matches the certificate.
    Confirm that the candidate contains the before marker and excludes the
    after marker. Open the replication route. Feed the hostname-verified
    publisher connection string from a recovery secret to
