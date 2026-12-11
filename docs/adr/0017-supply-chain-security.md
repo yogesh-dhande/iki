@@ -15,6 +15,10 @@ each artifact and where it came from.
 
 - Every Iki image, binary and Helm chart is **signed with cosign**
   (Sigstore's signing tool).
+- Image publishing backs off on transport failures during signing and verification.
+  On a rerun it reuses an image's existing signature after verifying the digest,
+  issuer and workflow identity. GitHub's attestation actions use their own client
+  retries and continue to attest the same digests when the job is rerun.
 - Each release artifact carries **SLSA provenance**: a signed statement of
   how, where and from which source commit it was built.
 - Each artifact ships a **CycloneDX SBOM** (software bill of materials: a
