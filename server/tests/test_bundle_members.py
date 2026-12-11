@@ -160,8 +160,9 @@ def test_a_members_lines_go_with_the_people_and_agents_they_name(
         assert notes.exported_whole == [False]
 
         call_command("verify_bundle", str(path))
-        assert "Also: entries 1, runs 0, signatures 0, " in (said := capsys.readouterr().out)
-        assert ", notes 1." in said
+        said = capsys.readouterr().out
+        # After every member Iki has, which this bundle has none of.
+        assert "Also: entries 1, runs 0, signatures 0, " in said and ", notes 1.\n" in said
 
         api = Api(world.browser("admin"))
         made = upload(api, world.project, path)

@@ -4538,7 +4538,7 @@ agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
 entries.ndjson     # the registry entries its records are of, with their values (ADR 0115)
 entities.ndjson    # each entity: its revisions, and each table's values at each
-outside.ndjson     # what the values or runs refer to that isn't in it
+outside.ndjson     # what the values, runs or ledgers refer to that isn't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage
 signatures.ndjson  # their electronic signatures, as signed, and what was done to their history since (ADR 0148)
 blobs/sha256/<sha> # the bytes of Iki's own files, once each
@@ -4554,6 +4554,8 @@ kind, so a reader never needs it. Each is described here as it's added.
 ```text
 audit.ndjson       # the source's audit events about what goes, or all of a whole project's: kept as provenance, never in the importer's audit log
 comments.ndjson    # each comment thread on its records: its pin and anchor, every message's versions, each naming its audit event, and mentions
+amounts.ndjson     # each entity's amount and every movement of its ledger
+storage.ndjson     # each container's grid, each entity's place and custodian, every storage event
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s

@@ -74,11 +74,14 @@ class Bundle:
 
     def texts(self, member: str) -> Iterator[tuple[bytes, dict[str, Any]]]:
         """:meth:`lines`, each with its bytes as they are in the archive, line end included."""
-        part = _LINES.get(member) or members.line_of(member)
+        optional = members.line_of(member) if member not in _LINES else None
+        part = _LINES.get(member) or optional
         if part is None:
             raise KeyError(member)
         if not any(m["path"] == member for m in self.manifest["members"]):
             return
+        if optional and self.manifest.get("counts", {}).get(member.removesuffix(".ndjson")) == 0:
+            return  # signed as having none: no pass over the archive to find so
         with tarfile.open(self.path, "r|gz") as tar:
             stream = _open(tar, member)
             for number, line in enumerate(_split(stream, member), start=1):

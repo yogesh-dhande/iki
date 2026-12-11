@@ -91,7 +91,8 @@ REBUILT: dict[str, str] = {
     "iki_entities.RuleHold": "an import checks what it brings against the rules here",
     "iki_entities.RuleHoldOccurrence": "with its hold",
     "iki_entities.GuardLapse": "the standing guards are checked again after an import (ADR 0320)",
-    "iki_amounts.LowStockAlert": "worked out again from the carried amounts",
+    "iki_amounts.LowStockAlert": "whom this deployment told: the hourly maintenance pass works "
+    "it out from the carried ledgers, as after any draw (ADR 0190)",
     "iki_runs.Recalculation": "worked out again from the carried records (ADR 0310)",
 }
 

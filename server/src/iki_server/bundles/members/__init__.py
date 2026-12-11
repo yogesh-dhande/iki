@@ -8,7 +8,10 @@ for every registered member, in the order they're listed in :data:`MODULES`:
 - export (:mod:`..export`): its lines, written inside the export's snapshot. The
   people and agents they name join ``people.ndjson`` and ``agents.ndjson``, so an import
   matches them as it matches every author. ``bundle.json`` lists the file with its
-  SHA-256 and size, and counts its lines under ``counts[<name>]``.
+  SHA-256 and size, and counts its lines under ``counts[<name>]``. A member whose lines
+  name other records, as a movement names what it was used in, says which with
+  ``follow``, so they're found as the bundle's references are: the project's go with it,
+  and another's are listed as outside, to be here already where it's imported.
 - read (:mod:`..reading`): its lines, each checked against its ``$def``.
 - plan (:mod:`..imports`): the section ``plan["sections"][<name>]`` saying what it adds
   and what conflicts, with any problem that keeps the import from being applied. Its
@@ -25,7 +28,7 @@ calls :func:`register`, a line in :data:`MODULES`, a ``$def`` and a ``counts`` k
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
@@ -44,6 +47,8 @@ MODULES: tuple[str, ...] = (
     # The source's events first: what other members bring may name them.
     "iki_server.bundles.members.audit",
     "iki_server.bundles.members.comments",
+    "iki_server.bundles.members.amounts",
+    "iki_server.bundles.members.storage",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.
@@ -151,6 +156,10 @@ class Member:
     plan: Callable[[Planning], dict[str, Any]]
     #: Writes its rows, and says how many of what it wrote, for the import's audit event.
     apply: Callable[[Applying], dict[str, int]]
+    #: The other records its lines about these entities (by ID) will name, asked as the
+    #: export finds what goes, before its lines are written: the project's go too, as
+    #: ``ref`` values' do, and another project's are listed in ``outside.ndjson``.
+    follow: Callable[[Collection[uuid.UUID]], Iterable[uuid.UUID]] | None = None
 
     @property
     def path(self) -> str:

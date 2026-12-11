@@ -116,6 +116,9 @@ class _Found:
     run_refs: set[uuid.UUID] = field(default_factory=set)
     #: What the entities' current values refer to.
     value_refs: set[uuid.UUID] = field(default_factory=set)
+    #: What optional members' lines will name (ADR 0378), such as a movement's
+    #: counterpart: as a current value's, each must be in the bundle or where it's imported.
+    member_refs: set[uuid.UUID] = field(default_factory=set)
 
 
 def write(
@@ -417,6 +420,7 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
     queue = [e.pk for e in picked]
     found.value_refs |= set(queue)
     referred: set[uuid.UUID] = set()
+    following = [m.follow for m in members.registered() if m.follow is not None]
     while queue or (queue := _runs(project, found)):
         batch = [
             i
@@ -484,13 +488,23 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             }
             queue.extend(current)
             found.value_refs |= current
+        # What the optional members' lines about them will name (ADR 0378).
+        going = [i for i in batch if i in found.entities]
+        for follow in following:
+            if going and (named := set(follow(going))):
+                queue.extend(named)
+                found.member_refs |= named
         missing = set(batch) - set(found.entities) - set(found.outside) - set(found.entries)
         for gone in missing:
             found.outside[gone] = "unreadable"
     for target in referred - set(found.entities) - set(found.outside) - set(found.entries):
         found.outside[target] = "history"
     for target, why in list(found.outside.items()):
-        if target in found.run_refs and target not in found.value_refs and why != "history":
+        if (
+            target in found.run_refs
+            and target not in found.value_refs | found.member_refs
+            and why != "history"
+        ):
             # Only a run read it: the run's record keeps it, and importing doesn't need it.
             found.outside[target] = "run"
     return found

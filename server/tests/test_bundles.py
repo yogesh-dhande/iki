@@ -15,7 +15,7 @@ from scan_fixtures import clean_blob
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, keys, reading
+from iki_server.bundles import export, keys, members, reading
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.files import storage
@@ -125,7 +125,10 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     assert m["project"]["name"] == "Kinases"
     # The structure, and the protein its chains name now; the others only as references.
     # And the protein's registry entry (ADR 0115), which its record is of.
-    assert m["counts"] == {
+    # And each optional member's lines (ADR 0378): none of these records has an amount.
+    optional = {member.name for member in members.registered()}
+    assert m["counts"]["amounts"] == m["counts"]["storage"] == 0
+    assert {k: n for k, n in m["counts"].items() if k not in optional} == {
         "entities": 2,
         "entries": 1,
         "revisions": 4,
