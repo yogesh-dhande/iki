@@ -24,23 +24,55 @@ async function whileStaying<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 
-/** `load` resolves to the part's component; `failed` is what's said if it can't load. */
+/** A loaded part, as React's `lazy` takes it. */
+interface Loaded<P extends object> {
+  default: ComponentType<P>;
+}
+
+/** A part: drawn at once if it was loaded before it was first drawn, else suspending until
+ * it is. */
+export type LazyPart<P extends object> = LazyExoticComponent<ComponentType<P>> & {
+  /** Loads it, so a page that knows it'll draw the part has it when it does (router.tsx). */
+  preload: () => Promise<void>;
+};
+
+/**
+ * `load` resolves to the part's component; `failed` is what's said if it can't load.
+ *
+ * Loaded beforehand with `preload`, it's drawn with the page around it rather than suspend:
+ * React reveals what a fallback stood for no sooner than 300 ms after it was shown (ADR
+ * 0381). React's `lazy` draws its part at once only if what it's given settles as it's
+ * asked, so a loaded part is given as a thenable that does.
+ */
 export function lazyPart<P extends object>(
   load: () => Promise<ComponentType<P>>,
   failed: string,
-): LazyExoticComponent<ComponentType<P>> {
-  return lazy(async () => {
-    try {
-      return { default: await whileStaying(load) };
-    } catch (error) {
-      console.warn(failed, error);
-      return {
-        default: function Unavailable() {
-          return <CouldNotLoad message={failed} />;
-        },
-      };
-    }
+): LazyPart<P> {
+  let loaded: Loaded<P> | undefined;
+  let loading: Promise<Loaded<P>> | undefined;
+  const start = (): Promise<Loaded<P>> =>
+    (loading ??= whileStaying(load).then(
+      (component) => (loaded = { default: component }),
+      (error: unknown) => {
+        console.warn(failed, error);
+        return (loaded = {
+          default: function Unavailable() {
+            return <CouldNotLoad message={failed} />;
+          },
+        });
+      },
+    ));
+  const part = lazy((): Promise<Loaded<P>> => {
+    if (!loaded) return start();
+    const done = loaded;
+    // Settled as it's asked: React then has the part without suspending.
+    return {
+      then: (resolve: (value: Loaded<P>) => void) => {
+        resolve(done);
+      },
+    } as unknown as Promise<Loaded<P>>;
   });
+  return Object.assign(part, { preload: () => start().then(() => undefined) });
 }
 
 function CouldNotLoad({ message }: { message: string }) {

@@ -343,9 +343,55 @@ jobs:
       contents: read
     uses: ./.github/workflows/laptop-drill.yml # zizmor: ignore[self-repository]
 
+  # The web app's timing budgets on the shared large seed (ADR 0381): each interaction's
+  # next paint and each page's time to usable, the median of three runs in Chromium.
+  # Pull requests check only what's exact: the main thread and the rows rendered.
+  ui-performance:
+    name: Web app timing budgets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        env:
+          POSTGRES_USER: iki
+          POSTGRES_PASSWORD: iki-ci-only
+          POSTGRES_DB: iki
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U iki"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      IKI_TEST_DATABASE_URL: postgres://iki:iki-ci-only@localhost:5432/iki
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/python-test-setup # zizmor: ignore[self-repository]
+        with:
+          kind: browser
+          uv-version: ${{ env.UV_VERSION }}
+          helm-version: ${{ env.HELM_VERSION }}
+      - name: Check the web app's timing budgets
+        run: make check-ui-timing
+
   report:
     name: Report nightly result
-    needs: [tests, postgres-17, journeys, release-exercise, slurm, installer-vm, laptop-drill]
+    needs:
+      [
+        tests,
+        postgres-17,
+        journeys,
+        release-exercise,
+        slurm,
+        installer-vm,
+        laptop-drill,
+        ui-performance,
+      ]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -372,7 +418,8 @@ jobs:
               needs.journeys.result == 'success' && needs.release-exercise.result == 'success' &&
               needs.slurm.result == 'success' &&
               needs.installer-vm.result == 'success' &&
-              needs.laptop-drill.result == 'success')
+              needs.laptop-drill.result == 'success' &&
+              needs.ui-performance.result == 'success')
               && 'success' || 'failure' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: scripts/ci/report-nightly.sh "$RUNNER_TEMP/nightly-reports"

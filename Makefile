@@ -212,6 +212,14 @@ web-dev: ## Serve the web app with instant reloads at http://localhost:5173 (nee
 check-performance: ## Check the shared large performance dataset (run make test-wasm first)
 	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 --performance server/tests/test_performance_seed.py
 
+.PHONY: check-ui-performance
+check-ui-performance: ## Check the web app's main thread and list bounds on the large seed (run make test-wasm and make web first)
+	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s server/tests/test_browser_performance.py
+
+.PHONY: check-ui-timing
+check-ui-timing: ## Check the web app's nightly timing budgets on the large seed (run make test-wasm and make web first)
+	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s --performance server/tests/test_browser_performance.py -k timing_budgets
+
 .PHONY: check-scale
 check-scale: check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search ## Load tests: an import of 10M entities, the grid at 100M rows, the queue, 1M files, and notebook search over 100k entries
 
