@@ -164,7 +164,7 @@ def test_the_servers_launch_checks_are_said_on_the_params_they_name(
     report = page.locator('[aria-invalid="true"]')
     expect(report).to_have_count(1)
     expect(report).to_have_accessible_description(re.compile(re.escape(evidence)))
-    expect(page.get_by_text(evidence, exact=True)).to_be_visible()
+    expect(page.locator(".field-error", has_text=evidence)).to_be_visible()
     expect(page.locator('[role="status"]', has_text=evidence)).to_have_count(1)
     expect(page.locator('[aria-invalid="true"]:focus')).to_have_count(0)
     expect(page.get_by_role("alert")).to_have_count(0)
@@ -178,7 +178,9 @@ def test_the_servers_launch_checks_are_said_on_the_params_they_name(
     focused = page.locator('[aria-invalid="true"]:focus')
     expect(focused).to_have_count(1)
     expect(focused).to_have_accessible_description(re.compile(re.escape(evidence)))
-    expect(page.get_by_text(evidence, exact=True)).to_be_visible()
+    expect(page.locator(".field-error", has_text=evidence)).to_be_visible()
+    # Heard as focus moves to it, not again from the status.
+    expect(page.locator('[role="status"]', has_text=evidence)).to_have_count(0)
     settled()
 
     # An alignment that reports differences, recorded as a match: said on the reason as soon
