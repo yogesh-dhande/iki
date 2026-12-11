@@ -16,6 +16,7 @@ from scan_fixtures import clean_blob
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import export, keys, members, reading
+from iki_server.core import identity
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.files import storage
@@ -116,6 +117,9 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     m = bundle.manifest
     assert m["source"] == {
         "deployment": "test",
+        # Which deployment it is, which every personal install's name doesn't tell (ADR 0380).
+        "deployment_id": identity.deployment_id(),
+        "label": identity.label(),
         "url": m["source"]["url"],
         "iki": m["source"]["iki"],
         "key": TEST_KEY,
@@ -404,7 +408,10 @@ def test_the_commands_make_keys_and_verify_bundles(
     keys.private_key(private)  # is a key
     assert f"Its public key is {keys.public_text(keys.private_key(private))}." in made.err
     call_command("bundle_key", "--public")
-    assert capsys.readouterr().out.strip() == f"test={TEST_KEY}"
+    printed = capsys.readouterr()
+    # By the deployment's ID, which every personal install's name doesn't tell apart.
+    assert printed.out.strip() == f"{identity.deployment_id()}={TEST_KEY}"
+    assert identity.label() in printed.err
 
     _, out = exported(lab, tmp_path)
     with pytest.raises(CommandError, match="doesn't trust that key for test"):

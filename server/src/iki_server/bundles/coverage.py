@@ -140,6 +140,8 @@ DEPLOYMENT: dict[str, str] = {
     "iki_runs.WorkflowInput": "with its workflow run",
     "iki_bundles.BundleExport": "this deployment's exports",
     "iki_bundles.BundleImport": "this deployment's imports",
+    "iki_bundles.MoveProject": "this deployment's record of a move here (ADR 0380)",
+    "iki_bundles.OutgoingMoveProject": "this deployment's record of a move from here (ADR 0380)",
     "iki_bundles.ImportEntity": "with its import",
     "iki_bundles.ImportPerson": "with its import",
     "iki_bundles.ImportedEvent": "with its import: the source's events as it kept them; a later "

@@ -38,7 +38,17 @@
       "required": ["deployment", "url", "iki", "key"],
       "properties": {
         "deployment": {
-          "description": "Its name, such as `staging` (`IKI_ENVIRONMENT`). The importing deployment trusts keys by this name.",
+          "description": "Its environment's name, such as `staging` (`IKI_ENVIRONMENT`). Not unique: every personal install is `personal`. The importing deployment trusts keys by this name or by `deployment_id`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "deployment_id": {
+          "description": "Which deployment it is (ADR 0380): an ID made once, kept in its database, and the same after an upgrade or a restore. The importing deployment matches the bundle to earlier ones from the same deployment by it. A bundle made before deployments had IDs hasn't it: then it's told by `deployment` alone.",
+          "$ref": "#/$defs/uuid"
+        },
+        "label": {
+          "description": "The deployment as people know it: the organization's or a personal install's owner's name, with its host.",
           "type": "string",
           "minLength": 1,
           "maxLength": 100
@@ -209,6 +219,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100
+          },
+          "deployment_id": {
+            "description": "The ID of the deployment the key signs for (ADR 0380), when it's known.",
+            "$ref": "#/$defs/uuid"
           }
         }
       }
@@ -491,6 +505,10 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "deployment_id": {
+          "description": "That deployment's ID (ADR 0380), when it's known.",
+          "$ref": "#/$defs/uuid"
         }
       },
       "additionalProperties": false

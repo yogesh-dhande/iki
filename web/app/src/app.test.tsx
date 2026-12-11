@@ -95,6 +95,8 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
     upload: "00000000-0000-7000-8000-0000000000u1",
     source: {
       deployment: "staging",
+      deployment_id: "6f1c2b9e-4d0a-4e8b-9a77-2c5d1e3f4a10",
+      label: "Acme Biologics (iki.staging.example.com)",
       url: "https://iki.staging.example.com",
       iki: "0.2.0",
       exported_at: "2026-11-15T09:00:00Z",
@@ -122,7 +124,7 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
       },
       types: [{ type: "iki/protein.Protein", plugin: "iki/protein", schema_version: 2, here: 2 }],
       files: { files: 0, here: 0, carried: 0, registered: 0 },
-      outside: { count: 0, here: 0, first: [] },
+      outside: { count: 0, here: 0, arriving: 0, first: [] },
       signing_keys: [],
       problems: ["1 entity is in conflict: see each one’s reason."],
       applicable: false,

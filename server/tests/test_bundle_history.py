@@ -12,10 +12,9 @@ import pytest
 from api_client import Api, problem
 from django.core.management import CommandError, call_command
 from django.db import DatabaseError, connection, transaction
-from django.test import override_settings
 from django.utils import timezone
 from org_world import World
-from test_bundle_imports import SOURCE, applied, bundle_of, upload, world
+from test_bundle_imports import SOURCE, applied, bundle_of, made_at, upload, world
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
@@ -94,11 +93,7 @@ def two_bundles(
     """Two bundles of the same records at Lab A: one after ``first``, a later one after
     ``then``. Both are then undone, as if made elsewhere."""
     one, two = tmp_path / "first.tar.gz", tmp_path / "later.tar.gz"
-    with (
-        override_settings(IKI_ENVIRONMENT=SOURCE),
-        contextlib.suppress(_UndoError),
-        transaction.atomic(),
-    ):
+    with contextlib.suppress(_UndoError), transaction.atomic(), made_at(SOURCE):
         made = first()
         for out, reason in ((one, "Prep records for the core"), (two, "Prep records, updated")):
             if out is two:

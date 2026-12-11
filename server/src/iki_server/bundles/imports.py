@@ -44,6 +44,7 @@ from iki_server.bundles.models import (
     ImportPerson,
     ImportState,
 )
+from iki_server.core.identity import deployment_id
 from iki_server.entities import access, identity, registry, requests, unique
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
@@ -229,14 +230,9 @@ def _plan(made: BundleImport) -> str:
                 check_archive(made, bundle)
                 made.bundle_id = uuid.UUID(bundle.manifest["id"])
                 made.source = _source(bundle.manifest)
+                made.source_deployment = bundle.origin
                 if bundle.trusted_as is None:
-                    key = bundle.manifest["source"]["key"]
-                    raise reading.BundleError(
-                        f"It's signed with {bundle.source}'s key {key}, "
-                        f"which this deployment doesn't trust. To import from {bundle.source}, an "
-                        "administrator adds that key to the deployment's trusted bundle keys "
-                        "(bundles.trusted)."
-                    )
+                    raise reading.BundleError(untrusted(bundle.manifest["source"]))
                 made.trusted_as = bundle.trusted_as
                 # Kept with the import, so what it brings can be checked against the source's
                 # signature once the archive is gone (ADR 0378).
@@ -274,6 +270,33 @@ def check_archive(made: BundleImport, bundle: reading.Bundle) -> None:
         raise reading.BundleError("The bundle's SHA-256 or size differs from the verified upload.")
 
 
+def untrusted(source: dict[str, Any]) -> str:
+    """Why a bundle or move signed with a key this deployment doesn't trust is refused, and
+    how an administrator trusts it: by the source's deployment ID where it has one, which
+    names no other deployment (ADR 0380)."""
+    name = source.get("deployment_id") or source["deployment"]
+    who = source.get("label") or source["deployment"]
+    return (
+        f"It's signed with {who}'s key {source['key']}, which this deployment doesn't trust. "
+        f"To import from {who}, an administrator adds {name}={source['key']} to the "
+        "deployment's trusted bundle keys (bundles.trusted, IKI_BUNDLE_TRUSTED_KEYS)."
+    )
+
+
+def same_deployment(bundle: reading.Bundle) -> Q:
+    """The imports from the deployment ``bundle`` is from (ADR 0380): matched by its ID, so
+    two personal installs, both named ``personal``, are never taken for each other."""
+    return Q(source_deployment=bundle.origin)
+
+
+def from_here(bundle: reading.Bundle) -> bool:
+    """Whether ``bundle`` is from this deployment: its ID is this one's. A bundle made before
+    deployments had IDs is told by its name alone."""
+    if bundle.deployment_id:
+        return bundle.deployment_id == deployment_id()
+    return bundle.source == settings.IKI_ENVIRONMENT
+
+
 @transaction.atomic
 def _refuse(made: BundleImport, message: str) -> str:
     changed = BundleImport.objects.filter(pk=made.pk, state=ImportState.PLANNING).update(
@@ -281,6 +304,7 @@ def _refuse(made: BundleImport, message: str) -> str:
         error=message,
         bundle_id=made.bundle_id,
         source=made.source,
+        source_deployment=made.source_deployment,
         trusted_as=made.trusted_as,
     )
     if not changed:
@@ -300,6 +324,8 @@ def _source(manifest: dict[str, Any]) -> dict[str, Any]:
     source = manifest["source"]
     return {
         "deployment": source["deployment"],
+        "deployment_id": source.get("deployment_id", ""),
+        "label": source.get("label") or source["deployment"],
         "url": source.get("url", ""),
         "iki": source["iki"],
         "exported_at": manifest["created_at"],
@@ -383,7 +409,9 @@ class _Planner:
         from iki_server.signatures import signing_keys
 
         listed = signing_keys.listed(
-            self.bundle.manifest.get("signing_keys", []), source=self.bundle.source
+            self.bundle.manifest.get("signing_keys", []),
+            source=self.bundle.source,
+            source_id=self.bundle.deployment_id,
         )
         self.problems.extend(listed.problems)
         c = self.counts
@@ -419,9 +447,21 @@ class _Planner:
             # What the source project had that no bundle carries yet: it stays there.
             "not_carried": self.bundle.manifest.get("not_carried", {}),
             "signing_keys": listed.new,
+            "warnings": self._warnings(),
             "problems": self.problems,
             "applicable": not self.problems,
         }
+
+    def _warnings(self) -> list[str]:
+        """What the admin should know, which doesn't keep it from being applied."""
+        if self.bundle.deployment_id:
+            return []
+        return [
+            f"It was made before deployments had IDs, so Iki tells where it's from by its "
+            f"name alone, {self.bundle.source}, which other deployments may have too (every "
+            "personal install is personal). Earlier imports from any deployment of that name "
+            "count as from the same one. Export it again with this release to tell them apart."
+        ]
 
     # Runs ---------------------------------------------------------------------------------
 
@@ -977,12 +1017,35 @@ class _Planner:
         ) | set(
             access.held_entries(self.made.project).filter(pk__in=ids).values_list("pk", flat=True)
         )
-        items = [{**o, "here": uuid.UUID(o["id"]) in here} for o in lines]
+        # A move's project's references to its other projects' records (ADR 0380): they
+        # arrive with the move, before this project is applied or with it.
+        from iki_server.bundles import moves
+
+        coming = moves.arriving(self.made)
+        items = []
+        for o in lines:
+            found = uuid.UUID(o["id"]) in here
+            items.append(
+                {
+                    **o,
+                    "here": found,
+                    **({"arriving": True} if not found and o["id"] in coming else {}),
+                }
+            )
         self.members["outside"] = {
-            i["id"]: {"label": i["hrid"] or i["id"], "here": i["here"]} for i in items
+            i["id"]: {
+                "label": i["hrid"] or i["id"],
+                "here": i["here"],
+                **({"arriving": True} if i.get("arriving") else {}),
+            }
+            for i in items
         }
         # Values refer to them now (history's references needn't resolve): they must be here.
-        missing = [i for i in items if not i["here"] and i["why"] not in ("history", "run")]
+        missing = [
+            i
+            for i in items
+            if not i["here"] and not i.get("arriving") and i["why"] not in ("history", "run")
+        ]
         if missing:
             named = ", ".join(i["hrid"] or i["id"] for i in missing[:5])
             more = f" and {len(missing) - 5:,} more" if len(missing) > 5 else ""
@@ -993,6 +1056,7 @@ class _Planner:
         return {
             "count": len(items),
             "here": sum(1 for i in items if i["here"]),
+            "arriving": sum(1 for i in items if i.get("arriving")),
             "first": items[:OUTSIDE_SHOWN],
         }
 

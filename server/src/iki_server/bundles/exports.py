@@ -203,6 +203,7 @@ def write_export(export_id: str) -> str:
             "expires_at",
         ]
     )
+    _told(made)
     return made.state
 
 
@@ -211,7 +212,15 @@ def _failed(made: BundleExport, message: str) -> str:
     made.error = message
     made.finished_at = timezone.now()
     made.save(update_fields=["state", "error", "finished_at"])
+    _told(made)
     return made.state
+
+
+def _told(made: BundleExport) -> None:
+    """A move's bundle tells its move it's written, or that it failed (ADR 0380)."""
+    from iki_server.bundles import moves
+
+    moves.export_finished(made.pk)
 
 
 def file_name(made: BundleExport) -> str:

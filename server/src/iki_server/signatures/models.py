@@ -71,6 +71,8 @@ class ForeignSigningKey(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     public = models.CharField(max_length=64, unique=True)
     deployment = models.CharField(max_length=100)
+    #: The ID of the deployment it signs for (ADR 0380), when the bundle gave one.
+    deployment_id = models.CharField(max_length=36, blank=True, default="")
     sealed = models.TextField(
         help_text="Encrypted with IKI_ENCRYPTION_KEYS: the key and its deployment."
     )

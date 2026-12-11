@@ -47,8 +47,17 @@ def first(events: QuerySet[ImportedEvent]) -> QuerySet[ImportedEvent]:
 
 
 def deployment(event: ImportedEvent) -> str:
-    """Where the event happened: the deployment that recorded it, as its import says."""
-    return event.origin or str(event.bundle_import.source.get("deployment", ""))
+    """Where the event happened: the deployment that recorded it, as people know it (its
+    label, ADR 0380), as its import says."""
+    source = event.bundle_import.source
+    return event.origin or str(source.get("label") or source.get("deployment", ""))
+
+
+def deployment_id(event: ImportedEvent) -> str:
+    """The ID of the deployment that recorded it, when it's known (ADR 0380)."""
+    if event.origin:
+        return event.origin_id
+    return str(event.bundle_import.source.get("deployment_id", ""))
 
 
 # --- Export ------------------------------------------------------------------------------------
@@ -69,7 +78,7 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
         for e in AuditEvent.objects.filter(own).order_by("occurred_at", "id").iterator(BATCH)
     )
     brought = (
-        _line(e.event_id, e, deployment(e))
+        _line(e.event_id, e, deployment(e), deployment_id(e))
         for e in first(ImportedEvent.objects.filter(imported))
         .select_related("bundle_import")
         .order_by("occurred_at", "event_id")
@@ -85,7 +94,7 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
 
 
 def _line(
-    pk: uuid.UUID, event: AuditEvent | ImportedEvent, recorded_by: str
+    pk: uuid.UUID, event: AuditEvent | ImportedEvent, recorded_by: str, recorded_id: str = ""
 ) -> tuple[tuple[dt.datetime, str], dict[str, Any], AuditEvent | ImportedEvent]:
     """An event's line, with what orders it, and the event. An event this deployment
     imported goes as it holds it: by the people and agents it matched them to here, naming
@@ -102,6 +111,7 @@ def _line(
         "data": event.data,
         "request_id": event.request_id,
         **({"deployment": recorded_by} if recorded_by else {}),
+        **({"deployment_id": recorded_id} if recorded_by and recorded_id else {}),
     }
     return (event.occurred_at, str(pk)), line, event
 
@@ -188,6 +198,7 @@ def _apply(context: members.Applying) -> dict[str, int]:
                 data=line["data"],
                 request_id=line["request_id"],
                 origin=line.get("deployment", ""),
+                origin_id=line.get("deployment_id", ""),
                 actor_label=line["actor_label"],
                 actor=context.user(line["actor"]),
                 agent=context.agent(line["agent"]),

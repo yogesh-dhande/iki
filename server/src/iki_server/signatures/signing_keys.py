@@ -108,6 +108,19 @@ def trusted() -> dict[str, str]:
     return out
 
 
+def trusted_ids() -> dict[str, str]:
+    """The deployment ID (ADR 0380) each trusted key signs for, where it's known: this
+    deployment's own for its keys, and the one a bundle gave with another's. A key whose
+    bundle came before deployments had IDs maps to ""."""
+    from iki_server.core.identity import deployment_id
+
+    here = deployment_id()
+    out = dict.fromkeys(mine(), here)
+    for foreign in ForeignSigningKey.objects.all():
+        out.setdefault(foreign.public, foreign.deployment_id)
+    return out
+
+
 def own() -> list[dict[str, str | None]]:
     """This deployment's keys, as a bundle lists them: each with when it was made and
     retired."""
@@ -121,22 +134,44 @@ def own() -> list[dict[str, str | None]]:
     ]
 
 
-def trust(public: str, deployment: str, bundle_import: BundleImport | None = None) -> bool:
+def _is_here(deployment: str, deployment_id: str) -> bool:
+    """Whether a binding names this deployment: by its ID (ADR 0380), or, without one, by
+    its environment's name, which a bundle made before deployments had IDs names it by."""
+    from iki_server.core.identity import deployment_id as here
+
+    if deployment_id:
+        return deployment_id == here()
+    return deployment == settings.IKI_ENVIRONMENT
+
+
+def trust(
+    public: str,
+    deployment: str,
+    bundle_import: BundleImport | None = None,
+    *,
+    deployment_id: str = "",
+) -> bool:
     """Bind a new key, or check the binding another import already established. A key
-    that isn't this deployment's own is never bound to its name."""
+    that isn't this deployment's own is never bound to it: to its ID, or, for a binding
+    without one, to its name."""
     keys.public_key(public)  # raises ValueError unless it's a key
     if SigningKey.objects.filter(public=public).exists():
-        return trusted().get(public) == deployment
-    if deployment == settings.IKI_ENVIRONMENT:
+        return trusted().get(public) == deployment and (
+            not deployment_id or _is_here(deployment, deployment_id)
+        )
+    if _is_here(deployment, deployment_id):
         return False
     foreign, _ = ForeignSigningKey.objects.get_or_create(
         public=public,
         defaults={
             "deployment": deployment,
+            "deployment_id": deployment_id,
             "sealed": seal(public, deployment),
             "bundle_import": bundle_import,
         },
     )
+    if deployment_id and foreign.deployment_id and foreign.deployment_id != deployment_id:
+        return False
     return _unseal(foreign.sealed) == (public, deployment)
 
 
@@ -150,33 +185,53 @@ class Listed:
     #: The bindings it would add, each with whether it's for the deployment the bundle is
     #: from or one that deployment vouches for.
     new: list[dict[str, Any]] = field(default_factory=list)
+    #: The deployment ID (ADR 0380) each key signs for, where it's known.
+    ids: dict[str, str] = field(default_factory=dict)
     #: What keeps it from being imported.
     problems: list[str] = field(default_factory=list)
 
 
-def listed(bindings: Iterable[Mapping[str, str]], *, source: str) -> Listed:
-    """Checks the keys a bundle from ``source`` lists, each with the deployment it signs
-    for. One already trusted here must sign for the same deployment. A new one can't sign
-    for this deployment: only its own keys do."""
+def listed(bindings: Iterable[Mapping[str, str]], *, source: str, source_id: str = "") -> Listed:
+    """Checks the keys a bundle from ``source`` (its name, and ``source_id``, its ID where
+    it has one) lists, each with the deployment it signs for. One already trusted here must
+    sign for the same deployment: the same ID, where both are known, and the same name,
+    which its signatures' documents give. A new one can't sign for this deployment: only
+    its own keys do."""
     here = trusted()
-    out = Listed(trusted=dict(here))
+    out = Listed(trusted=dict(here), ids=trusted_ids())
     for binding in bindings:
         key, deployment = binding["key"], binding["deployment"]
+        bound_id = binding.get("deployment_id", "")
         established = out.trusted.get(key)
         if established is not None:
-            if established != deployment:
+            known = out.ids.get(key, "")
+            if established != deployment or (bound_id and known and bound_id != known):
                 out.problems.append(
                     f"It names the signing key {key} as {deployment}'s, but this deployment "
                     f"trusts it as {established}'s."
                 )
             continue
-        if deployment == settings.IKI_ENVIRONMENT:
+        if _is_here(deployment, bound_id):
             out.problems.append(
                 f"It names the signing key {key} as this deployment's ({deployment}), which "
-                "it isn't: only this deployment's own keys sign as it. If it's another "
-                "deployment's, that deployment needs a name of its own (IKI_ENVIRONMENT)."
+                "it isn't: only this deployment's own keys sign as it."
+                + (
+                    ""
+                    if bound_id
+                    else " It was made before deployments had IDs (ADR 0380): export it "
+                    "again with this release."
+                )
             )
             continue
         out.trusted[key] = deployment
-        out.new.append({"key": key, "deployment": deployment, "source": deployment == source})
+        out.ids[key] = bound_id
+        from_source = bound_id == source_id if bound_id and source_id else deployment == source
+        out.new.append(
+            {
+                "key": key,
+                "deployment": deployment,
+                **({"deployment_id": bound_id} if bound_id else {}),
+                "source": from_source,
+            }
+        )
     return out

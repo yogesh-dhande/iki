@@ -261,4 +261,7 @@ foreign key to an entity, revision, run or project is classified in
   has to be classified before its tests pass. That decides, deliberately,
   whether it moves.
 - People mapping across identity providers, the `move` command, its
-  manifest and the read-only source are later slices of 62am.
+  manifest and the read-only source are later slices of 62am. ADR 0380
+  moves a deployment's projects under one signed move, and gives each
+  deployment an ID: a bundle's source, imported events and signing keys
+  are matched by it, not by the environment's name.

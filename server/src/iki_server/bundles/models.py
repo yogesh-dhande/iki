@@ -140,7 +140,11 @@ class BundleImport(models.Model):
     #: Where it's from, as its bundle.json says: deployment, URL, Iki release, who exported
     #: it, when and why, and from which project.
     source = models.JSONField(default=dict, blank=True)
-    #: The trusted deployment its signature is from.
+    #: Which deployment it's from (ADR 0380): its ID, or, for a bundle made before
+    #: deployments had IDs, its name. What matches it to earlier imports from there.
+    source_deployment = models.CharField(max_length=100, blank=True, default="")
+    #: The name this deployment trusts its signature's key under: the source's deployment ID
+    #: or its environment's name (``IKI_BUNDLE_TRUSTED_KEYS``).
     trusted_as = models.CharField(max_length=100, blank=True, default="")
     #: ``bundle.json`` and its signature as they were in the archive, kept once it's planned,
     #: so what it brought can be checked against the source's signature after the archive is
@@ -164,6 +168,7 @@ class BundleImport(models.Model):
         db_table_comment = "Bundles from other deployments, uploaded to import into a project."
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["project", "-created_at"], name="iki_bundle_import_by_project"),
+            models.Index(fields=["source_deployment", "state"], name="iki_bundle_import_by_source"),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
@@ -173,6 +178,12 @@ class BundleImport(models.Model):
 
     def __str__(self) -> str:
         return f"Import of {self.sha256[:12]}"
+
+    @property
+    def source_label(self) -> str:
+        """Where it's from, as people know that deployment (ADR 0380)."""
+        source = self.source or {}
+        return str(source.get("label") or source.get("deployment") or self.trusted_as)
 
 
 class ImportEntity(models.Model):
@@ -276,6 +287,8 @@ class ImportedEvent(models.Model):
     #: The deployment that recorded it, when that isn't the import's source: an event the
     #: source had itself imported from a third, before it moved again.
     origin = models.CharField(max_length=100, blank=True)
+    #: That deployment's ID (ADR 0380), when the line gave it.
+    origin_id = models.CharField(max_length=36, blank=True, default="")
     #: The actor's email address there, when they acted.
     actor_label = models.CharField(max_length=254, blank=True)
     #: Who the actor is here, as the import matched them (or their placeholder).
@@ -301,3 +314,197 @@ class ImportedEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.occurred_at:%Y-%m-%d %H:%M:%S} {self.actor_label or 'system'} {self.action}"
+
+
+# --- Moves (ADR 0380) ---------------------------------------------------------------------------
+
+
+class OutgoingMoveState(models.TextChoices):
+    #: The deployment is read-only, and its projects' bundles are being written.
+    EXPORTING = "exporting", "Exporting"
+    #: Every bundle is written and the move manifest signed: they're to be downloaded and
+    #: imported where the work goes.
+    READY = "ready", "Ready"
+    #: A bundle couldn't be written: abandon the move, and start it again.
+    FAILED = "failed", "Failed"
+    #: The operator ended it once the other deployment had it all: no longer read-only.
+    ENDED = "ended", "Ended"
+    #: The operator abandoned it: no longer read-only, and nothing moved.
+    ABANDONED = "abandoned", "Abandoned"
+
+
+#: The states of a move that's still under way: the deployment is read-only in each.
+OPEN_MOVE_STATES = (
+    OutgoingMoveState.EXPORTING,
+    OutgoingMoveState.READY,
+    OutgoingMoveState.FAILED,
+)
+
+
+class OutgoingMove(models.Model):
+    """This deployment's work moving to another (ADR 0380): read-only from its start until an
+    Org Admin ends or abandons it, one whole-project bundle per project, and a signed
+    manifest that names them and the order they're applied in."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    started_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    agent = models.ForeignKey(
+        "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    via = models.CharField(max_length=16)
+    reason = models.TextField()
+    #: The read-only reason it set, which names it: ending it lifts read-only only if the
+    #: reason is still this one.
+    read_only_reason = models.CharField(max_length=1000)
+    state = models.CharField(
+        max_length=16, choices=OutgoingMoveState.choices, default=OutgoingMoveState.EXPORTING
+    )
+    error = models.TextField(blank=True, default="")
+    #: The projects it leaves behind and why: each sample project (ADR 0360).
+    skipped = models.JSONField(default=list, blank=True)
+    #: ``move.json`` and its signature by this deployment's bundle key, once every bundle
+    #: is written.
+    manifest = models.BinaryField(null=True, blank=True)
+    signature = models.BinaryField(null=True, blank=True)
+    started_at = models.DateTimeField(db_default=Now())
+    sealed_at = models.DateTimeField(null=True, blank=True)
+    #: Who ended or abandoned it, when and why, and for an end, what the other deployment
+    #: reported it had applied.
+    finished_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    finished_at = models.DateTimeField(null=True, blank=True)
+    finish_reason = models.TextField(blank=True, default="")
+    receipt = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = "iki_move_outgoing"
+        db_table_comment = "This deployment's work moving to another, one bundle per project."
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                models.Value(1),
+                condition=Q(state__in=["exporting", "ready", "failed"]),
+                name="iki_move_outgoing_one_open",
+            ),
+            models.CheckConstraint(condition=~Q(reason=""), name="iki_move_outgoing_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"Move {str(self.pk)[:8]}"
+
+
+class OutgoingMoveProject(models.Model):
+    """One project an outgoing move carries, and its whole-project bundle."""
+
+    id = models.BigAutoField(primary_key=True)
+    move = models.ForeignKey(OutgoingMove, on_delete=models.CASCADE, related_name="projects")
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
+    export = models.OneToOneField(BundleExport, on_delete=models.PROTECT, related_name="move")
+
+    class Meta:
+        db_table = "iki_move_outgoing_project"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["move", "project"], name="iki_move_outgoing_project_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.move} of {self.project_id}"
+
+
+class Move(models.Model):
+    """Another deployment's work moving here (ADR 0380): its signed manifest, and an import
+    of each of its projects, applied in the manifest's order, each all or nothing (a group
+    of projects that refer to each other, together). Its ID is the source's move's."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    #: Where it's from, as the manifest says: deployment ID, name, label, URL and key, who
+    #: started it, when and why.
+    source = models.JSONField(default=dict)
+    #: The source deployment's ID (ADR 0380).
+    source_deployment = models.CharField(max_length=100)
+    #: The name this deployment trusts the manifest's key under.
+    trusted_as = models.CharField(max_length=100)
+    manifest = models.BinaryField()
+    signature = models.BinaryField()
+    #: The team its new projects are made in.
+    team = models.ForeignKey("iki_org.Team", on_delete=models.PROTECT, related_name="+")
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    agent = models.ForeignKey(
+        "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    via = models.CharField(max_length=16)
+    #: The reviewed mapping of the source's people to people here (ADR 0380), given to each
+    #: project's import: ``csv`` and the file's ``name``. Empty: none.
+    people_mapping = models.JSONField(default=dict, blank=True)
+    #: Who last confirmed applying it, and why.
+    applied_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    reason = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(db_default=Now())
+    #: When its last project was applied, or when an Org Admin stopped taking it here.
+    completed_at = models.DateTimeField(null=True, blank=True)
+    abandoned_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "iki_move"
+        db_table_comment = "Other deployments' work moving here, one import per project."
+
+    def __str__(self) -> str:
+        return f"Move {str(self.pk)[:8]}"
+
+
+class MoveProjectState(models.TextChoices):
+    #: Not applied yet: uploading, planning, planned, or waiting for a project it needs.
+    PENDING = "pending", "Pending"
+    APPLIED = "applied", "Applied"
+    #: Its apply stopped, and why: nothing of it (or of its group) was written. Retrying
+    #: plans it again.
+    FAILED = "failed", "Failed"
+
+
+class MoveProject(models.Model):
+    """One of a move's projects here: the source's project, the project it goes into, its
+    import, and where it stands."""
+
+    id = models.BigAutoField(primary_key=True)
+    move = models.ForeignKey(Move, on_delete=models.CASCADE, related_name="projects")
+    source_project = models.UUIDField()
+    name = models.CharField(max_length=100)
+    slug = models.CharField(max_length=100)
+    #: The projects of the move it refers to, by their source IDs: they're applied first,
+    #: or with it when they refer to it too.
+    depends_on = ArrayField(models.UUIDField(), default=list, blank=True)
+    #: Its place in the manifest's order, and its group: projects of one group refer to
+    #: each other, and are applied together.
+    position = models.PositiveIntegerField()
+    group = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    size = models.BigIntegerField()
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
+    bundle_import = models.OneToOneField(
+        BundleImport, null=True, blank=True, on_delete=models.PROTECT, related_name="move_project"
+    )
+    state = models.CharField(
+        max_length=16, choices=MoveProjectState.choices, default=MoveProjectState.PENDING
+    )
+    why = models.TextField(blank=True, default="")
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "iki_move_project"
+        ordering = ("position",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["move", "source_project"], name="iki_move_project_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name}: {self.state}"

@@ -172,6 +172,10 @@ class Member:
     #: Applied before the entities, whose rows need its: the review procedures they're
     #: pinned to (ADR 0378). Others are applied after the entities and runs.
     first: bool = False
+    #: For a whole project moving with others (ADR 0380): the other projects, by ID, that
+    #: its rows join this one to, such as a request sent to another project's service. A
+    #: move applies those first, or together with this one when they join it too.
+    joins: Callable[[Project], Iterable[uuid.UUID]] | None = None
 
     @property
     def path(self) -> str:

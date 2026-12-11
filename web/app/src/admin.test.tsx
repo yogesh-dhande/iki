@@ -66,6 +66,7 @@ describe("the admin area", () => {
           ["Registries", "/admin/registries/"],
           ["Plugins", "/admin/plugins/"],
           ["Outside APIs", "/admin/outside-apis/"],
+          ["Moves", "/admin/moves/"],
           ["Webhooks", "/admin/webhooks/"],
         ],
       ],

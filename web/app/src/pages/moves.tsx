@@ -1,0 +1,213 @@
+/**
+ * Admin → Moves (ADR 0380): for Org Admins, the work moving here from another deployment,
+ * project by project, and this deployment's own work moving out. A move here shows each
+ * project's state, why one stopped or waits, and its import's plan to review; applying,
+ * retrying and the receipt are the command line's (`iki move`).
+ */
+
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link, useParams } from "@tanstack/react-router";
+
+import { usePageTitle } from "../layout";
+import {
+  grouped,
+  incomingMoveQuery,
+  incomingMovesQuery,
+  MOVE_STATE,
+  OUTGOING_STATE,
+  outgoingMovesQuery,
+  PROJECT_STATE,
+  type IncomingMove,
+} from "../moves";
+import { Badge, PageHeader, RelativeTime } from "../ui";
+
+export function MovesPage() {
+  usePageTitle("Moves");
+  const incoming = useSuspenseQuery(incomingMovesQuery).data.items;
+  const outgoing = useSuspenseQuery(outgoingMovesQuery).data.items;
+  return (
+    <>
+      <PageHeader
+        title="Moves"
+        description="Work moving here from another deployment, such as a personal Iki, and this deployment's own work moving out. Start, import and end a move with iki move on the command line."
+      />
+      <section className="card card-wide" aria-labelledby="moves-here">
+        <h2 className="section-title" id="moves-here">
+          Moving here
+        </h2>
+        {incoming.length === 0 ? (
+          <p className="muted">No other deployment's work has moved here.</p>
+        ) : (
+          <ul className="plain-list">
+            {incoming.map((move) => (
+              <li key={move.id}>
+                <Link to="/admin/moves/$moveId/" params={{ moveId: move.id }}>
+                  From {move.source.label}
+                </Link>{" "}
+                <Badge muted={move.state !== "review"}>{move.state}</Badge>{" "}
+                <span className="muted">
+                  started <RelativeTime value={move.created_at} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="card card-wide" aria-labelledby="moves-out">
+        <h2 className="section-title" id="moves-out">
+          Moving out
+        </h2>
+        {outgoing.length === 0 ? (
+          <p className="muted">This deployment's work hasn't moved anywhere.</p>
+        ) : (
+          <ul className="plain-list">
+            {outgoing.map((move) => (
+              <li key={move.id}>
+                {OUTGOING_STATE[move.state]}: {move.reason}{" "}
+                <span className="muted">
+                  started by {move.started_by.name} <RelativeTime value={move.started_at} />
+                  {move.finished_by ? `, ${move.state} by ${move.finished_by.name}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
+function Commands({ move }: { move: IncomingMove }) {
+  if (move.state === "review" && move.plan) {
+    return (
+      <p>
+        Review each project's plan, then apply them all:{" "}
+        <code>
+          iki move apply {move.id} --plan {move.plan} --reason "…"
+        </code>
+      </p>
+    );
+  }
+  if (move.state === "stopped") {
+    return (
+      <p>
+        Once what stopped is fixed: <code>iki move retry {move.id} FOLDER</code>
+      </p>
+    );
+  }
+  if (move.state === "complete") {
+    return (
+      <p>
+        Save the receipt, then end the move where it's from with it:{" "}
+        <code>iki move receipt {move.id} --to receipt.json</code>
+      </p>
+    );
+  }
+  return null;
+}
+
+export function MovePage() {
+  const { moveId } = useParams({ from: "/admin/moves/$moveId" });
+  const move = useSuspenseQuery(incomingMoveQuery(moveId)).data;
+  const title = `Move from ${move.source.label}`;
+  usePageTitle(title);
+  return (
+    <>
+      <PageHeader
+        title={title}
+        crumbs={[<Link to="/admin/moves/">Moves</Link>, move.source.label]}
+        badge={<Badge>{move.state}</Badge>}
+        description={MOVE_STATE[move.state]}
+      />
+      <section className="card card-wide" aria-labelledby="move-about">
+        <h2 className="section-title" id="move-about">
+          Where it's from
+        </h2>
+        <dl className="facts">
+          <dt>Deployment</dt>
+          <dd>
+            {move.source.label} <span className="muted">({move.source.deployment_id})</span>
+          </dd>
+          <dt>Started there by</dt>
+          <dd>
+            {move.source.started_by["name"]}: {move.source.reason}
+          </dd>
+          <dt>Imported here by</dt>
+          <dd>
+            {move.requested_by.name} <RelativeTime value={move.created_at} />
+          </dd>
+          {move.people_mapping ? (
+            <>
+              <dt>People mapped by</dt>
+              <dd>{move.people_mapping}</dd>
+            </>
+          ) : null}
+          {move.applied_by ? (
+            <>
+              <dt>Applied by</dt>
+              <dd>
+                {move.applied_by.name}: {move.reason}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+        <Commands move={move} />
+      </section>
+      <section className="card card-wide" aria-labelledby="move-projects">
+        <h2 className="section-title" id="move-projects">
+          Projects, in the order they're applied
+        </h2>
+        <div className="table-scroll">
+          <table className="table" aria-labelledby="move-projects">
+            <thead>
+              <tr>
+                <th scope="col">There</th>
+                <th scope="col">Here</th>
+                <th scope="col">State</th>
+                <th scope="col">Plan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {grouped(move.projects).map(({ project, together }) => (
+                <tr key={project.source_project}>
+                  <td>
+                    {project.name}
+                    {together ? (
+                      <div className="muted">Applied together with the one before</div>
+                    ) : null}
+                  </td>
+                  <td>
+                    <Link to="/projects/$slug/" params={{ slug: project.project.slug }}>
+                      {project.project.name}
+                    </Link>
+                  </td>
+                  <td>
+                    {PROJECT_STATE[project.state]}
+                    {project.why ? <div className="muted">{project.why}</div> : null}
+                  </td>
+                  <td>
+                    {project.bundle_import ? (
+                      <Link
+                        to="/projects/$slug/imports/$importId/"
+                        params={{
+                          slug: project.project.slug,
+                          importId: project.bundle_import.id,
+                        }}
+                      >
+                        {project.bundle_import.state === "planned"
+                          ? "Review its plan"
+                          : `Its import (${project.bundle_import.state})`}
+                      </Link>
+                    ) : (
+                      <span className="muted">Not sent yet</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}

@@ -1019,6 +1019,65 @@ def bundle_import(suffix: str = "", body: Any = None) -> Build:
 IMPORT_BODY = {"name": "b.tar.gz", "size": 10, "sha256": "0" * 64}
 
 
+def outgoing_move(suffix: str = "", body: Any = None) -> Build:
+    """A move of this deployment's work, its bundles still being written (ADR 0380)."""
+
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.bundles.models import OutgoingMove
+
+        made = OutgoingMove.objects.create(
+            started_by=w.users["org_admin"],
+            reason="Moving to the institute's Iki",
+            read_only_reason="Moving to the institute's Iki",
+        )
+        return f"/moves/{made.pk}{suffix}", body
+
+    return build
+
+
+def incoming_move(suffix: str = "", body: Any = None) -> Build:
+    """Another deployment's move imported here, with no project of it left to apply."""
+
+    def build(w: World) -> tuple[str, Any]:
+        import uuid
+
+        from iki_server.bundles.models import Move
+
+        made = Move.objects.create(
+            id=uuid.uuid4(),
+            source={
+                "deployment": "personal",
+                "deployment_id": str(uuid.uuid4()),
+                "label": "Alex Rivera's personal Iki (localhost:8460)",
+                "url": "http://localhost:8460",
+                "started_by": {"name": "Alex Rivera", "email": "alex@example.org"},
+                "reason": "Joining the Ramirez lab",
+                "created_at": "2026-12-11T09:00:00+00:00",
+            },
+            source_deployment=str(uuid.uuid4()),
+            trusted_as="alex",
+            manifest=b"{}",
+            signature=b"",
+            team=w.project.team,
+            requested_by=w.users["org_admin"],
+        )
+        return f"/move-imports/{made.pk}{suffix}", body
+
+    return build
+
+
+MOVE_REASON = {"reason": "The institute's Iki slipped a week"}
+
+
+def move_into_team(w: World) -> tuple[str, Any]:
+    """A move's projects are made in a team the Org Admin is a member of: its manifest is
+    then what's checked."""
+    from iki_server.org.models import TeamMembership
+
+    TeamMembership.objects.get_or_create(team=w.project.team, user=w.users["org_admin"])
+    return "/move-imports", {"manifest": "{}", "signature": "", "team": str(w.project.team_id)}
+
+
 def _protein(w: World) -> Any:
     from iki_server.entities import services as entities
 
@@ -2990,6 +3049,45 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         ),
         row(404),
     ),
+    ("GET", "/moves", fixed("/moves"), ORG_ADMIN_ONLY),
+    # The Org Admin isn't the Admin of every project, which a move needs.
+    ("POST", "/moves", fixed("/moves", MOVE_REASON), row(403, org_admin=409)),
+    ("GET", "/moves/{move_id}", outgoing_move(), row(404, org_admin=200)),
+    ("GET", "/moves/{move_id}/manifest", outgoing_move("/manifest"), row(404, org_admin=409)),
+    (
+        "POST",
+        "/moves/{move_id}/end",
+        outgoing_move("/end", {**MOVE_REASON, "receipt": {}}),
+        row(404, org_admin=409),
+    ),
+    (
+        "POST",
+        "/moves/{move_id}/abandon",
+        outgoing_move("/abandon", MOVE_REASON),
+        row(404, org_admin=200),
+    ),
+    ("GET", "/move-imports", fixed("/move-imports"), ORG_ADMIN_ONLY),
+    (
+        "POST",
+        "/move-imports",
+        move_into_team,
+        row(403, org_admin=422),
+    ),
+    ("GET", "/move-imports/{move_id}", incoming_move(), row(404, org_admin=200)),
+    (
+        "POST",
+        "/move-imports/{move_id}/apply",
+        incoming_move("/apply", {**MOVE_REASON, "plan": "0" * 64}),
+        row(404, org_admin=409),
+    ),
+    ("POST", "/move-imports/{move_id}/retry", incoming_move("/retry"), row(404, org_admin=200)),
+    (
+        "POST",
+        "/move-imports/{move_id}/abandon",
+        incoming_move("/abandon", MOVE_REASON),
+        row(404, org_admin=200),
+    ),
+    ("GET", "/move-imports/{move_id}/receipt", incoming_move("/receipt"), row(404, org_admin=200)),
     ("GET", "/projects/{project_id}/webhooks", project("/webhooks"), visible(403, admin=200)),
     (
         "POST",
@@ -3742,6 +3840,8 @@ def test_operation_matrix(
             "/spreadsheet",
             "/entity-exports",
             "/inspection-exports",
+            "/moves",
+            "/move-imports",
         )
     ) or (
         template.endswith(("/bundles", "/imports", "/spreadsheet-imports", "/inspection-exports"))

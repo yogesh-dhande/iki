@@ -26,6 +26,7 @@ from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
 from iki_server.bundles import coverage, keys, members
+from iki_server.core import identity
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, notebook_references, notebooks, registry
 from iki_server.entities import services as entity_services
@@ -232,12 +233,10 @@ def _collect(
     found = _find(project, picked)
     entry_histories = _entry_histories(project, found)
     amendments = notebook_amendments.chains(by, found.entities.values())
-    if not found.entities:
-        raise ExportError(
-            f"There's nothing to export: {project.name} has no records yet."
-            if whole
-            else "There's nothing to export: pick at least one entity."
-        )
+    # A whole project goes even with no records yet (ADR 0380): its folders, comments and
+    # audit trail are its history too, and a move leaves no project behind.
+    if not found.entities and not whole:
+        raise ExportError("There's nothing to export: pick at least one entity.")
     listed: list[dict[str, Any]] = []
     revisions = list(
         Revision.objects.filter(entity_id__in=found.entities).order_by("entity_id", "number")
@@ -379,6 +378,7 @@ def _collect(
             "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). Export fewer records at a time, "
             "or ask your administrator to raise the limit."
         )
+    here = identity.current()
     manifest: dict[str, Any] = {
         "apiVersion": "iki/v1",
         "kind": "Bundle",
@@ -386,6 +386,9 @@ def _collect(
         "created_at": dt.datetime.now(dt.UTC).isoformat(),
         "source": {
             "deployment": settings.IKI_ENVIRONMENT,
+            # Which deployment it is (ADR 0380): imports match it to earlier ones by this.
+            "deployment_id": here.id,
+            "label": here.label,
             "url": settings.IKI_PUBLIC_URL,
             "iki": releases.iki(),
             "key": keys.public_text(signing),
@@ -911,10 +914,15 @@ def _signing_keys(lines: list[dict[str, Any]]) -> list[dict[str, str]]:
     records' history since, each with the deployment this one trusts it as: signed into
     ``bundle.json``, so as trusted as the bundle."""
     trusted = signing_keys.trusted()
+    ids = signing_keys.trusted_ids()
     used = sorted(
         {line["key"] for line in lines} | {line["since"]["key"] for line in lines if line["since"]}
     )
-    return [{"key": k, "deployment": trusted[k]} for k in used if k in trusted]
+    return [
+        {"key": k, "deployment": trusted[k], **({"deployment_id": ids[k]} if ids.get(k) else {})}
+        for k in used
+        if k in trusted
+    ]
 
 
 def _entry(

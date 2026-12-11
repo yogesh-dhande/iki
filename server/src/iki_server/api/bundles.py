@@ -188,7 +188,16 @@ class ImportIn(Schema):
 
 
 class ImportSource(Schema):
-    deployment: str = Field(description="The deployment it's from, as its signature says.")
+    deployment: str = Field(
+        description="The environment's name of the deployment it's from, as its signature "
+        "says. Others may share it: deployment_id tells them apart."
+    )
+    deployment_id: UUID | None = Field(
+        None,
+        description="The ID of the deployment it's from, the same across its upgrades and "
+        "restores (ADR 0380). None for a bundle from a release before it.",
+    )
+    label: str = Field("", description="The deployment as people know it.")
     url: str
     iki: str = Field(description="The Iki release that made it.")
     exported_at: datetime
@@ -234,17 +243,26 @@ class OutsideRef(Schema):
     type: str | None
     why: Literal["another-project", "history", "purged", "run", "unreadable"]
     here: bool = Field(description="Whether an entity with its ID is here.")
+    arriving: bool = Field(
+        False,
+        description="For a move's project: whether it's one of the move's other projects' "
+        "records, which arrive with the move (ADR 0380).",
+    )
 
 
 class ImportOutside(Schema):
     count: int = Field(description="The entities its values refer to that aren't in it.")
     here: int = Field(description="How many of them are here.")
+    arriving: int = Field(0, description="How many of them arrive with the move it's part of.")
     first: list[OutsideRef] = Field(description=f"The first {imports.OUTSIDE_SHOWN}.")
 
 
 class ImportSigningKey(Schema):
     key: str = Field(description="The Ed25519 public key, as signatures name it.")
     deployment: str = Field(description="The deployment it signs for, as the bundle says.")
+    deployment_id: UUID | None = Field(
+        None, description="That deployment's ID, when the bundle gives it (ADR 0380)."
+    )
     source: bool = Field(
         description="Whether that's the deployment the bundle is from; otherwise one it vouches "
         "for."
@@ -272,6 +290,10 @@ class ImportPlan(Schema):
         "None can sign for this deployment.",
     )
     problems: list[str] = Field(description="What keeps it from being applied.")
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="What to know before applying it, which doesn't keep it from being applied.",
+    )
     applicable: bool = Field(description="Whether it can be applied as planned.")
 
 
