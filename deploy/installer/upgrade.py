@@ -733,7 +733,9 @@ class Upgrade(install.ClusterTools):
         file_ca = self.get("secret", "-n", NAMESPACE, "iki-files-ca") is not None
         keys = self.backups().key_versions()
         lock = self.lock_name(release["server_image"])
-        values = install.iki_values(self.settings, release, lock, file_ca, keys)
+        values = install.iki_values(
+            self.settings, release, lock, file_ca, keys, install.database_ports(self.state)
+        )
         if report:
             values["migrate"]["preflightSecret"] = report
         if evidence:

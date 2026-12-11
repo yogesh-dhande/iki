@@ -680,6 +680,15 @@ def test_connecting_an_external_database_keeps_its_uris_in_secrets_and_installs_
     preflight_uri = applied[2]["data"]["uri"]
     assert base64.b64decode(preflight_uri).decode() == EXTERNAL_URIS["preflight"]
     assert helm[0][:2] == ("cnpg", "cnpg-system") and detail["networks"] == ["10.20.0.5/32"]
+    # Iki's pods reach the database on its own port alone, as the URIs name it.
+    assert detail["ports"] == [5432]
+    recorded = install.State("id", "now", "f", {}, {}, steps={"database": detail})
+    values = install.iki_values(
+        subject.settings, RELEASE, "lock", False, None, install.database_ports(recorded)
+    )
+    assert values["networkPolicy"]["egress"]["database"] == {
+        "to": [{"ipBlock": {"cidr": "10.20.0.5/32"}}], "ports": [5432]
+    }  # fmt: skip
     assert "s3cret" not in json.dumps(detail)
 
 

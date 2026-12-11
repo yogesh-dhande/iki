@@ -1206,6 +1206,7 @@ class DatabaseURI:
     role: str
     host: str
     database: str
+    port: int = 5432
 
     def to(self, database: str) -> str:
         """The same role and server, another database."""
@@ -1249,7 +1250,13 @@ def database_uri(uri: str, what: str) -> DatabaseURI:
                 f"The {what} must name its {kind} in lowercase letters, digits and "
                 f"underscores: {name or 'none'} isn't."
             )
-    return DatabaseURI(uri, role, f"{parts.hostname}:{port or 5432}", database)
+    return DatabaseURI(uri, role, f"{parts.hostname}:{port or 5432}", database, port or 5432)
+
+
+def database_ports(state: State | None) -> list[int]:
+    """The external database's ports, as the install recorded them from its URIs."""
+    step = (state.steps if state else {}).get("database") or {}
+    return [int(port) for port in step.get("ports", [])]
 
 
 def postgresql_image(pins: dict[str, Any], major: str) -> str:
@@ -1601,7 +1608,10 @@ def iki_values(
     stock_lock: str,
     file_ca: bool,
     key_versions: dict[str, str] | None = None,
+    database_ports: Sequence[int] = (),
 ) -> dict[str, Any]:
+    """``database_ports`` are an external database's, as its URIs name them: Iki's pods
+    reach it on those ports alone."""
     repository, digest = image_parts(release["server_image"])
     bundled_db = settings.database == "bundled"
     bundled_objects = settings.object_store == "bundled"
@@ -1646,6 +1656,8 @@ def iki_values(
     else:
         database_to = [{"ipBlock": {"cidr": cidr}} for cidr in settings.database_networks]
     egress: dict[str, Any] = {"database": {"to": database_to}}
+    if not bundled_db and database_ports:
+        egress["database"]["ports"] = sorted(set(database_ports))
     if bundled_objects and settings.loopback:
         egress["objectStorage"] = {
             "ports": [8333],
@@ -2434,9 +2446,12 @@ class Installer(ClusterTools):
         ):
             self.kubectl("apply", "-f", "-", stdin=json.dumps(secret(name, data)).encode())
         operator = self.install_database_operator()
+        ports = sorted({database_uri(uri, what).port for what, uri in uris.items()})
         return {
             "ca_sha256": sha256_bytes(ca),
             "networks": list(self.settings.database_networks),
+            # Iki's egress to the database allows these ports alone (iki_values).
+            "ports": ports,
             **operator,
         }
 
@@ -2562,6 +2577,7 @@ class Installer(ClusterTools):
             lock["metadata"]["name"],
             self.trusted_ca() is not None,
             self.key_versions(),
+            database_ports(self.state),
         )
 
     def key_versions(self) -> dict[str, str]:

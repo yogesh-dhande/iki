@@ -472,7 +472,8 @@ The installer creates no roles or databases on the institution's server and
 needs no privilege beyond the schema owner's. The operator provides three
 roles' URIs at install: the schema owner, the app role and a preflight role
 in `pg_read_all_data` with read-only transactions by default. All three
-name one database on one server. Role and database names are lowercase
+name one database on one server. The chart's egress policy allows the port they name, so
+Iki's pods reach the database on that port alone. Role and database names are lowercase
 identifiers, because the installer uses them in CloudNativePG specs and
 psql variables. The preflight URI goes in `iki-db-preflight`, the Secret
 the bundled read-only role's connection uses. The preflight pod uses the

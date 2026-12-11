@@ -33,6 +33,16 @@ export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 apt-get -qq update
 apt-get -qq install -y --no-install-recommends python3-fido2 postgresql-client >/dev/null
 kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+# What Iki's pods were doing when a step failed, for the console.
+diagnose() {
+  trap - ERR
+  kubectl -n iki get pods -o wide || true
+  kubectl -n iki get events --sort-by=.lastTimestamp | tail -n 30 || true
+  for deployment in iki-web iki-tasks; do
+    kubectl -n iki logs "deploy/$deployment" --all-containers --tail=40 || true
+  done
+}
+trap diagnose ERR
 # The DBA's own connection, for what only the DBA does: never the installer's.
 dba() {
   PGPASSWORD=$admin_password psql -qtAX -v ON_ERROR_STOP=1 -c "$2" \
