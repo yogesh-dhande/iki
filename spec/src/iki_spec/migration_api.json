@@ -33,6 +33,7 @@
   ],
   "names": {
     "Migration": "0.1",
+    "RunSQL": "0.1",
     "CreateModel": "0.1",
     "DeleteModel": "0.1",
     "RenameModel": "0.1",
@@ -48,6 +49,7 @@
     "RemoveConstraint": "0.1",
     "AppendOnly": "0.1",
     "ConvertUnit": "0.1",
+    "RewriteHistoryUnit": "0.1",
     "RecordRename": "0.1",
     "RecomputeIdentities": "0.1",
     "RenameEntityType": "0.1",
