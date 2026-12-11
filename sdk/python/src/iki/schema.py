@@ -1327,6 +1327,8 @@ class CommentMessageVersionOut(TypedDict):
     agent: AgentOut | None
     at: str
     body: str | None
+    #: For a version an import brought (ADR 0378), the deployment it was written at; who wrote it is the person they are here.
+    imported_from: NotRequired[str | None]
     number: int
 
 

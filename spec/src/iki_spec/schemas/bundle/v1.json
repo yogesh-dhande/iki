@@ -121,6 +121,10 @@
           "description": "The source's audit events in `audit.ndjson` (ADR 0378).",
           "$ref": "#/$defs/count"
         },
+        "comments": {
+          "description": "The comment threads in `comments.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
         "revisions": {
           "$ref": "#/$defs/count"
         },
@@ -457,6 +461,105 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "commentThread": {
+      "description": "A line of `comments.ndjson` (ADR 0378): a comment thread on one of the bundle's records, with its messages, each with every version and the people it mentions.",
+      "type": "object",
+      "required": [
+        "id",
+        "record",
+        "pin",
+        "revision",
+        "anchor",
+        "block_id",
+        "row_id",
+        "author",
+        "created_at",
+        "resolved_at",
+        "version",
+        "messages"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "record": {
+          "description": "The entity it's on, from `entities.ndjson`.",
+          "$ref": "#/$defs/uuid"
+        },
+        "pin": {
+          "description": "The ID of the revision it's pinned to, where it's from.",
+          "$ref": "#/$defs/uuid"
+        },
+        "revision": {
+          "description": "That revision's number, which an import pins it to.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "anchor": { "enum": ["record", "section", "observation"] },
+        "block_id": {
+          "description": "The notebook block, for a section or an observation.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "row_id": {
+          "description": "The observation's row.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "author": { "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/time" },
+        "resolved_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "version": { "type": "integer", "minimum": 1 },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "author",
+              "agent",
+              "body",
+              "created_at",
+              "deleted_at",
+              "version",
+              "versions",
+              "mentions"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "author": { "$ref": "#/$defs/uuid" },
+              "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "body": { "description": "Its text now; empty once it's deleted.", "type": "string" },
+              "created_at": { "$ref": "#/$defs/time" },
+              "deleted_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "version": { "type": "integer", "minimum": 1 },
+              "versions": {
+                "description": "Every version, from 1 to its `version`.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": ["number", "body", "deleted", "event"],
+                  "properties": {
+                    "number": { "type": "integer", "minimum": 1 },
+                    "body": { "type": "string" },
+                    "deleted": { "type": "boolean" },
+                    "event": {
+                      "description": "The audit event that recorded it, in `audit.ndjson`.",
+                      "$ref": "#/$defs/uuid"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "mentions": {
+                "description": "The people it mentions, from `people.ndjson`.",
+                "type": "array",
+                "items": { "$ref": "#/$defs/uuid" }
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

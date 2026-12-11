@@ -6316,6 +6316,18 @@
             ],
             "title": "Body"
           },
+          "imported_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a version an import brought (ADR 0378), the deployment it was written at; who wrote it is the person they are here.",
+            "title": "Imported From"
+          },
           "number": {
             "title": "Number",
             "type": "integer"

@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 MODULES: tuple[str, ...] = (
     # The source's events first: what other members bring may name them.
     "iki_server.bundles.members.audit",
+    "iki_server.bundles.members.comments",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.

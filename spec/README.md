@@ -4553,6 +4553,7 @@ kind, so a reader never needs it. Each is described here as it's added.
 
 ```text
 audit.ndjson       # the source's audit events about what goes, or all of a whole project's: kept as provenance, never in the importer's audit log
+comments.ndjson    # each comment thread on its records: its pin and anchor, every message's versions, each naming its audit event, and mentions
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s

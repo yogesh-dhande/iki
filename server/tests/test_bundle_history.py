@@ -294,6 +294,7 @@ def test_a_bundle_made_before_these_members_still_applies(
         "latest": None,
         "here_already": 0,
     }
+    assert made["plan"]["sections"]["comments"]["threads"] == 0
     done = applied(api, made)
     assert done["state"] == "applied", done
     prep = Entity.objects.get(type="acme/dna.Plasmid", owner_project=world.project)
@@ -343,6 +344,8 @@ def test_a_whole_project_carries_every_event_recorded_in_it(world: World, tmp_pa
     assert "client_ip" not in line and "oauth_client" not in line
     opened = AuditEvent.objects.get(action="comment.opened", target_id=str(prep.pk))
     assert lines[str(opened.pk)]["data"]["thread"] == str(thread.pk)
+    (threads,) = bundle.lines("comments.ndjson")
+    assert threads["id"] == str(thread.pk) and threads["revision"] == 1
     ordered = list(lines.values())
     assert ordered == sorted(
         ordered, key=lambda e: (dt.datetime.fromisoformat(e["occurred_at"]), e["id"])

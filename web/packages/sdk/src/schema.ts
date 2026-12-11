@@ -11209,6 +11209,11 @@ export interface components {
             at: string;
             /** Body */
             body: string | null;
+            /**
+             * Imported From
+             * @description For a version an import brought (ADR 0378), the deployment it was written at; who wrote it is the person they are here.
+             */
+            imported_from?: string | null;
             /** Number */
             number: number;
         };

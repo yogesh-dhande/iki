@@ -133,8 +133,9 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
         "outside": 2,
         "runs": 0,
         "signatures": 0,
-        # No audit event is about them (ADR 0378).
+        # No comments on them, nor any audit event (ADR 0378).
         "audit": 0,
+        "comments": 0,
     }
     assert made.counts == m["counts"]
     plugins = {p["name"]: p for p in m["plugins"]}
