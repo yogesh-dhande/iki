@@ -18,7 +18,7 @@
 import { isApiError } from "@ikisci/sdk";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useEffect, useId, useMemo, useState, type SubmitEvent } from "react";
+import { useId, useMemo, useState, type SubmitEvent } from "react";
 
 import { labRolesQuery, problemOf, useApiMutation } from "../api";
 import { typeFlowQuery } from "../flow";
@@ -26,6 +26,7 @@ import { FlowDiagram, useRoleLabels } from "../flow-diagram";
 import { useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import { useProject } from "../project";
+import { useSettled } from "../steady";
 import {
   addStep,
   compositionCheckQuery,
@@ -238,20 +239,6 @@ function ReadOnly({
   );
 }
 
-/** A draft debounced: the server is asked once the Admin pauses. */
-function useSettled<T>(value: T, ms = 350): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSettled(value);
-    }, ms);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [value, ms]);
-  return settled;
-}
-
 function Editor({
   composition,
   draft: start,
@@ -272,7 +259,7 @@ function Editor({
   const [draft, setDraft] = useState<CompositionDraft>(start);
   const [reason, setReason] = useState("");
   const [moved, setMoved] = useState("");
-  const settled = useSettled(draft);
+  const settled = useSettled(draft, 350);
   const checked = useQuery({
     ...compositionCheckQuery(type, project, settled),
     placeholderData: keepPreviousData,

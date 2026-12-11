@@ -12,6 +12,7 @@ import pytest
 from django.core.exceptions import PermissionDenied
 from first_party_dependencies import FIRST_PARTY, PLUGINS, ROOT, build_order, withs
 from org_world import build_world
+from test_api_entities import api_as
 from test_plugin_migrations import database, git, iki, migrate, orm, sync, upgrade
 from test_signatures import begin, ready, second_factor_provider, signed, standing
 from test_states import roles
@@ -451,6 +452,30 @@ def exercise_review(blob: Blob) -> None:
     with pytest.raises(pins.ProcedureNotChosen, match="no review procedure in"):
         create(TYPE, bound, by_run=True)
     choose("regulated_qc")
+    api = api_as(world)
+    action = "/actions/iki/plasmid.record_plasmid_verification"
+    with patch.object(catalog, "availability", return_value=catalog.Availability(True)):
+        assert api.get(action).json()["has_launch_checks"] is True
+        payload = {
+            "project": str(world.project.pk),
+            "inputs": {"prep": str(prep.pk), "alignment": str(alignment.pk)},
+            "params": {"outcome": "match"},
+        }
+        count = ActionRun.objects.count()
+        preview = api.post(f"{action}/runs/check", payload)
+        assert preview.status_code == 422, preview.content
+        assert preview.json()["errors"] == [
+            {
+                "pointer": "#/params/override_reason",
+                "detail": "The alignment reports “differs”. Give a reason to record a match.",
+            }
+        ]
+        accepted = api.post(
+            f"{action}/runs/check",
+            {**payload, "params": {"outcome": "match", "override_reason": override_reason}},
+        )
+        assert accepted.status_code == 200, accepted.content
+        assert ActionRun.objects.count() == count
     # Its verdict is the one classification the verification reads: a match over an
     # incomplete one needs a reason.
     with pytest.raises(services.Invalid, match="Give a reason"):

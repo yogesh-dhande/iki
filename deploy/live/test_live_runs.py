@@ -83,6 +83,7 @@ def test_a_cloud_is_due_after_a_relevant_change_and_not_after_another(repo: Path
     [
         "deploy/helm/iki/templates/maintenance-cronjob.yaml",
         "deploy/live/iki_live.py",
+        "deploy/sql/create-database-roles.sql",
         "server/src/iki_server/core/management/commands/check_restore.py",
         "server/src/iki_server/core/restore.py",
     ],

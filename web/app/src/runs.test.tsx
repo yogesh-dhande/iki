@@ -1411,6 +1411,149 @@ describe("a run's page", () => {
     });
   });
 
+  describe("that failed because an outside service was unavailable", () => {
+    const AGAIN = "00000000-0000-7000-8000-0000000000r2";
+    const FETCH = `POST /api/v1/actions/${ACTION.name}/runs`;
+    const unavailable = {
+      code: "outside_service_unavailable",
+      message: "PubChem isn’t answering right now. Try again in a few minutes.",
+      service: "PubChem",
+      retryable: true,
+      errors: [],
+    };
+    const failed = (overrides: Partial<Schemas["RunOut"]> = {}) =>
+      run({
+        status: "failed",
+        finished_at: "2026-03-14T09:01:00Z",
+        reason: "Weights",
+        error: unavailable,
+        can: { cancel: false, reproduce: false, run_again: true },
+        ...overrides,
+      });
+    const queued = () => run({ id: AGAIN, hrid: "RUN-000002", status: "queued" });
+
+    function onFailed(found: () => Schemas["RunOut"]): void {
+      onRun(found, () => [
+        attempt({ state: "failed", finished_at: "2026-03-14T09:01:00Z", progress: null }),
+      ]);
+      withLog(
+        () => "",
+        () => true,
+      );
+      answer("GET /api/v1/runs/RUN-000002", queued);
+      answer("GET /api/v1/runs/RUN-000002/attempts", () => page([attempt({ state: "queued" })]));
+      answer("GET /api/v1/runs/RUN-000002/attempts/1/log", {
+        offset: 0,
+        text: "",
+        next_offset: 0,
+        more: false,
+        size: 0,
+        ended: false,
+      });
+    }
+
+    it("says which service, and tries the same run again", async () => {
+      onFailed(failed);
+      answer(FETCH, queued);
+      const { router, user } = await renderApp("/runs/RUN-000001/");
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        "PubChem was unavailable when this ran. It changed no entities.",
+      );
+      await user.click(within(alert).getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Started RUN-000002.")).toBeVisible();
+      expect(router.state.location.pathname).toBe("/runs/RUN-000002/");
+      expect(calls("POST").at(-1)?.body).toEqual({
+        project: KINASE.id,
+        inputs: { protein: ["00000000-0000-7000-8000-00000000e001"] },
+        params: { ph: 7.4 },
+        reason: "Weights",
+        reuse: false,
+        add_to_project: false,
+      });
+    });
+
+    it("offers no try again for a failure that would fail the same way", async () => {
+      onFailed(() =>
+        failed({
+          error: {
+            code: "outside_record_not_found",
+            message: "PubChem has no compound with the name caffiene.",
+            service: "PubChem",
+            retryable: false,
+            errors: [],
+          },
+          can: { cancel: false, reproduce: false, run_again: false },
+        }),
+      );
+      await renderApp("/runs/RUN-000001/");
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("PubChem has no compound with the name caffiene.");
+      expect(alert).not.toHaveTextContent("was unavailable");
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    });
+
+    it("says so when it may not start the run, and offers no button", async () => {
+      onFailed(() => failed({ can: { cancel: false, reproduce: false, run_again: false } }));
+      await renderApp("/runs/RUN-000001/");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "PubChem was unavailable when this ran.",
+      );
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    });
+
+    it("shows why the server refused to start it, and stays", async () => {
+      onFailed(failed);
+      answer(FETCH, () =>
+        problem(
+          409,
+          "inputs_outside_project",
+          "Some inputs aren't in Kinase atlas: PRO-000001. Add them to it first.",
+        ),
+      );
+      const { router, user } = await renderApp("/runs/RUN-000001/");
+      await user.click(await screen.findByRole("button", { name: "Try again" }));
+      expect(
+        await screen.findByText(
+          "Some inputs aren't in Kinase atlas: PRO-000001. Add them to it first.",
+        ),
+      ).toBeVisible();
+      expect(router.state.location.pathname).toBe("/runs/RUN-000001/");
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    });
+
+    it("asks to agree to what it sends outside Iki before trying again", async () => {
+      const statement = {
+        api: "acme/hosted_models.foldcloud",
+        label: "FoldCloud",
+        host: "api.foldcloud.example",
+        purpose: "Predicts protein structures from their sequences.",
+        inputs: { protein: ["sequence"] },
+        params: [],
+        statement:
+          "This sends your data to FoldCloud (api.foldcloud.example): each Protein’s sequence.",
+      };
+      onFailed(() => failed({ error: { ...unavailable, service: "FoldCloud" } }));
+      answer(
+        "GET /api/v1/actions",
+        page([{ ...ACTION, apis: [{ ...statement, priced: false, parks: false }] }]),
+      );
+      answer(FETCH, queued);
+      const { user } = await renderApp("/runs/RUN-000001/");
+      await user.click(await screen.findByRole("button", { name: "Try again" }));
+      const dialog = screen.getByRole("alertdialog", { name: "Run RUN-000001 again?" });
+      expect(dialog).toHaveTextContent(statement.statement);
+      await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+      expect(dialog).toHaveTextContent("Agree to send this data again, or don’t start the run.");
+      await user.click(within(dialog).getByRole("checkbox"));
+      await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Started RUN-000002.")).toBeVisible();
+      expect(calls("POST").at(-1)?.body).toMatchObject({
+        consent: ["acme/hosted_models.foldcloud"],
+      });
+    });
+  });
+
   describe("that an AI agent asked for, on a tier that needs approval", () => {
     const APPROVAL = "/api/v1/run-approvals/00000000-0000-7000-8000-0000000000a1";
     const waiting = {
