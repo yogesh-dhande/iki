@@ -58,6 +58,10 @@ brings far more than Iki uses into what a team must review and qualify,
 and a new release of one changes what is applied. The AWS provider is
 pinned, and its checksums are in the committed lock file.
 
+The production root requires distinct primary and disaster recovery regions.
+Both must be allowed by the deployment's data placement policy.
+[Deployment and recovery regions](../disaster-recovery.md#deployment-and-recovery-regions).
+
 **Secure by default, as AWS's foundational controls ask.**
 
 - Nodes and the database have no public address. The EKS API is private

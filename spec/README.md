@@ -2374,9 +2374,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0011_backup_copy_health`, iki_entities `0055_step_work_requests`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0003_review_compositions`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0011_imported_events`, iki_core `0011_backup_copy_health`, iki_entities `0056_imported_comment_versions`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0004_review_imports`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -4543,19 +4543,38 @@ A bundle carries entities from one project of one deployment to another,
 with every revision, the files they name, who made them and the runs that
 did
 ([ADR 0096](../docs/adr/0096-bundles-carry-entities-between-deployments-with-their-history.md)).
+Its selection may be the whole project
+([ADR 0378](../docs/adr/0378-a-whole-project-moves-in-its-bundle-with-its-history.md)).
 It's a `.tar.gz`:
 
 ```text
 people.ndjson      # each person a record names, matched by email where it's imported
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
+entries.ndjson     # the registry entries its records are of, with their values and history (ADR 0115, ADR 0378)
 entities.ndjson    # each entity: its revisions, and each table's values at each
-outside.ndjson     # what the values or runs refer to that isn't in it
+outside.ndjson     # what the values, runs or ledgers refer to that isn't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage
 signatures.ndjson  # their electronic signatures, as signed, and what was done to their history since (ADR 0148)
 blobs/sha256/<sha> # the bytes of Iki's own files, once each
 bundle.json        # who, when, why, the plugins and schema versions, every member's SHA-256
 bundle.json.sig    # the source deployment's Ed25519 signature of bundle.json
+```
+
+Optional members may follow the signatures (ADR 0378): each is one more
+`<name>.ndjson` of a kind of history, listed in `bundle.json` with its SHA-256
+and size and counted under its name. A bundle without one has nothing of that
+kind, so a reader never needs it. Each is described here as it's added.
+
+```text
+audit.ndjson       # the source's audit events about what goes, or all of a whole project's: kept as provenance, never in the importer's audit log
+comments.ndjson    # each comment thread on its records: its pin and anchor, every message's versions, each naming its audit event, and mentions
+amounts.ndjson     # each entity's amount and every movement of its ledger
+storage.ndjson     # each container's grid, each entity's place and custodian, every storage event
+procedures.ndjson  # the review procedure versions its records are pinned to, app-composed ones whole, with the project's choices
+folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
+edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
+snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s

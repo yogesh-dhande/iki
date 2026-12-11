@@ -2333,6 +2333,8 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # Its audit trail (ADR 0176): who it can be narrowed to, and all of it as CSV.
     ("GET", "/entities/{ref}/contributors", entity("/contributors"), readers(200)),
     ("GET", "/entities/{ref}/revisions.csv", entity("/revisions.csv"), readers(200)),
+    # What happened to it before it was imported (ADR 0378): read as its own trail is.
+    ("GET", "/entities/{ref}/imported-history", entity("/imported-history"), readers(200)),
     ("GET", "/entities/{ref}/export", plasmid_export, readers(200)),
     ("POST", "/entity-exports", record_export_request, readers(201)),
     ("GET", "/entity-exports", fixed("/entity-exports"), row(200)),

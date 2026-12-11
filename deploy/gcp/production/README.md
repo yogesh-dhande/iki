@@ -10,6 +10,13 @@ You need OpenTofu 1.11 or later, the gcloud CLI, kubectl, Helm, jq, curl
 and openssl; a project of its own for the deployment, with billing; and
 the project's Owner role, or roles covering what it makes, to apply it.
 
+This production template requires two distinct Google Cloud regions, one for
+the deployment and one for its recovery copies. Confirm that your data
+placement policy permits both before applying. Also check the allowed
+geography for the multi-region resources and the third region needed
+during recovery.
+[Deployment and recovery regions](../../../docs/disaster-recovery.md#deployment-and-recovery-regions).
+
 [Deployment cost floors](../../../docs/deployment-costs.md) gives a monthly
 base estimate for this deployment.
 
