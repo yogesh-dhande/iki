@@ -27,9 +27,9 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from iki_spec import schemas
-from iki_spec.components import EVERY_RECORD
 from iki_spec.effective import carried
 from iki_spec.model import (
+    CORE_ENTITY,
     Action,
     EntityType,
     Field,
@@ -226,7 +226,7 @@ class _Rules:
             ref = included_reference(own, reference)
             if ref is None:
                 continue  # reported on the include
-            if EVERY_RECORD in _names(ref):
+            if CORE_ENTITY in _names(ref):
                 # Any record's: of any type, installed or not, so its fields are by name.
                 continue
             theirs = self.fields_of(self.targets(ref))
@@ -372,8 +372,8 @@ class _Rules:
         """The types a reference, or a list of them, can name: every installed type, for a
         reference to any record."""
         names = _names(ref)
-        if EVERY_RECORD in names:
-            return [t for t in self.s.types.values() if t.qualified_name != EVERY_RECORD]
+        if CORE_ENTITY in names:
+            return [t for t in self.s.types.values() if t.qualified_name != CORE_ENTITY]
         return [t for n in names if (t := self.s.types.get(n)) is not None]
 
     def fields_of(self, targets: list[EntityType]) -> dict[str, Field]:

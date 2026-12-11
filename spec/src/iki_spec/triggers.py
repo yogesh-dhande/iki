@@ -33,7 +33,7 @@ from iki_spec import cron, effective, schemas, selectors
 from iki_spec import validate as _validate
 from iki_spec.model import Action, EventSelector, Related, Trigger, qualify
 from iki_spec.problems import Path
-from iki_spec.workflows import literal
+from iki_spec.values import literal, value_problems
 
 if TYPE_CHECKING:
     from iki_spec.yamlsource import Document
@@ -392,5 +392,5 @@ class _Rules:
                 path,
             )
             return
-        for message in _validate.value_problems(wanted, literal(value)):
+        for message in value_problems(wanted, literal(value)):
             self.add("trigger-invalid-param", f"The value {message}", source, path)
