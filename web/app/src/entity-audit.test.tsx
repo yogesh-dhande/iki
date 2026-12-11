@@ -18,7 +18,7 @@ import {
   withTypes,
 } from "./entity-fixtures";
 import { neighboursOf } from "./pages/entity-header";
-import { answer, calls, page, problem } from "./test-server";
+import { answer, calls, page, problem, type Sent } from "./test-server";
 
 const ADA = { ...ALICE, id: "00000000-0000-7000-8000-0000000000a2", name: "Ada Lovelace" };
 
@@ -474,6 +474,159 @@ describe("a record's audit trail", () => {
     expect(download).toHaveAccessibleDescription(
       "The whole trail as CSV, whatever it’s narrowed to here. Each download is in the audit log.",
     );
+  });
+});
+
+const BOSTON_IMPORT = "00000000-0000-7000-8000-00000000b0a1";
+
+/** One event of the deployment the plasmid came from, as its bundle signed it. */
+function importedEvent(
+  more: Partial<Schemas["ImportedEventOut"]> = {},
+): Schemas["ImportedEventOut"] {
+  return {
+    id: "00000000-0000-7000-8000-00000000ee01",
+    deployment: "Boston Biofoundry",
+    bundle_import: BOSTON_IMPORT,
+    import_project_slug: "kinase-atlas",
+    occurred_at: "2026-10-02T14:05:00Z",
+    action: "entity.created",
+    action_label: "Created an entity",
+    actor_label: "ada.lovelace@bostonbio.example",
+    actor: { id: ADA.id, name: ADA.name },
+    agent: null,
+    via: "web",
+    target: { type: "entity", id: PLS_ID, label: "pUC19c" },
+    data: {},
+    ...more,
+  };
+}
+
+describe("a record's history before it came here", () => {
+  it("lists the source's events apart, labelled with where they happened", async () => {
+    onPlasmid();
+    answer("GET /api/v1/entities/PLS-000001/imported-history", ({ query }: Sent) =>
+      query.get("cursor") === "older"
+        ? page([
+            importedEvent({
+              id: "00000000-0000-7000-8000-00000000ee00",
+              occurred_at: "2026-10-01T09:00:00Z",
+              action: "entity.sequenced",
+              action_label: "entity.sequenced",
+              actor_label: "",
+              actor: null,
+            }),
+          ])
+        : {
+            ...page([
+              importedEvent({
+                id: "00000000-0000-7000-8000-00000000ee03",
+                occurred_at: "2026-10-20T16:30:00Z",
+                action: "comment.replied",
+                action_label: "Replied to a comment thread",
+                actor_label: "r.franklin@bostonbio.example",
+                actor: { id: "00000000-0000-7000-8000-0000000000c9", name: "Rosalind Franklin" },
+                agent: {
+                  client_id: "c1",
+                  name: "Claude Code",
+                  grant: null,
+                  mcp_session: null,
+                  reported: { model: null, software: null },
+                },
+                via: "mcp",
+              }),
+              importedEvent(),
+            ]),
+            next_cursor: "older",
+          },
+    );
+    const { user } = await renderApp("/entities/PLS-000001/audit/");
+    const before = await screen.findByRole("region", {
+      name: "Before it came here At Boston Biofoundry",
+    });
+    expect(before).toHaveTextContent(
+      "These events happened at Boston Biofoundry, before a bundle import brought this record " +
+        "here. They’re kept exactly as the bundle signed them, so its signature verifies them. " +
+        "They aren’t part of this deployment’s audit trail, which starts with the import.",
+    );
+    // This deployment's revisions aren't in it, nor its events in this deployment's.
+    expect(within(before).queryByText(/^Revision/)).toBeNull();
+    const items = within(before).getAllByRole("listitem");
+    expect(items.map((i) => i.querySelector(".row-title")?.textContent)).toEqual([
+      "Replied to a comment thread",
+      "Created an entity",
+    ]);
+    expect(items[0]).toHaveTextContent(
+      "By r.franklin@bostonbio.example, who is Rosalind Franklin here, through Claude Code · " +
+        "20 Oct 2026, 16:30 UTC · by an AI assistant (MCP)",
+    );
+    expect(items[1]).toHaveTextContent(
+      "By ada.lovelace@bostonbio.example, who is Ada Lovelace here · 2 Oct 2026, 14:05 UTC · " +
+        "in the web app",
+    );
+    expect(
+      within(items[1] ?? before).getByRole("link", { name: "Open the import" }),
+    ).toHaveAttribute("href", `/projects/kinase-atlas/imports/${BOSTON_IMPORT}/`);
+
+    await user.click(
+      within(before).getByRole("button", { name: "Show older events from Boston Biofoundry" }),
+    );
+    const older = await within(before).findByText("entity.sequenced");
+    expect(older.closest("li")).toHaveTextContent(
+      "By someone the source didn’t record · 1 Oct 2026, 09:00 UTC",
+    );
+    expect(within(before).queryByRole("button", { name: /Show older/ })).toBeNull();
+  });
+
+  it("is narrowed to a person as the trail is, and hidden for a field", async () => {
+    onPlasmid();
+    answer("GET /api/v1/entities/PLS-000001/imported-history", ({ query }: Sent) =>
+      page(
+        [
+          importedEvent({ bundle_import: null, import_project_slug: null }),
+          importedEvent({
+            id: "00000000-0000-7000-8000-00000000ee04",
+            deployment: "Cambridge Protein Core",
+            actor_label: "maurice@cpc.example",
+            actor: { id: "00000000-0000-7000-8000-0000000000d1", name: "Maurice Wilkins" },
+          }),
+        ].filter((e) => !query.get("person") || e.actor?.id === query.get("person")),
+      ),
+    );
+    const { user } = await renderApp(`/entities/PLS-000001/audit/?person=${ADA.id}`);
+    const before = await screen.findByRole("region", {
+      name: "Before it came here At Boston Biofoundry",
+    });
+    expect(
+      calls("GET", "/api/v1/entities/PLS-000001/imported-history").at(-1)?.query.get("person"),
+    ).toBe(ADA.id);
+    const items = within(before).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    // Someone who can't open the import is told where it happened, with no link to it.
+    expect(within(before).queryByRole("link", { name: "Open the import" })).toBeNull();
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Person" }), "");
+    const both = await screen.findByRole("region", {
+      name: "Before it came here At Boston Biofoundry and Cambridge Protein Core",
+    });
+    expect(within(both).getAllByRole("listitem")[1]).toHaveTextContent(
+      "· at Cambridge Protein Core",
+    );
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Field" }), "resistance");
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: /^Before it came here/ })).toBeNull();
+    });
+  });
+
+  it("isn't shown for a record made here", async () => {
+    onPlasmid();
+    await renderApp("/entities/PLS-000001/audit/");
+    await screen.findByText("Revision 1: Created by Rosalind Franklin");
+    await waitFor(() => {
+      expect(calls("GET", "/api/v1/entities/PLS-000001/imported-history")).toHaveLength(1);
+    });
+    expect(screen.queryByRole("region", { name: /^Before it came here/ })).toBeNull();
+    expect(screen.queryByText(/bundle import/)).toBeNull();
   });
 });
 

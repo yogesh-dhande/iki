@@ -212,8 +212,16 @@ class ImportedEventOut(Schema):
         description="The import that first brought it, if you may see it: an Org Admin who is "
         "the project's Admin."
     )
+    import_project_slug: str | None = Field(
+        description="The project that import brought it into, for the import's link: null "
+        "when `bundle_import` is."
+    )
     occurred_at: dt.datetime = Field(description="When it happened there.")
     action: str = Field(description="The audit action there, such as comment.replied.")
+    action_label: str = Field(
+        description="What the action did, as this deployment's audit log says it: the action "
+        "itself for one this deployment doesn't record."
+    )
     actor_label: str = Field(description="The actor's email address there, when they acted.")
     actor: PersonRef | None = Field(
         description="Who the actor is here, as the import matched them: someone with their "
@@ -225,29 +233,35 @@ class ImportedEventOut(Schema):
     data: dict[str, Any] = Field(description="The details it recorded, as recorded.")
 
 
+class ImportedHistoryParams(ContributorParams):
+    person: UUID | None = Field(None, description="Only what the person they map to here did.")
+
+
 @router.get(
     "/entities/{ref}/imported-history",
     response=Page[ImportedEventOut],
     summary="What happened to it before it was imported",
 )
 def list_imported_history(
-    request: HttpRequest, ref: str, params: Query[ContributorParams]
+    request: HttpRequest, ref: str, params: Query[ImportedHistoryParams]
 ) -> dict[str, Any]:
     """The audit events of the deployments it was imported from (ADR 0378), newest first:
     about it, or about its registry entry. They're the source's record, kept as the bundle
     signed them, never part of this deployment's audit log, whose trail starts with the
     import (``bundle.imported``). An event brought by more than one import is listed once.
-    Anyone who can read the record may read them, as its own audit trail."""
+    Anyone who can read the record may read them, as its own audit trail, and narrow them
+    to a person as it is narrowed."""
     from iki_server.bundles.members.audit import deployment, first
     from iki_server.bundles.models import ImportedEvent
 
     me = caller(request)
     record = resolve.find(me, ref, params.project)
     about = [str(record.pk), *([str(record.entry_id)] if record.entry_id else [])]
+    events = ImportedEvent.objects.filter(target_id__in=about)
+    if params.person is not None:
+        events = events.filter(actor_id=params.person)
     found = page_by(
-        first(ImportedEvent.objects.filter(target_id__in=about)).select_related(
-            "actor", "agent", "bundle_import__project"
-        ),
+        first(events).select_related("actor", "agent", "bundle_import__project"),
         params,
         by=("-occurred_at", "-pk"),
     )
@@ -266,8 +280,10 @@ def list_imported_history(
                 "id": e.event_id,
                 "deployment": deployment(e),
                 "bundle_import": may_see(e),
+                "import_project_slug": e.bundle_import.project.slug if may_see(e) else None,
                 "occurred_at": e.occurred_at,
                 "action": e.action,
+                "action_label": audit.ACTIONS.get(e.action, e.action),
                 "actor_label": e.actor_label,
                 "actor": e.actor,
                 "agent": agent_out(e.agent),

@@ -22,6 +22,7 @@ export type CompositionStep = Schemas["CompositionStep"];
 export type CompositionStage = Schemas["CompositionStage"];
 export type CompositionProblem = Schemas["CompositionProblemOut"];
 export type CompositionCheck = Schemas["CompositionCheckOut"];
+export type CompositionVersion = Schemas["CompositionVersionOut"];
 export type Meaning = CompositionStage["meaning"];
 
 export const COMPOSITIONS = ["review-compositions"] as const;

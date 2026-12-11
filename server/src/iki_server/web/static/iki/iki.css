@@ -3044,6 +3044,25 @@ main.admin-main {
   margin: 0;
 }
 
+/* What happened to a record at the deployment it came from (ADR 0378): the source's
+   events, set apart from this deployment's trail by a rule. */
+.imported-history {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.imported-history .folder-event-icon svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--muted);
+}
+
 /* An entity's lineage: entities and runs in columns, earliest on the left, with lines
    from each to what came of it. Sizes are in rem, so it grows with the text. */
 .lineage {

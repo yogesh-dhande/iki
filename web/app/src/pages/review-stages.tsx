@@ -44,6 +44,7 @@ import {
   type CompositionDraft,
   type CompositionProblem,
   type CompositionStep,
+  type CompositionVersion,
 } from "../review-compositions";
 import {
   Badge,
@@ -813,6 +814,9 @@ function Versions({ composition }: { composition: Composition }) {
               <RelativeTime value={v.composed_at} />, from {v.based_on_label} version{" "}
               {v.based_on.split("@").pop()}: “{v.reason}”
             </p>
+            {/* Composed at the deployment a bundle import brought it from (ADR 0378): who and
+                when are as it was saved there. */}
+            {v.imported_from ? <ImportedFrom from={v.imported_from} /> : null}
             <ul className="stages-changes">
               {v.changes.map((c) => (
                 <li key={c}>{c}</li>
@@ -822,5 +826,30 @@ function Versions({ composition }: { composition: Composition }) {
         ))}
       </ol>
     </section>
+  );
+}
+
+/** Where an imported version was composed, and the import that brought it, for someone
+ * who may open it. */
+function ImportedFrom({ from }: { from: NonNullable<CompositionVersion["imported_from"]> }) {
+  const source = from.deployment || "another deployment";
+  return (
+    <p className="muted">
+      Imported from {source}
+      {from.bundle_import && from.project_slug ? (
+        <>
+          {" "}
+          (
+          <Link
+            to="/projects/$slug/imports/$importId/"
+            params={{ slug: from.project_slug, importId: from.bundle_import }}
+          >
+            the import
+          </Link>
+          )
+        </>
+      ) : null}
+      . Who saved it and when are as recorded there.
+    </p>
   );
 }

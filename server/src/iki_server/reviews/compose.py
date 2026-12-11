@@ -201,7 +201,7 @@ def composed(qualified: str) -> Composition | None:
         return None
     return (
         Composition.objects.filter(procedure_id=qualified)
-        .select_related("composed_by", "project")
+        .select_related("composed_by", "project", "based_on", "bundle_import__project")
         .first()
     )
 
@@ -210,7 +210,7 @@ def versions(project: Project | None, type_name: str) -> list[Composition]:
     """Every version composed for the type here, newest first."""
     return list(
         Composition.objects.filter(project=project, entity_type=type_name)
-        .select_related("composed_by", "based_on")
+        .select_related("composed_by", "based_on", "bundle_import__project")
         .order_by("-version")
     )
 
