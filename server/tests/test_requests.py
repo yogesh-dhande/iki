@@ -168,6 +168,7 @@ def test_a_type_says_its_records_are_requests_or_results(lab: Lab) -> None:
     assert asked["request"] == {
         "service_fields": ["status", "priority", "scheduled_on", "technician", "core_notes"],
         "sends": ["samples", "protein", "tubes"],
+        "materials": ["samples", "tubes"],
         "receives": "tubes",
         "received_by": [ANALYST],
     }

@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: Request
 label: Request
-schema_version: 3
+schema_version: 4
 hrid: { prefix: REQ }
 description: A project's specification of work to be done by another team.
 # Its deliverables are reviewed under the procedure its service chose, pinned on it as
