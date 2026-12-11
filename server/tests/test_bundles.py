@@ -125,9 +125,10 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     assert m["project"]["name"] == "Kinases"
     # The structure, and the protein its chains name now; the others only as references.
     # And the protein's registry entry (ADR 0115), which its record is of.
-    # And each optional member's lines (ADR 0378): none of these records has an amount.
+    # And each optional member's lines (ADR 0378): these records have no amount, comment
+    # or audit event.
     optional = {member.name for member in members.registered()}
-    assert m["counts"]["amounts"] == m["counts"]["storage"] == 0
+    assert all(m["counts"][name] == 0 for name in optional)
     assert {k: n for k, n in m["counts"].items() if k not in optional} == {
         "entities": 2,
         "entries": 1,
@@ -136,9 +137,6 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
         "outside": 2,
         "runs": 0,
         "signatures": 0,
-        # No comments on them, nor any audit event (ADR 0378).
-        "audit": 0,
-        "comments": 0,
     }
     assert made.counts == m["counts"]
     plugins = {p["name"]: p for p in m["plugins"]}
