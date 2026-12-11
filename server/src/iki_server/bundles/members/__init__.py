@@ -55,6 +55,7 @@ MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.folders",
     "iki_server.bundles.members.edits",
     "iki_server.bundles.members.snapshots",
+    "iki_server.bundles.members.collections",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.
@@ -169,6 +170,10 @@ class Member:
     #: export finds what goes, before its lines are written: the project's go too, as
     #: ``ref`` values' do, and another project's are listed in ``outside.ndjson``.
     follow: Callable[[Collection[uuid.UUID]], Iterable[uuid.UUID]] | None = None
+    #: For a whole project's bundle: the files, runs and records its lines name that no
+    #: entity's need be, such as the file a rule collected (by ID), asked before what goes is
+    #: found. The project's own go, as a notebook's mentions' do (ADR 0378).
+    names: Callable[[Project], Iterable[uuid.UUID]] | None = None
     #: Applied before the entities, whose rows need its: the review procedures they're
     #: pinned to (ADR 0378). Others are applied after the entities and runs.
     first: bool = False

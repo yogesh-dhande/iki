@@ -4553,8 +4553,21 @@
             "type": "string"
           },
           "worker_id": {
-            "format": "uuid",
-            "title": "Worker Id",
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The worker that observed it; null when that was another deployment's.",
+            "title": "Worker Id"
+          },
+          "worker_name": {
+            "description": "That worker's name, as it was then.",
+            "title": "Worker Name",
             "type": "string"
           }
         },
@@ -4569,6 +4582,7 @@
           "rule_version",
           "instrument",
           "worker_id",
+          "worker_name",
           "sha256",
           "size",
           "source_created_at",
@@ -4712,8 +4726,21 @@
             "type": "integer"
           },
           "worker_id": {
-            "format": "uuid",
-            "title": "Worker Id",
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The worker that observed it; null when that was another deployment's.",
+            "title": "Worker Id"
+          },
+          "worker_name": {
+            "description": "That worker's name, as it was then.",
+            "title": "Worker Name",
             "type": "string"
           }
         },
@@ -4723,6 +4750,7 @@
           "folder",
           "rule_version",
           "worker_id",
+          "worker_name",
           "kind",
           "previous_sha256",
           "observed_sha256",
@@ -5406,6 +5434,11 @@
             ],
             "title": "Last Collection At"
           },
+          "paused": {
+            "description": "Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.",
+            "title": "Paused",
+            "type": "string"
+          },
           "preview_at": {
             "anyOf": [
               {
@@ -5445,7 +5478,8 @@
               "online",
               "unresponsive",
               "folder_not_found",
-              "stopped"
+              "stopped",
+              "paused"
             ],
             "title": "Status",
             "type": "string"
@@ -5492,6 +5526,7 @@
           "started_at",
           "preview_at",
           "effective_from",
+          "paused",
           "status"
         ],
         "title": "CollectionRuleOut",
@@ -5584,6 +5619,11 @@
             ],
             "title": "Last Collection At"
           },
+          "paused": {
+            "description": "Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.",
+            "title": "Paused",
+            "type": "string"
+          },
           "preview_at": {
             "anyOf": [
               {
@@ -5626,7 +5666,8 @@
               "online",
               "unresponsive",
               "folder_not_found",
-              "stopped"
+              "stopped",
+              "paused"
             ],
             "title": "Status",
             "type": "string"
@@ -5673,6 +5714,7 @@
           "started_at",
           "preview_at",
           "effective_from",
+          "paused",
           "status",
           "project"
         ],

@@ -1027,7 +1027,10 @@ class CollectedFileOut(TypedDict):
     source_changed_at: str | None
     source_created_at: str | None
     source_modified_at: str
-    worker_id: str
+    #: The worker that observed it; null when that was another deployment's.
+    worker_id: str | None
+    #: That worker's name, as it was then.
+    worker_name: str
 
 
 class CollectedFilters(TypedDict):
@@ -1056,7 +1059,10 @@ class CollectionFlagOut(TypedDict):
     previous_sha256: str
     relative_path: str
     rule_version: int
-    worker_id: str
+    #: The worker that observed it; null when that was another deployment's.
+    worker_id: str | None
+    #: That worker's name, as it was then.
+    worker_name: str
 
 
 class CollectionGrouping(TypedDict):
@@ -1161,11 +1167,13 @@ class CollectionRuleOut(TypedDict):
     heartbeat_at: str | None
     id: str
     last_collection_at: str | None
+    #: Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+    paused: str
     preview_at: str | None
     project_id: str
     quiet_notified: bool
     started_at: str | None
-    status: Literal['starting', 'online', 'unresponsive', 'folder_not_found', 'stopped']
+    status: Literal['starting', 'online', 'unresponsive', 'folder_not_found', 'stopped', 'paused']
     version: int
     #: The worker collecting for it now.
     worker_id: str | None
@@ -1188,12 +1196,14 @@ class CollectionRuleToApproveOut(TypedDict):
     heartbeat_at: str | None
     id: str
     last_collection_at: str | None
+    #: Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+    paused: str
     preview_at: str | None
     project: ProjectRef
     project_id: str
     quiet_notified: bool
     started_at: str | None
-    status: Literal['starting', 'online', 'unresponsive', 'folder_not_found', 'stopped']
+    status: Literal['starting', 'online', 'unresponsive', 'folder_not_found', 'stopped', 'paused']
     version: int
     #: The worker collecting for it now.
     worker_id: str | None

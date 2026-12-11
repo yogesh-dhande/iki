@@ -72,6 +72,7 @@ function rule(overrides: Partial<Schemas["CollectionRuleOut"]> = {}): Schemas["C
     started_at: NOW,
     preview_at: NOW,
     effective_from: "2026-11-01T08:00:00Z",
+    paused: "",
     status: "online",
     ...overrides,
   };
@@ -91,6 +92,7 @@ function collected(
     rule_version: 2,
     instrument: CONFIG.instrument,
     worker_id: READER,
+    worker_name: "Reader 12 PC",
     sha256: "a".repeat(64),
     size: 2048,
     source_created_at: null,
@@ -295,6 +297,34 @@ describe("a rule's page", () => {
     expect(screen.getByText("Waiting for a Compute admin to approve it.")).toBeInTheDocument();
   });
 
+  it("says why a rule imported without its collector is paused, and can't start it", async () => {
+    const elsewhere = "00000000-0000-7000-8000-0000000000w9";
+    const why =
+      "No collection worker here is SPECTRAMAX-PC, which collected for the rule at lab-a: " +
+      "register that PC's worker here, then edit the rule to choose it.";
+    onRule(
+      rule({
+        config: { ...CONFIG, worker_id: elsewhere },
+        chosen_worker: null,
+        worker_id: null,
+        worker_name: "",
+        heartbeat_at: null,
+        approved_at: null,
+        started_at: null,
+        preview_at: null,
+        paused: why,
+        status: "paused",
+      }),
+    );
+    await renderApp(`/projects/${P.slug}/files/collection/${RULE_ID}/`);
+    const start = await screen.findByRole("button", { name: "Start" });
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    expect(start).toHaveAccessibleDescription(why);
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.getByText("It can’t collect here until an Admin edits it.")).toBeInTheDocument();
+    expect(screen.getByText("A collector that isn’t registered here")).toBeInTheDocument();
+  });
+
   it("shows what a dry run found and would link", async () => {
     onRule(rule({ started_at: null, status: "stopped" }), {
       dryRun: [
@@ -435,6 +465,7 @@ describe("a rule's page", () => {
           folder: CONFIG.folder,
           rule_version: 2,
           worker_id: READER,
+          worker_name: "Reader 12 PC",
           kind: "changed",
           previous_sha256: "a".repeat(64),
           observed_sha256: "b".repeat(64),

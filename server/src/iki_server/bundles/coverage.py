@@ -77,6 +77,13 @@ CARRIED: dict[str, str] = {
     "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
     "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
     "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
+    "iki_files.CollectionRule": "collections.ndjson: a whole project's instrument collection rules",
+    "iki_files.CollectionRuleVersion": "collections.ndjson: every edition of a rule, who saved it",
+    "iki_files.CollectionSource": "collections.ndjson: each path a rule watched, as last seen",
+    "iki_files.Collection": "collections.ndjson: each file a rule collected, from where and when",
+    "iki_files.CollectionAcquisition": "collections.ndjson: what a rule's files are grouped in",
+    "iki_files.CollectionFlag": "collections.ndjson: each collected file that changed or went",
+    "iki_files.CollectionLink": "collections.ndjson: what a collected file is linked to",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -118,6 +125,8 @@ DEPLOYMENT: dict[str, str] = {
     "iki_webhooks.Delivery": "what this deployment sent",
     "iki_files.Upload": "a file on its way in here",
     "iki_files.ScanRelease": "an operator's exception to a finding here (ADR 0217)",
+    "iki_files.CollectionPreviewEntry": "a dry run's listing of a folder as a worker here saw it; "
+    "approving an imported rule here runs a new one",
     "iki_entities.Tombstone": "a purge here: a purged record doesn't go, and a reference to it "
     "is listed as outside the bundle",
     "iki_runs.CostRecord": "what machines and calls cost here (ADR 0070)",
@@ -169,14 +178,6 @@ NOT_YET: dict[str, str] = {
     "iki_runs.ProjectCalculation": "project calculations (ADR 0310)",
     "iki_runs.ProjectTrigger": "project triggers (ADR 0080)",
     "iki_runs.TriggerFiring": "with project triggers",
-    "iki_files.CollectionRule": "collection rules",
-    "iki_files.CollectionRuleVersion": "with its collection rule",
-    "iki_files.CollectionSource": "with its collection rule",
-    "iki_files.Collection": "with its collection rule",
-    "iki_files.CollectionAcquisition": "with its collection rule",
-    "iki_files.CollectionFlag": "with its collection rule",
-    "iki_files.CollectionPreviewEntry": "with its collection rule",
-    "iki_files.CollectionLink": "collection links",
     "iki_spreadsheets.SpreadsheetImport": "spreadsheet imports (ADR 0178)",
     "iki_spreadsheets.SavedMapping": "spreadsheet mappings",
 }
