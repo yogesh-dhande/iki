@@ -7,15 +7,15 @@ from __future__ import annotations
 
 import argparse
 import ast
-import importlib.util
 import json
 import re
 import shlex
-import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from deploy.installer import install as installer_install
+from deploy.installer import preflight as installer_preflight
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "deploy" / "installer"
@@ -28,27 +28,14 @@ FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.S | re.M)
 SHELL = re.compile(r"^(?:\d?>|>|\||&&|;|<)")
 
 
-def load(name: str, path: Path) -> ModuleType:
-    """The installer's modules as the extracted package loads them: by file, side by side."""
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture(scope="module")
 def install() -> ModuleType:
-    return load("iki_installer_install", INSTALLER / "install.py")
+    return installer_install
 
 
 @pytest.fixture(scope="module")
-def preflight(install: ModuleType) -> ModuleType:
-    return sys.modules["iki_installer_preflight"]
+def preflight() -> ModuleType:
+    return installer_preflight
 
 
 def blocks(path: Path, *languages: str) -> list[str]:
