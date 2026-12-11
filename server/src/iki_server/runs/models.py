@@ -32,6 +32,7 @@ from iki_server.core.ids import uuid7
 from iki_server.entities.models import Entity
 from iki_server.files.models import Upload
 from iki_server.org.models import Project, Team
+from iki_server.runs.stored_specs import RunSpecField
 from iki_server.status import DescribedStatus
 from iki_spec.model import TRIGGER_EVENTS
 
@@ -381,7 +382,7 @@ class WorkflowRun(models.Model):
     plugin_version = models.CharField(max_length=100)
     plugin_sha = models.CharField(max_length=40, blank=True, default="")
     #: The workflow as installed when it started: its steps run as it said then.
-    spec = models.JSONField()
+    spec = RunSpecField()
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -577,7 +578,7 @@ class ActionRun(models.Model):
     #: The plugin's commit, when it was built from a lockfile.
     plugin_sha = models.CharField(max_length=40, blank=True, default="")
     #: The action as installed at launch: inputs, effects, command, environment and more.
-    spec = models.JSONField()
+    spec = RunSpecField()
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"

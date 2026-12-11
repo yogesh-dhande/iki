@@ -27,7 +27,7 @@ from iki_server.core import recovery
 from iki_server.core.postgresql import version as postgres_version
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import registry
-from iki_server.plugins import deploy, preflight
+from iki_server.plugins import baseline, deploy, preflight
 from iki_server.plugins.models import PluginBaseline
 from iki_server.plugins.preflight_types import Report as PluginReport
 from iki_spec import migration_api
@@ -544,11 +544,7 @@ def unchanged(image: str) -> recovery.Unchanged | None:
     deployed = last.data.get("candidate", {})
     digest = recovery.image_digest(image)
     revision = recovery.migration_revision(applied)
-    stored = (
-        PluginBaseline.objects.filter(pk=1).values_list("revision", "manifests").first()
-        if ("iki_plugins", "0007_preflight_baseline") in applied
-        else None
-    )
+    stored = baseline.manifests() if ("iki_plugins", "0007_preflight_baseline") in applied else None
     manifests = {name: plugin_to_dict(p) for name, p in registry.plugins().items()}
     if (
         deployed.get("image_digest") != digest

@@ -314,6 +314,7 @@ def build(
         resolved = plugin if given is None else with_hosts(plugin, given)
         manifest = {
             "apiVersion": API_VERSION,
+            "format_version": 1,
             "plugin": plugin_to_dict(resolved),
             # Include each subtype's inherited field text here; its columns still belong to the
             # declaring type. The server and preflight read these effective declarations.
