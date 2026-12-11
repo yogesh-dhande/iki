@@ -59,6 +59,13 @@ run "private_recovery_owned_copy" {
     error_message = "The recovery vault must enforce compliance retention."
   }
   assert {
+    condition = (
+      output.publisher_ca_bundle.url == "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem" &&
+      can(regex("^[0-9a-f]{64}$", output.publisher_ca_bundle.sha256))
+    )
+    error_message = "The recovery root must publish the upstream RDS trust artifact and pin its digest."
+  }
+  assert {
     condition     = one([for statement in data.aws_iam_policy_document.authority.statement : statement.actions if statement.sid == "ReadOnlyAuthorityRecord"]) == toset(["s3:GetObject"])
     error_message = "The publisher can read only its recovery authority object."
   }

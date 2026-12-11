@@ -74,10 +74,10 @@ export IKI_TEST_DATABASE_URL
 IKI_TEST_DATABASE_URL=$(cat "$work/source.url")
 export IKI_TEST_RECOVERY_DATABASE_URL
 IKI_TEST_RECOVERY_DATABASE_URL=$(cat "$work/recovery.url")
-export IKI_TEST_STANDBY_SOURCE_CONNINFO='host=source port=5432 user=postgres password=standby-test-local-only sslmode=verify-full sslrootcert=/tls/tls.crt'
+export IKI_TEST_STANDBY_SOURCE_CONNINFO='host=source port=5432 user=postgres password=standby-test-local-only sslmode=verify-full sslrootcert=/tls/tls.crt channel_binding=require options=-crow_security=off'
 export IKI_TEST_STANDBY_CONTEXT="$context" IKI_TEST_STANDBY_NAMESPACE="$namespace"
 uv run --locked pytest -q server/tests/test_plugin_migrations.py::test_release_across_recovery_standby \
-  deploy/live/test_standby_seed.py deploy/live/test_standby_run.py
+  deploy/live/test_standby_seed.py deploy/live/test_standby_run.py deploy/live/test_rds_audit.py
 if kc logs deployment/recovery | rg -q 'standby-test-local-only'; then
   echo "The subscriber's DDL log contains the publisher password." >&2
   exit 1

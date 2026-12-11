@@ -77,6 +77,11 @@ data "aws_partition" "here" {}
 locals {
   name          = "${var.deployment}-standby"
   authority_key = "deployments/${var.deployment}/authority.json"
+  # Fetch this public CA bundle during artifact preparation and verify the pin before installing it.
+  publisher_ca_bundle = {
+    url    = "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"
+    sha256 = "90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b"
+  }
 }
 
 resource "aws_vpc" "standby" {
@@ -433,4 +438,10 @@ output "standby" {
     arn     = aws_db_instance.standby.arn
     vault   = aws_backup_vault.standby.name
   }
+}
+
+
+output "publisher_ca_bundle" {
+  description = "Pinned RDS CA bundle for preparing the subscriber's publisher trust."
+  value       = local.publisher_ca_bundle
 }

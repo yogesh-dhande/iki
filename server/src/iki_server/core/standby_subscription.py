@@ -1,6 +1,7 @@
 """Seed or detach the native subscription under recovery database credentials."""
 
 import time
+from pathlib import PurePosixPath
 from uuid import UUID
 
 from django.db import DEFAULT_DB_ALIAS, connections, transaction
@@ -23,8 +24,18 @@ def create_seed(
         options = conninfo_to_dict(conninfo)
     except Error:
         raise ValueError("Supply a valid publisher connection string on stdin.") from None
-    if options.get("sslmode") != "verify-full" or not options.get("password"):
-        raise ValueError("The publisher connection needs hostname verification and a password.")
+    rootcert = options.get("sslrootcert")
+    if (
+        options.get("sslmode") != "verify-full"
+        or options.get("channel_binding") != "require"
+        or not isinstance(rootcert, str)
+        or not PurePosixPath(rootcert).is_absolute()
+        or not options.get("password")
+    ):
+        raise ValueError(
+            "The publisher connection needs hostname verification, a CA file on the standby, "
+            "required channel binding and a password."
+        )
     database = connections[using]
     with transaction.atomic(using=using):
         database.ensure_connection()
@@ -64,7 +75,12 @@ def _suppress_conninfo_logging(cursor: Cursor[tuple[object, ...]]) -> None:
     cursor.execute("SELECT current_setting('pgaudit.log', true)")
     audit = cursor.fetchone()
     if audit is not None and audit[0] not in (None, "none"):
-        cursor.execute("SET LOCAL pgaudit.log = 'none'")
+        cursor.execute(
+            "SELECT current_setting('cloudsql.pgaudit_mask_literals', true), "
+            "current_setting('pgaudit.log_parameter', true)"
+        )
+        if cursor.fetchone() != ("on", "off"):
+            cursor.execute("SET LOCAL pgaudit.log = 'none'")
 
 
 def start_seed(

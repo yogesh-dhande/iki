@@ -76,10 +76,17 @@ A disconnected standby with an intact slot uses the same slot to reconnect.
    update. When using hostname-verified TLS on Cloud SQL, preserve the final
    dot in the provider's DNS name so it matches the certificate.
    Confirm that the candidate contains the before marker and excludes the
-   after marker. Open the replication route. Feed the hostname-verified
-   publisher connection string from a recovery secret to
+   after marker. Open the replication route. With both bind-parameter logging
+   limits set to zero under recovery ownership, feed the publisher connection
+   string from a recovery secret to
    `standby_subscription create-seed` on stdin. The command creates a
    disabled subscription with `copy_data=false` and `run_as_owner=false`.
+   The connection uses `sslmode=verify-full`, `channel_binding=require`, the
+   publisher's dedicated SCRAM password and an absolute `sslrootcert` path
+   readable by the PostgreSQL apply worker. Prepare the RDS bundle using the
+   SHA-256 in the recovery root's `publisher_ca_bundle` output. On Cloud SQL,
+   prepare the source instance's server CA. Prove the CA and hostname from
+   the worker before starting a managed seed.
    Run `standby_subscription start-seed` with the boundary's before and
    after marker IDs, original slot and `origin_lsn`. Verify that the slot
    has not advanced past the recorded origin. Keep subscriber commit flushing

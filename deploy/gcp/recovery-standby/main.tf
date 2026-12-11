@@ -249,7 +249,19 @@ resource "google_sql_database_instance" "standby" {
       value = "error"
     }
     database_flags {
+      name  = "log_parameter_max_length"
+      value = "0"
+    }
+    database_flags {
+      name  = "log_parameter_max_length_on_error"
+      value = "0"
+    }
+    database_flags {
       name  = "cloudsql.enable_pgaudit"
+      value = "on"
+    }
+    database_flags {
+      name  = "cloudsql.pgaudit_mask_literals"
       value = "on"
     }
     database_flags {

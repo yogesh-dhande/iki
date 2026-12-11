@@ -44,6 +44,20 @@ run "private_recovery_owned_copy" {
     error_message = "The standby must be private and use the recovery project's database key."
   }
   assert {
+    condition = alltrue([
+      for name, value in {
+        log_parameter_max_length          = "0"
+        log_parameter_max_length_on_error = "0"
+        "pgaudit.log_parameter"           = "off"
+        "cloudsql.pgaudit_mask_literals"  = "on"
+        } : one([
+          for flag in one(google_sql_database_instance.standby.settings).database_flags :
+          flag.value if flag.name == name
+      ]) == value
+    ])
+    error_message = "Cloud SQL must protect subscription credentials in parameter and audit logs."
+  }
+  assert {
     condition     = google_backup_dr_backup_vault.standby.access_restriction == "WITHIN_PROJECT" && google_backup_dr_backup_vault.standby.backup_minimum_enforced_retention_duration == "${var.window_days * 86400}s"
     error_message = "The vault must enforce retention within the recovery project."
   }

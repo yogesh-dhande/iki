@@ -7,7 +7,7 @@ import pytest
 from psycopg import Cursor
 
 from iki_server.core.recovery_standby import MIB, SeedBoundary, SeedCommit, WalReserve
-from iki_server.core.standby_subscription import _suppress_conninfo_logging
+from iki_server.core.standby_subscription import _suppress_conninfo_logging, create_seed
 
 
 def test_wal_reserve_uses_the_measured_rate_and_the_longer_seed_horizon() -> None:
@@ -79,3 +79,31 @@ def test_subscription_bootstrap_uses_preconfigured_rds_logging_defaults() -> Non
         "SELECT current_setting(%s)",
         "SELECT current_setting('pgaudit.log', true)",
     ]
+
+
+def test_cloud_sql_bootstrap_keeps_configured_auditing_with_literals_masked() -> None:
+    cursor = Mock(spec=Cursor)
+    cursor.fetchone.side_effect = [("0",), ("0",), ("ddl,role",), ("on", "off")]
+
+    _suppress_conninfo_logging(cursor)
+
+    assert len(cursor.execute.call_args_list) == 4
+    assert all(
+        call.args[0].startswith("SELECT current_setting") for call in cursor.execute.call_args_list
+    )
+
+
+@pytest.mark.parametrize(
+    "conninfo",
+    [
+        "host=publisher password=dummy sslmode=verify-full",
+        "host=publisher password=dummy sslmode=require channel_binding=require sslrootcert=/ca.pem",
+        "host=publisher password=dummy sslmode=verify-full "
+        "channel_binding=require sslrootcert=system",
+        "host=publisher password=dummy sslmode=verify-full channel_binding=require",
+        "host=publisher sslmode=verify-full channel_binding=require sslrootcert=/ca.pem",
+    ],
+)
+def test_subscription_refuses_unbound_or_unencrypted_credentials(conninfo: str) -> None:
+    with pytest.raises(ValueError, match="hostname verification, a CA file on the standby"):
+        create_seed("standby", slot="seed", publication="data", conninfo=conninfo)

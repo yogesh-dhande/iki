@@ -116,6 +116,7 @@ SHARED = (
     "deploy/live/standby_proof.py",
     "deploy/live/standby_run.py",
     "deploy/live/standby_seed.py",
+    "deploy/live/rds_audit.py",
     "server/src/iki_server/core/recovery_authority.py",
     "server/src/iki_server/core/recovery_standby.py",
     "server/src/iki_server/core/standby_metrics.py",
