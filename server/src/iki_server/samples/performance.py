@@ -21,6 +21,8 @@ from iki_server.entities.models import (
     NotebookSearchPassage,
     ProjectLink,
     Request,
+    RequestLine,
+    RequestLineEvent,
     Revision,
 )
 from iki_server.entities.values import shape
@@ -253,8 +255,9 @@ def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
             "qa": "iki/core.notebook_qa",
         },
     )
-    notes = _create(person, project, notebooks.ENTRY, title="Screen batch 00001", body=_body(3))
-    _record_copies(notes, cohort, 2, cohort.rows, {"title": _numbered("Screen batch ")})
+    label = "Development batch " if cohort == ARCHIVE else "Screen batch "
+    notes = _create(person, project, notebooks.ENTRY, title=f"{label}00001", body=_body(3))
+    _record_copies(notes, cohort, 2, cohort.rows, {"title": _numbered(label)})
     target = _copy_id(cohort, 2)
     _copy(NotebookEdit, "entity_id", notes.pk, cohort.rows, {"entity_id": target})
     _copy(NotebookSearchDocument, "entity_id", notes.pk, cohort.rows, {"entity_id": target})
@@ -284,11 +287,12 @@ def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
 
 def _write_cohort(cohort: Cohort, project: Project, service: Project, person: User) -> None:
     protein = _create(person, project, PROTEIN, name="Myoglobin control", sequence=PROTEIN_SEQUENCE)
+    label = "Development retain " if cohort == ARCHIVE else "Assay aliquot "
     tube = _create(
         person,
         project,
         TUBE,
-        name="Assay aliquot 00001",
+        name=f"{label}00001",
         barcode=f"PERF-{cohort.key}-00001",
         contents=str(protein.pk),
         concentration={"value": 1.25, "unit": "mg/mL"},
@@ -299,7 +303,7 @@ def _write_cohort(cohort: Cohort, project: Project, service: Project, person: Us
         cohort,
         1,
         cohort.rows,
-        {"name": _numbered("Assay aliquot "), "barcode": _numbered(f"PERF-{cohort.key}-")},
+        {"name": _numbered(label), "barcode": _numbered(f"PERF-{cohort.key}-")},
     )
     _notebooks(cohort, project, person)
 
@@ -359,7 +363,10 @@ def _requests(
     )
     request_lines.create(person, sent, values)
 
-    request = _create(person, project, REQUEST, title="Release testing 00001")
+    # Routine check requests exercise a large indexed lines table as well as the one
+    # large shipment. They reuse the three control aliquots from this project's batch.
+    controls = {"materials": [str(sample) for sample in samples[:3]]}
+    request = _create(person, project, REQUEST, title="Release testing 00001", **controls)
     count = min(cohort.rows, 4_000) - 1
     _record_copies(request, cohort, 4, count, {"title": _numbered("Release testing ")})
     Request.objects.bulk_create(
@@ -385,6 +392,25 @@ def _requests(
             for n in range(1, count + 1)
         ]
     )
+    routine = Request.objects.get(pk=request.pk)
+    lines = request_lines.create(person, routine, controls)
+    request_id = _copy_id(cohort, 4)
+    _copy(
+        RequestLine,
+        "request_id",
+        routine.pk,
+        count,
+        {"request_id": request_id, "id": sql.SQL("md5(t.id::text || n)::uuid")},
+    )
+    for line in lines:
+        line_id = sql.SQL("md5({} || n)::uuid").format(sql.Literal(str(line.pk)))
+        _copy(
+            RequestLineEvent,
+            "line_id",
+            line.pk,
+            count,
+            {"line_id": line_id, "id": sql.SQL("md5(t.id::text || n)::uuid")},
+        )
 
 
 def _runs_and_audit(cohort: Cohort, project: Project, person: User, protein: Entity) -> None:

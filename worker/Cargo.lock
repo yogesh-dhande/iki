@@ -867,11 +867,11 @@ name = "iki-personal"
 version = "0.1.0-dev.0"
 dependencies = [
  "flate2",
+ "iki-release",
  "rustls",
  "serde",
  "serde_json",
  "sha2",
- "sigstore-verify",
  "tar",
  "ureq",
 ]
@@ -907,6 +907,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "iki-release"
+version = "0.1.0-dev.0"
+dependencies = [
+ "sigstore-verify",
+]
+
+[[package]]
 name = "iki-wasm"
 version = "0.1.0-dev.0"
 dependencies = [
@@ -923,6 +930,7 @@ version = "0.1.0-dev.0"
 dependencies = [
  "flate2",
  "iki-protocol",
+ "iki-release",
  "iki-worker-client",
  "rustix",
  "rustls",
@@ -930,7 +938,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "signal-hook",
- "sigstore-verify",
  "tar",
  "ureq",
 ]

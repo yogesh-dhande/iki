@@ -122,7 +122,7 @@ fn parse(args: &[String]) -> Command {
             Some(repository) => Command::Verify {
                 file: PathBuf::from(file),
                 bundle: PathBuf::from(bundle),
-                identity: update::identity(repository, version),
+                identity: iki_release::identity(repository, version),
             },
             None => Command::Unknown(
                 "this iki-worker was built from source: give --identity instead of --version"
@@ -372,7 +372,7 @@ fn main() -> ExitCode {
         } => finish(
             std::fs::read_to_string(&bundle)
                 .map_err(|e| format!("Couldn't read {}: {e}", bundle.display()))
-                .and_then(|text| update::verify(&file, &text, &identity))
+                .and_then(|text| iki_release::verify(&file, &text, &identity))
                 .map(|()| {
                     let _ = writeln!(io::stdout(), "{} is signed by {identity}.", file.display());
                 })

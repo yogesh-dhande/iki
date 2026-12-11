@@ -2555,6 +2555,37 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     from iki_server.storage import services as storage
 
     amounts_held = amounts.amounts_of(entities)
+    editable_records = {
+        entity.pk
+        for entity in entities
+        if entity.type not in frozen
+        and (
+            bool(asked[entity.pk]["yours"])
+            if entity.pk in asked
+            else (entity.owner_project_id, edit_actions[entity.type]) in editable
+        )
+    }
+    kept = storage.held_material(
+        user,
+        [
+            entity
+            for entity in entities
+            if entity.pk not in editable_records
+            and entity.archived_at is None
+            and entity.type not in frozen
+            and amounts.spec(entity.type) is not None
+            and storage.spec(entity.type) is not None
+        ],
+    )
+    material = eligibility.material_of(entities, values)
+    permissions.remember_roles(
+        user,
+        [
+            source.owner_project
+            for source in material.records.values()
+            if source.owner_project and eligibility.purpose_roles(source.type)
+        ],
+    )
     calendar_batch = Evaluation()
     restricted_projects = {
         e.owner_project_id for e in entities if eligibility.purpose_roles(e.type)
@@ -2569,22 +2600,12 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         owner = (
             projects.get(entity.owner_project_id) if entity.owner_project_id is not None else None
         )
-        editable_record = (
-            bool(asked[entity.pk]["yours"])
-            if entity.pk in asked
-            else (entity.owner_project_id, edit_actions[entity.type]) in editable
-        ) and entity.type not in frozen
+        editable_record = entity.pk in editable_records
         edit_amount = (
             editable_record and entity.archived_at is None and amounts.spec(entity.type) is not None
         )
         # Who keeps it may draw from it too, as a core does what it received (ADR 0180).
-        draw_amount = edit_amount or (
-            entity.archived_at is None
-            and amounts.spec(entity.type) is not None
-            and entity.type not in frozen
-            and storage.spec(entity.type) is not None
-            and storage.holds_material(user, entity)
-        )
+        draw_amount = edit_amount or entity.pk in kept
         transitions = offered.get(entity.pk, {})
         mine = ids_in(fields, values[entity.pk])
         shown = {
@@ -2634,6 +2655,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                     DrawPurpose.values,
                     values[entity.pk],
                     evaluation=Evaluation(calendar_batch.instant),
+                    material=material,
                 ),
                 "can": {
                     "edit": editable_record and not entity.locked,
@@ -2647,7 +2669,9 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                     "draw_purposes": [
                         purpose
                         for purpose in DrawPurpose
-                        if eligibility.purpose_refusals(user, entity, purpose, values[entity.pk])
+                        if eligibility.purpose_refusals(
+                            user, entity, purpose, values[entity.pk], material=material
+                        )
                         is None
                     ]
                     if draw_amount
@@ -3307,7 +3331,10 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
         collection=filters.collection,
         run=filters.run,
     )
-    with _searching(parameters=True):
+    with (
+        _searching(parameters=True, indexed_joins=filters.project is not None),
+        access.projects_read_now(me),
+    ):
         result = named_first(search.queryset(me, wanted), filters, search.named_by(filters.q), page)
         result["items"] = _search_out(me, result["items"], wanted)
     return result
@@ -3374,7 +3401,7 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
         descending=payload.sort.descending if payload.sort else False,
         then=tuple((t.field, t.descending) for t in payload.then),
     )
-    with _searching():
+    with _searching(indexed_joins=payload.project is not None), access.projects_read_now(me):
         rows, cursor = search.page(
             search.queryset(me, wanted), wanted, payload.cursor, payload.limit
         )
@@ -3590,10 +3617,10 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
 
 
 @contextmanager
-def _searching(*, parameters: bool = False) -> Iterator[None]:
+def _searching(*, parameters: bool = False, indexed_joins: bool = False) -> Iterator[None]:
     """Runs a search with its time limit, answering for its mistakes."""
     try:
-        with search.time_limit():
+        with search.time_limit(indexed_joins=indexed_joins):
             yield
     except search.SearchError as error:
         raise Problem(
