@@ -8,6 +8,14 @@ from typing import Any
 from iki_spec import helm, units
 from iki_spec.model import Field, matches_format
 
+
+def literal(value: Any) -> Any:  # noqa: ANN401 - manifest data is JSON-shaped
+    """A workflow step or trigger parameter as written, with a leading `$$` read as `$`."""
+    if isinstance(value, str) and value.startswith("$$"):
+        return value[1:]
+    return value
+
+
 _UNPORTABLE = (
     (re.compile(r"\(\?[=!]"), "lookahead (`(?=` or `(?!`)"),
     (re.compile(r"\(\?<[=!]"), "lookbehind (`(?<=` or `(?<!`)"),

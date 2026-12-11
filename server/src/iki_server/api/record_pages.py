@@ -33,7 +33,7 @@ from iki_server.entities.models import Entity
 from iki_server.notifications import watches
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
-from iki_spec.components import EVERY_RECORD
+from iki_spec.model import CORE_ENTITY
 
 router = Router(tags=["record pages"])
 
@@ -139,7 +139,7 @@ def _component_tabs(me: User, entity: Entity) -> list[dict[str, str]]:
         slot = places.tab_for(component, entity.type)
         if slot is None:
             continue
-        if slot.type == EVERY_RECORD:
+        if slot.type == CORE_ENTITY:
             try:
                 with search.time_limit():
                     _, matches = places.found(me, component, places.Place(entity=entity.pk), None)

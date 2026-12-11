@@ -34,8 +34,8 @@ from iki_server.entities import access, registry, search
 from iki_server.entities.models import Entity
 from iki_server.entities.values import subtypes
 from iki_spec import conditions
-from iki_spec.components import EVERY_RECORD, context_of
-from iki_spec.model import Component, ComponentSearch, ComponentSlot
+from iki_spec.components import context_of
+from iki_spec.model import CORE_ENTITY, Component, ComponentSearch, ComponentSlot
 
 logger = structlog.get_logger("iki.components")
 
@@ -93,7 +93,7 @@ def tab_for(component: Component, type_name: str) -> ComponentSlot | None:
     lineage = (
         list(registry.effective(type_name).lineage)
         if type_name in registry.types()
-        else [type_name, EVERY_RECORD]
+        else [type_name, CORE_ENTITY]
     )
     tabs = {s.type: s for s in component.slots if s.slot == "entity.tab"}
     return next((tabs[t] for t in lineage if t in tabs), None)

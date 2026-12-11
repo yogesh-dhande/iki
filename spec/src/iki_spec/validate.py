@@ -51,6 +51,7 @@ from iki_spec.formats import FormatRegistry
 from iki_spec.identity import IDENTITY_TYPES, NUCLEIC_FORMATS, SEQUENCE_FORMATS
 from iki_spec.model import (
     BUILTIN_TYPES,
+    CORE_ENTITY,
     ENTERED_UNIT,
     GRID_COLUMNS,
     GRID_POSITIONS,
@@ -262,9 +263,6 @@ INDEXABLE = frozenset(
 TITLE_TYPES = frozenset(
     {"string", "text", "int", "float", "enum", "date", "datetime", "quantity", "bool"}
 )
-
-#: The type every record is, which a reference to any record names.
-CORE_ENTITY = "iki/core.Entity"
 
 
 @dataclass

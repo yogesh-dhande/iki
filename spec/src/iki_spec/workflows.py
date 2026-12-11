@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from iki_spec import actions, effective, schemas
-from iki_spec import validate as _validate
 from iki_spec.model import (
     APPROVAL_ROLES,
     CONDITION_OPERATORS,
@@ -29,9 +28,10 @@ from iki_spec.model import (
     qualify,
 )
 from iki_spec.problems import Path
-from iki_spec.values import value_problems
+from iki_spec.values import literal, value_problems
 
 if TYPE_CHECKING:
+    from iki_spec import validate as _validate
     from iki_spec.yamlsource import Document
 
 __all__ = ["Source", "check", "literal", "read_workflow", "source_of"]
@@ -93,13 +93,6 @@ def _qualified_ref(ref: str, plugin: str) -> str:
     if len(parts) == 4 and parts[0] == "$steps" and parts[2] == "created":
         return f"{parts[0]}.{parts[1]}.created.{qualify(parts[3], plugin)}"
     return ref
-
-
-def literal(value: Any) -> Any:  # noqa: ANN401 - manifest data is JSON-shaped
-    """A step's param value as written, with a leading `$$` read as `$`."""
-    if isinstance(value, str) and value.startswith("$$"):
-        return value[1:]
-    return value
 
 
 @dataclass(frozen=True)
