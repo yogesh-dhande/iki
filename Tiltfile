@@ -163,8 +163,8 @@ custom_build(
         # A local `make web` build; the image builds its own.
         'server/src/iki_server/web/static/app',
         # What deploy/dev/build-wasm.sh writes.
-        '**/iki_spec/iki_wasm*', '**/oligo-measurement.wasm', '**/iki_spec/dna-annotation.wasm',
-        '**/iki_spec/rust-standard-library.html', '**/iki_spec/modules/*.wasm',
+        '**/iki_spec/iki_wasm*', '**/oligo-measurement.wasm',
+        '**/iki_spec/rust-standard-library.html', '**/iki_spec/modules/*.wasm', '**/iki_spec/modules/*.wasm.notices.html',
         '**/iki_spec/plugin_runtime/*.whl',
         # Plugins' export writers: their Rust builds, and the modules built from them.
         '**/writers/*/target', '**/writers/*.wasm',
@@ -187,8 +187,8 @@ custom_build(
     ],
     ignore=[
         '**/__pycache__', '**/iki_spec/iki_wasm*', '**/oligo-measurement.wasm',
-        '**/iki_spec/dna-annotation.wasm', '**/iki_spec/rust-standard-library.html',
-        '**/iki_spec/modules/*.wasm', '**/iki_spec/plugin_runtime/*.whl',
+        '**/iki_spec/rust-standard-library.html',
+        '**/iki_spec/modules/*.wasm', '**/iki_spec/modules/*.wasm.notices.html', '**/iki_spec/plugin_runtime/*.whl',
         '**/writers/*/target', '**/writers/*.wasm',
     ],
 )

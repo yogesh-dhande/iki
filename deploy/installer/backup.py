@@ -36,11 +36,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any
 
-try:
-    from . import install, preflight
-except ImportError:  # Run as a script from the extracted package: install.py loads us.
-    install = sys.modules["iki_installer_install"]
-    preflight = sys.modules["iki_installer_preflight"]
+from . import install, preflight
 
 InstallError = install.InstallError
 

@@ -7,9 +7,23 @@ set -euo pipefail
 started=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
 
+finish() {
+  local rc=$?
+  if (( rc != 0 )); then
+    echo "Backup and restore-test journals:"
+    journalctl --boot --no-pager --output=short-iso-precise \
+      --unit=iki-backup.service --unit=iki-restore-test.service || true
+  fi
+  if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+    printf 'IKI_INSTALLER_DRILL_RC=%s\n' "$rc"
+    sync
+    systemctl poweroff --force --force
+  fi
+  return "$rc"
+}
+trap finish EXIT
 if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
   exec > /dev/console 2>&1
-  trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
 fi
 drill_dir=${IKI_INSTALLER_DRILL_DIR:-/var/tmp/iki-installer-drill}
 mirror_host=${IKI_INSTALLER_DRILL_MIRROR_HOST:-10.0.2.2}

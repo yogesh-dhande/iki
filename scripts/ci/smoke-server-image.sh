@@ -56,17 +56,13 @@ print(f"Runtime architecture: {machine}, UID {os.getuid()}, psycopg C")
 
 artifact = Path("/server-wasm")
 installed = files("iki_spec")
-for name in (
-    "iki_wasm.wasm",
-    "dna-annotation.wasm",
-    "oligo-measurement.wasm",
-    "rust-standard-library.html",
-):
+for name in ("iki_wasm.wasm", "rust-standard-library.html"):
     assert installed.joinpath(name).read_bytes() == (artifact / name).read_bytes(), name
-# The plugin modules iki-spec carries for `iki deploy build` (ADR 0200, 0201).
-for name in ("plasmid-tools.wasm", "oligo-checks.wasm"):
+for name in ("plasmid-tools.wasm", "oligo-checks.wasm", "oligo-measurement.wasm", "dna-annotation.wasm"):
     carried = installed.joinpath("modules", name)
     assert carried.read_bytes() == (artifact / name).read_bytes(), name
+    notice = installed.joinpath("modules", name + ".notices.html")
+    assert notice.read_bytes() == (artifact / "rust-standard-library.html").read_bytes(), name
 
 native = Path("/opt/iki/wasm")
 for name in ("iki_wasm.cwasm", "iki_wasm.json"):

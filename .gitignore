@@ -39,6 +39,7 @@ server/src/iki_server/web/static/viewers/
 web/app/wasm/
 *.wasm
 spec/src/iki_spec/rust-standard-library.html
+spec/src/iki_spec/modules/*.wasm.notices.html
 # iki-wasm's pin, which the server image puts beside its verified module.
 spec/src/iki_spec/iki_wasm.wasm.sha256
 # The iki-writer SDK, copied in from worker/crates by iki-spec's build backend (ADR 0230).
