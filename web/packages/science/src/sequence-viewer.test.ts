@@ -39,45 +39,83 @@ it("reports the displayed feature and keyboard range independently of any host a
   });
 });
 
-it("shows supplied library results with their provenance and reports the selected feature", async () => {
+it("shows each overlay in order, with its source, and reports a feature selected from one", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const view = document.createElement("iki-sequence-viewer");
-  const data = { title: "Example", alphabet: "dna" as const, sequence: "ACGT" };
-  view.data = { ...data, library: {} };
+  const data = { title: "Example", alphabet: "dna" as const, sequence: "ACGTACGT" };
+  const library = { id: "library_features", label: "Library" };
+  const predicted = { id: "predicted", label: "Predicted sites" };
+  view.data = { ...data, overlays: [library, { ...predicted, features: null }] };
   document.body.append(view);
+  const tables = () =>
+    [...view.querySelectorAll<HTMLElement>("section[data-overlay]")].map((section) => ({
+      heading: section.querySelector("h2")?.textContent,
+      labelled: section.getAttribute("aria-labelledby") === section.querySelector("h2")?.id,
+      text: section.textContent,
+    }));
   await vi.waitFor(() => {
-    expect(view.textContent).toContain("No library search has run.");
+    expect(tables()).toEqual([
+      { heading: "Library", labelled: true, text: "LibraryNone recorded yet." },
+      { heading: "Predicted sites", labelled: true, text: "Predicted sitesNone recorded yet." },
+    ]);
   });
 
-  view.data = { ...data, library: { features: [] } };
+  view.data = { ...data, overlays: [{ ...library, features: [] }, predicted] };
   await vi.waitFor(() => {
-    expect(view.textContent).toContain("No library features matched.");
+    expect(tables().map((t) => t.text)).toEqual([
+      "LibraryNone along this sequence.",
+      "Predicted sitesNone recorded yet.",
+    ]);
   });
 
   const feature = { type: "misc_feature", name: "Segment", start: 2, end: 3 };
   view.data = {
     ...data,
     features: [{ ...feature, name: "Recorded", start: 1 }],
-    library: {
-      version: "Demo 1",
-      features: [{ ...feature, qualifiers: { source: "Example catalogue" } }],
-    },
+    overlays: [
+      {
+        ...library,
+        source: { label: "Library annotated with", value: "Demo 1" },
+        features: [{ ...feature, qualifiers: { source: "Example catalogue" } }],
+      },
+      { ...predicted, features: [{ type: "promoter", name: "Site", start: 5, end: 7 }] },
+    ],
   };
   await vi.waitFor(() => {
     expect(view.textContent).toContain("Example catalogue");
   });
-  const section = [...view.querySelectorAll("section")].find(
-    (item) => item.querySelector("h2")?.textContent === "Library features",
+  expect(view.textContent).toContain("8 bp · 3 features");
+  const [found, sites] = view.querySelectorAll<HTMLElement>("section[data-overlay]");
+  assert(found && sites);
+  expect(found.textContent).toContain("Library annotated with: Demo 1");
+  expect(found.textContent).not.toContain("Recorded");
+  expect(found.querySelector("table")?.getAttribute("aria-labelledby")).toBe(
+    found.querySelector("h2")?.id,
   );
-  assert(section);
-  expect(section.textContent).toContain("Demo 1");
-  expect(section.textContent).not.toContain("Recorded");
-  const show = section.querySelector<HTMLButtonElement>('button[aria-label="Show Segment"]');
+  // Only a layer whose features say where each came from has a Source column.
+  expect(found.querySelector("thead")?.textContent).toContain("Source");
+  expect(sites.querySelector("thead")?.textContent).not.toContain("Source");
+  expect(sites.textContent).toContain("Site");
+  expect(sites.textContent).not.toContain("Segment");
+  // Drawn along the rows with the recorded features, each named with its layer.
+  expect(
+    [...view.querySelectorAll(".sequence-track .feature")].map((f) => f.getAttribute("title")),
+  ).toEqual(
+    expect.arrayContaining([
+      "Recorded (misc_feature, 1..3)",
+      "Segment (misc_feature, 2..3) · Library",
+      "Site (promoter, 5..7) · Predicted sites",
+    ]),
+  );
+  const show = found.querySelector<HTMLButtonElement>('button[aria-label="Show Segment"]');
   assert(show);
   show.click();
   await vi.waitFor(() => {
     expect(view.shownFeature).toEqual(feature);
   });
+  expect(view.querySelector('[aria-label="Shown feature: Segment"]')?.textContent).toContain(
+    "· Library",
+  );
 });
 
 it("asks its host to add, edit and remove recorded features, and keeps its place as they change", async () => {
@@ -90,7 +128,13 @@ it("asks its host to add, edit and remove recorded features, and keeps its place
     sequence: "ACGTACGTAC",
     topology: "circular" as const,
     features: [orf],
-    library: { features: [{ type: "promoter", name: "Found", start: 7, end: 9 }] },
+    overlays: [
+      {
+        id: "library_features",
+        label: "Library",
+        features: [{ type: "promoter", name: "Found", start: 7, end: 9 }],
+      },
+    ],
   };
   view.data = data;
   const asked: unknown[] = [];
@@ -133,7 +177,7 @@ it("asks its host to add, edit and remove recorded features, and keeps its place
     { action: "edit", index: 0 },
     { action: "remove", index: 0 },
   ]);
-  // Library features are found, not recorded: nothing to edit.
+  // An overlay's features aren't the sequence's own: nothing to edit.
   expect(view.querySelector('button[aria-label="Edit Found"]')).toBeNull();
 
   // Shown, it's said in words with its editing; renamed by the host, it's still shown, and

@@ -602,6 +602,12 @@ class TrackOut(Schema):
     )
 
 
+class OverlayOut(Schema):
+    field: str = Field(description="The json field holding regions along the sequence.")
+    label: str = Field(description="What the overlay is called.")
+    source: str | None = Field(description="The field naming the source of the regions, if any.")
+
+
 class SequenceViewerOut(Schema):
     viewer: Literal["sequence"] = Field(
         description="`sequence`: the sequence, with its features and tracks along it."
@@ -625,6 +631,9 @@ class SequenceViewerOut(Schema):
         description="A json field of regions along it (type, start, end, name, strand), or null."
     )
     tracks: list[TrackOut] = Field(description="Values along its residues, each a track.")
+    overlays: list[OverlayOut] = Field(
+        default_factory=list, description="Read-only overlays along the same sequence."
+    )
 
 
 class StructureViewerOut(Schema):
@@ -651,8 +660,15 @@ class AlignmentViewerOut(Schema):
     )
 
 
+class GelViewerOut(Schema):
+    viewer: Literal["gel"] = Field(description="`gel`: recorded fragment sizes on a virtual gel.")
+    label: str = Field(description="What its tab is called.")
+    fragments: str = Field(description="The field holding fragment rows, with part and length.")
+
+
 ViewerOut = Annotated[
-    SequenceViewerOut | StructureViewerOut | AlignmentViewerOut, Field(discriminator="viewer")
+    SequenceViewerOut | StructureViewerOut | AlignmentViewerOut | GelViewerOut,
+    Field(discriminator="viewer"),
 ]
 
 
@@ -2063,6 +2079,8 @@ ALPHABETS = {"dna_sequence": "dna", "rna_sequence": "rna", "protein_sequence": "
 def _viewer_out(form: Shape, viewer: Viewer) -> dict[str, Any]:
     if viewer.viewer == "structure":
         return {"viewer": "structure", "label": viewer.label, "structure": viewer.structure}
+    if viewer.viewer == "gel":
+        return {"viewer": "gel", "label": viewer.label, "fragments": viewer.fragments}
     if viewer.viewer == "alignment":
         return {
             "viewer": "alignment",
@@ -2071,7 +2089,8 @@ def _viewer_out(form: Shape, viewer: Viewer) -> dict[str, Any]:
             "rows": viewer.rows or None,
             "reference": viewer.reference or None,
         }
-    spec = form.fields().get(viewer.sequence)
+    fields = form.fields()
+    spec = fields.get(viewer.sequence)
     return {
         "viewer": "sequence",
         "label": viewer.label,
@@ -2081,6 +2100,16 @@ def _viewer_out(form: Shape, viewer: Viewer) -> dict[str, Any]:
         "topology": (spec.topology if spec is not None else None) or None,
         "features": viewer.features or None,
         "tracks": [_track_out(form, t) for t in viewer.tracks],
+        "overlays": [
+            {
+                "field": item.field,
+                "label": item.label
+                or (fields[item.field].label if item.field in fields else "")
+                or item.field,
+                "source": item.source or None,
+            }
+            for item in viewer.overlays
+        ],
     }
 
 
