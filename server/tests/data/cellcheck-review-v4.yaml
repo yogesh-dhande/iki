@@ -1,0 +1,92 @@
+# CellCheck schema version 4 on 3ab8b962e. Ordinary state field before the procedure.
+review:
+  type: state
+  label: Review
+  initial: recorded
+  states:
+    recorded:
+      label: Recorded
+      description: The observation is recorded and awaits review.
+      set_by: [analyst, reviewer, qa]
+      reason: required
+      guards:
+        before_release:
+          check: state.from == "submitted" || state.from == "reviewed"
+          message: A submitted or reviewed check can be returned for correction.
+    accepted:
+      label: Accepted
+      description: >-
+        Final as recorded, without an electronic signature, for a project whose
+        procedure needs none. The attached report is the evidence.
+      set_by: [recorder]
+      locks: true
+      guards:
+        recorded_check:
+          check: state.from == "recorded" && last.review.submitted == null
+          message: Accept a recorded check before any regulated submission.
+        report_attached:
+          check: record.report != null
+          message: Attach the testing laboratory's report before accepting the check.
+    signed_off:
+      label: Signed off
+      description: The research signer attests to the recorded result.
+      set_by: [research_signer]
+      locks: true
+      signatures:
+        - meaning: approval
+          statement: I sign off this research check as recorded.
+      guards:
+        research_check:
+          check: state.from == "recorded" && last.review.submitted == null
+          message: Research sign-off is available for a recorded check before a regulated submission.
+    submitted:
+      label: Submitted
+      description: The analyst signed the result for independent review.
+      set_by: [analyst]
+      locks: true
+      signatures:
+        - meaning: authorship
+          statement: I recorded this bank check as observed.
+      guards:
+        recorded:
+          check: state.from == "recorded"
+          message: Submit the recorded check for review.
+    reviewed:
+      label: Independently reviewed
+      description: A reviewer has checked the results.
+      set_by: [reviewer]
+      locks: true
+      signatures:
+        - meaning: review
+      guards:
+        submitted:
+          check: state.from == "submitted"
+          message: Review the check after its analyst signs the submission.
+        independent_reviewer:
+          check: history.review[0].by != actor.person && last.review.submitted.by != actor.person
+          message: Someone other than the creator and submitting analyst must review this check.
+        independent_of_edits:
+          check: edits.review.recorded.all(e, e.by != actor.person)
+          message: Someone other than an editor of this check in the current review cycle must review it.
+    released:
+      label: Released by QA
+      description: QA has signed the reviewed result for reporting, whatever the test found.
+      set_by: [qa]
+      locks: true
+      signatures:
+        - meaning: approval
+          label: QA release
+          statement: I release the reviewed bank check as reported.
+      guards:
+        reviewed:
+          check: state.from == "reviewed" && last.review.reviewed.from == "submitted"
+          message: Release the submitted check after its independent review.
+        independent_of_review:
+          check: last.review.reviewed.by != actor.person
+          message: Someone other than the reviewer must release this check.
+        independent_of_analyst:
+          check: history.review[0].by != actor.person && last.review.submitted.by != actor.person
+          message: Someone other than the creator and submitting analyst must release this check.
+        independent_of_edits:
+          check: edits.review.recorded.all(e, e.by != actor.person)
+          message: Someone other than an editor of this check in the current review cycle must release it.

@@ -4,11 +4,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from django.core.exceptions import PermissionDenied
 from first_party_dependencies import PLUGINS, build_order
 from org_world import build_world
 from scan_fixtures import clean_blob
 from test_plugin_migrations import database, iki, migrate, orm, sync
-from test_signatures import ready, signed
+from test_review_pins import chosen, pin
+from test_signatures import begin, ready, second_factor_provider, signed, standing
 
 from iki_server.entities import lists, search, services, states
 from iki_server.entities.models import Entity
@@ -17,11 +19,17 @@ from iki_server.files.models import File, FileUse
 from iki_server.files.services import EMPTY_SHA256
 from iki_server.graph import queries
 from iki_server.org.models import LabRoleGrant, ProjectMembership
+from iki_server.org.services import Refused
 from iki_server.storage import services as storage
 
 __all__ = ["database"]
 
 PREFIX = "iki/cell_lines."
+CELL_CHECK = f"{PREFIX}CellCheck"
+CELL_CHECK_PROCEDURE = f"{PREFIX}cell_check_review@1"
+CHECK_BINDING = {
+    name: f"{PREFIX}{name}" for name in ("recorder", "research_signer", "analyst", "reviewer", "qa")
+}
 
 
 def test_a_samples_graph_keeps_its_banks_thaw_passage_and_signed_checks(
@@ -58,12 +66,12 @@ def exercise_history() -> None:
     membership = ProjectMembership.objects.get(project=world.project, user=editor)
     # The editor records every check, signs research checks off, accepts unsigned ones
     # and submits regulated ones. Others review and release them independently.
-    for role in ("research_signer", "recorder", "analyst"):
+    for role in ("research_signer", "recorder", "analyst", "reviewer"):
         LabRoleGrant.objects.create(membership=membership, role=PREFIX + role)
-    for who, role in (("viewer", "reviewer"), ("admin", "qa")):
+    for who, role in (("viewer", "research_signer"), ("viewer", "reviewer"), ("admin", "qa")):
         member = ProjectMembership.objects.get(project=world.project, user=world.users[who])
         LabRoleGrant.objects.create(membership=member, role=PREFIX + role)
-    ready(world)
+    ready(world, second_factor_provider())
 
     def make(entity_type: str, **values: object) -> Entity:
         record = services.create(editor, PREFIX + entity_type, world.project, values).entity
@@ -160,6 +168,12 @@ def exercise_history() -> None:
             due_on="2026-02-01",
         )
 
+    def choose(flow: str) -> None:
+        chosen(
+            world, flow, type_name=CELL_CHECK, procedure=CELL_CHECK_PROCEDURE, binding=CHECK_BINDING
+        )
+
+    choose("research")
     authentication = check(working, "str_authentication", "match")
     mycoplasma = check(working, "mycoplasma", "negative")
     unrelated = check(master, "str_authentication", "inconclusive")
@@ -192,8 +206,14 @@ def exercise_history() -> None:
     }
     with pytest.raises(Invalid, match="final STR check"):
         make("CellCulture", **thaw_values)
+    with pytest.raises(Refused, match="Only whoever created this record, or edited it"):
+        begin(world, "viewer", str(authentication.pk), "signed_off", field="review")
     for test in (authentication, mycoplasma, unrelated):
         signed(world, "editor", str(test.pk), "signed_off", field="review")
+    (approval,) = standing(world, str(authentication.pk))
+    assert approval["meaning"] == "approval"
+    assert approval["statement"] == "I sign off this research check as recorded."
+    assert approval["verification"]["valid"]
     for overrides in [
         {"str_check": str(unrelated.pk)},
         {"str_check": str(mycoplasma.pk)},
@@ -227,6 +247,7 @@ def exercise_history() -> None:
     # The same bank tested under the two other procedures: an STR result accepted
     # with its report and no signature, without a repeat date, and a mycoplasma
     # result submitted, independently reviewed and released by QA.
+    choose("accepted")
     accepted = make(
         "CellCheck",
         bank=str(working.pk),
@@ -235,7 +256,11 @@ def exercise_history() -> None:
         method="Synthetic outside report",
         checked_on="2026-01-08",
     )
+    choose("regulated_qc")
     released = check(working, "mycoplasma", "negative")
+    assert pin(str(authentication.pk)) == (CELL_CHECK_PROCEDURE, "research")
+    assert pin(str(accepted.pk)) == (CELL_CHECK_PROCEDURE, "accepted")
+    assert pin(str(released.pk)) == (CELL_CHECK_PROCEDURE, "regulated_qc")
     branch_values = {
         **passage_values,
         "event_on": "2026-03-02",
@@ -251,8 +276,43 @@ def exercise_history() -> None:
     services.update(editor, accepted, {"report": str(data.pk)}, expected_revision=accepted.revision)
     accepted.refresh_from_db()
     states.set_state(editor, accepted, "review", "accepted", expected_revision=accepted.revision)
-    for who, state in (("editor", "submitted"), ("viewer", "reviewed"), ("admin", "released")):
-        signed(world, who, str(released.pk), state, field="review")
+    assert standing(world, str(accepted.pk)) == []
+    ref = str(released.pk)
+    with pytest.raises(PermissionDenied):
+        begin(world, "viewer", ref, "submitted", field="review")
+    signed(world, "editor", ref, "submitted", field="review")
+    # The analyst also has the reviewer grant. Independence still excludes them.
+    with pytest.raises(Refused, match="someone other than"):
+        begin(world, "editor", ref, "reviewed", field="review")
+    signed(world, "viewer", ref, "reviewed", field="review")
+    signed(world, "admin", ref, "released", field="review")
+    receipts = sorted(standing(world, ref), key=lambda receipt: receipt["revision"])
+    assert [receipt["meaning"] for receipt in receipts] == ["authorship", "review", "approval"]
+    assert all(receipt["verification"]["valid"] for receipt in receipts)
+
+    correcting = check(working, "mycoplasma", "negative")
+    signed(world, "editor", str(correcting.pk), "submitted", field="review")
+    correcting.refresh_from_db()
+    with pytest.raises(Invalid) as missing_reason:
+        states.set_state(
+            world.users["viewer"],
+            correcting,
+            "review",
+            "recorded",
+            expected_revision=correcting.revision,
+        )
+    assert "reason" in missing_reason.value.errors
+    correction = states.set_state(
+        world.users["viewer"],
+        correcting,
+        "review",
+        "recorded",
+        expected_revision=correcting.revision,
+        reason="Confirm the recorded report reference.",
+    )
+    assert correction.state_to == "recorded"
+    assert correction.reason == "Confirm the recorded report reference."
+    signed(world, "editor", str(correcting.pk), "submitted", field="review")
     with pytest.raises(Invalid, match="final mycoplasma check"):
         make("CellCulture", **branch_values)
     branch = make("CellCulture", **{**branch_values, "event_on": "2026-01-10"})

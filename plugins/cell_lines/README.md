@@ -98,19 +98,23 @@ sample** is an observation collected from a culture, with its data file.
 
 ## Choose a check procedure
 
-At project setup, an admin grants the roles of one procedure to project
-members. The permission to finish a check follows the role grant, and the
-check's history shows which procedure it followed.
+In **Project settings → Starters**, choose **Cell bank check** and the
+review flow the project will use. The starter binds the procedure's slots
+to the Cell lines lab roles. Each new check keeps the flow chosen when it
+was created, including after the project chooses a different flow.
 
-| Procedure    | Project role grants                                                                                                      | Path                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| Record only  | Cell bank check recorder                                                                                                 | Recorded → Accepted, with the report attached and no signature |
-| Research     | Cell bank research signatory                                                                                             | Recorded → Signed off                                          |
-| Regulated QC | Cell bank analyst, Cell bank reviewer and Cell bank QA. Leave Cell bank check recorder and research signatory ungranted. | Recorded → Submitted → Independently reviewed → Released by QA |
+| Flow                    | Lab roles                                    | Path                                                           |
+| ----------------------- | -------------------------------------------- | -------------------------------------------------------------- |
+| Accept without sign-off | Cell bank check recorder                     | Recorded → Accepted, with the report attached and no signature |
+| Research                | Cell bank research signatory                 | Recorded → Signed off                                          |
+| Regulated QC            | Cell bank analyst, Cell bank reviewer and QA | Recorded → Submitted → Independently reviewed → Released by QA |
 
-Record only suits a lab whose procedure keeps the testing laboratory's report
-as the evidence. Accepting a check locks it, so a culture cites exactly what
-was accepted. Research and Regulated QC are the signed procedures.
+Accept without sign-off suits a lab that keeps the testing laboratory's
+report as its evidence. Acceptance locks the check so a culture can cite
+the result it accepted. In Research, the person who did the check approves
+it. They hold the Cell bank research signatory role and created or edited
+the check. In Regulated QC, the granted analyst who made the check signs
+authorship before it goes to independent review.
 
 Assign independent people for regulated review and release. The creator,
 submitting analyst and editors of the current cycle cannot independently
@@ -130,8 +134,9 @@ uv run iki plugin test plugins/cell_lines
 ```
 
 The server tests trace a synthetic local bank history, including storage
-and the checks its cultures cite under each procedure, and test the guards
-for all three. They also trace a local line, single-tier stocks, unknown
+and the checks its cultures cite under each flow. The parity matrix checks
+who acts, which transitions are refused, and what each signature attests to.
+The server tests also cover a local line, single-tier stocks, unknown
 passages and cultures started outside Iki. The catalogue identifiers in the
 tests are public. The banking dates, local lines and clones, passage numbers
 and results are synthetic examples.

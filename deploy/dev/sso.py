@@ -2973,6 +2973,12 @@ def cell_bank_history(alice: requests.Session, project: dict[str, Any]) -> None:
     location = api_call(alice, "GET", f"/entities/{vial['id']}/location").json()
     if [(step["id"], step["position"]) for step in location["path"]] != [(box["id"], "A1")]:
         fail(f"{vial['hrid']}'s bank deposit has an unexpected location {location}")
+    check_type = plugin + "CellCheck"
+    procedure = plugin + "cell_check_review@1"
+    binding = {
+        role: plugin + role for role in ("recorder", "research_signer", "analyst", "reviewer", "qa")
+    }
+    choose_review(alice, project, check_type, "research", procedure=procedure, binding=binding)
     give_lab_roles(alice, project, plugin + "research_signer")
     checks = {}
     for kind, result in (("str_authentication", "match"), ("mycoplasma", "negative")):
@@ -2994,6 +3000,7 @@ def cell_bank_history(alice: requests.Session, project: dict[str, Any]) -> None:
             fail(f"Research sign-off for {check['hrid']} returned {signed}")
         checks[kind] = check["id"]
     # A record-only check: the testing laboratory's report is the evidence, with no signature.
+    choose_review(alice, project, check_type, "accepted", procedure=procedure, binding=binding)
     give_lab_roles(alice, project, plugin + "recorder")
     report = upload(
         alice, project, "synthetic_sterility.csv", b"test,result\nsterility,negative\n", "text/csv"
