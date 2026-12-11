@@ -858,9 +858,13 @@
             "restored",
             "moved",
             "state_changed",
-            "curated"
+            "curated",
+            "superseded",
+            "held",
+            "hold_lifted",
+            "sent"
           ],
-          "description": "`curated` is a registrar's change to a registry entry's facts (ADR 0115), in `entries.ndjson` only."
+          "description": "Each kind a revision has where the bundle is from. `curated` and `superseded` are a registrar's, on a registry entry (ADR 0115), in `entries.ndjson` only; `held` and `hold_lifted` put a record on hold and lift it (ADR 0321); `sent` sends a request to a service (ADR 0305)."
         },
         "changed_fields": {
           "type": "array",

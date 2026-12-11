@@ -68,3 +68,19 @@ def test_a_project_counts_its_rows_of_each_table_not_carried_yet() -> None:
     team = Team.objects.create(name="Structural biology")
     project = Project.objects.create(team=team, name="Cryo-EM of GPCRs")
     assert coverage.not_carried(project) == {}
+
+
+def test_every_kind_of_revision_can_travel() -> None:
+    # A bundle's revision lines take every kind a revision may have here: a record put on
+    # hold, or a request sent, moves with its project like any other.
+    import json
+    from pathlib import Path
+
+    import iki_spec
+    from iki_server.entities.models import RevisionKind
+
+    schema = json.loads(
+        (Path(iki_spec.__file__).parent / "schemas" / "bundle" / "v1.json").read_text()
+    )
+    kinds = schema["$defs"]["revision"]["properties"]["kind"]["enum"]
+    assert sorted(kinds) == sorted(RevisionKind.values)
