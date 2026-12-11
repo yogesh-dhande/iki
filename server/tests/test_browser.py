@@ -3006,7 +3006,11 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
         )
         viewer = next(v for v in sequence["viewers"] if v["viewer"] == "sequence")
         viewer["overlays"] = [
-            {"field": "library_features", "label": "Library", "source": "library_annotated_with"}
+            {
+                "field": "library_features",
+                "label": "Library features",
+                "source": "library_annotated_with",
+            }
         ]
 
     def with_library_field(route: Route) -> None:
@@ -3040,7 +3044,9 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     page.set_viewport_size({"width": 390, "height": 844})
     viewer = f"/entities/{hrid}/viewers/sequence/?project=kinase-atlas"
     page.goto(viewer)
-    panel = page.locator("section", has=page.get_by_role("heading", name="Library", exact=True))
+    panel = page.locator(
+        "section", has=page.get_by_role("heading", name="Library features", exact=True)
+    )
     panel.get_by_text("None recorded yet.").wait_for()
     # The search is run like any action on the record, from its header.
     launch = page.get_by_role("link", name="Run action")
@@ -3077,7 +3083,7 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     page.goto(viewer)
     panel.get_by_text("Library annotated with: Routine cloning-vector features 1.0").wait_for()
     row = (
-        page.get_by_role("table", name="Library")
+        page.get_by_role("table", name="Library features")
         .get_by_role("row")
         .filter(has_text="Cloning vector pET-28a-ZaTdT12")
     )
@@ -3090,7 +3096,7 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
         row.get_by_role("button", name="Hide T7 promoter").get_attribute("aria-pressed") == "true"
     )
     # Where it is read from its box.
-    shown = '.feature-shown[title="T7 promoter (promoter, 4984..5002) · Library"]'
+    shown = '.feature-shown[title="T7 promoter (promoter, 4984..5002) · Library features"]'
     page.locator(shown).wait_for()
     assert page.evaluate(IN_VIEW, shown)
     tabs = page.locator("nav.record-tabs")

@@ -72,14 +72,15 @@ def lookup(identifier: str) -> tuple[list[dict[str, Any]], bytes]:
             f"{API}/{kind}/property/{PROPERTIES}/JSON", SERVICE, AGENT, form={kind: value}
         )
     except NotFound:
-        what = {"cid": "CID", "inchikey": "InChIKey", "name": "name"}[kind]
-        raise UnreadableError(
-            f"PubChem has no compound with the {what} {value}. Search for it at "
-            "https://pubchem.ncbi.nlm.nih.gov."
-        ) from None
+        found, raw = {}, b""
     rows = (found.get("PropertyTable") or {}).get("Properties") or []
     if not rows:
-        raise UnreadableError(f"PubChem gave no compound for {identifier}")
+        what = {"cid": "CID", "inchikey": "InChIKey", "name": "name"}[kind]
+        raise iki.OutsideRecordNotFound(
+            SERVICE,
+            f"PubChem has no compound with the {what} {value}. Search for it at "
+            "https://pubchem.ncbi.nlm.nih.gov.",
+        ) from None
     return rows, raw
 
 

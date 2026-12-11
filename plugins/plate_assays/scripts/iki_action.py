@@ -60,7 +60,7 @@ from typing import (
 
 #: This helper's version. A new one is published with Iki when what it does changes; the
 #: run input and output it reads and writes are v1.
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 API_VERSION = "iki/v1"
 #: The most output.json may hold, as the worker reads it; larger results go in files.
 MAX_OUTPUT_BYTES = 2_500_000
@@ -81,6 +81,8 @@ __all__ = [
     "VERSION",
     "Entity",
     "Output",
+    "OutsideRecordNotFound",
+    "OutsideServiceUnavailable",
     "Refused",
     "Run",
     "cpus",
@@ -161,6 +163,22 @@ class Refused(Exception):  # noqa: N818 - reads as "the run is refused"
 
     Raise it anywhere under :func:`main`: it prints the reason as the run's ``::error``
     line and fails the attempt, writing nothing."""
+
+
+class OutsideRecordNotFound(Refused):
+    """The outside database has no record for the requested identifier."""
+
+    def __init__(self, service: str, reason: str) -> None:
+        super().__init__(reason)
+        self.service = service
+
+
+class OutsideServiceUnavailable(Refused):
+    """The outside service couldn't answer. The same request may work later."""
+
+    def __init__(self, service: str) -> None:
+        super().__init__(f"{service} isn't answering right now. Try again in a few minutes.")
+        self.service = service
 
 
 class Entity(Dict[str, Any]):
@@ -641,5 +659,9 @@ def main(
         except refuse as why:
             raise Refused(str(why)) from why
         write(result if result is not None else run.output())
+    except OutsideServiceUnavailable as why:
+        fail(f"{why} [iki-service:outside_service_unavailable:{why.service}]")
+    except OutsideRecordNotFound as why:
+        fail(f"{why} [iki-service:outside_record_not_found:{why.service}]")
     except Refused as why:
         fail(str(why))

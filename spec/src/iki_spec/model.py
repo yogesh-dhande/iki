@@ -39,6 +39,7 @@ __all__ = [
     "Condition",
     "Creates",
     "DerivedFrom",
+    "DesktopSoftware",
     "EntityType",
     "Environment",
     "EventSelector",
@@ -2815,6 +2816,14 @@ class FileSignature:
 
 
 @dataclass(frozen=True)
+class DesktopSoftware:
+    """Plain text for opening a file outside Iki."""
+
+    software: str
+    noun: str | None = None
+
+
+@dataclass(frozen=True)
 class FileFormat:
     """One plugin's declaration, qualified by its owner (ADR 0213)."""
 
@@ -2829,6 +2838,7 @@ class FileFormat:
     # Keep the default for shared extensions even when a compiled JSON object's keys
     # are sorted for hashing or stored in a database.
     order: int = 0
+    opens_in: DesktopSoftware | None = None
 
     @property
     def canonical(self) -> str:
@@ -2836,6 +2846,7 @@ class FileFormat:
 
     @classmethod
     def read(cls, id: str, data: dict[str, Any], order: int) -> FileFormat:
+        opens_in = data.get("opens_in")
         return cls(
             id=id,
             order=order,
@@ -2845,6 +2856,7 @@ class FileFormat:
             signatures=tuple(FileSignature(**s) for s in data.get("signatures", ())),
             reader=data.get("reader"),
             viewer=data.get("viewer"),
+            opens_in=DesktopSoftware(**opens_in) if opens_in is not None else None,
         )
 
 
@@ -3047,6 +3059,7 @@ _DATACLASSES = (
     Extension,
     Plugin,
     FileFormat,
+    DesktopSoftware,
     FileSignature,
     Action,
     Metric,

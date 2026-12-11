@@ -205,4 +205,4 @@ rules:
 display:
   title: "{{ name or hrid }}"
   viewers:
-    - { viewer: gel, fragments: fragments }
+    - { viewer: gel, label: Virtual gel, fragments: fragments }

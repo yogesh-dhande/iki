@@ -1,8 +1,10 @@
 """The workers' bundle on its own: what ``iki deploy build --workers`` writes."""
 
+import gzip
 import hashlib
 import io
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -18,6 +20,54 @@ from iki_spec.validate import load_plugin
 
 PLUGINS = Path(__file__).parents[2] / "spec" / "tests" / "plugins"
 HASH = "sha256:" + "0" * 64
+
+
+def test_streamed_bundle_matches_the_buffered_archive(tmp_path: Path) -> None:
+    directory = tmp_path / "plugin"
+    directory.mkdir()
+    long_name = "a" * 110 + ".txt"
+    (directory / long_name).write_bytes(bytes(range(256)) * 300)
+    script = directory / "run.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+
+    # The previous archive format uses ordinary tar output and a single gzip write.
+    buffered = io.BytesIO()
+    with tarfile.open(fileobj=buffered, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for file in sorted(directory.iterdir()):
+            data = file.read_bytes()
+            info = tarfile.TarInfo(file.name)
+            info.size = len(data)
+            info.mode = 0o755 if os.access(file, os.X_OK) else 0o644
+            tar.addfile(info, io.BytesIO(data))
+    expected = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=expected, mtime=0) as zipped:
+        zipped.write(buffered.getvalue())
+
+    archive = tmp_path / "plugin.tar.gz"
+    recorded = workers.bundle("acme/lab", directory, archive)
+    data = expected.getvalue()
+    assert archive.read_bytes() == data
+    assert recorded == {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+
+
+def test_a_failed_stream_leaves_the_previous_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "plugin"
+    directory.mkdir()
+    (directory / "run.sh").write_text("#!/bin/sh\n")
+    archive = tmp_path / "plugin.tar.gz"
+    archive.write_bytes(b"previous archive")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise OSError("archive write failed")
+
+    monkeypatch.setattr(tarfile.TarFile, "addfile", fail)
+    with pytest.raises(OSError, match="archive write failed"):
+        workers.bundle("acme/lab", directory, archive)
+    assert archive.read_bytes() == b"previous archive"
+    assert set(tmp_path.iterdir()) == {directory, archive}
 
 
 def _protein(

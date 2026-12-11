@@ -90,21 +90,13 @@ export const VIEWERS: Record<string, Viewer> = {
   },
 };
 
-/** What a lab opens a format Iki has no viewer for in, by format ID: its maker's software
- * first, then a free one. Every other such format is named by its label. */
-const OPENS_IN: Record<string, { noun: string; software: string }> = {
-  "iki/core.fcs": { noun: "FCS file", software: "FlowJo or FCS Express" },
-  "iki/core.czi": { noun: "Zeiss CZI image", software: "ZEN or Fiji" },
-  "iki/core.nd2": { noun: "Nikon ND2 image", software: "NIS-Elements or Fiji" },
-};
-
 /** Why there's no preview, for a format Iki has no viewer for: "Nikon ND2 image: preview
  * isn’t available yet; download it to open it in NIS-Elements or Fiji." */
 export function noViewerMessage(format: FileFormat | undefined): string {
   if (!format) {
     return "Iki doesn’t recognise this file’s format, so it can’t preview it. Download it to open it in the software that wrote it.";
   }
-  const opens = Object.hasOwn(OPENS_IN, format.id) ? OPENS_IN[format.id] : undefined;
+  const opens = format.opens_in;
   const noun =
     opens?.noun ?? `${format.label.charAt(0).toUpperCase()}${format.label.slice(1)} file`;
   const where = opens ? ` in ${opens.software}` : "";

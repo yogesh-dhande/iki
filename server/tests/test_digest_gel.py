@@ -179,7 +179,7 @@ def test_a_digests_declared_gel_fits_a_phone(
     open_as: Any, world: World, digest_types: dict[str, dict[str, Any]], color_scheme: str
 ) -> None:
     assert digest_types[ASSEMBLY]["viewers"] == [
-        {"viewer": "gel", "label": "Gel", "fragments": "fragments"}
+        {"viewer": "gel", "label": "Virtual gel", "fragments": "fragments"}
     ]
     assert digest_types[PLASMID]["viewers"] == []
     page = open_as("viewer", "/projects/kinase-atlas/", color_scheme)
@@ -188,7 +188,7 @@ def test_a_digests_declared_gel_fits_a_phone(
 
     page.goto(f"/entities/{digest['hrid']}/")
     expect(page.get_by_role("heading", name="Synthetic digest", level=1)).to_be_visible()
-    page.get_by_role("link", name="Gel", exact=True).click()
+    page.get_by_role("link", name="Virtual gel", exact=True).click()
     expect(page).to_have_url(re.compile(rf"/entities/{digest['hrid']}/viewers/gel/"))
     gel = page.locator("iki-virtual-gel")
     expect(gel.get_by_role("img", name="Virtual gel band pattern")).to_be_visible()
@@ -230,7 +230,7 @@ def test_a_digests_declared_gel_fits_a_phone(
     page.goto(f"/entities/{plasmid['hrid']}/")
     expect(page.get_by_role("heading", name="Synthetic plasmid", level=1)).to_be_visible()
     expect(page.locator("nav.record-tabs")).to_be_visible()
-    expect(page.locator("nav.record-tabs").get_by_role("link", name="Gel")).to_have_count(0)
+    expect(page.locator("nav.record-tabs").get_by_role("link", name="Virtual gel")).to_have_count(0)
     expect(page.locator("iki-virtual-gel")).to_have_count(0)
     assert searches == []
     assert_clean(page)

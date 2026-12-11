@@ -478,6 +478,10 @@ class OutputErrorOut(Schema):
 class ErrorOut(Schema):
     code: str
     message: str
+    service: str | None = Field(None, description="The outside service named in a fetch failure.")
+    retryable: bool | None = Field(
+        None, description="Whether the same request may succeed when tried later."
+    )
     errors: list[OutputErrorOut] = Field(
         default_factory=list, description="For `invalid_output` and `schema_changed`."
     )
