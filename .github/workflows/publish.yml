@@ -219,7 +219,8 @@ jobs:
           - iki-antibody-numbering-tools
           - iki-antibody-structure-tools
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Leave room for the four independent five-minute signing and verification backoffs.
+    timeout-minutes: 35
     permissions:
       contents: read
       packages: write # tag the image, push signatures and attestations
