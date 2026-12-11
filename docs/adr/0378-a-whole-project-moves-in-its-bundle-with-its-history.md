@@ -295,6 +295,18 @@ foreign key to an entity, revision, run or project is classified in
   about the record, in `audit.ndjson`. A first signature's acknowledgment
   belongs to the person, at the deployment where they signed. Nothing in a
   signing is the lab's record beyond those.
+- **The trail CSV holds the record's whole life.** The record's audit-trail
+  CSV (ADR 0176) includes the imported events its page shows under "Before it
+  came here", oldest first.
+  - They come after the record's and its entry's revisions, and before what
+    happened here: the source's events, then the target's.
+  - Each is marked "Before it came here" in Of. Two columns are added at the
+    end, so the earlier ones keep their places: Source deployment, where it
+    happened, and Source event, its ID there.
+  - The actor's email address there is in Email, and who that is here is in
+    Who. The details it recorded, as recorded, are in After.
+  - A download holds the imports applied when its `entity.trail_exported`
+    event was recorded.
 - **Entry history is checked offline as an import checks it.** One check,
   `bundles.entry_history`, runs both in the import's plan and in
   `iki bundle verify`. Each entry that carries its history must have:
