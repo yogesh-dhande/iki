@@ -219,8 +219,7 @@ jobs:
           - iki-antibody-numbering-tools
           - iki-antibody-structure-tools
     runs-on: ubuntu-24.04
-    # Leave room for the four independent five-minute signing and verification backoffs.
-    timeout-minutes: 35
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write # tag the image, push signatures and attestations
@@ -282,10 +281,7 @@ jobs:
       - name: Sign (keyless)
         env:
           REF: ${{ steps.name.outputs.image }}@${{ steps.index.outputs.digest }}
-          IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
-        run: scripts/ci/retry-sigstore.py sign-image "$REF" "$IDENTITY"
-      # The attestation actions have their own client retries. If one fails, rerun the job:
-      # a verified signature is reused and each attestation covers the same immutable digest.
+        run: cosign sign --yes "$REF"
       - name: Attest build provenance (SLSA)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -315,14 +311,14 @@ jobs:
           IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
           REPO: ${{ github.repository }}
         run: |
-          scripts/ci/retry-sigstore.py cosign verify "$IMAGE@$DIGEST" \
+          cosign verify "$IMAGE@$DIGEST" \
             --certificate-identity "$IDENTITY" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-          echo "Image signature verified for $IDENTITY"
-          scripts/ci/retry-sigstore.py gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$REPO" \
+          echo "cosign signature verified for $IDENTITY"
+          gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$REPO" \
             --predicate-type https://slsa.dev/provenance/v1 > /dev/null
           echo "SLSA provenance verified"
-          scripts/ci/retry-sigstore.py gh attestation verify "oci://$IMAGE@$AMD64" --repo "$REPO" \
+          gh attestation verify "oci://$IMAGE@$AMD64" --repo "$REPO" \
             --predicate-type https://cyclonedx.org/bom > /dev/null
           echo "CycloneDX SBOM attestation verified"
       - name: Match the signed server index to both verified platform builds
