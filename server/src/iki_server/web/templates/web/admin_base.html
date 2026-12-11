@@ -63,6 +63,13 @@
       <div class="admin-actions">{% if page_header.actions %}<div class="page-actions" data-twin>{{ page_header.actions }}</div>{% endif %}</div>
     </header>
     <main id="main" class="admin-main" tabindex="-1">
+      {# As base.html's: why the deployment isn't taking changes, above the page. #}
+      {% if recovery_reason %}
+      <div class="read-only-banner" role="status"><strong>Recovery mode</strong> {{ recovery_reason }}</div>
+      {% endif %}
+      {% if read_only_reason %}
+      <div class="read-only-banner" role="status"><strong>Read-only mode</strong> {{ read_only_reason }}</div>
+      {% endif %}
       {% include "web/_messages.html" %}
       {% include "web/_page_heading.html" %}
       {% block content %}{% endblock %}

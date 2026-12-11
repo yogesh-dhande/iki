@@ -1,9 +1,12 @@
 /**
  * Admin → Backup health (ADR 0366), against a fake API: each check with its state, reading
- * and target in words; a replica behind its target failing, since when; and deployments
- * whose backups can't be read, or that have none yet, saying so rather than looking healthy;
- * and the single-machine installer's backups (ADR 0360): where they go, how often, how long
- * they're kept, and a failed restore test as a failing check.
+ * and target in words; the recovery standby (ADR 0377) in a card of its own, its last applied
+ * point against the region's target, its locked backups apart, and for every reason it's
+ * degraded, unknown or at risk what that means and what to do; deployments whose backups
+ * can't be read, or that have none yet, saying so rather than looking healthy; and the
+ * single-machine installer's backups (ADR 0360): where they go, how often, how long they're
+ * kept, and a failed restore test as a failing check. The frame shows a replaced
+ * deployment's read-only banner.
  */
 
 import { screen, within } from "@testing-library/react";
@@ -15,7 +18,10 @@ import {
   every,
   hasTarget,
   kept,
+  label,
   reading,
+  standbyGuide,
+  standbySplit,
   tally,
   target,
   testOutcome,
@@ -24,7 +30,7 @@ import {
   type InstallerBackups,
 } from "./backup-health";
 import { renderApp } from "./entity-fixtures";
-import { answer, ME, signedIn } from "./test-server";
+import { answer, ME, page, signedIn } from "./test-server";
 
 const NOW = Date.now();
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
@@ -101,10 +107,11 @@ function installerBackups(fields: Partial<InstallerBackups> = {}): InstallerBack
   };
 }
 
-const BEHIND = "The database’s copy in its other region is over 30 minutes behind.";
+/** The server's words for a standby over AWS's 30-minute regional target. */
+const BEHIND = "Replication is outside the RPO.";
 
-function rows(): string[][] {
-  const table = screen.getByRole("table", { name: "Checks" });
+function rows(name = "Checks"): string[][] {
+  const table = screen.getByRole("table", { name });
   return within(table)
     .getAllByRole("row")
     .slice(1)
@@ -120,6 +127,58 @@ function rows(): string[][] {
     );
 }
 
+/**
+ * A source on AWS with its standby current: applied 45 seconds ago against the region's
+ * 30-minute target, its locked backups 25 minutes old against an hourly snapshot and reaching
+ * the 35 days configured, and this deployment the one in charge.
+ */
+function standbyChecks(
+  fields: {
+    state?: BackupCheck["state"];
+    note?: string;
+    target?: number;
+    applied?: number;
+    lockedEvery?: number;
+    lockedAge?: number;
+  } = {},
+): BackupCheck[] {
+  const applied = fields.applied ?? 45;
+  const lockedAge = fields.lockedAge ?? 1500;
+  return [
+    check({
+      key: "recovery_standby",
+      label: "Recovery standby",
+      state: fields.state ?? "good",
+      note: fields.note ?? "Current.",
+      at: ago(applied),
+      measured: applied,
+      target: fields.target ?? 1800,
+    }),
+    check({
+      key: "recovery_window",
+      label: "Locked recovery window",
+      note: "As long as configured.",
+      measured: 35,
+      target: 35,
+      unit: "days",
+    }),
+    check({
+      key: "locked_backup",
+      label: "Newest locked database copy",
+      note: "Within its interval.",
+      at: ago(lockedAge),
+      measured: lockedAge,
+      target: fields.lockedEvery ?? 3600,
+    }),
+    check({
+      key: "recovery_authority",
+      label: "Recovery authority",
+      note: "This deployment is the current writer.",
+      at: ago(20),
+    }),
+  ];
+}
+
 describe("backup health's words", () => {
   it("says each reading and target in the unit that reads best", () => {
     expect([
@@ -129,8 +188,12 @@ describe("backup health's words", () => {
       duration(7200),
       duration(86400 * 34),
     ]).toEqual(["45 seconds", "1 minute", "13 minutes", "2 hours", "34 days"]);
-    const replica = check({ key: "database_replica", label: "", measured: 780, target: 1800 });
-    expect([reading(replica), target(replica)]).toEqual(["13 minutes behind", "Within 30 minutes"]);
+    const standby = check({ key: "recovery_standby", label: "", measured: 780, target: 1800 });
+    expect([reading(standby), target(standby), atLabel(standby)]).toEqual([
+      "13 minutes behind",
+      "Within 30 minutes",
+      "Last applied",
+    ]);
     const drill = check({
       key: "restore_drill",
       label: "",
@@ -208,10 +271,79 @@ describe("backup health's words", () => {
       ]),
     ).toBe("1 failing, 1 can’t be read and 2 warnings");
   });
+
+  it("says the standby's facts in words, without a target, and its machinery plainly", () => {
+    const authority = (state: BackupCheck["state"]) =>
+      check({ key: "recovery_authority", label: "Recovery authority", state });
+    expect([
+      reading(authority("good")),
+      reading(authority("failing")),
+      reading(authority("unknown")),
+      atLabel(authority("good")),
+      hasTarget(authority("good")),
+    ]).toEqual(["This deployment is in charge", "Replaced by recovery", null, "Checked", false]);
+    const space = (state: BackupCheck["state"]) =>
+      check({ key: "standby_wal", label: "Replication slot WAL", state });
+    expect([reading(space("good")), reading(space("warning")), reading(space("failing"))]).toEqual([
+      null,
+      "Over half used",
+      "Over three quarters used",
+    ]);
+    expect([label(space("warning")), hasTarget(space("warning"))]).toEqual([
+      "Space held for the standby",
+      false,
+    ]);
+    const pace = check({ key: "standby_apply", label: "Standby apply", state: "warning" });
+    expect([reading(pace), label(pace), hasTarget(pace)]).toEqual([
+      "Slower than this database",
+      "Standby keeping up",
+      false,
+    ]);
+    expect(label(check({ key: "recovery_standby", label: "Recovery standby" }))).toBe(
+      "Recovery standby",
+    );
+    // The source database's own point-in-time recovery is restorable to a time.
+    expect(atLabel(check({ key: "database", label: "" }))).toBe("Restorable to");
+  });
+
+  it("puts the standby's locked backups with it, and leaves them alone without one", () => {
+    const own = [
+      check({ key: "database", label: "" }),
+      check({ key: "locked_files", label: "" }),
+      check({ key: "recovery_window", label: "" }),
+      check({ key: "locked_backup", label: "" }),
+    ];
+    expect(standbySplit(own)).toEqual({ own, standby: [] });
+    const standby = check({ key: "recovery_standby", label: "" });
+    const authority = check({ key: "recovery_authority", label: "" });
+    const split = standbySplit([...own, standby, authority]);
+    expect(split.own.map((c) => c.key)).toEqual(["database", "locked_files"]);
+    expect(split.standby.map((c) => c.key)).toEqual([
+      "recovery_window",
+      "locked_backup",
+      "recovery_standby",
+      "recovery_authority",
+    ]);
+  });
+
+  it("leaves a good standby, or a warning without an alert, to the server's words", () => {
+    const current = check({ key: "recovery_standby", label: "", note: "Current, verifying." });
+    expect(standbyGuide(current, "aws")).toBeNull();
+    const fence = check({
+      key: "recovery_standby",
+      label: "",
+      state: "warning",
+      note: "Applying the release. Prior cutoff retained.",
+    });
+    expect(standbyGuide(fence, "aws")).toBeNull();
+    // Not the standby's: the database's own checks keep their notes.
+    const database = check({ key: "database", label: "", state: "failing", alert: "pitr_unknown" });
+    expect(standbyGuide(database, "aws")).toBeNull();
+  });
 });
 
 describe("Admin → Backup health", () => {
-  it("shows a replica behind its target as failing, since when, beside the checks that pass", async () => {
+  it("shows a standby behind its target as failing, since when, beside the checks that pass", async () => {
     answer(
       "GET /api/v1/backup-health",
       health({
@@ -225,16 +357,6 @@ describe("Admin → Backup health", () => {
             target: 300,
           }),
           check({
-            key: "database_replica",
-            label: "Database copy in the other region",
-            state: "failing",
-            note: BEHIND,
-            at: ago(2040),
-            measured: 2040,
-            target: 1800,
-            alert: "database_replica_lag",
-          }),
-          check({
             key: "restore_drill",
             label: "Last verified restore drill",
             note: "Within 90 days.",
@@ -242,12 +364,28 @@ describe("Admin → Backup health", () => {
             measured: 86400 * 34,
             target: 86400 * 90,
           }),
+          check({
+            key: "recovery_standby",
+            label: "Recovery standby",
+            state: "failing",
+            note: BEHIND,
+            at: ago(2040),
+            measured: 2040,
+            target: 1800,
+            alert: "standby_rpo",
+          }),
+          check({
+            key: "recovery_authority",
+            label: "Recovery authority",
+            note: "This deployment is the current writer.",
+            at: ago(20),
+          }),
         ],
         alerts: [
           {
-            code: "database_replica_lag",
+            code: "standby_rpo",
             severity: "critical",
-            message: BEHIND,
+            message: "The recovery standby is over 30 minutes behind.",
             since: ago(3 * 3600),
           },
         ],
@@ -259,18 +397,29 @@ describe("Admin → Backup health", () => {
     expect(summary).toHaveTextContent("Backups need attention now");
     expect(summary).toHaveTextContent("1 failing.");
     expect(summary).toHaveTextContent("Iki read AWS");
-    const [database, replica, drill] = rows();
+    const [database, drill] = rows();
     expect(database?.slice(1, 4)).toEqual([
       "Good",
-      expect.stringMatching(/^2 minutes behind/),
+      expect.stringMatching(/^2 minutes behindRestorable to /),
       "Within 5 minutes",
     ]);
-    expect(replica?.[0]).toContain(BEHIND);
-    expect(replica?.[0]).toContain("First seen 3 hours ago");
-    expect(replica?.slice(1, 4)).toEqual([
+    const [standby, authority] = rows("Recovery standby");
+    expect(standby?.[0]).toContain(
+      "The standby is more than 30 minutes behind this database. If this region were lost now, " +
+        "more recent work would be lost than the target allows.",
+    );
+    expect(standby?.[0]).toContain("First seen 3 hours ago");
+    expect(standby?.[0]).toContain("What to do: If it doesn’t catch up within a few minutes");
+    expect(standby?.[0]).toContain(`Details${BEHIND}`);
+    expect(standby?.slice(1, 4)).toEqual([
       "Failing",
-      expect.stringMatching(/^34 minutes behind/),
+      expect.stringMatching(/^34 minutes behindLast applied /),
       "Within 30 minutes",
+    ]);
+    expect(authority?.slice(1, 4)).toEqual([
+      "Good",
+      expect.stringMatching(/^This deployment is in chargeChecked /),
+      "No target",
     ]);
     expect(drill?.slice(1, 4)).toEqual([
       "Good",
@@ -280,48 +429,373 @@ describe("Admin → Backup health", () => {
     for (const badge of screen.getAllByText("Failing")) expect(badge).toHaveClass("badge-bad");
   });
 
-  it("shows a read replica against 5 minutes, with the backups it falls back to", async () => {
+  it("shows a current standby's last applied point, its locked backups apart, and who's in charge", async () => {
     answer(
       "GET /api/v1/backup-health",
       health({
-        database_backup_copy: "measured",
         checks: [
           check({
-            key: "database_replica",
-            label: "Database copy in the other region",
+            key: "database",
+            label: "Database recovery point",
             note: "Within its target of 5 minutes.",
-            at: ago(45),
-            measured: 45,
+            at: ago(120),
+            measured: 120,
             target: 300,
           }),
           check({
-            key: "database_backup_copy",
-            label: "Database backups in the other region",
-            state: "warning",
-            note: "The database’s backups in its other region are over 30 minutes behind.",
-            at: ago(1980),
-            measured: 1980,
-            target: 1800,
-            alert: "database_backup_copy_lag",
+            key: "locked_files",
+            label: "Locked file replication lag",
+            note: "Within its target of 15 minutes.",
+            measured: 40,
+            target: 900,
+          }),
+          ...standbyChecks(),
+        ],
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const summary = await screen.findByRole("status", { name: "Summary" });
+    expect(summary).toHaveTextContent("Backups are within their targets");
+    const checks = screen.getByRole("region", { name: "Checks" });
+    expect(checks).toHaveTextContent(
+      "Read from AWS: the RDS database’s own point-in-time recovery, its backup events, and " +
+        "the files’ replication metrics in CloudWatch. The recovery account reports on the " +
+        "standby below.",
+    );
+    expect(checks).not.toHaveTextContent(/read replica|copy in the other region|copied there/);
+    // The database's own point-in-time recovery and locked files stay this deployment's.
+    expect(rows().map((r) => r[0])).toEqual([
+      expect.stringMatching(/^Database recovery point/),
+      expect.stringMatching(/^Locked file replication lag/),
+    ]);
+    const card = screen.getByRole("region", { name: "Recovery standby" });
+    expect(card).toHaveTextContent(
+      "in a separate recovery account that this deployment’s administrators can’t change or delete",
+    );
+    expect(card).toHaveTextContent("The standby also keeps locked backups, every hour,");
+    const [standby, window, locked, authority] = rows("Recovery standby");
+    expect(standby?.[0]).toBe("Recovery standbyCurrent.");
+    expect(standby?.slice(1, 4)).toEqual([
+      "Good",
+      expect.stringMatching(/^45 seconds behindLast applied /),
+      "Within 30 minutes",
+    ]);
+    expect(window?.slice(1, 4)).toEqual(["Good", "35 days", "At least 35 days"]);
+    expect(locked?.[0]).toMatch(/^Newest locked database copy/);
+    expect(locked?.slice(1, 4)).toEqual([
+      "Good",
+      expect.stringMatching(/^25 minutes oldTaken /),
+      "Within 60 minutes",
+    ]);
+    expect(authority?.slice(1, 4)).toEqual([
+      "Good",
+      expect.stringMatching(/^This deployment is in chargeChecked /),
+      "No target",
+    ]);
+    expect(within(card).queryByText("What to do:")).toBeNull();
+    // Its machinery is named only inside the disclosure, closed until asked for.
+    const how = within(card).getByText("How the standby works");
+    expect(how.closest("details")).not.toHaveAttribute("open");
+    expect(how.closest("details")).toHaveTextContent("logical-replication subscriber");
+    const outside = card.cloneNode(true) as HTMLElement;
+    outside.querySelectorAll("details").forEach((d) => {
+      d.remove();
+    });
+    expect(outside.textContent).not.toMatch(/subscriber|slot|WAL|replication/i);
+  });
+
+  it("shows Google Cloud's standby against 5 minutes, verifying after a reseed", async () => {
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        source: "gcp",
+        checks: standbyChecks({
+          target: 300,
+          note: "Current, verifying.",
+          lockedEvery: 21_600,
+          lockedAge: 4 * 3600,
+        }),
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const card = await screen.findByRole("region", { name: "Recovery standby" });
+    expect(screen.getByRole("region", { name: "Checks" })).toHaveTextContent(
+      "The recovery project reports on the standby below.",
+    );
+    expect(card).toHaveTextContent("in a separate recovery project");
+    expect(card).toHaveTextContent("locked backups, every six hours,");
+    const [standby, , locked] = rows("Recovery standby");
+    expect(standby?.[0]).toBe("Recovery standbyCurrent, verifying.");
+    expect(standby?.slice(1, 4)).toEqual([
+      "Good",
+      expect.stringMatching(/^45 seconds behindLast applied /),
+      "Within 5 minutes",
+    ]);
+    expect(locked?.slice(1, 4)).toEqual([
+      "Good",
+      expect.stringMatching(/^4 hours oldTaken /),
+      "Within 6 hours",
+    ]);
+  });
+
+  it("shows a planned fence for a release as a warning, at its verified point", async () => {
+    const fence = "Applying the release. Prior cutoff retained.";
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        checks: standbyChecks({ state: "warning", note: fence, applied: 240 }),
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    expect(await screen.findByRole("status", { name: "Summary" })).toHaveTextContent("1 warning.");
+    const [standby] = rows("Recovery standby");
+    expect(standby?.[0]).toBe(`Recovery standby${fence}`);
+    expect(standby?.slice(1, 4)).toEqual([
+      "Warning",
+      expect.stringMatching(/^4 minutes behindLast applied /),
+      "Within 30 minutes",
+    ]);
+  });
+
+  /**
+   * Every reason the standby is degraded, unknown or at risk, as its alert names it: the
+   * check, its state, what the page says it means, and the start of what to do.
+   */
+  const REASONS: [string, string, BackupCheck["state"], string, string][] = [
+    [
+      "standby_observer_stale",
+      "recovery_standby",
+      "unknown",
+      "The recovery account hasn’t reported on the standby recently, so how current it is isn’t known.",
+      "Ask your recovery administrators to check that the standby’s monitor in the recovery account is running.",
+    ],
+    [
+      "standby_heartbeat_missing",
+      "recovery_standby",
+      "unknown",
+      "The standby isn’t receiving the check-in this deployment sends every 30 seconds",
+      "Check that this deployment’s recovery poller, which sends the check-in, is running.",
+    ],
+    [
+      "standby_apply_stalled",
+      "recovery_standby",
+      "failing",
+      "The standby has stopped applying changes from this database, so it falls further behind.",
+      "Ask your recovery administrators to check the standby for errors. If it can’t resume, they rebuild it from a fresh copy of this database (a reseed).",
+    ],
+    [
+      "standby_relation_missing",
+      "recovery_standby",
+      "failing",
+      "A table in this database isn’t reaching the standby, so the standby is missing its data.",
+      "Ask your recovery administrators to rebuild it from a fresh copy of this database (a reseed).",
+    ],
+    [
+      "standby_slot_lost",
+      "recovery_standby",
+      "failing",
+      "The standby was disconnected so long that this database stopped keeping the changes it hadn’t received.",
+      "Until then, recovering from it would lose the changes made after its last applied point.",
+    ],
+    [
+      "standby_schema_mismatch",
+      "recovery_standby",
+      "failing",
+      "The standby’s tables don’t match this database’s, usually because a release didn’t finish on the standby.",
+      "Ask your recovery administrators to finish the release on the standby, or to rebuild it",
+    ],
+    [
+      "standby_degraded",
+      "recovery_standby",
+      "failing",
+      "The standby can’t be trusted until it’s rebuilt. Recovering now would use its last verified point.",
+      "This deployment keeps working meanwhile.",
+    ],
+    [
+      "standby_unknown",
+      "recovery_standby",
+      "unknown",
+      "Iki can’t tell how current the standby is.",
+      "Ask your recovery administrators to check that the standby and its monitor in the recovery account are running.",
+    ],
+    [
+      "standby_rpo",
+      "recovery_standby",
+      "failing",
+      "The standby is more than 30 minutes behind this database.",
+      "ask your recovery administrators whether the standby is disconnected or needs more capacity.",
+    ],
+    [
+      "standby_disconnected",
+      "recovery_standby",
+      "warning",
+      "The standby isn’t connected to this database. It’s still within its target",
+      "If it stays disconnected, ask your recovery administrators to check the connection between the two.",
+    ],
+    [
+      "standby_fence_overdue",
+      "recovery_standby",
+      "warning",
+      "The standby has been paused for a release for longer than planned.",
+      "Ask whoever is running the release to finish it or roll it back",
+    ],
+    [
+      "standby_falling_behind",
+      "standby_apply",
+      "warning",
+      "The standby is applying changes more slowly than this database makes them",
+      "Ask your recovery administrators to give the standby more capacity.",
+    ],
+    [
+      "standby_wal_warning",
+      "standby_wal",
+      "warning",
+      "This database is holding over half the space it sets aside for changes the standby hasn’t received yet.",
+      "If the space fills, the standby has to be rebuilt.",
+    ],
+    [
+      "standby_wal_critical",
+      "standby_wal",
+      "failing",
+      "Once it’s full they’re discarded, and the standby has to be rebuilt.",
+      "Ask your recovery administrators to reconnect the standby now.",
+    ],
+    [
+      "recovery_authority_unknown",
+      "recovery_authority",
+      "unknown",
+      "Iki can’t read the record in the recovery account that says which deployment is in charge. This deployment keeps working.",
+      "Ask your recovery administrators to check that this deployment can still read its recovery record.",
+    ],
+  ];
+
+  it.each(REASONS)("says what %s means and what to do", async (alert, key, state, says, next) => {
+    const note = `The server’s own words for ${alert}.`;
+    const reason = check({
+      key,
+      label:
+        {
+          recovery_standby: "Recovery standby",
+          standby_apply: "Standby apply",
+          standby_wal: "Replication slot WAL",
+          recovery_authority: "Recovery authority",
+        }[key] ?? key,
+      state,
+      note,
+      alert,
+      ...(key === "recovery_standby" ? { at: ago(2040), measured: 2040, target: 1800 } : {}),
+    });
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        checks: [reason],
+        alerts: [{ code: alert, severity: "warning", message: note, since: ago(600) }],
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const card = await screen.findByRole("region", { name: "Recovery standby" });
+    const [row] = rows("Recovery standby");
+    expect(row?.[0]).toContain(says);
+    expect(row?.[0]).toContain("First seen 10 minutes ago");
+    expect(within(card).getByText("What to do:").parentElement).toHaveTextContent(next);
+    // The server's own words, which may name its machinery, wait behind "Details".
+    const details = within(card).getByText("Details").closest("details");
+    expect(details).toHaveTextContent(note);
+    expect(details).not.toHaveAttribute("open");
+    expect(row?.[1]).toBe(
+      { good: "Good", warning: "Warning", failing: "Failing", unknown: "Can’t be read" }[state],
+    );
+    // The state is in words, not only colour, and its machinery isn't in the check's name.
+    expect(row?.[0]?.split("Details")[0]).not.toMatch(/WAL|slot|subscri/);
+  });
+
+  it("says a replaced deployment is read-only, and to use the recovered one", async () => {
+    const replaced = "This deployment was replaced by recovery. It is read-only.";
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        checks: [
+          check({
+            key: "recovery_authority",
+            label: "Recovery authority",
+            state: "failing",
+            note: replaced,
+            at: ago(15),
           }),
         ],
       }),
     );
     signedIn({ can: { ...ME.can, manage_org: true } });
     await renderApp("/admin/backup-health/");
+    await screen.findByRole("region", { name: "Recovery standby" });
+    const [authority] = rows("Recovery standby");
+    expect(authority?.[0]).toContain(
+      "Recovery administrators have moved this deployment’s work to its standby. This " +
+        "deployment is read-only now: it refuses changes and starts no new work.",
+    );
+    expect(authority?.[0]).toContain(
+      "What to do: Use the recovered deployment instead. Ask your recovery administrators for its address.",
+    );
+    expect(authority?.[0]).toContain(`Details${replaced}`);
+    expect(authority?.slice(1, 4)).toEqual([
+      "Failing",
+      expect.stringMatching(/^Replaced by recoveryChecked /),
+      "No target",
+    ]);
+  });
+
+  it("gives a reason it has no words for the server's note and a next step", async () => {
+    const note = "The standby reported an error Iki doesn’t know yet.";
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        checks: [
+          check({
+            key: "recovery_standby",
+            label: "Recovery standby",
+            state: "unknown",
+            note,
+            alert: "standby_new_reason",
+          }),
+        ],
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const card = await screen.findByRole("region", { name: "Recovery standby" });
+    const [standby] = rows("Recovery standby");
+    expect(standby?.[0]).toContain(note);
+    expect(standby?.[0]).toContain(
+      "What to do: Ask your recovery administrators, who look after the standby in the recovery account.",
+    );
+    expect(standby?.[2]).toBe("No reading");
+    // The note is already shown, so there are no details to open.
+    expect(within(card).queryByText("Details")).toBeNull();
+  });
+
+  it("keeps a deployment without a standby to its own checks", async () => {
+    answer(
+      "GET /api/v1/backup-health",
+      health({
+        checks: [
+          check({ key: "database", label: "Database recovery point", target: 300 }),
+          check({ key: "locked_backup", label: "Newest locked database copy", target: 3600 }),
+        ],
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
     await screen.findByRole("status", { name: "Summary" });
-    const [replica, backups] = rows();
-    expect(replica?.slice(1, 4)).toEqual([
-      "Good",
-      expect.stringMatching(/^45 seconds behindRestorable to /),
-      "Within 5 minutes",
+    expect(rows().map((r) => r[0])).toEqual([
+      "Database recovery point",
+      "Newest locked database copy",
     ]);
-    expect(backups?.[0]).toContain("Database backups in the other region");
-    expect(backups?.slice(1, 4)).toEqual([
-      "Warning",
-      expect.stringMatching(/^33 minutes behindRestorable to /),
-      "Within 30 minutes",
-    ]);
+    expect(screen.queryByRole("region", { name: "Recovery standby" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Checks" })).not.toHaveTextContent("standby");
   });
 
   it("says plainly that the single-machine installer has no backups yet", async () => {
@@ -552,5 +1026,47 @@ describe("Admin → Backup health", () => {
     expect(await screen.findByRole("status", { name: "Summary" })).toHaveTextContent(
       "Iki last read AWS 25 minutes ago. Readings over 10 minutes old aren’t trusted",
     );
+  });
+});
+
+describe("the frames of a replaced deployment", () => {
+  const replaced = "This deployment was replaced by recovery. It is read-only.";
+
+  function readOnly() {
+    const meta = document.createElement("meta");
+    meta.name = "iki-read-only-reason";
+    meta.content = replaced;
+    document.head.append(meta);
+  }
+
+  it("shows the read-only banner with recovery's reason above Backup health", async () => {
+    readOnly();
+    answer("GET /api/v1/backup-health", health({ checks: standbyChecks() }));
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const main = screen.getByRole("main");
+    const banner = within(main).getByText("Read-only mode").closest('[role="status"]');
+    expect(banner).toHaveTextContent(`Read-only mode ${replaced}`);
+    // Above the page, in the admin area's own frame.
+    expect(screen.getByRole("navigation", { name: "Admin" })).toBeInTheDocument();
+    expect(main.firstElementChild).toBe(banner);
+  });
+
+  it("shows it on the rest of Iki's pages too", async () => {
+    readOnly();
+    answer("GET /api/v1/projects", page([]));
+    signedIn();
+    await renderApp("/projects/");
+    const banner = within(screen.getByRole("main"))
+      .getByText("Read-only mode")
+      .closest('[role="status"]');
+    expect(banner).toHaveTextContent(`Read-only mode ${replaced}`);
+  });
+
+  it("shows no banner while this deployment is in charge", async () => {
+    answer("GET /api/v1/backup-health", health({ checks: standbyChecks() }));
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    expect(screen.queryByText("Read-only mode")).toBeNull();
   });
 });
