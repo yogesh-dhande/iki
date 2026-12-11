@@ -98,6 +98,12 @@
       "type": "string",
       "maxLength": 2000
     },
+    "not_carried": {
+      "description": "A whole project's bundle (ADR 0378) lists the project's rows of each table no bundle carries yet, by the table's model label, such as `iki_searches.SavedSearch`, with how many: they stay where the bundle is from. Tables with none aren't listed.",
+      "type": "object",
+      "propertyNames": { "maxLength": 200 },
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
     "plugins": {
       "description": "The plugins of the bundle's types, as installed when it was made.",
       "type": "array",

@@ -17964,6 +17964,14 @@
           "files": {
             "$ref": "#/components/schemas/ImportFiles"
           },
+          "not_carried": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "For a whole project's bundle (ADR 0378): how many rows the source project had of each table no bundle carries yet, by the table's model label. They stay there.",
+            "title": "Not Carried",
+            "type": "object"
+          },
           "outside": {
             "$ref": "#/components/schemas/ImportOutside"
           },

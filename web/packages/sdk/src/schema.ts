@@ -16507,6 +16507,13 @@ export interface components {
             applicable: boolean;
             counts: components["schemas"]["ImportCounts"];
             files: components["schemas"]["ImportFiles"];
+            /**
+             * Not Carried
+             * @description For a whole project's bundle (ADR 0378): how many rows the source project had of each table no bundle carries yet, by the table's model label. They stay there.
+             */
+            not_carried?: {
+                [key: string]: number;
+            };
             outside: components["schemas"]["ImportOutside"];
             /**
              * Problems

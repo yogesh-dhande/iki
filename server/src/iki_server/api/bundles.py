@@ -261,6 +261,11 @@ class ImportPlan(Schema):
         description="What each of the bundle's optional members (ADR 0378) adds, and what "
         "conflicts, by the member's name.",
     )
+    not_carried: dict[str, int] = Field(
+        default_factory=dict,
+        description="For a whole project's bundle (ADR 0378): how many rows the source project "
+        "had of each table no bundle carries yet, by the table's model label. They stay there.",
+    )
     signing_keys: list[ImportSigningKey] = Field(
         description="The signing keys it brings that this deployment doesn't trust yet: "
         "importing trusts each for the signatures it brings, and records it in the audit log. "

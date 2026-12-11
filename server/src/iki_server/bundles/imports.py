@@ -416,6 +416,8 @@ class _Planner:
             "files": stored,
             "outside": outside,
             "sections": sections,
+            # What the source project had that no bundle carries yet: it stays there.
+            "not_carried": self.bundle.manifest.get("not_carried", {}),
             "signing_keys": listed.new,
             "problems": self.problems,
             "applicable": not self.problems,

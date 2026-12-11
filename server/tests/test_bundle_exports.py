@@ -22,6 +22,7 @@ from iki_server.entities.models import Entity
 from iki_server.files import storage
 from iki_server.org import holds
 from iki_server.org.models import Project, ProjectRole
+from iki_server.searches.models import SavedSearch
 from iki_server.tasks.runner import Runner
 
 pytestmark = pytest.mark.django_db
@@ -168,6 +169,13 @@ def test_a_whole_project_goes_with_every_record_it_has_now(
     elsewhere: Any = services.create(
         world.users["admin"], "acme/protein.Protein", other, {"sequence": "MKWVTF"}
     ).entity
+    # A saved search no bundle carries yet: the bundle says it stays behind.
+    SavedSearch.objects.create(
+        project=world.project,
+        name="Kinases still to validate",
+        query={"type": "acme/protein.Protein"},
+        created_by=world.users["admin"],
+    )
     # Not limited by how many records may be picked: only by the archive's size.
     monkeypatch.setattr(exports, "MAX_PICKED", 1)
     api = Api(world.browser("admin"))
@@ -191,6 +199,7 @@ def test_a_whole_project_goes_with_every_record_it_has_now(
     archive.write_bytes(requests.get(download["Location"], timeout=30).content)
     bundle = reading.read(archive, TRUSTED, limit=1024**3)
     assert bundle.manifest["selection"] == exports.WHOLE_PROJECT
+    assert bundle.manifest["not_carried"] == {"iki_searches.SavedSearch": 1}
     hrids = {e["hrid"] for e in bundle.lines("entities.ndjson")}
     assert hrids == {abl1.hrid, src.hrid, kinases.hrid, lot.hrid, later.hrid}
     assert purged.hrid not in hrids and elsewhere.hrid not in hrids

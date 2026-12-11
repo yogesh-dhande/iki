@@ -25,7 +25,7 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import keys, members
+from iki_server.bundles import coverage, keys, members
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, notebook_references, notebooks, registry
 from iki_server.entities import services as entity_services
@@ -385,6 +385,7 @@ def _collect(
             "slug": project.slug,
         },
         "selection": selection[:2000],
+        **({"not_carried": coverage.not_carried(project)} if whole else {}),
         "plugins": _plugins(found),
         "signing_keys": _signing_keys(signature_lines),
         "counts": {

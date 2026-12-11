@@ -3,6 +3,8 @@ import, the deployment's own, or not carried yet (ADR 0378)."""
 
 from collections import Counter
 
+import pytest
+
 from iki_server.bundles import coverage, members
 
 
@@ -55,3 +57,14 @@ def test_each_member_carries_the_tables_it_says() -> None:
 def test_what_a_member_carries_without_a_key_has_none() -> None:
     # Were it keyed to a project's work, the inventory would find it, and it'd be classified.
     assert not set(coverage.UNKEYED) & set(coverage.tracked())
+
+
+@pytest.mark.django_db
+def test_a_project_counts_its_rows_of_each_table_not_carried_yet() -> None:
+    # Every not-yet table's way to its project is a lookup the database answers: a project
+    # with none of them lists none.
+    from iki_server.org.models import Project, Team
+
+    team = Team.objects.create(name="Structural biology")
+    project = Project.objects.create(team=team, name="Cryo-EM of GPCRs")
+    assert coverage.not_carried(project) == {}

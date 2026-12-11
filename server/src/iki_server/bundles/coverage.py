@@ -223,3 +223,29 @@ def _keys(model: type[models.Model]) -> list[tuple[str, type[models.Model]]]:
         and isinstance(f.related_model, type)
         and issubclass(f.related_model, models.Model)
     ]
+
+
+#: How each root reaches the project that owns it.
+_OWNER = {
+    "iki_org.Project": "",
+    "iki_entities.Entity": "owner_project",
+    "iki_entities.Revision": "entity__owner_project",
+    "iki_runs.ActionRun": "project",
+}
+
+
+def not_carried(project: models.Model) -> dict[str, int]:
+    """How many rows of each table no bundle carries yet (:data:`NOT_YET`) belong to
+    ``project``, by label, leaving out those with none: a whole project's bundle lists
+    them, so nobody takes a move for more than it was."""
+    paths = tracked()
+    found = {}
+    for label in sorted(NOT_YET):
+        steps = [step.split(" -> ") for step in paths[label]]
+        names = [name for name, _ in steps]
+        owner = _OWNER[steps[-1][1]]
+        lookup = "__".join([*names, owner] if owner else names)
+        count = apps.get_model(label)._default_manager.filter(**{lookup: project}).count()
+        if count:
+            found[label] = count
+    return found

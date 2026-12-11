@@ -3887,6 +3887,8 @@ class ImportPlan(TypedDict):
     applicable: bool
     counts: ImportCounts
     files: ImportFiles
+    #: For a whole project's bundle (ADR 0378): how many rows the source project had of each table no bundle carries yet, by the table's model label. They stay there.
+    not_carried: NotRequired[dict[str, int]]
     outside: ImportOutside
     #: What keeps it from being applied.
     problems: list[str]
