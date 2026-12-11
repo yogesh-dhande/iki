@@ -79,8 +79,10 @@ was deprecated in, as RFC 9745's date) and `Sunset` (when it goes).
 
 **Provisional forms can evolve in a minor release.** A property marked
 `x-iki-provisional: true` is still gathering evidence for a stable contract.
-A lab plugin that uses one gets a `provisional-key` warning. Iki's own
-plugins are released with Iki and are exempt from the warning. The first
+A lab plugin that uses one gets a `provisional-key` notice. Validation
+reports it outside the problems and warning count, so strict validation
+can pass. Iki's own plugins are released with Iki and are exempt from
+the notice. The first
 forms were `stock_catalogue`, `service.work_item` and `draws.purposes`.
 [0383](0383-plugin-contracts-keep-their-meaning-across-releases.md) adds other forms and gives the compatibility and promotion rules.
 

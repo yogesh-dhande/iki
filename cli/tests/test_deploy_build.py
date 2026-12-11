@@ -31,8 +31,8 @@ pytestmark = pytest.mark.server_tools
 
 
 def errors(err: str) -> str:
-    """What a build wrote besides the provisional-key warnings from its fixtures."""
-    return re.sub(r"[^\n]*warning: [^\n]+ \[provisional-key\].*?\n\n", "", err, flags=re.S)
+    """What a build wrote besides the provisional-key notices from its fixtures."""
+    return re.sub(r"[^\n]*notice: [^\n]+ \[provisional-key\].*?\n\n", "", err, flags=re.S)
 
 
 def git(repo: Path, *args: str) -> str:

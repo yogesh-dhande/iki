@@ -13,6 +13,7 @@ Path = tuple[str | int, ...]
 class Severity(StrEnum):
     ERROR = "error"
     WARNING = "warning"
+    NOTICE = "notice"
 
 
 @dataclass(frozen=True, order=True)
@@ -25,7 +26,7 @@ class Location:
 
 @dataclass(frozen=True)
 class Problem:
-    """One thing wrong with a plugin.
+    """A diagnostic about a plugin.
 
     `code` is a stable, documented identifier (for example `unknown-unit`),
     so tools can filter on it. `file` is relative to the plugin's directory.

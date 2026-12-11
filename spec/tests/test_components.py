@@ -178,7 +178,8 @@ def many(slots: str = EVERYWHERE, entities: str = ENTITIES) -> str:
 
 def test_a_component_can_show_many_entities_in_every_place(tmp_path: Path) -> None:
     result = made(tmp_path, many())
-    assert [(p.code, p.path) for p in result.problems] == [
+    assert result.problems == []
+    assert [(p.code, p.path) for p in result.notices] == [
         ("provisional-key", ("slots", 1, "slot")),
         ("provisional-key", ("slots", 2, "slot")),
         ("provisional-key", ("slots", 3, "slot")),

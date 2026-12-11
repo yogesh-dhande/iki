@@ -269,11 +269,12 @@ TITLE_TYPES = frozenset(
 
 @dataclass
 class Result:
-    """What `load_plugin` found: the plugin (if its manifests could be read) and the problems."""
+    """What `load_plugin` found: the plugin, any problems, and advisory notices."""
 
     directory: FilePath
     plugin: Plugin | None
     problems: list[Problem] = field(default_factory=list)
+    notices: list[Problem] = field(default_factory=list)
 
     @property
     def errors(self) -> list[Problem]:
@@ -292,6 +293,7 @@ class _Checker:
     def __init__(self, directory: FilePath) -> None:
         self.directory = directory
         self.problems: list[Problem] = []
+        self.notices: list[Problem] = []
         # From plugin.yaml, for checking every manifest's keys against (ADR 0293): its
         # `iki:` range, whether this Iki is outside it, and whether the plugin is Iki's.
         self.iki_range: str | None = None
@@ -310,7 +312,8 @@ class _Checker:
         severity: Severity = Severity.ERROR,
         file: str | None = None,
     ) -> None:
-        self.problems.append(
+        diagnostics = self.notices if severity is Severity.NOTICE else self.problems
+        diagnostics.append(
             Problem(
                 code=code,
                 message=message,
@@ -472,7 +475,8 @@ class _Loaded:
         problems = sorted(self.checker.problems, key=Problem.sort_key)
         # A plugin with errors isn't handed on: nothing should build from it.
         plugin = None if any(p.is_error for p in problems) else self.plugin
-        return Result(self.directory, plugin, problems)
+        notices = sorted(self.checker.notices, key=Problem.sort_key)
+        return Result(self.directory, plugin, problems, notices)
 
 
 def _rel(root: FilePath, path: FilePath) -> str:
@@ -1186,7 +1190,7 @@ def _versioned_keys(schema: str, document: Document, checker: _Checker) -> None:
                 document,
                 mark.path,
                 key=True,
-                severity=Severity.WARNING,
+                severity=Severity.NOTICE,
                 hint="Use it if you need it, and read each release's notes before upgrading.",
             )
 

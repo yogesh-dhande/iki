@@ -197,7 +197,8 @@ def test_the_example_workflows_are_valid() -> None:
     assert flow_.steps["properties"].inputs == {"protein": created}
 
     storage = load_plugin(storage_dir, dependencies=dependencies[storage_dir])
-    assert [(p.code, p.path) for p in storage.problems] == [
+    assert storage.problems == []
+    assert [(p.code, p.path) for p in storage.notices] == [
         ("provisional-key", ("slots", 1, "slot")),
     ]
     assert storage.plugin is not None
@@ -390,7 +391,8 @@ def test_each_runs_a_step_once_for_each_of_many(tmp_path: Path) -> None:
         d: { action: describe, each: thing, inputs: { thing: $inputs.assay } }
     """
     result = make(tmp_path, flow(steps))
-    assert [(p.code, p.path) for p in result.problems] == [
+    assert result.problems == []
+    assert [(p.code, p.path) for p in result.notices] == [
         ("provisional-key", ("steps", "t", "each")),
         ("provisional-key", ("steps", "d", "each")),
     ]
@@ -539,7 +541,8 @@ def test_a_step_runs_only_when_its_conditions_hold(tmp_path: Path) -> None:
             CONDITIONAL,
         ),
     )
-    assert [(p.code, p.path) for p in result.problems] == [
+    assert result.problems == []
+    assert [(p.code, p.path) for p in result.notices] == [
         ("provisional-key", ("steps", "t", "when")),
     ]
     assert result.plugin is not None
@@ -624,7 +627,8 @@ def test_a_step_can_wait_for_approval(tmp_path: Path) -> None:
         + "d: { action: describe, inputs: { thing: $inputs.assay }, approval: {} }\n"
     )
     result = make(tmp_path, flow(steps))
-    assert [(p.code, p.path) for p in result.problems] == [
+    assert result.problems == []
+    assert [(p.code, p.path) for p in result.notices] == [
         ("provisional-key", ("steps", "t", "approval")),
         ("provisional-key", ("steps", "d", "approval")),
     ]

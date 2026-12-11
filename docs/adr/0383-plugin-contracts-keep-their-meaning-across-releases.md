@@ -70,7 +70,9 @@ shape may be introduced alongside its earlier readable v1 form. An
 incompatible replacement follows the version transition above. Promote a
 form when independent uses and upgrade evidence justify a stable promise.
 The number of consumers is one input to that decision. A form published
-as stable stays stable in that version.
+as stable stays stable in that version. Lab plugins using a provisional
+form receive a `provisional-key` notice that leaves validation and strict
+mode free to pass.
 
 - Workflow steps' `when`, `each` and `approval` are provisional. Their
   conditional execution, fan-out and approval semantics have fixture

@@ -43,7 +43,8 @@ def test_the_example_declares_its_writer_and_its_transfers_export_through_it(
     plugin: Path,
 ) -> None:
     result = load_plugin(plugin)
-    assert [(p.code, p.path) for p in result.problems] == [("provisional-key", ("writers",))]
+    assert result.problems == []
+    assert [(p.code, p.path) for p in result.notices] == [("provisional-key", ("writers",))]
     assert result.plugin is not None
     writer = result.plugin.writers["acme/liquid_handling.tecan_worklist"]
     assert (writer.format, writer.many, writer.memory) == (

@@ -3589,7 +3589,8 @@ checks a plugin's keys against its `iki:`:
 - **`x-iki-provisional`.** A provisional form is still gathering evidence
   for a stable contract. A minor release can introduce a revised shape
   with a codemod and release note while earlier v1 declarations remain
-  readable. Lab plugins get a `provisional-key` warning. The forms are a
+  readable. Lab plugins get a `provisional-key` notice outside the
+  validator's `problems` list and warning count. The forms are a
   type's `stock_catalogue`, `service.work_item` and `draws.purposes`,
   workflow steps' `when`, `each` and `approval`, the plugin's Wasm
   `writers`, and the component slots `search.results`, `project.page`
@@ -4610,7 +4611,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `file-too-large`, `not-utf8`, `unreadable-file`, `symlink`, `not-a-mapping` | The file |
 | `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `not-a-directory` | Where manifests are |
 | `missing-api-version`, `unsupported-api-version`, `missing-kind`, `unknown-kind` | A manifest's header |
-| `missing-iki`, `iki-version`, `iki-range`; `deprecated-key`, `provisional-key` (warnings) | The Iki it works with |
+| `missing-iki`, `iki-version`, `iki-range`; `deprecated-key` (warning), `provisional-key` (notice) | The Iki it works with |
 | `schema` | Anything the JSON Schemas catch |
 | `unqualified-name`, `reserved-namespace`, `unqualified-dependency`, `unqualified-reference`, `reserved-name`, `name-too-long`, `duplicate-table`, `column-conflict` | Names |
 | `unknown-role`; `duplicate-role-label` (warning) | Lab roles |
