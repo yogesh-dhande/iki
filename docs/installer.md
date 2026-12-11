@@ -8,7 +8,9 @@ Mac or Windows laptop
 as larger deployments, with PostgreSQL and object storage on the machine or
 your institution's own. It sets up TLS, stages the first administrator and
 checks that Iki is ready. The design is in
-[ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md).
+[ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md). A coding
+agent can do all of this for you:
+[Install Iki with a coding agent](guides/install-iki-with-a-coding-agent.md).
 
 Use a fresh Ubuntu Server 24.04 machine with systemd on amd64 or arm64. The
 installation needs four usable CPUs, eight GiB of available RAM and forty

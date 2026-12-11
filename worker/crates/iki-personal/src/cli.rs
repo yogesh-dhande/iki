@@ -258,6 +258,53 @@ mod tests {
         );
     }
 
+    /// A shell line's words: whitespace splits them, except inside double quotes.
+    fn words(line: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        let (mut word, mut quoted, mut started) = (String::new(), false, false);
+        for c in line.chars() {
+            match c {
+                '"' => (quoted, started) = (!quoted, true),
+                c if c.is_whitespace() && !quoted => {
+                    if started {
+                        found.push(std::mem::take(&mut word));
+                    }
+                    started = false;
+                }
+                c => (word, started) = (word + &c.to_string(), true),
+            }
+        }
+        if started {
+            found.push(word);
+        }
+        found
+    }
+
+    #[test]
+    fn the_coding_agents_guide_runs_commands_iki_personal_takes() {
+        let guides = [
+            include_str!("../../../../.agents/skills/iki-install/SKILL.md"),
+            include_str!("../../../../docs/guides/install-iki-with-a-coding-agent.md"),
+        ];
+        let mut checked = 0;
+        for guide in guides {
+            let joined = guide.replace("\\\n", " ");
+            for line in joined.lines() {
+                // In a shell block, or quoted inline as `./iki-personal ...`.
+                for command in line
+                    .split('`')
+                    .filter(|s| s.trim_start().starts_with("./iki-personal "))
+                {
+                    let words = words(command.trim());
+                    let parsed = parse(&words[1..]);
+                    assert!(parsed.is_ok(), "{command}: {parsed:?}");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 8, "only {checked} iki-personal commands found");
+    }
+
     #[test]
     fn refuses_what_a_command_doesnt_take() {
         for (line, said) in [
