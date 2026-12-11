@@ -1020,11 +1020,14 @@ def queryset(
     user: Any,  # noqa: ANN401 - User
     search: Search,
     templated: Callable[[Any], bool] | None = None,
+    *,
+    with_text: bool = True,
 ) -> QuerySet[Entity]:
     """The entities the user can read that match. Raises :class:`SearchError`.
 
     ``templated`` says which conditions' values are filled in later, as an app's
-    expressions are: their fields and operators are checked, not their values."""
+    expressions are: their fields and operators are checked, not their values.
+    The first page can read exact HRIDs before applying the text predicate."""
     if search.type is not None and search.type not in registry.types():
         raise SearchError([("#/type", f"There’s no entity type {search.type}.")])
     unknown = [t for t in search.types if t not in registry.types()]
@@ -1059,13 +1062,8 @@ def queryset(
         found = found.filter(_in_collection(user, search.collection))
     if search.run is not None:
         found = found.filter(_by_run(user, search.run))
-    if search.q and search.q.strip():
-        names = (
-            ({search.type} if search.exact_type else subtypes(search.type))
-            if search.type
-            else any_of or set(registry.types())
-        )
-        found = found.filter(matching(user, search.q.strip(), names, project=search.project))
+    if with_text:
+        found = found.filter(_text_predicate(user, search))
     errors: list[tuple[str, str]] = []
     if search.where is not None:
         within = (
@@ -1203,6 +1201,19 @@ def named_by(q: str | None) -> Q | None:
     return Q(hrid=text.upper()) if looks_like_hrid(text) else None
 
 
+def _text_predicate(user: User, search: Search) -> Q:
+    text = (search.q or "").strip()
+    if not text:
+        return Q()
+    types = (search.type,) if search.type else search.types
+    names = {
+        name
+        for type_name in types
+        for name in ((type_name,) if search.exact_type else subtypes(type_name))
+    }
+    return matching(user, text, names or set(registry.types()), project=search.project)
+
+
 def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | None = None) -> Q:
     """Entities matching ``q`` by HRID, title fields or notebook document.
 
@@ -1261,8 +1272,23 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
 _SALT = "iki.entities.search"
 
 
+def result_page(
+    user: User, search: Search, cursor: str | None, limit: int
+) -> tuple[list[Entity], str | None]:
+    """Read a search page. The exact HRID lookup uses the same filters, and the HRID
+    itself already satisfies the text search."""
+    candidates = queryset(user, search, with_text=False)
+    found = candidates.filter(_text_predicate(user, search))
+    return page(found, search, cursor, limit, candidates=candidates)
+
+
 def page(
-    found: QuerySet[Entity], search: Search, cursor: str | None, limit: int
+    found: QuerySet[Entity],
+    search: Search,
+    cursor: str | None,
+    limit: int,
+    *,
+    candidates: QuerySet[Entity] | None = None,
 ) -> tuple[list[Entity], str | None]:
     """One page of the search's results, and the cursor for the next (or None).
 
@@ -1275,7 +1301,9 @@ def page(
     rest = found.exclude(named)
     if cursor:
         return _page(rest, search, cursor, limit)
-    first = list(found.filter(named).order_by("pk")[: limit - 1])
+    first = list(
+        (found if candidates is None else candidates).filter(named).order_by("pk")[: limit - 1]
+    )
     if not first:
         return _page(found, search, cursor, limit)
     rows, after = _page(rest, search, None, limit - len(first))
@@ -1315,12 +1343,13 @@ def _page(
     ordered = found.annotate(sort_value=expression)
     value, pk = (_restore(col, after[0]), after[1]) if after is not None else (None, None)
     in_blanks = after is not None and value is None
+    nullable = col.name not in {"hrid", "updated_at"}
     rows: list[Entity] = []
     if not in_blanks:
         # Those with a value first, in an order its index reads: descending, that's with
         # blanks first, which there are none of here (blanks last, no index would serve),
         # and ties newest first, as an index on the value and the ID reads backwards.
-        valued = ordered.filter(sort_value__isnull=False)
+        valued = ordered.filter(sort_value__isnull=False) if nullable else ordered
         if after is not None:
             near, past, tie = ("lte", "lt", "lt") if search.descending else ("gte", "gt", "gt")
             valued = valued.filter(
@@ -1336,7 +1365,7 @@ def _page(
         if not _indexed(col):
             _refuse_a_long_sort(valued[: limit + 1], col, form)
         rows = list(valued[: limit + 1])
-    if len(rows) <= limit:
+    if nullable and len(rows) <= limit:
         # Then those without one, oldest first.
         blanks = ordered.filter(sort_value__isnull=True).order_by("pk")
         if in_blanks:

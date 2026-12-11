@@ -3407,9 +3407,7 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
         then=tuple((t.field, t.descending) for t in payload.then),
     )
     with _searching(indexed_joins=payload.project is not None), access.projects_read_now(me):
-        rows, cursor = search.page(
-            search.queryset(me, wanted), wanted, payload.cursor, payload.limit
-        )
+        rows, cursor = search.result_page(me, wanted, payload.cursor, payload.limit)
         return {"items": _search_out(me, rows, wanted), "next_cursor": cursor}
 
 
