@@ -234,6 +234,9 @@ def test_files_are_found_by_what_they_state_as_by_their_name(world: World) -> No
         "sample_id": None,
         "plate_id": None,
         "run_name": None,
+        "event_count": None,
+        "parameter_count": None,
+        "event_data": None,
     }
 
 
@@ -755,6 +758,9 @@ def test_a_files_own_format_says_which_instrument_and_who(world: World, s3: Any)
         "instrument": {"value": "Aurora", "stated_in": "FCS keyword $CYT"},
         "serial": {"value": "N0354", "stated_in": "FCS keyword $CYTSN"},
         "operator": {"value": "Admin", "stated_in": "FCS keyword $OP"},
+        "event_count": {"value": "20000", "stated_in": "FCS keyword $TOT"},
+        "parameter_count": {"value": "27", "stated_in": "FCS keyword $PAR"},
+        "event_data": {"value": "Absent", "stated_in": "FCS HEADER DATA offsets"},
     }
     assert file.read_groups == [] and file.stated_text == "Aurora\nN0354\nAdmin"
     viewer = api_as(world, "viewer")
@@ -763,6 +769,8 @@ def test_a_files_own_format_says_which_instrument_and_who(world: World, s3: Any)
     assert page["facts"]["manufacturer"] is None
     assert page["read_groups"] == []
     assert every(viewer, q="n0354") == ["Jeremy 20200720-input.fcs"]
+    # What it holds is shown, but isn't what it's found by.
+    assert every(viewer, q="absent") == [] and every(viewer, q="20000") == []
     with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("UPDATE iki_file SET facts = '{}' WHERE id = %s", [file.pk])
 
