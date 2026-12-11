@@ -956,7 +956,8 @@ def test_waits_and_asks_again_when_uniprot_says_to_slow_down(tmp_path: Path, uni
         (
             "P69905 Q99999",
             "::error UniProt has no entry Q99999: it may have been merged into another or "
-            "made obsolete. Search for it at https://www.uniprot.org.",
+            "made obsolete. Search for it at https://www.uniprot.org. "
+            "[iki-service:outside_record_not_found:UniProt]",
         ),
         (
             "P69905 HBA_HUMAN",

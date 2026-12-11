@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: AssayRequest
 label: Assay request
-schema_version: 1
+schema_version: 2
 description: Samples a project sends a core facility to measure (ADR 0132).
 hrid: { prefix: ARQ }
 service:

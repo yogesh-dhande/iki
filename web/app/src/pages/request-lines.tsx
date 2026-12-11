@@ -20,6 +20,7 @@ import { useId, useState } from "react";
 import { iki, problemOf, useApiMutation } from "../api";
 import { ENTITIES, type Entity } from "../entities";
 import { REQUEST_LINE_STATE } from "../status-words";
+import { useSteady } from "../steady";
 import {
   Button,
   ConfirmDialog,
@@ -214,7 +215,10 @@ export function RequestLines({ entity }: { entity: Entity }) {
         }),
       ),
   );
-  const pages = lines.data?.pages ?? [];
+  // A refresh can change a row's height (a reason under its state) or the tally's, above
+  // rows that can be pressed: drawn as it was while a press is on, and as it came once
+  // it's let go, so no box moves under a press (steady.ts).
+  const pages = useSteady(lines.data)?.pages ?? [];
   const items = pages.flatMap((p) => p.items);
   const first = pages[0];
   if (lines.error) {
@@ -269,11 +273,15 @@ export function RequestLines({ entity }: { entity: Entity }) {
       },
     );
   };
+  // From what's chosen when it's drawn next, not when this was: a box pressed as a change is
+  // sent, or as its refresh is drawn, isn't lost.
   const toggle = (line: string, on: boolean) => {
-    const next = new Set(chosen);
-    if (on) next.add(line);
-    else next.delete(line);
-    setChosen(next);
+    setChosen((now) => {
+      const next = new Set(now);
+      if (on) next.add(line);
+      else next.delete(line);
+      return next;
+    });
   };
   const action = ACTIONS.find((a) => a.state === asking);
   const count = sending ?? picked.length;
@@ -445,9 +453,13 @@ export function SentInCard({
   const id = useId();
   const [all, setAll] = useState(false);
   const rest = useQuery({ ...sentInQuery(recordId), enabled: all });
-  if (!first || first.items.length === 0) return null;
+  // Refreshed as the record's page is, above the rail's other cards: as it was while a
+  // press is on, so nothing below moves under it (steady.ts).
+  const page = useSteady(first);
+  const more = useSteady(rest.data);
+  if (!page || page.items.length === 0) return null;
   const shown: { items: readonly SentIn[]; refs: Record<string, Ref> } =
-    all && rest.data ? rest.data : { items: first.items, refs: first.refs ?? {} };
+    all && more ? more : { items: page.items, refs: page.refs ?? {} };
   return (
     <section className="card rail-card" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`}>
@@ -465,7 +477,7 @@ export function SentInCard({
           </li>
         ))}
       </ul>
-      {first.next_cursor && !(all && rest.data) ? (
+      {page.next_cursor && !(all && more) ? (
         <Button
           variant="quiet"
           busy={all && rest.isPending}

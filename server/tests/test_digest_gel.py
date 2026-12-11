@@ -1,5 +1,5 @@
 # ruff: noqa: F811 - shared Playwright fixtures are injected by name.
-"""Saved fragment sizes are shown on the digest and plasmid records in real browsers."""
+"""Saved fragment sizes are shown on a digest's declared gel tab in real browsers."""
 
 import re
 from typing import Any
@@ -66,7 +66,11 @@ def digest_types() -> dict[str, dict[str, Any]]:
             "identity": list(spec.identity),
             "fields": [field_out(name, spec.fields[name], "iki/plasmid") for name in fields],
             "values_schema": {},
-            "viewers": [],
+            # As the type declares them: Assembly's gel tab, and none on a Plasmid.
+            "viewers": [
+                {"viewer": v.viewer, "label": v.label, "fragments": v.fragments}
+                for v in spec.viewers
+            ],
             "exports": [],
             "rules": [],
             "notifications": [],
@@ -171,15 +175,21 @@ def _result_records(
 
 
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-def test_saved_digest_and_plasmid_gels_fit_a_phone(
+def test_a_digests_declared_gel_fits_a_phone(
     open_as: Any, world: World, digest_types: dict[str, dict[str, Any]], color_scheme: str
 ) -> None:
+    assert digest_types[ASSEMBLY]["viewers"] == [
+        {"viewer": "gel", "label": "Virtual gel", "fragments": "fragments"}
+    ]
+    assert digest_types[PLASMID]["viewers"] == []
     page = open_as("viewer", "/projects/kinase-atlas/", color_scheme)
     page.set_viewport_size({"width": 390, "height": 844})
     plasmid, digest, other, searches = _result_records(page, world, digest_types)
 
     page.goto(f"/entities/{digest['hrid']}/")
-    expect(page.get_by_role("heading", name="Virtual gel")).to_be_visible()
+    expect(page.get_by_role("heading", name="Synthetic digest", level=1)).to_be_visible()
+    page.get_by_role("link", name="Virtual gel", exact=True).click()
+    expect(page).to_have_url(re.compile(rf"/entities/{digest['hrid']}/viewers/gel/"))
     gel = page.locator("iki-virtual-gel")
     expect(gel.get_by_role("img", name="Virtual gel band pattern")).to_be_visible()
     ladder = page.get_by_role("combobox", name="DNA ladder")
@@ -206,31 +216,21 @@ def test_saved_digest_and_plasmid_gels_fit_a_phone(
     assert page.evaluate("document.documentElement.scrollWidth - innerWidth <= 1")
     assert_clean(page)
 
-    page.goto(f"/entities/{plasmid['hrid']}/")
-    digest_result = page.get_by_role("combobox", name="Digest result")
-    expect(digest_result).to_be_visible()
-    assert searches, "The plasmid page should read saved digest results"
-    search = searches[-1]
-    sequence = plasmid["values"]["sequence"]
-    assert search["project"] == str(world.project.pk)
-    assert search["archived"] is False
-    assert search["where"] == {
-        "all": [
-            {"field": "fragments", "op": "is_set", "value": True},
-            {
-                "any": [
-                    {"field": "backbone", "op": "eq", "value": sequence},
-                    {"field": "inserts", "op": "has", "value": sequence},
-                ]
-            },
-        ]
-    }
-    digest_result.select_option(other["id"])
+    # Each digest's gel draws its own fragments.
+    page.goto(f"/entities/{other['hrid']}/viewers/gel/")
     expect(gel.get_by_role("img", name="Virtual gel band pattern")).to_be_visible()
     gel.get_by_text("Band details", exact=True).press("Enter")
     expect(details.get_by_role("cell", name=re.compile(r"^2[,\s]?250(?: bp)?$"))).to_be_visible()
     expect(details).not_to_contain_text("Synthetic insert")
     assert page.evaluate("document.documentElement.scrollWidth - innerWidth <= 1")
     assert_clean(page)
-    page.get_by_role("link", name="Open digest record").click()
-    expect(page.get_by_role("heading", name="Second synthetic digest", level=1)).to_be_visible()
+
+    # A plasmid declares no gel: its page neither draws one nor searches for digests. Its
+    # related assemblies are opened through its record links.
+    page.goto(f"/entities/{plasmid['hrid']}/")
+    expect(page.get_by_role("heading", name="Synthetic plasmid", level=1)).to_be_visible()
+    expect(page.locator("nav.record-tabs")).to_be_visible()
+    expect(page.locator("nav.record-tabs").get_by_role("link", name="Virtual gel")).to_have_count(0)
+    expect(page.locator("iki-virtual-gel")).to_have_count(0)
+    assert searches == []
+    assert_clean(page)

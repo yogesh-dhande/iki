@@ -130,6 +130,8 @@ test-contracts: ## Run the light CI contract tests (run make test-wasm first)
 	  server/tests/test_api.py::test_each_precondition_declares_its_refusals_and_each_revision_its_etag \
 	  server/tests/test_api.py::test_every_collection_is_a_page \
 	  server/tests/test_api.py::test_role_names_cover_every_project_role \
+	  server/tests/test_api_preflight.py \
+	  server/tests/test_preflight_candidate.py \
 	  server/tests/test_problems.py \
 	  server/tests/test_web_app.py::test_the_published_openapi_document_is_current \
 	  server/tests/test_web_app.py::test_the_worker_protocol_document_is_current \

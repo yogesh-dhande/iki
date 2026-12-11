@@ -79,13 +79,21 @@ if [[ "$fixtures" == 1 ]]; then
 fi
 
 # Browsers resolve the dev identity providers' *.localhost names to loopback.
-# Inside kind, rewrite the same names to the Services so issuer URLs agree.
+# Inside kind, resolve them to the Services so issuer URLs agree. The fixture
+# cluster also resolves PubChem to its local replay service.
 corefile=$(kc -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
 patched=$corefile
-for idp in keycloak shibboleth; do
-  rewrite="rewrite name exact $idp.iki.localhost $idp.iki.svc.cluster.local answer auto"
+rewrites=(
+  "keycloak.iki.localhost keycloak.iki.svc.cluster.local"
+  "shibboleth.iki.localhost shibboleth.iki.svc.cluster.local"
+)
+if [[ "$fixtures" == 1 ]]; then
+  rewrites+=("pubchem.ncbi.nlm.nih.gov fake-pubchem.iki.svc.cluster.local")
+fi
+for names in "${rewrites[@]}"; do
+  rewrite="rewrite name exact $names answer auto"
   if ! grep -qF "$rewrite" <<<"$patched"; then
-    log "Pointing $idp.iki.localhost at the in-cluster Service (CoreDNS)"
+    log "Pointing ${names%% *} at the in-cluster Service (CoreDNS)"
     patched=$(awk -v rule="    $rewrite" '{print} /^\.:53 \{/ {print rule}' <<<"$patched")
   fi
 done
@@ -166,13 +174,13 @@ fi
 
 if [[ "$fixtures" == 1 ]]; then
   # A certificate authority for the dev cluster's fake services that runs reach
-  # over HTTPS (the fake LIMS and the fake FoldCloud, fixtures/fake-lims.yaml and
-  # fixtures/fake-foldcloud.yaml): runs check TLS end to end, through the egress
-  # proxy, as they would a lab's LIMS with a certificate from its internal CA.
+  # over HTTPS (the fake LIMS, FoldCloud and PubChem): runs check TLS end to end,
+  # through the egress proxy using the dev cluster's own CA.
   # Workers and the egress proxy trust iki-dev-ca's bundle: the public CAs
   # (certifi's, from the project's environment) and this one.
   if ! kc -n "$NAMESPACE" get secret fake-lims-tls >/dev/null 2>&1 ||
-    ! kc -n "$NAMESPACE" get secret fake-foldcloud-tls >/dev/null 2>&1; then
+    ! kc -n "$NAMESPACE" get secret fake-foldcloud-tls >/dev/null 2>&1 ||
+    ! kc -n "$NAMESPACE" get secret fake-pubchem-tls >/dev/null 2>&1; then
     log "Generating the dev CA and the fake services' certificates"
     certs=$(mktemp -d)
     trap 'rm -rf "$certs"' EXIT
@@ -181,10 +189,12 @@ if [[ "$fixtures" == 1 ]]; then
       -keyout "$certs/ca.key" -out "$certs/ca.csr" 2>/dev/null
     openssl x509 -req -in "$certs/ca.csr" -signkey "$certs/ca.key" -days 3650 \
       -extfile "$certs/ca.ext" -out "$certs/ca.crt" 2>/dev/null
-    for service in fake-lims fake-foldcloud; do
-      printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:%s.iki.svc\nauthorityKeyIdentifier=keyid\n' \
-        "$service" >"$certs/$service.ext"
-      openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$service.iki.svc" \
+    for service in fake-lims fake-foldcloud fake-pubchem; do
+      host="$service.iki.svc"
+      if [[ "$service" == fake-pubchem ]]; then host=pubchem.ncbi.nlm.nih.gov; fi
+      printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:%s\nauthorityKeyIdentifier=keyid\n' \
+        "$host" >"$certs/$service.ext"
+      openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$host" \
         -keyout "$certs/$service.key" -out "$certs/$service.csr" 2>/dev/null
       openssl x509 -req -in "$certs/$service.csr" -CA "$certs/ca.crt" -CAkey "$certs/ca.key" \
         -CAcreateserial -days 825 -extfile "$certs/$service.ext" -out "$certs/$service.crt" 2>/dev/null
@@ -195,7 +205,7 @@ if [[ "$fixtures" == 1 ]]; then
     kc -n "$NAMESPACE" delete secret iki-dev-ca --ignore-not-found >/dev/null
     kc -n "$NAMESPACE" create secret generic iki-dev-ca \
       --from-file=bundle.pem="$certs/bundle.pem" >/dev/null
-    for service in fake-lims fake-foldcloud; do
+    for service in fake-lims fake-foldcloud fake-pubchem; do
       kc -n "$NAMESPACE" delete secret "$service-tls" --ignore-not-found >/dev/null
       kc -n "$NAMESPACE" create secret tls "$service-tls" \
         --cert="$certs/$service.crt" --key="$certs/$service.key" >/dev/null

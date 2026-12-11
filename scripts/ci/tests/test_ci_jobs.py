@@ -1,8 +1,11 @@
 """Keep the PR jobs, post-merge suites, and required result in sync."""
 
 import os
+import re
+import runpy
 import subprocess
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +13,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
+PUBLISH_RETRY = Path(__file__).resolve().parents[1] / "retry-sigstore.py"
 
 CODE_CHECK = "needs.changes.outputs.code == 'true'"
 SERVER_INPUTS = "needs.changes.outputs.server_image == 'true'"
@@ -56,6 +60,162 @@ def definition(path: Path) -> dict[str, Any]:
 
 def workflow(name: str) -> dict[str, Any]:
     return definition(WORKFLOWS / name)
+
+
+def test_image_publish_wraps_cosign_and_attestation_verification() -> None:
+    commands = [
+        line.strip()
+        for job in workflow("publish.yml")["jobs"].values()
+        for step in job.get("steps", [])
+        for line in step.get("run", "").splitlines()
+    ]
+    wrapper = "scripts/ci/retry-sigstore.py"
+    assert f'{wrapper} sign-image "$REF" "$IDENTITY"' in commands
+    sigstore_calls = [
+        command
+        for command in commands
+        if re.search(r"\b(?:cosign\s+[\w-]+|gh\s+attestation\s+verify)\b", command)
+    ]
+    assert any(command.startswith(f"{wrapper} cosign verify ") for command in sigstore_calls)
+    assert (
+        sum(command.startswith(f"{wrapper} gh attestation verify ") for command in sigstore_calls)
+        == 2
+    )
+    assert all(command.startswith(f"{wrapper} ") for command in sigstore_calls)
+
+
+@pytest.mark.parametrize(("filename", "chain_count"), [("publish.yml", 3), ("release.yml", 9)])
+def test_every_attestation_retries_the_same_pinned_action_and_inputs(
+    filename: str, chain_count: int
+) -> None:
+    first_attempts = []
+    for job_name, job in workflow(filename)["jobs"].items():
+        steps = job.get("steps", [])
+        calls = [
+            index
+            for index, step in enumerate(steps)
+            if step.get("uses", "").startswith("actions/attest")
+        ]
+        assert len(calls) % 3 == 0, job_name
+        for index in range(0, len(calls), 3):
+            start = calls[index]
+            assert calls[index : index + 3] == [start, start + 2, start + 4], job_name
+            first, wait, retry, wait_again, final = steps[start : start + 5]
+            first_attempts.append(first)
+            assert re.fullmatch(r"actions/attest(?:-build-provenance)?@[a-f0-9]{40}", first["uses"])
+            assert first["uses"] == retry["uses"] == final["uses"]
+            assert first["with"] == retry["with"] == final["with"]
+            assert first["continue-on-error"] == retry["continue-on-error"] == "true"
+            assert "continue-on-error" not in final
+            assert job.get("continue-on-error", "false") == "false"
+            assert wait["if"] == retry["if"] == f"steps.{first['id']}.outcome == 'failure'"
+            assert wait_again["if"] == final["if"] == f"steps.{retry['id']}.outcome == 'failure'"
+            assert (wait["run"], wait_again["run"]) == ("sleep 60", "sleep 180")
+    assert len(first_attempts) == chain_count
+
+    if filename == "publish.yml":
+        assert [step["with"]["subject-digest"] for step in first_attempts] == [
+            "${{ steps.index.outputs.digest }}",
+            "${{ steps.built.outputs.amd64 }}",
+            "${{ steps.built.outputs.arm64 }}",
+        ]
+        for step in first_attempts:
+            assert step["with"]["subject-name"] == "${{ steps.name.outputs.image }}"
+            assert step["with"]["push-to-registry"] == "true"
+
+
+REKOR_OUTAGE = (
+    'Error: signing bundle: Post "https://rekor.sigstore.dev/api/v1/log/entries": '
+    'giving up after 2 attempt(s): status 500: {"code":500}\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("error", "attempts"),
+    [
+        (REKOR_OUTAGE, 5),
+        ("(500) unexpected result from transparency log\n", 5),
+        ('Get "https://ghcr.io/v2/": dial tcp: connection refused\n', 5),
+        ("GET https://ghcr.io/v2/: unexpected status code 502 Bad Gateway\n", 5),
+        ("failed to get attestations: HTTP 503: Service Unavailable\n", 5),
+        ("failed to get attestations: HTTP 504: Gateway Timeout\n", 5),
+        ("HTTP 403: unauthorized\n", 1),
+        ("Error: no matching attestations: certificate identity mismatch\n", 1),
+        ("signature verification failed: invalid signature (status 503 in the payload)\n", 1),
+    ],
+)
+def test_publish_retries_only_transient_errors(
+    monkeypatch: pytest.MonkeyPatch, error: str, attempts: int
+) -> None:
+    delays: list[int] = []
+    calls: list[str] = []
+    monkeypatch.setattr("time.sleep", delays.append)
+    retry = runpy.run_path(str(PUBLISH_RETRY))["retry"]
+
+    def fail() -> subprocess.CompletedProcess[str]:
+        calls.append(error)
+        return subprocess.CompletedProcess(["publish"], 1, stderr=error)
+
+    assert retry(fail) == 1
+    assert len(calls) == attempts
+    assert delays == [40, 80, 160, 320][: attempts - 1]
+
+
+@pytest.mark.parametrize(
+    "initial_result",
+    [
+        (1, "", "Error: no signatures found\n"),
+        (1, "", "Error: no valid bundles exist in registry\n"),
+        (0, '[{"critical":{"type":"https://slsa.dev/provenance/v1"}}]', ""),
+    ],
+)
+def test_publish_reuses_a_verified_signature_on_retry_and_rerun(
+    monkeypatch: pytest.MonkeyPatch, initial_result: tuple[int, str, str]
+) -> None:
+    signed = '[{"critical":{"type":"https://sigstore.dev/cosign/sign/v1"}}]'
+    receipt = iter(
+        [
+            initial_result,
+            (1, "", 'Put "https://ghcr.io/v2/": read tcp: connection reset by peer\n'),
+            (0, signed, ""),
+            (0, signed, ""),
+        ]
+    )
+    called: list[tuple[str, ...]] = []
+    delays: list[int] = []
+
+    def fake_cosign(command: tuple[str, ...], **options: Any) -> subprocess.CompletedProcess[str]:
+        assert options["check"] is False
+        called.append(command)
+        code, output, error = next(receipt)
+        return subprocess.CompletedProcess(command, code, stdout=output, stderr=error)
+
+    monkeypatch.setattr(subprocess, "run", fake_cosign)
+    monkeypatch.setattr("time.sleep", delays.append)
+    module = runpy.run_path(str(PUBLISH_RETRY))
+    sign_if_needed: Callable[[str, str], subprocess.CompletedProcess[str]] = module[
+        "sign_if_needed"
+    ]
+    ref = "ghcr.io/example/worker@sha256:" + "a" * 64
+    identity = "https://github.com/example/lab-tools/.github/workflows/publish.yml@refs/heads/main"
+
+    def sign() -> subprocess.CompletedProcess[str]:
+        return sign_if_needed(ref, identity)
+
+    assert module["retry"](sign) == module["retry"](sign) == 0
+    verify = (
+        "cosign",
+        "verify",
+        ref,
+        "--output",
+        "json",
+        "--certificate-identity",
+        identity,
+        "--certificate-oidc-issuer",
+        "https://token.actions.githubusercontent.com",
+    )
+    assert called == [verify, ("cosign", "sign", "--yes", ref), verify, verify]
+    assert delays == [40]
 
 
 def test_ci_job_selection() -> None:

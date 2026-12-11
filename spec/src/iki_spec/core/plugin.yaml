@@ -138,6 +138,7 @@ formats:
       - { hex: "464353332e31" }
       - { hex: "464353332e32" }
     reader: fcs
+    opens_in: { software: FlowJo or FCS Express }
   mzml:
     label: mzML
     media_types: [application/x-mzml]
@@ -161,11 +162,13 @@ formats:
     extensions: [.czi]
     signatures: [{ hex: "5a495352415746494c45" }]
     reader: czi
+    opens_in: { software: ZEN or Fiji, noun: Zeiss CZI image }
   nd2:
     label: Nikon ND2
     media_types: [application/x-nd2]
     extensions: [.nd2]
     signatures: [{ hex: "dacebe0a" }]
+    opens_in: { software: NIS-Elements or Fiji, noun: Nikon ND2 image }
   tiff:
     label: TIFF
     media_types: [image/tiff]

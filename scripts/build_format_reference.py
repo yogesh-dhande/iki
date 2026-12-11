@@ -34,6 +34,11 @@ def _codes(values: Iterable[str]) -> str:
     return ", ".join(f"`{value}`" for value in values)
 
 
+def _prose(value: str) -> str:
+    # Catalog names are plain text. Escape braces because they introduce JavaScript in MDX.
+    return html.escape(" ".join(value.split())).replace("{", "&#123;").replace("}", "&#125;")
+
+
 def reference(registry: FormatRegistry) -> str:
     lines = [
         "---",
@@ -48,10 +53,7 @@ def reference(registry: FormatRegistry) -> str:
         "start of a file. Actions appear under each format their declared file inputs accept.",
     ]
     for fmt in sorted(registry.formats.values(), key=lambda f: (f.label.casefold(), f.id)):
-        # A label is plain text even in MDX, where braces introduce JavaScript.
-        label = (
-            html.escape(" ".join(fmt.label.split())).replace("{", "&#123;").replace("}", "&#125;")
-        )
+        label = _prose(fmt.label)
         lines.extend(["", f"## {label}", "", f"- Format ID `{fmt.id}`"])
         lines.append(f"- Canonical media type `{fmt.canonical}`")
         if aliases := fmt.media_types[1:]:
@@ -65,6 +67,8 @@ def reference(registry: FormatRegistry) -> str:
             lines.append(f"- Metadata reader `{fmt.reader}`")
         if fmt.viewer:
             lines.append(f"- Viewer `{fmt.viewer}`")
+        if fmt.opens_in:
+            lines.append(f"- Opens in {_prose(fmt.opens_in.software)}")
         if parsers := registry.parsers(fmt.id):
             lines.append(f"- Actions {_codes(parsers)}")
     return "\n".join(lines) + "\n"

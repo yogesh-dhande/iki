@@ -9583,6 +9583,33 @@
         "title": "DeploymentPreflightRequest",
         "type": "object"
       },
+      "DesktopSoftwareOut": {
+        "properties": {
+          "noun": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file as a noun phrase, if the format provides one.",
+            "title": "Noun"
+          },
+          "software": {
+            "description": "Desktop software a lab uses to open the file.",
+            "title": "Software",
+            "type": "string"
+          }
+        },
+        "required": [
+          "software",
+          "noun"
+        ],
+        "title": "DesktopSoftwareOut",
+        "type": "object"
+      },
       "DifferenceOut": {
         "properties": {
           "original": {
@@ -11255,6 +11282,7 @@
               "discriminator": {
                 "mapping": {
                   "alignment": "#/components/schemas/AlignmentViewerOut",
+                  "gel": "#/components/schemas/GelViewerOut",
                   "sequence": "#/components/schemas/SequenceViewerOut",
                   "structure": "#/components/schemas/StructureViewerOut"
                 },
@@ -11269,6 +11297,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/AlignmentViewerOut"
+                },
+                {
+                  "$ref": "#/components/schemas/GelViewerOut"
                 }
               ]
             },
@@ -11686,6 +11717,30 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the same request may succeed when tried later.",
+            "title": "Retryable"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outside service named in a fetch failure.",
+            "title": "Service"
           }
         },
         "required": [
@@ -15439,6 +15494,33 @@
         "title": "FreezeIn",
         "type": "object"
       },
+      "GelViewerOut": {
+        "properties": {
+          "fragments": {
+            "description": "The field holding fragment rows, with part and length.",
+            "title": "Fragments",
+            "type": "string"
+          },
+          "label": {
+            "description": "What its tab is called.",
+            "title": "Label",
+            "type": "string"
+          },
+          "viewer": {
+            "const": "gel",
+            "description": "`gel`: recorded fragment sizes on a virtual gel.",
+            "title": "Viewer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "viewer",
+          "label",
+          "fragments"
+        ],
+        "title": "GelViewerOut",
+        "type": "object"
+      },
       "GivenOut": {
         "properties": {
           "unit": {
@@ -19127,6 +19209,16 @@
             "title": "Media Types",
             "type": "array"
           },
+          "opens_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesktopSoftwareOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "parsers": {
             "description": "Installed actions whose file inputs accept the format.",
             "items": {
@@ -19174,6 +19266,7 @@
           "signatures",
           "reader",
           "viewer",
+          "opens_in",
           "parsers"
         ],
         "title": "InstalledFormatOut",
@@ -28667,6 +28760,39 @@
           "unless_same"
         ],
         "title": "OverlapOut",
+        "type": "object"
+      },
+      "OverlayOut": {
+        "properties": {
+          "field": {
+            "description": "The json field holding regions along the sequence.",
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the overlay is called.",
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field naming the source of the regions, if any.",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "field",
+          "label",
+          "source"
+        ],
+        "title": "OverlayOut",
         "type": "object"
       },
       "OverviewOut": {
@@ -47463,6 +47589,14 @@
             "description": "What its tab is called.",
             "title": "Label",
             "type": "string"
+          },
+          "overlays": {
+            "description": "Read-only overlays along the same sequence.",
+            "items": {
+              "$ref": "#/components/schemas/OverlayOut"
+            },
+            "title": "Overlays",
+            "type": "array"
           },
           "sequence": {
             "description": "The field holding the sequence.",

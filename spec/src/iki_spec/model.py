@@ -39,6 +39,7 @@ __all__ = [
     "Condition",
     "Creates",
     "DerivedFrom",
+    "DesktopSoftware",
     "EntityType",
     "Environment",
     "EventSelector",
@@ -1997,10 +1998,19 @@ class Track:
 
 
 @dataclass(frozen=True)
+class Overlay:
+    """Read-only intervals drawn alongside a sequence's own features."""
+
+    field: str
+    label: str = ""  # the field's label if ""
+    source: str = ""  # a string or text field giving the intervals' provenance
+
+
+@dataclass(frozen=True)
 class Viewer:
     """One of Iki's own viewers on a type's pages, and the fields it shows (``display``)."""
 
-    viewer: str  # "sequence", "structure" or "alignment"
+    viewer: str  # "sequence", "structure", "alignment" or "gel"
     label: str
     sequence: str = ""  # a string field with a sequence format
     features: str = ""  # a json field of regions along it, or ""
@@ -2009,6 +2019,14 @@ class Viewer:
     rows: str = ""  # a list of refs to the sequences it aligns, rows headed by their HRIDs
     reference: str = ""  # a ref to the sequence the others were aligned to, or ""
     tracks: tuple[Track, ...] = ()  # the sequence viewer's per-residue values
+    overlays: tuple[Overlay, ...] = ()
+    fragments: str = ""  # the gel viewer's rows of part names and fragment sizes
+
+    @property
+    def feature_fields(self) -> tuple[str, ...]:
+        """The interval fields shown on this sequence, including its own features."""
+        primary = (self.features,) if self.features else ()
+        return (*primary, *(overlay.field for overlay in self.overlays))
 
 
 @dataclass(frozen=True)
@@ -2421,6 +2439,16 @@ class ApiUse:
 
 
 @dataclass(frozen=True)
+class LaunchCheck:
+    """A CEL rule that must hold before an action's run may start."""
+
+    check: str
+    message: str
+    param: str
+    when: str | None = None
+
+
+@dataclass(frozen=True)
 class Action:
     plugin: str
     name: str
@@ -2459,6 +2487,7 @@ class Action:
     file: str | None = None
     #: A lab's own metadata about it, by name (ADR 0293): kept and shown, never acted on.
     annotations: dict[str, str] = field(default_factory=dict)
+    checks: dict[str, LaunchCheck] = field(default_factory=dict)
 
     @property
     def qualified_name(self) -> str:
@@ -2787,6 +2816,14 @@ class FileSignature:
 
 
 @dataclass(frozen=True)
+class DesktopSoftware:
+    """Plain text for opening a file outside Iki."""
+
+    software: str
+    noun: str | None = None
+
+
+@dataclass(frozen=True)
 class FileFormat:
     """One plugin's declaration, qualified by its owner (ADR 0213)."""
 
@@ -2801,6 +2838,7 @@ class FileFormat:
     # Keep the default for shared extensions even when a compiled JSON object's keys
     # are sorted for hashing or stored in a database.
     order: int = 0
+    opens_in: DesktopSoftware | None = None
 
     @property
     def canonical(self) -> str:
@@ -2808,6 +2846,7 @@ class FileFormat:
 
     @classmethod
     def read(cls, id: str, data: dict[str, Any], order: int) -> FileFormat:
+        opens_in = data.get("opens_in")
         return cls(
             id=id,
             order=order,
@@ -2817,6 +2856,7 @@ class FileFormat:
             signatures=tuple(FileSignature(**s) for s in data.get("signatures", ())),
             reader=data.get("reader"),
             viewer=data.get("viewer"),
+            opens_in=DesktopSoftware(**opens_in) if opens_in is not None else None,
         )
 
 
@@ -3019,6 +3059,7 @@ _DATACLASSES = (
     Extension,
     Plugin,
     FileFormat,
+    DesktopSoftware,
     FileSignature,
     Action,
     Metric,
@@ -3045,6 +3086,8 @@ _DATACLASSES = (
     ComponentEntities,
     Viewer,
     Track,
+    Overlay,
+    LaunchCheck,
     LabRole,
     ApiCredential,
     ApiWebhook,
@@ -3074,6 +3117,12 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (isinstance(value, Plugin) and f.name == "formats" and not value.formats)
             and not (isinstance(value, Action) and f.name == "keeps" and value.keeps is None)
             and not (isinstance(value, Action) and f.name == "holds" and not value.holds)
+            and not (isinstance(value, Action) and f.name == "checks" and not value.checks)
+            and not (
+                isinstance(value, Viewer)
+                and f.name in {"overlays", "fragments"}
+                and not getattr(value, f.name)
+            )
             and not (
                 isinstance(value, Input) and f.name == "derived_from" and value.derived_from is None
             )
@@ -3157,7 +3206,8 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
 
 def _viewer(data: dict[str, Any]) -> Viewer:
     tracks = tuple(Track(**t) for t in data.get("tracks") or ())
-    return Viewer(**{**data, "tracks": tracks})
+    overlays = tuple(Overlay(**item) for item in data.get("overlays") or ())
+    return Viewer(**{**data, "tracks": tracks, "overlays": overlays})
 
 
 def _export(data: dict[str, Any]) -> AnyExport:
@@ -3596,6 +3646,7 @@ def _action(data: dict[str, Any]) -> Action:
             "apis": tuple(api_use(u) for u in data.get("apis") or ()),
             "retry_on": tuple(data["retry_on"]),
             "software": tuple(Software(**w) for w in data.get("software") or ()),
+            "checks": {n: LaunchCheck(**item) for n, item in (data.get("checks") or {}).items()},
         }
     )
 

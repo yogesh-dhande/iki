@@ -26,6 +26,7 @@ retried, on its own.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable, Mapping
 from contextlib import suppress
@@ -1411,12 +1412,28 @@ def _end_pack(job: Job, state: str, reason: str, message: str) -> ActionRun:
     return run
 
 
+_OUTSIDE_SERVICE_ERROR = re.compile(
+    r"(?P<message>.+) \[iki-service:(?P<code>outside_service_unavailable|outside_record_not_found)"
+    r":(?P<service>[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,79})\](?: \(exit status 1\))?"
+)
+
+
+def _attempt_error(reason: str, message: str) -> dict[str, Any]:
+    """The action helper can tag a refusal in the worker's ordinary failure report."""
+    if reason == "failed" and (outside := _OUTSIDE_SERVICE_ERROR.fullmatch(message)):
+        return {
+            **outside.groupdict(),
+            "retryable": outside["code"] == "outside_service_unavailable",
+        }
+    return {"code": reason, "message": message}
+
+
 def _end_attempt(job: Job, state: str, reason: str, message: str) -> ActionRun:
     """Ends this attempt, then retries the run or ends it. Call inside a transaction."""
     now = timezone.now()
     job.state = state
     job.finished_at = now
-    job.error = {"code": reason, "message": message}
+    job.error = _attempt_error(reason, message)
     job.lease_token = None
     job.lease_expires_at = None
     job.save(update_fields=["state", "finished_at", "error", "lease_token", "lease_expires_at"])
@@ -1449,7 +1466,7 @@ def _end_attempt(job: Job, state: str, reason: str, message: str) -> ActionRun:
         return run
     run.status = _FINAL[reason]
     run.finished_at = now
-    run.error = {"code": reason, "message": message}
+    run.error = job.error
     run.save(update_fields=["status", "finished_at", "error"])
     endings.ended(run)
     return run

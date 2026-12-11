@@ -11,6 +11,7 @@ from iki_spec.builtin import CORE_DIRECTORY, core_plugin, using_core
 from iki_spec.formats import AmbiguousSignatureError, FormatRegistry
 from iki_spec.model import (
     Action,
+    DesktopSoftware,
     Field,
     FileFormat,
     FileSignature,
@@ -34,6 +35,7 @@ formats:
     signatures: [{offset: 3, hex: "AABB"}]
     reader: jcamp-dx
     viewer: alignment
+    opens_in: {software: Spectra Lab, noun: Acme spectrum}
 """
 
 TYPE = """apiVersion: iki/v1
@@ -65,6 +67,10 @@ def test_declaration_survives_build_and_drives_lookups(tmp_path: Path) -> None:
     fmt = registry.formats["acme/lab.spectra"]
     assert fmt.canonical == "application/vnd.acme.spectra"
     assert (fmt.reader, fmt.viewer) == ("jcamp-dx", "alignment")
+    assert fmt.opens_in == DesktopSoftware("Spectra Lab", "Acme spectrum")
+    compiled = plugin_to_dict(loaded.plugin)
+    del compiled["formats"][fmt.id]["opens_in"]
+    assert plugin_from_dict(compiled).formats[fmt.id].opens_in is None
     assert registry.by_signature(b"abc\xaa\xbb") == fmt
     assert registry.by_signature(b"abc\xaa") is None
     assert registry.by_extension("run.SPECTRA.GZ") == (fmt,)
@@ -142,6 +148,18 @@ def test_unsupported_or_unbounded_recognizers_are_rejected(
 ) -> None:
     write_plugin(tmp_path, MANIFEST.partition("    signatures:")[0] + declaration + "\n")
     assert not load_plugin(tmp_path).ok
+
+
+@pytest.mark.parametrize(
+    "opens_in",
+    ['{software: " "}', '{software: "Line\\nBreak"}', "{noun: Spectrum}", '{software: ["App"]}'],
+)
+def test_desktop_software_must_be_a_plain_text_name(tmp_path: Path, opens_in: str) -> None:
+    write_plugin(
+        tmp_path,
+        MANIFEST.replace("{software: Spectra Lab, noun: Acme spectrum}", opens_in),
+    )
+    assert any("opens_in" in problem.path for problem in load_plugin(tmp_path).errors)
 
 
 def test_signatures_are_specific_and_ambiguous_bytes_have_no_winner() -> None:

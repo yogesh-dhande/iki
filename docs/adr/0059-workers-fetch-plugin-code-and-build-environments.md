@@ -24,7 +24,9 @@ also stop their worker until they did it again.
 build` writes each plugin it fetched from a commit as a gzipped tar,
 `<name>-<sha>.tar.gz`, beside the server's plugin manifests. The tar holds
 only regular files, with no times or owners, so the same commit always
-gives the same bytes. `lock.json` records each bundle's SHA-256 and size.
+gives the same bytes. The builder streams the tar through gzip and hashes
+the compressed bytes as it writes them to a temporary file. It publishes
+the completed archive and records its SHA-256 and size in `lock.json`.
 For each environment workers build, it also records the digest and the
 files in the bundle that build it. A plugin with a symbolic link is
 refused, since a link could point anywhere on the computer that unpacks it.

@@ -308,13 +308,15 @@ describe("a working table", () => {
     const ambiguous = cell(table, 3, "Amount");
     await user.click(ambiguous);
     await focused(ambiguous);
-    await user.keyboard("1,234");
-    expect(within(ambiguous).getByRole("textbox")).toHaveValue("1,234");
-    await user.click(cell(table, 1, "Item"));
-    // Leaving the cell commits it; under load the held text renders a tick later.
-    await waitFor(() => {
-      expect(cell(table, 3, "Amount")).toHaveTextContent("1,234");
-    });
+    await user.keyboard("1");
+    const editor = within(ambiguous).getByRole("textbox");
+    await focused(editor, "editing the ambiguous amount");
+    await user.keyboard(",234");
+    expect(editor).toHaveValue("1,234");
+    // Commit from the focused editor, then wait for focus to move to the cell above it.
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    await focused(cell(table, 2, "Amount"), "after committing the ambiguous amount");
+    expect(cell(table, 3, "Amount")).toHaveTextContent("1,234");
     expect(cell(table, 3, "Amount")).toHaveAccessibleDescription(
       "“1,234” reads as 1234 or 1.234: type it without the comma, or with a decimal point.",
     );
