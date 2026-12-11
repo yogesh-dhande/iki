@@ -51,7 +51,7 @@ from iki_server.accounts.models import PLACEHOLDER_DOMAIN, SERVICE_ACCOUNT_DOMAI
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import members, reading
+from iki_server.bundles import members, reading, waiting
 from iki_server.bundles.imports import _current, _Planner, _typed, archive_hold, check_archive
 from iki_server.bundles.models import (
     BundleImport,
@@ -414,6 +414,8 @@ class _Writer:
     counts: Counter[str] = field(default_factory=Counter)
     #: Each registry entry's ID here, by its ID in the bundle, where they differ.
     renamed: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    #: The rows its members leave waiting for another project (ADR 0378).
+    waits: list[members.Wait] = field(default_factory=list)
 
     def write(self) -> dict[str, Any]:
         self._people()
@@ -442,6 +444,10 @@ class _Writer:
         for run in self.bundle.lines("runs.ndjson"):
             self._run(run)
         brought = {**before, **self._members(first=False)}
+        # The rows its members left waiting for another project are kept, and every waiting
+        # row whose ends are here now, an earlier import's or its own, is written (ADR 0378).
+        waiting.keep(self.made, self.waits, self.people, self.agents)
+        joined = waiting.complete(self.made)
         self._rename_in_apps()
         # Their computed values by this deployment's expressions (ADR 0297), after their
         # history from there, before they're checked against its rules.
@@ -472,6 +478,7 @@ class _Writer:
             "breaking": self.counts["breaking"],
             "held": self.counts["held"],
             **brought,
+            "waiting": joined,
         }
 
     # Optional members (ADR 0378) ----------------------------------------------------------
@@ -481,22 +488,23 @@ class _Writer:
         what is worked out again from them; or, ``first``, those the entities' own rows
         need, before them: what each wrote, by member."""
         plan = self.made.plan
-        return {
-            m.name: m.apply(
-                members.Applying(
-                    made=self.made,
-                    bundle=self.bundle,
-                    member=m,
-                    section=plan.get("sections", {}).get(m.name, {}),
-                    decisions=plan.get("members", {}).get(m.name, {}),
-                    user=self._user,
-                    agent=self._agent,
-                    renamed=self.renamed,
-                )
+        written = {}
+        for m in members.registered():
+            if m.first != first:
+                continue
+            context = members.Applying(
+                made=self.made,
+                bundle=self.bundle,
+                member=m,
+                section=plan.get("sections", {}).get(m.name, {}),
+                decisions=plan.get("members", {}).get(m.name, {}),
+                user=self._user,
+                agent=self._agent,
+                renamed=self.renamed,
             )
-            for m in members.registered()
-            if m.first == first
-        }
+            written[m.name] = m.apply(context)
+            self.waits.extend(context.waits)
+        return written
 
     # Who --------------------------------------------------------------------------------
 

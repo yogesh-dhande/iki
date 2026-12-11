@@ -15,7 +15,7 @@ from test_file_fields import add_file
 from test_oauth import bearer, signed_in_token
 
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import exports, reading
+from iki_server.bundles import coverage, exports, reading
 from iki_server.bundles.models import BundleExport
 from iki_server.entities import services
 from iki_server.entities.models import Entity
@@ -169,12 +169,16 @@ def test_a_whole_project_goes_with_every_record_it_has_now(
     elsewhere: Any = services.create(
         world.users["admin"], "acme/protein.Protein", other, {"sequence": "MKWVTF"}
     ).entity
-    # A saved search no bundle carries yet: the bundle says it stays behind.
+    # Every table is carried since part 3a-2 (ADR 0378). A table added later and not carried
+    # yet is listed as staying behind: saved searches stand in for one here.
     SavedSearch.objects.create(
         project=world.project,
         name="Kinases still to validate",
         query={"type": "acme/protein.Protein"},
         created_by=world.users["admin"],
+    )
+    monkeypatch.setattr(
+        coverage, "NOT_YET", {"iki_searches.SavedSearch": "a table not carried yet"}
     )
     # Not limited by how many records may be picked: only by the archive's size.
     monkeypatch.setattr(exports, "MAX_PICKED", 1)

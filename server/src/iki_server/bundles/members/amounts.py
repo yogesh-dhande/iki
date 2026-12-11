@@ -2,8 +2,10 @@
 an amount (ADR 0139), and every movement of its ledger, oldest first.
 
 A movement names other records: where a transfer went or came from, what a draw was used
-in, the lot it came from. They go with the bundle when they're the project's, and must be
-here already when they aren't.
+in, the lot it came from. They go with the bundle when they're the project's. Another
+project's needn't be here (ADR 0378): the movement is written without that link, which
+waits for the record and is filled in once it's here, whatever import brings it
+(:mod:`..waiting`), so the ledger arrives whole and in order.
 
 Low-stock alerts aren't carried: they say whom this deployment told. The hourly maintenance
 pass works them out from the carried ledgers, as it does after any draw here (ADR 0190).
@@ -17,6 +19,7 @@ from decimal import Decimal
 from itertools import batched
 from typing import Any
 
+from django.db import connection
 from django.db.models import Q
 
 from iki_server.amounts.models import Amount, Movement
@@ -27,6 +30,20 @@ from iki_server.bundles.models import EntityPlan
 
 #: What a movement names besides its own record.
 _NAMES = ("counterpart", "used_in", "source")
+#: What each kind of movement is called in a plan's list.
+_KINDS = {
+    "drawn": "draw",
+    "transferred_out": "transfer out",
+    "transferred_in": "transfer in",
+    "aliquoted": "split into aliquots",
+    "aliquot": "split",
+}
+#: What each of a movement's links is, for a plan listing one that waits.
+_LINKS = {
+    "counterpart": "where it went or came from",
+    "used_in": "what it was used in",
+    "source": "the lot it came from",
+}
 
 
 def _follow(entities: Collection[uuid.UUID]) -> set[uuid.UUID]:
@@ -97,6 +114,7 @@ def _movement(m: Movement) -> dict[str, Any]:
 def _plan(context: members.Planning) -> dict[str, Any]:
     names = _ledgers.Names(context)
     section = {"ledgers": 0, "movements": 0, "here": 0, "conflicts": 0, "left": 0}
+    waiting = members.Waiting()
     for batch in batched(context.lines(), _ledgers.BATCH):
         here = _here([line["entity"] for line in batch])
         has = set(
@@ -132,17 +150,26 @@ def _plan(context: members.Planning) -> dict[str, Any]:
                 continue
             new = set(adds)
             added = [m for m in line["movements"] if m["id"] in new]
+            links: dict[str, dict[str, Any]] = {}
             for m in added:
-                for gone in sorted(_ledgers.missing(context, (m[n] for n in _NAMES if m[n]))):
-                    context.problems.append(
-                        f"{label}'s amount ledger names {names.of(gone)}, which isn't in the "
-                        f"bundle or here: import {names.of(gone)} first, or export it with "
-                        f"{label}."
+                gone = _ledgers.missing(context, (m[n] for n in _NAMES if m[n]))
+                for link in (n for n in _NAMES if m[n] in gone):
+                    # Written without it, and filled in once it's here.
+                    kind = _KINDS.get(m["kind"], "movement")
+                    what = f"{label}'s {kind} on {m['created_at'][:10]}"
+                    shown = waiting.add(f"{what}: {_LINKS[link]}", None, [names.of(m[link])])
+                    links[f"{m['id']}:{link}"] = members.waiting(
+                        shown, members.Ends(records=(m[link],)), label=what
                     )
             section["ledgers"] += 1
             section["movements"] += len(added)
-            context.decisions[entity] = {"label": label, "action": "add", "movements": len(added)}
-    return section
+            context.decisions[entity] = {
+                "label": label,
+                "action": "add",
+                "movements": len(added),
+                **({"links": links} if links else {}),
+            }
+    return {**section, "waiting": waiting.section()}
 
 
 def _here(entities: list[str]) -> dict[str, list[str]]:
@@ -177,9 +204,16 @@ def _apply(context: members.Applying) -> dict[str, int]:
                     "nothing was imported. Plan it again."
                 )
             new = set(adds)
-            movements.extend(
-                _row(context, line["entity"], m) for m in line["movements"] if m["id"] in new
-            )
+            links = decision.get("links", {})
+            for m in line["movements"]:
+                if m["id"] not in new:
+                    continue
+                waits = [n for n in _NAMES if f"{m['id']}:{n}" in links]
+                movements.append(_row(context, line["entity"], {**m, **dict.fromkeys(waits)}))
+                for n in waits:
+                    key = f"{m['id']}:{n}"
+                    link = {"entity": line["entity"], "movement": m["id"], "link": n}
+                    context.wait(key, {**link, "target": m[n]}, links[key])
             # Its amount as it is where it's from, which is its last movement's.
             Amount.objects.update_or_create(
                 entity_id=line["entity"],
@@ -227,6 +261,44 @@ def _row(context: members.Applying, entity: str, m: dict[str, Any]) -> Movement:
     )
 
 
+def _complete(context: members.Completing, waits: list[members.Wait]) -> dict[str, members.Outcome]:
+    """Fills in each link an import wrote its movement without, now that the record it names
+    is here: the one thing ever written to a movement after it, and only while it's empty."""
+    rows = Movement.objects.in_bulk([w.line["movement"] for w in waits])
+    said: dict[str, members.Outcome] = {}
+    for wait in waits:
+        link, target = wait.line["link"], wait.line["target"]
+        m = rows.get(uuid.UUID(wait.line["movement"]))
+        now = getattr(m, f"{link}_id", None) if m is not None else None
+        if m is not None and now is not None:
+            same = str(now) == target
+            said[wait.key] = (
+                (members.HERE, "")
+                if same
+                else (
+                    members.CONFLICT,
+                    f"{wait.decision.get('label', 'A movement')} names another record here: "
+                    "Iki doesn't change what a movement recorded.",
+                )
+            )
+            continue
+        if m is None and not context.coming(wait.line["entity"]):
+            said[wait.key] = (members.STILL, "")
+            continue
+        if context.write:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT iki_amount_movement_link_arrived(%s, %s, %s)",
+                    [wait.line["movement"], link, target],
+                )
+                (filled,) = cursor.fetchone()
+            if not filled:
+                said[wait.key] = (members.STILL, "")
+                continue
+        said[wait.key] = (members.WRITTEN, "")
+    return said
+
+
 members.register(
     members.Member(
         name="amounts",
@@ -235,5 +307,7 @@ members.register(
         plan=_plan,
         apply=_apply,
         follow=_follow,
+        complete=_complete,
+        waits_for_follow=True,
     )
 )

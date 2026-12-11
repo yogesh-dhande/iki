@@ -2418,9 +2418,16 @@ export interface paths {
          *     0127). For a record of a registry entry, its entry's revisions follow, as you're told
          *     them: one made through a project you can't read says what it set, not who, how or when.
          *
-         *     Organization events in readable projects follow the revisions with a blank revision number.
-         *     Discussion events follow them, each with the revision its thread is pinned to and, in
-         *     After, the thread, anchor and message text of that version (ADR 0362).
+         *     What happened to it before an import brought it here (ADR 0378) follows the revisions,
+         *     oldest first: the source deployment's audit events about it and its registry entry, as
+         *     ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
+         *     the deployment that recorded it in Source deployment, its ID there in Source event, the
+         *     actor's email address there in Email and who that is here in Who, and the details it
+         *     recorded, as recorded, in After. Then what happened here: organization events in
+         *     readable projects, with a blank revision number, and discussion events, each with the
+         *     revision its thread is pinned to and, in After, the thread, anchor and message text of
+         *     that version (ADR 0362). Source deployment and Source event are blank for what happened
+         *     here.
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -10651,9 +10658,14 @@ export interface components {
             source_modified_at: string;
             /**
              * Worker Id
-             * Format: uuid
+             * @description The worker that observed it; null when that was another deployment's.
              */
-            worker_id: string;
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name, as it was then.
+             */
+            worker_name: string;
         };
         /** CollectedFilters */
         CollectedFilters: {
@@ -10730,9 +10742,14 @@ export interface components {
             rule_version: number;
             /**
              * Worker Id
-             * Format: uuid
+             * @description The worker that observed it; null when that was another deployment's.
              */
-            worker_id: string;
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name, as it was then.
+             */
+            worker_name: string;
         };
         /** CollectionGrouping */
         CollectionGrouping: {
@@ -10939,6 +10956,11 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /**
+             * Paused
+             * @description Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+             */
+            paused: string;
             /** Preview At */
             preview_at: string | null;
             /**
@@ -10954,7 +10976,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped" | "paused";
             /** Version */
             version: number;
             /**
@@ -10998,6 +11020,11 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /**
+             * Paused
+             * @description Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+             */
+            paused: string;
             /** Preview At */
             preview_at: string | null;
             project: components["schemas"]["ProjectRef"];
@@ -11014,7 +11041,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped" | "paused";
             /** Version */
             version: number;
             /**
@@ -13973,7 +14000,7 @@ export interface components {
             files: number;
             /**
              * Outside
-             * @description Entities its values or runs refer to that aren't in it.
+             * @description Records, files and runs it refers to that aren't in it (ADR 0378).
              */
             outside: number;
             /** Revisions */
@@ -16339,6 +16366,53 @@ export interface components {
              */
             kind: "image";
         };
+        /** ImportCompletes */
+        ImportCompletes: {
+            /**
+             * Conflicts
+             * @description Those it would let be written that would still wait, as what's here differs from them. They don't stop the import.
+             */
+            conflicts: number;
+            /**
+             * Count
+             * @description The rows earlier imports left waiting for this bundle's project or records (ADR 0378) that importing it completes.
+             */
+            count: number;
+            /**
+             * First
+             * @description The first 100.
+             */
+            first: components["schemas"]["ImportCompletesRow"][];
+        };
+        /** ImportCompletesRow */
+        ImportCompletesRow: {
+            /**
+             * Completes
+             * @description Whether importing this completes it; if not, it waits on, saying why.
+             */
+            completes: boolean;
+            /**
+             * Import Id
+             * Format: uuid
+             * @description The earlier import that left it waiting.
+             */
+            import_id: string;
+            /**
+             * Label
+             * @description What waits, in words.
+             */
+            label: string;
+            /**
+             * Member
+             * @description The optional member (ADR 0378) whose row it is.
+             */
+            member: string;
+            /**
+             * Why
+             * @description Why it would still wait: what here differs from it.
+             */
+            why: string;
+        };
         /** ImportCounts */
         ImportCounts: {
             /** Conflict */
@@ -16598,7 +16672,7 @@ export interface components {
         ImportOutside: {
             /**
              * Count
-             * @description The entities its values refer to that aren't in it.
+             * @description The records, files and runs it refers to that aren't in it (ADR 0378).
              */
             count: number;
             /**
@@ -16674,6 +16748,7 @@ export interface components {
              * @description Whether it can be applied as planned.
              */
             applicable: boolean;
+            completes?: components["schemas"]["ImportCompletes"];
             counts: components["schemas"]["ImportCounts"];
             files: components["schemas"]["ImportFiles"];
             /**
@@ -16705,6 +16780,7 @@ export interface components {
             signing_keys: components["schemas"]["ImportSigningKey"][];
             /** Types */
             types: components["schemas"]["ImportType"][];
+            waiting?: components["schemas"]["ImportWaiting"];
         };
         /** ImportRunRef */
         ImportRunRef: {
@@ -16868,6 +16944,63 @@ export interface components {
             schema_version: number;
             /** Type */
             type: string;
+        };
+        /** ImportWaiting */
+        ImportWaiting: {
+            /**
+             * Completed
+             * @description Of them, once it's applied, how many have since been completed, by the import that brought what they join.
+             * @default 0
+             */
+            completed: number;
+            /**
+             * Count
+             * @description The rows joining its records to another project's (ADR 0378) that wait for that project to be imported here. They don't stop the import.
+             */
+            count: number;
+            /**
+             * First
+             * @description The first 100.
+             */
+            first: components["schemas"]["ImportWaitingRow"][];
+        };
+        /** ImportWaitingRow */
+        ImportWaitingRow: {
+            /**
+             * Ended At
+             * @description When it was completed or replaced.
+             */
+            ended_at?: string | null;
+            /**
+             * Label
+             * @description What waits, in words.
+             */
+            label: string;
+            /**
+             * Member
+             * @description The optional member (ADR 0378) whose rows they are.
+             */
+            member: string;
+            /** @description The project it waits for, as it is where the bundle is from: its rows are added when that project's bundle is imported here. */
+            project: components["schemas"]["WaitingProject"] | null;
+            /**
+             * Records
+             * @description Or the records it waits for, by HRID, when it's records it names.
+             */
+            records: string[];
+            /**
+             * State
+             * @description Once the import is applied: whether it still waits, was completed (written, or found here, once what it joins was imported), or a later import's copy of it replaced it.
+             * @default waiting
+             * @enum {string}
+             */
+            state: "waiting" | "completed" | "abandoned";
+            /**
+             * Why
+             * @description Why it still waits though what it joins is here: what here differs from it. Iki doesn't merge, so it waits until that's put right.
+             * @default
+             */
+            why: string;
         };
         /** ImportedApprovalOut */
         ImportedApprovalOut: {
@@ -21364,12 +21497,12 @@ export interface components {
         OutsideRef: {
             /**
              * Here
-             * @description Whether an entity with its ID is here.
+             * @description Whether a record, file or run with its ID is here.
              */
             here: boolean;
             /**
              * Hrid
-             * @description Given when the exporter could read it.
+             * @description A record's or run's HRID, given when the exporter could read it.
              */
             hrid: string | null;
             /**
@@ -21377,13 +21510,33 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Type */
+            /**
+             * Kind
+             * @description A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).
+             * @enum {string}
+             */
+            kind: "record" | "file" | "run";
+            /**
+             * Name
+             * @description A file's name, given when the exporter could read it.
+             */
+            name: string | null;
+            /**
+             * Revision
+             * @description The revision a record was at when the bundle was made, if it says.
+             */
+            revision: number | null;
+            /**
+             * Type
+             * @description A record's type.
+             */
             type: string | null;
             /**
              * Why
+             * @description Why it isn't in the bundle. `ledger`: another project's record only a ledger's rows name, which wait for it here and are completed once it's imported.
              * @enum {string}
              */
-            why: "another-project" | "history" | "purged" | "run" | "unreadable";
+            why: "another-project" | "history" | "ledger" | "purged" | "run" | "unfinished" | "unreadable";
         };
         /** OverlapOut */
         OverlapOut: {
@@ -31491,6 +31644,11 @@ export interface components {
             /** Action */
             action: string;
             /**
+             * At
+             * @description The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+             */
+            at?: string | null;
+            /**
              * Hrid
              * @description Such as BAT-000123.
              */
@@ -31618,6 +31776,11 @@ export interface components {
         StepWorkRunOut: {
             /** Action */
             action: string;
+            /**
+             * At
+             * @description The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+             */
+            at?: string | null;
             /**
              * Hrid
              * @description Such as RUN-000123.
@@ -33110,6 +33273,19 @@ export interface components {
              * @description Bytes.
              */
             size: number;
+        };
+        /** WaitingProject */
+        WaitingProject: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Its ID where the bundle is from.
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
         };
         /** WalkFileOut */
         WalkFileOut: {

@@ -1549,6 +1549,139 @@ describe("an import", () => {
     expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
   });
 
+  it("lists what waits for another project, which doesn't stop the import", async () => {
+    const { plan } = planned();
+    if (!plan) throw new Error("no plan");
+    onImport(
+      planned({
+        plan: {
+          ...plan,
+          problems: [],
+          applicable: true,
+          waiting: {
+            count: 2,
+            completed: 0,
+            first: [
+              {
+                member: "requests",
+                label: "ARQ-000004, sent to Bioanalytical Core",
+                project: { id: "c", slug: "bioanalytical-core", name: "Bioanalytical Core" },
+                records: [],
+                state: "waiting",
+                why: "",
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await renderApp(PATH);
+    const waiting = await screen.findByRole("heading", { name: "Waiting for other projects" });
+    const section = card("Waiting for other projects");
+    expect(waiting).toBeVisible();
+    expect(
+      within(section).getByText(/ARQ-000004, sent to Bioanalytical Core: waits for/),
+    ).toBeVisible();
+    expect(within(section).getByText("bioanalytical-core")).toBeVisible();
+    expect(within(section).getByText("And 1 more.")).toBeVisible();
+    expect(screen.getByText(/it can be imported as planned/)).toBeVisible();
+  });
+
+  it("says which rows it left waiting were added since, and why one still waits", async () => {
+    const { plan } = planned();
+    if (!plan) throw new Error("no plan");
+    onImport(
+      planned({
+        state: "applied",
+        applied_by: { id: ME.id, name: ME.name },
+        reason: "Moving the PK study",
+        applied_at: "2026-12-11T09:30:00Z",
+        plan: {
+          ...plan,
+          problems: [],
+          applicable: true,
+          waiting: {
+            count: 2,
+            completed: 1,
+            first: [
+              {
+                member: "storage",
+                label: "Where PK7-D7-M01-PL is kept, and how it moved",
+                project: null,
+                records: ["BOX-000012"],
+                state: "waiting",
+                why: "PK7-D7-M01-PL has moved here since, and Iki won’t merge two storage ledgers.",
+              },
+              {
+                member: "storage",
+                label: "Where PK7-D7-M02-PL is kept, and how it moved",
+                project: null,
+                records: ["BOX-000012"],
+                state: "completed",
+                why: "",
+                ended_at: "2026-12-11T10:15:00Z",
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "Waiting for other projects" });
+    const section = card("Waiting for other projects");
+    expect(within(section).getByText(/1 was added since/)).toBeVisible();
+    expect(
+      within(section).getByText(
+        /Where PK7-D7-M01-PL is kept, and how it moved: waits for BOX-000012/,
+      ),
+    ).toBeVisible();
+    expect(within(section).getByText(/has moved here since/)).toBeVisible();
+    expect(
+      within(section).getByText(/Where PK7-D7-M02-PL is kept, and how it moved: added/),
+    ).toBeVisible();
+  });
+
+  it("lists what earlier imports left waiting that it completes, and what would wait on", async () => {
+    const { plan } = planned();
+    if (!plan) throw new Error("no plan");
+    onImport(
+      planned({
+        plan: {
+          ...plan,
+          problems: [],
+          applicable: true,
+          completes: {
+            count: 1,
+            conflicts: 1,
+            first: [
+              {
+                member: "triggers",
+                label: "acme/protein.rank_received_requests's firing of 2026-11-03",
+                import_id: "01a264c6-060b-7556-820d-62b417056330",
+                completes: true,
+                why: "",
+              },
+              {
+                member: "storage",
+                label: "Where PK7-D7-M01-PL is kept, and how it moved",
+                import_id: "01a264c6-060b-7556-820d-62b417056330",
+                completes: false,
+                why: "PK7-D7-M01-PL has moved here since, and Iki won’t merge two storage ledgers.",
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "What earlier imports left waiting" });
+    const section = card("What earlier imports left waiting");
+    expect(within(section).getByText(/Importing it adds 1 row/)).toBeVisible();
+    expect(within(section).getByText(/1 row would still wait/)).toBeVisible();
+    expect(within(section).getByText(/has moved here since/)).toBeVisible();
+    expect(screen.getByText(/it can be imported as planned/)).toBeVisible();
+  });
+
   it("says who applied it and why", async () => {
     onImport(
       planned({

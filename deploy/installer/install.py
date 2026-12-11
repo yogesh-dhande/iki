@@ -41,14 +41,14 @@ from importlib.util import module_from_spec
 from pathlib import Path
 from typing import IO, Any, Never
 
-if not __package__:
+if __name__ == "__main__" and not getattr(__spec__, "parent", None):
     # An isolated script has no package or script directory on sys.path. Register
     # the extracted directory and give sibling modules the same install module.
     _package = ModuleSpec("iki_installer", loader=None, is_package=True)
     _package.submodule_search_locations = [str(Path(__file__).resolve().parent)]
     sys.modules[_package.name] = module_from_spec(_package)
-    __package__ = _package.name
-    sys.modules[f"{__package__}.install"] = sys.modules[__name__]
+    __spec__ = ModuleSpec(f"{_package.name}.install", loader=None, origin=__file__)
+    sys.modules[__spec__.name] = sys.modules[__name__]
 
 from . import preflight
 

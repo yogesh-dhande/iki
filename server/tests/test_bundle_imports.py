@@ -57,6 +57,16 @@ class _UndoError(Exception):
     pass
 
 
+def same_people(world: World) -> None:
+    """The world's people sign in at Lab A and here through the same identity provider,
+    which verified their addresses: an import matches them by it (ADR 0379)."""
+    from test_signatures import provider
+
+    User.objects.filter(pk__in=[u.pk for u in world.users.values()]).update(
+        email_verified_by=provider()
+    )
+
+
 def bundle_of(
     world: World, tmp_path: Path, make: Callable[[], list[Any]], *, source: str | None = None
 ) -> Path:

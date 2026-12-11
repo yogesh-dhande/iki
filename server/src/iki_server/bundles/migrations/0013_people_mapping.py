@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     dependencies = [
         ("iki_accounts", "0011_people_across_providers"),
-        ("iki_bundles", "0011_imported_events"),
+        ("iki_bundles", "0012_waiting_rows"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

@@ -24,6 +24,7 @@ import type { Picked } from "../entity-values";
 import type { DraftController } from "../notebook-draft";
 import { newRowId } from "../notebook-tables";
 import { REQUEST_LINE_STATE, RUN_STATUS } from "../status-words";
+import { useSteady } from "../steady";
 import { ConfirmDialog, Loading } from "../ui";
 import { AmountDialog } from "./entity-amount";
 import { judgesDates } from "../calendar";
@@ -84,7 +85,9 @@ export function StepWorkProvider({
   controller?: DraftController | undefined;
   children: ReactNode;
 }) {
-  const work = useQuery({ ...stepWorkQuery(entity.id), enabled: steps }).data;
+  // Refreshed after writes (a request's samples marked at the service, say), inside the
+  // entry's steps, above what can be pressed: as it was while a press is on (steady.ts).
+  const work = useSteady(useQuery({ ...stepWorkQuery(entity.id), enabled: steps }).data);
   return (
     <BenchContext.Provider
       value={{
@@ -139,12 +142,17 @@ function WorkLine({ work, refs }: { work: StepWork; refs: Record<string, Ref> })
     );
   }
   if (work.run) {
+    // A run the work was imported without stays where it was done, with no page here.
     return (
       <li>
         Started{" "}
-        <Link to="/runs/$ref/" params={{ ref: work.run.hrid }}>
-          {work.run.hrid}
-        </Link>
+        {work.run.at ? (
+          `${work.run.hrid} at ${work.run.at}`
+        ) : (
+          <Link to="/runs/$ref/" params={{ ref: work.run.hrid }}>
+            {work.run.hrid}
+          </Link>
+        )}
         : {RUN_STATUS[work.run.status]}
         {stamp}
       </li>
@@ -171,9 +179,13 @@ function WorkLine({ work, refs }: { work: StepWork; refs: Record<string, Ref> })
     return (
       <li>
         Started{" "}
-        <Link to="/batches/$ref/" params={{ ref: work.batch.hrid }}>
-          {work.batch.hrid}
-        </Link>
+        {work.batch.at ? (
+          `${work.batch.hrid} at ${work.batch.at}`
+        ) : (
+          <Link to="/batches/$ref/" params={{ ref: work.batch.hrid }}>
+            {work.batch.hrid}
+          </Link>
+        )}
         , {work.batch.size} runs{stamp}
       </li>
     );
