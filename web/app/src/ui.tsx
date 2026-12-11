@@ -33,7 +33,7 @@ import { buttonState, type ButtonOptions } from "@ikisci/ui/button";
 export { buttonClass } from "@ikisci/ui/button";
 
 import { TopBar, usePhone } from "./page-top";
-import { useSteady } from "./steady";
+import { isPointerDown, useSteady } from "./steady";
 
 // --- Buttons ---------------------------------------------------------------------
 
@@ -642,7 +642,7 @@ function Notices({
   }, [visit]);
   // Never over what has focus (WCAG 2.4.11): what takes focus under them, by Tab or by the
   // page, and what has focus when they come, is moved up from under them. Only then: the
-  // page scrolls as it would without them otherwise.
+  // page scrolls as it would without them otherwise, and never under a press.
   useEffect(() => {
     const node = list.current;
     if (!node || typeof ResizeObserver === "undefined") return;
@@ -667,6 +667,10 @@ function Notices({
       clear(document.activeElement);
     });
     const focused = (event: FocusEvent) => {
+      // What a press focuses is left where it is: it's where the person sees it, pressing
+      // it. Moved now, between the press and its release, it would go from under the
+      // pointer, and the click would land on whatever came there.
+      if (isPointerDown()) return;
       clear(event.target);
     };
     observer.observe(node);
