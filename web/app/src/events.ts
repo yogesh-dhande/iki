@@ -24,27 +24,12 @@
  *   stays, so nothing half typed is lost.
  */
 
-import { useEffect } from "react";
-
-import { iki, isSignedOut, markSignedOut, NOTIFICATIONS, queryClient, unreadQuery } from "./api";
+import { iki, markSignedOut, NOTIFICATIONS, queryClient, unreadQuery } from "./api";
 import { ENTITIES } from "./entities";
-import { isLeaving, whileHere } from "./page-reads";
+import { useEventStream } from "./event-stream";
 import { WORK } from "./people";
 
 export const EVENTS_URL = "/api/v1/events";
-/** How long a hidden tab keeps its stream. */
-export const HIDDEN_GRACE_MS = 5 * 60_000;
-/** Before opening the stream again after the server refused it. */
-export const REFUSED_RETRY_MS = 30_000;
-
-function parse(event: MessageEvent<string>): Record<string, unknown> {
-  try {
-    const data: unknown = JSON.parse(event.data);
-    return data && typeof data === "object" ? (data as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
 
 function setUnread(data: Record<string, unknown>): void {
   const unread = data["unread"];
@@ -68,96 +53,33 @@ export async function refresh(
 
 /** Keeps a live-update stream open while the app is mounted. */
 export function useLiveUpdates(enabled: boolean): void {
-  useEffect(() => {
-    if (!enabled || typeof EventSource === "undefined") return;
-    let source: EventSource | undefined;
-    let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const close = () => {
-      source?.close();
-      source = undefined;
-    };
-
-    const open = () => {
-      if (source || isSignedOut() || isLeaving()) return;
-      const stream = new EventSource(EVENTS_URL, { withCredentials: true });
-      source = stream;
-      stream.addEventListener("ready", (event: MessageEvent<string>) => {
-        setUnread(parse(event));
-        void refresh();
+  const notification = (data: Record<string, unknown>) => {
+    setUnread(data);
+    void refresh();
+  };
+  useEventStream(
+    EVENTS_URL,
+    enabled,
+    {
+      ready: (data) => {
+        notification(data);
         void refresh(WORK);
-      });
-      stream.addEventListener("notification", (event: MessageEvent<string>) => {
-        setUnread(parse(event));
-        void refresh();
-      });
-      stream.addEventListener("notifications_read", (event: MessageEvent<string>) => {
-        setUnread(parse(event));
-        void refresh();
-      });
-      stream.addEventListener("resync", (event: MessageEvent<string>) => {
-        setUnread(parse(event));
+      },
+      notification,
+      notifications_read: notification,
+      resync: (data) => {
+        setUnread(data);
         void refresh(NOTIFICATIONS);
         void refresh(WORK);
-      });
-      // A signed entry was amended, or its addendum released (ADR 0361): which version is
-      // the current conclusion, read again wherever records show. An open draft keeps its
-      // own copy (see draftQuery), so reading it again doesn't move what's being typed.
-      stream.addEventListener("notebook_amendment", () => void refresh(ENTITIES));
-      // Someone's work changed (ADR 0122): My work, and the records on it, read again.
-      stream.addEventListener("work", () => {
-        void refresh(WORK);
-      });
-      stream.addEventListener("signed_out", () => {
-        close();
-        markSignedOut();
-      });
-      stream.addEventListener("error", () => {
-        // CONNECTING: the browser is reconnecting by itself. CLOSED: it gave up.
-        if (stream.readyState !== EventSource.CLOSED || source !== stream) return;
-        close();
-        void iki.GET("/api/v1/me").then(
-          ({ response }) => {
-            if (response.status === 401) {
-              markSignedOut();
-            } else {
-              retryTimer = setTimeout(open, REFUSED_RETRY_MS * (1 + Math.random() / 2));
-            }
-          },
-          () => {
-            retryTimer = setTimeout(open, REFUSED_RETRY_MS * (1 + Math.random() / 2));
-          },
-        );
-      });
-    };
-
-    const onVisibility = () => {
-      clearTimeout(hiddenTimer);
-      if (document.visibilityState === "hidden") {
-        hiddenTimer = setTimeout(close, HIDDEN_GRACE_MS);
-      } else if (!source) {
-        clearTimeout(retryTimer);
-        open();
-      }
-    };
-
-    const leave = () => {
-      clearTimeout(hiddenTimer);
-      clearTimeout(retryTimer);
-      close();
-    };
-    const back = () => {
-      if (document.visibilityState !== "hidden") open();
-    };
-
-    open();
-    document.addEventListener("visibilitychange", onVisibility);
-    const stopWatching = whileHere(leave, back);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      stopWatching();
-      leave();
-    };
-  }, [enabled]);
+      },
+      // A signed entry was amended, or its addendum released (ADR 0361). Open drafts
+      // have their own copy, so this refresh won't move what's being typed.
+      notebook_amendment: () => void refresh(ENTITIES),
+      work: () => void refresh(WORK),
+    },
+    async () => {
+      const { response } = await iki.GET("/api/v1/me");
+      if (response.status === 401) markSignedOut();
+    },
+  );
 }

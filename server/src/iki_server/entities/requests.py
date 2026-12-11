@@ -51,8 +51,10 @@ from iki_server.entities.models import (
     Entity,
     Intake,
     IntakeSource,
+    LineState,
     ProjectLink,
     Request,
+    RequestLine,
     Revision,
 )
 from iki_server.entities.values import Invalid, row_tables, shape
@@ -495,8 +497,16 @@ def submit(
                 f"{asking.name} doesn’t allow sharing its entities with other projects, so its "
                 "requests can’t be sent out (ADR 0067)."
             )
+        from iki_server.entities import request_lines
+
         values = services.current_values(services.specific(locked))
         records = sent_records(locked, values)
+        # A plate, rack or box takes what it holds with it (ADR 0335).
+        records += [
+            r
+            for r in request_lines.opened(m for m, _ in request_lines.material(locked, values))
+            if r not in records
+        ]
         may = set(
             access.shareable_into(user, service).filter(pk__in=records).values_list("pk", flat=True)
         )
@@ -523,11 +533,13 @@ def submit(
         _link(user, locked, service, locked)
         for record in records:
             _link(user, Entity.objects.get(pk=record), service, locked)
+        lines = request_lines.create(user, request, values)
         data = {
             "service": {"id": str(service.pk), "name": service.name},
             "asking_project": {"id": str(asking.pk), "name": asking.name},
             "revision": locked.revision,
             "sent": [str(r) for r in records],
+            "lines": len(lines),
             "reason": reason.strip(),
         }
         if pin is not None:
@@ -576,12 +588,17 @@ def _link(user: User, entity: Entity, project: Project, request: Entity) -> None
 def send(user: User, locked: Entity, values: Mapping[str, Any]) -> None:
     """After the asking project changes a sent request's values, sends what it names now
     and didn't before. Raises :class:`Invalid` for a record that can't go."""
-    from iki_server.entities import access
+    from iki_server.entities import access, request_lines
 
     request = of(locked)
     if request is None:
         return
     records = sent_records(locked, values)
+    records += [
+        r
+        for r in request_lines.opened(m for m, _ in request_lines.material(locked, values))
+        if r not in records
+    ]
     there = set(
         ProjectLink.objects.filter(entity_id__in=records, project=request.service).values_list(
             "entity_id", flat=True
@@ -589,6 +606,7 @@ def send(user: User, locked: Entity, values: Mapping[str, Any]) -> None:
     )
     new = [r for r in records if r not in there]
     if not new:
+        request_lines.sent_again(user, request, values)
         return
     may = set(
         access.shareable_into(user, request.service).filter(pk__in=new).values_list("pk", flat=True)
@@ -600,6 +618,7 @@ def send(user: User, locked: Entity, values: Mapping[str, Any]) -> None:
         raise Invalid({spec.sends[0]: [_unsendable(user, refused, request.service)]})
     for record in new:
         _link(user, Entity.objects.get(pk=record), request.service, locked)
+    request_lines.sent_again(user, request, values)
 
 
 MATERIAL_REFUSAL = (
@@ -609,7 +628,9 @@ MATERIAL_REFUSAL = (
 
 
 def materials_of(request: Entity, revision: int | None = None) -> set[uuid.UUID]:
-    """The physical records commissioned by the requester, excluding references sent for context."""
+    """The physical records commissioned by the requester, excluding references sent for
+    context: those its material fields name at ``revision``, and each sample its lines
+    carried in them."""
     from iki_server.entities import services
 
     spec = spec_of(request.type)
@@ -625,8 +646,15 @@ def materials_of(request: Entity, revision: int | None = None) -> set[uuid.UUID]
             materials.add(value)
     # Identity references can name a registry entry shared by several physical records.
     # Only a reference that actually identifies one project record establishes coverage.
-    return set(
+    found = set(
         Entity.objects.filter(pk__in=materials, registry__isnull=True).values_list("pk", flat=True)
+    )
+    # And each sample a plate, rack or box it named carried, as it was sent (ADR 0335):
+    # not one taken off the request since.
+    return found | set(
+        RequestLine.objects.filter(request_id=request.pk)
+        .exclude(state=LineState.WITHDRAWN)
+        .values_list("sample_id", flat=True)
     )
 
 
@@ -810,7 +838,16 @@ def delivery_refusal(request: Entity) -> str | None:
     owner = request.owner_project_id
     if owner is None:
         return "Only a project request can be delivered."
-    missing = materials_of(request)
+    from iki_server.entities import request_lines
+
+    # A request's lines say which samples still wait (ADR 0335); a type with no material
+    # has none, and its results only need returning.
+    lined = request_lines.has_lines(request)
+    missing = (
+        {line.sample_id for line in request_lines.unfinished(request)}
+        if lined
+        else materials_of(request)
+    )
     any_result = False
     pending = False
     for name, spec, rows in result_rows(request):
@@ -845,7 +882,7 @@ def delivery_refusal(request: Entity) -> str | None:
                 or (state in signed[pin] and not evidence)
             ):
                 pending = True
-            elif missing and material:
+            elif missing and material and not lined:
                 missing.difference_update(_covered_subjects(missing, material[0]))
     if missing:
         records = list(Entity.objects.filter(pk__in=missing).order_by("hrid", "pk"))
@@ -965,6 +1002,16 @@ def released(user: User | None, locked: Entity, field: str, state: str, revision
         if reviewed := parsed(signed).get("reviewed"):
             reviewed_revision = reviewed["revision"]
             Entity.objects.filter(pk=locked.pk).update(released_review_revision=reviewed_revision)
+    from iki_server.entities import request_lines
+
+    # Each sample's line it covers: its own, or each of the container's (ADR 0335).
+    covered = request_lines.released(
+        user,
+        request,
+        locked,
+        values.get(spec.material) if spec.material else None,
+        revision.number,
+    )
     log.record(
         "request.result_released",
         actor=user,
@@ -976,6 +1023,7 @@ def released(user: User | None, locked: Entity, field: str, state: str, revision
             "reviewed_revision": reviewed_revision,
             "signed_revision": signed_revision,
             "released_revision": revision.number,
+            "lines": [str(line.pk) for line in covered],
         },
     )
     from iki_server.notifications import declared

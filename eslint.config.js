@@ -60,6 +60,17 @@ const PAGE_IMPORTS = (prefix) => ({
   ],
 });
 
+// Keep the few existing component-to-component imports scoped to their callers.
+const NON_PAGE_IMPORTS = {
+  regex: "^(?:\\./|(?:\\.\\./)+)pages/",
+  allowTypeImports: true,
+  message: "Put code shared with pages in a module outside pages/.",
+};
+/** @param {string} helper the only shared page helper used by this caller */
+const EXCEPT_PAGE_HELPER = (helper) => ({
+  patterns: [{ ...NON_PAGE_IMPORTS, regex: `^\\./pages/(?!${helper}$)` }],
+});
+
 export default tseslint.config(
   {
     ignores: [
@@ -147,14 +158,33 @@ export default tseslint.config(
     rules: { "@typescript-eslint/no-restricted-imports": ["error", PAGE_IMPORTS("./")] },
   },
   {
-    files: ["web/app/src/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
+    files: [ROUTER],
     rules: { "@typescript-eslint/no-restricted-imports": ["error", PAGE_IMPORTS("./pages/")] },
   },
   {
-    files: ["web/app/src/*/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}", "web/app/src/pages/*"],
-    rules: { "@typescript-eslint/no-restricted-imports": ["error", PAGE_IMPORTS("../pages/")] },
+    files: ["web/app/src/**/*.{ts,tsx}"],
+    ignores: [
+      "**/*.test.{ts,tsx}",
+      "web/app/src/pages/**",
+      ROUTER,
+      "web/app/src/file-table.tsx",
+      "web/app/src/observations.tsx",
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [NON_PAGE_IMPORTS] }],
+    },
+  },
+  {
+    files: ["web/app/src/file-table.tsx"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", EXCEPT_PAGE_HELPER("entity-filters")],
+    },
+  },
+  {
+    files: ["web/app/src/observations.tsx"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", EXCEPT_PAGE_HELPER("revision-text")],
+    },
   },
   {
     // Iki's bridge in plugins' components' frames: a module, in the browser (ADR 0084).

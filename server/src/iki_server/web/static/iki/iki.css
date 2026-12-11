@@ -2236,6 +2236,12 @@ main.admin-main {
   margin-bottom: 1rem;
 }
 
+/* Closed, it's going: a press on the page as it fades lands on what's under it, not on
+   the overlay, which would take it and do nothing. */
+.dialog-overlay[data-exiting] {
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .dialog-overlay[data-entering] {
     animation: dialog-fade 120ms ease-out;
@@ -10828,6 +10834,50 @@ a.amendment-pill {
   align-items: center;
   gap: 0.35rem;
   margin-top: 0.4rem;
+}
+
+/* What a step did at the bench (ADR 0335): stock drawn and analyses started, each once. */
+/* A request's samples, each on its line (ADR 0335). */
+/* A sample's box: a whole touch target, however tight the rows. */
+.request-lines .line-pick {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+
+.request-lines .line-reason {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.line-state-rejected,
+.line-state-failed {
+  color: var(--error);
+}
+.line-state-released {
+  font-weight: 600;
+}
+
+.nb-step-work {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+}
+
+.nb-step-work-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.nb-step-work-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .nb-step-quote {

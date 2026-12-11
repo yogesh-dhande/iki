@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit, urlunsplit
 
+from iki_cli import plugin_loading
 from iki_codegen import build as build_apps
 from iki_spec import action_tests, naming
 from iki_spec.builtin import using_core
@@ -323,12 +324,10 @@ def _built(
     historical: bool = False,
 ) -> Plugin | None:
     """Builds the plugin with its dependencies into ``output``; returns the plugin."""
-    from iki_cli.plugin import _defaults, _load
-
     loaded = []
     for d in [directory, *dependencies]:
         others = [o for o in [directory, *dependencies] if o != d]
-        result = _load(d, others, err, historical=historical)
+        result = plugin_loading.load(d, others, err, historical=historical)
         if result is None or result.plugin is None:
             return None
         loaded.append((result.plugin, d))
@@ -338,7 +337,7 @@ def _built(
             output,
             migrations={p.name: d / "migrations" for p, d in loaded},
             sources={p.name: d for p, d in loaded},
-            settings={p.name: _defaults(p) for p, _ in loaded},
+            settings={p.name: plugin_loading.defaults(p) for p, _ in loaded},
         )
     except ValueError as error:
         err.write(f"error: {error}.\n")

@@ -46,6 +46,7 @@ from iki_server.runs import (
     endings,
     included,
     input_files,
+    launch_checks,
     launches,
     live,
     output_reviews,
@@ -78,7 +79,7 @@ from iki_server.runs.models import (
     operator_change_reason,
 )
 from iki_spec.model import Action, Updates, Workflow, action_from_dict
-from iki_spec.validate import value_problems
+from iki_spec.values import value_problems
 
 __all__ = [
     "TIER_PERMISSIONS",
@@ -86,6 +87,7 @@ __all__ = [
     "cancel",
     "cancel_batch",
     "check_inputs",
+    "check_launch",
     "check_params",
     "launch",
     "launch_each",
@@ -176,6 +178,59 @@ def visible_batches(user: Any) -> QuerySet[RunBatch]:  # noqa: ANN401 - User or 
     return RunBatch.objects.filter(project__in=access.readable_projects(user).values("pk"))
 
 
+def _launch_inputs(
+    user: User,
+    action: Action,
+    project: Project,
+    inputs: Mapping[str, Sequence[UUID]],
+    params: Mapping[str, Any],
+    *,
+    change_reason: str,
+    add_to_project: bool,
+) -> tuple[dict[str, list[Entity]], dict[str, Any], list[included.Pin], list[Entity]]:
+    errors: dict[str, list[str]] = {}
+    entities = check_inputs(user, action, project, inputs, errors, change_reason=change_reason)
+    values = check_params(user, action, project, params, errors)
+    if errors:
+        raise Invalid(errors)
+    pins = _pins(user, action, entities)
+    outside = outside_project(user, project, included.reads(entities, pins), errors)
+    if errors:
+        raise Invalid(errors)
+    if outside and not add_to_project:
+        raise OutsideProject(project, outside)
+    return entities, values, pins, outside
+
+
+def check_launch(
+    user: User,
+    action: Action,
+    project: Project,
+    inputs: Mapping[str, Sequence[UUID]],
+    params: Mapping[str, Any],
+    *,
+    reason: str = "",
+    add_to_project: bool = False,
+) -> None:
+    """Read the declared launch checks against the current pinned input revisions."""
+    may_launch(user, action, project)
+    output_reviews.check(project, action.creates)
+    entities, values, pins, outside = _launch_inputs(
+        user,
+        action,
+        project,
+        inputs,
+        params,
+        change_reason=operator_change_reason(audit.current_via(), reason, None),
+        add_to_project=add_to_project,
+    )
+    sends.check_approved(project, action)
+    for entity in outside:
+        entity_services.check_link(user, entity, project)
+    if action.checks:
+        _check_launch_rules(project, action, entities, values, pins, [e.pk for e in outside])
+
+
 def launch(
     user: User,
     action: Action,
@@ -206,24 +261,15 @@ def launch(
     may_launch(user, action, project)
     output_reviews.check(project, action.creates)
     wanted = launch_labels(action, labels)
-    errors: dict[str, list[str]] = {}
-    entities = check_inputs(
+    entities, values, pins, outside = _launch_inputs(
         user,
         action,
         project,
         inputs,
-        errors,
+        params,
         change_reason=operator_change_reason(audit.current_via(), reason, workflow),
+        add_to_project=add_to_project,
     )
-    values = check_params(user, action, project, params, errors)
-    if errors:
-        raise Invalid(errors)
-    pins = _pins(user, action, entities)
-    outside = outside_project(user, project, included.reads(entities, pins), errors)
-    if errors:
-        raise Invalid(errors)
-    if outside and not add_to_project:
-        raise OutsideProject(project, outside)
     sends.check_approved(project, action)
     with transaction.atomic():
         link_into_project(user, project, outside)
@@ -653,6 +699,24 @@ class _Made:
     calendar: dict[str, str] | None = None
 
 
+def _check_launch_rules(
+    project: Project,
+    action: Action,
+    entities: Mapping[str, Sequence[Entity]],
+    values: Mapping[str, Any],
+    pins: Sequence[included.Pin],
+    prospective_links: Sequence[UUID] = (),
+) -> tuple[dict[UUID, int | None], list[str]]:
+    entry_revisions = {
+        e.pk: entity_services.entry_revision(e) for group in entities.values() for e in group
+    }
+    mask = included.reference_mask(
+        project, action, entities, entry_revisions, pins, prospective_links=prospective_links
+    )
+    launch_checks.check(action, entities, values, entry_revisions, mask)
+    return entry_revisions, mask
+
+
 def _made(
     user: User,
     action: Action,
@@ -669,10 +733,7 @@ def _made(
     sha = plugin_sha(action.plugin)
     bound = catalog.customer_image_for(action)
     image = bound.image if bound else ""
-    entry_revisions = {
-        e.pk: entity_services.entry_revision(e) for group in entities.values() for e in group
-    }
-    mask = included.reference_mask(project, action, entities, entry_revisions, pins)
+    entry_revisions, mask = _check_launch_rules(project, action, entities, values, pins)
     calendar = project_date(project.time_zone).evidence() if action.project_calendar else None
     key = reuse.key(
         action,

@@ -635,11 +635,27 @@ function ScanWaitNote({ run, wait }: { run: Run; wait: NonNullable<Run["waiting_
   );
 }
 
-/** For a run that reused another's results: which, and a way to run it after all. */
-function ReusedNote({ run }: { run: Run }) {
+/**
+ * Starts `run`'s action again on the same inputs, with the same params, reason and labels: a
+ * new run, reading its inputs as they are now. For a run that reused another's results, or
+ * one that failed only because an outside service was unavailable. When the action sends data
+ * outside Iki, the person agrees to it first, as for any launch.
+ */
+function RunAgain({
+  run,
+  statements,
+  children,
+}: {
+  run: Run;
+  statements: Statement[];
+  children: string;
+}) {
   const { say } = useMessages();
   const navigate = useNavigate();
-  const again = useApiMutation(async () => {
+  const [asking, setAsking] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [unagreed, setUnagreed] = useState(false);
+  const again = useApiMutation(async (consent: string[]) => {
     const inputs: Record<string, string[]> = {};
     for (const input of run.inputs) {
       if (!input.entity) throw new Error("Every input must be readable to run this action again.");
@@ -656,10 +672,81 @@ function ReusedNote({ run }: { run: Run }) {
           reuse: false,
           // Its inputs were in the project; one taken out since is refused, saying so.
           add_to_project: false,
+          ...(run.labels.length ? { labels: run.labels } : {}),
+          ...(consent.length ? { consent } : {}),
         },
       }),
     );
   });
+  const close = () => {
+    setAsking(false);
+    setAgreed(false);
+    setUnagreed(false);
+    again.reset();
+  };
+  const start = (consent: string[]) => {
+    again.mutate(consent, {
+      onSuccess: (made) => {
+        setAsking(false);
+        void navigate({ to: "/runs/$ref/", params: { ref: made.hrid } }).then(() => {
+          say(`Started ${made.hrid}.`);
+        });
+      },
+    });
+  };
+  if (!run.can.run_again) return null;
+  return (
+    <>
+      {again.error && !asking ? <ProblemAlert problem={problemOf(again.error)} /> : null}
+      <div className="actions">
+        <Button
+          busy={again.isPending && !asking}
+          onClick={() => {
+            if (statements.length) setAsking(true);
+            else start([]);
+          }}
+        >
+          {children}
+        </Button>
+      </div>
+      {statements.length ? (
+        <ConfirmDialog
+          isOpen={asking}
+          title={`Run ${run.hrid} again?`}
+          confirmLabel={children}
+          confirmVariant="primary"
+          cancelLabel="Don’t"
+          busy={again.isPending}
+          problem={again.error ? problemOf(again.error) : undefined}
+          onCancel={close}
+          onConfirm={() => {
+            if (!agreed) {
+              setUnagreed(true);
+              return;
+            }
+            start(consentFor(statements));
+          }}
+        >
+          <p>It starts a new run on the same inputs, with the same params.</p>
+          <SendsOutside
+            projectName="its project"
+            statements={statements}
+            missing={[]}
+            agreed={agreed}
+            onAgree={(value) => {
+              setAgreed(value);
+              setUnagreed(false);
+            }}
+            error={unagreed ? "Agree to send this data again, or don’t start the run." : undefined}
+          />
+        </ConfirmDialog>
+      ) : null}
+    </>
+  );
+}
+
+/** For a run that reused another's results: which, and a way to run it after all. */
+function ReusedNote({ run, statements }: { run: Run; statements: Statement[] }) {
   return (
     <div className="alert alert-info" role="status">
       <p>
@@ -674,25 +761,9 @@ function ReusedNote({ run }: { run: Run }) {
         , an identical run: the same plugin commit, params and settings, on the same inputs at the
         same revisions. Nothing ran.
       </p>
-      {again.error ? <ProblemAlert problem={problemOf(again.error)} /> : null}
-      {run.can.run_again ? (
-        <div className="actions">
-          <Button
-            busy={again.isPending}
-            onClick={() => {
-              again.mutate(undefined, {
-                onSuccess: (made) => {
-                  void navigate({ to: "/runs/$ref/", params: { ref: made.hrid } }).then(() => {
-                    say(`Started ${made.hrid}.`);
-                  });
-                },
-              });
-            }}
-          >
-            Run again
-          </Button>
-        </div>
-      ) : null}
+      <RunAgain run={run} statements={statements}>
+        Run again
+      </RunAgain>
     </div>
   );
 }
@@ -1682,6 +1753,8 @@ function RunDetails({
 }) {
   const { run, project, action } = page;
   const label = action?.label ?? actionLabel(undefined, run.action);
+  // What launching its action again sends outside Iki, as the action declares it now.
+  const launchSends = action?.apis ?? sends(run);
   usePageTitle(`${label} (${run.hrid})`);
   const done = finished(run.status);
   const [showMoreAttempts, setMoreAttempts] = useState(false);
@@ -1753,7 +1826,7 @@ function RunDetails({
       ) : null}
       {run.needs_worker ? <NeedsWorker why={run.needs_worker} labels={run.labels} /> : null}
       <ParkedNote run={run} />
-      {run.reused ? <ReusedNote run={run} /> : null}
+      {run.reused ? <ReusedNote run={run} statements={launchSends} /> : null}
       {run.reproduces || run.reproduction ? <ReproductionNote run={run} /> : null}
       {run.error ? (
         <div className="alert alert-error" role="alert">
@@ -1767,6 +1840,17 @@ function RunDetails({
                 </li>
               ))}
             </ul>
+          ) : null}
+          {run.error.retryable ? (
+            <>
+              <p>
+                {run.error.service ?? "An outside service"} was unavailable when this ran. It
+                changed no entities.
+              </p>
+              <RunAgain run={run} statements={launchSends}>
+                Try again
+              </RunAgain>
+            </>
           ) : null}
         </div>
       ) : null}

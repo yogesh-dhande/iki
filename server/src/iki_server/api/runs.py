@@ -20,6 +20,7 @@ from ninja import Field, Query, Router, Schema, Status
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import FieldOut, RunRefOut, field_out
+from iki_server.api.notebook_steps import step_of
 from iki_server.api.pagination import PageParams, cursor_after, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
 from iki_server.api.schemas import (
@@ -27,6 +28,7 @@ from iki_server.api.schemas import (
     CalendarDateOut,
     FileScanOut,
     NotebookAmendmentChain,
+    NotebookStepIn,
     Page,
     PersonRef,
     ProjectRef,
@@ -35,7 +37,7 @@ from iki_server.api.schemas import (
     agent_out,
 )
 from iki_server.audit.models import Via
-from iki_server.entities import access, notebook_amendments, registry, schema
+from iki_server.entities import access, notebook_amendments, notebook_steps, registry, schema
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import Invalid
 from iki_server.files import scan_state, storage
@@ -210,6 +212,7 @@ class ActionOut(Schema):
     params_schema: dict[str, Any] = Field(
         description="The params as JSON Schema (2020-12), as entity types' `values_schema`."
     )
+    has_launch_checks: bool = Field(description="Whether this action declares launch checks.")
     creates: list[CreatesOut]
     updates: list[UpdatesOut]
     metrics: list[MetricOut] = Field(
@@ -275,6 +278,7 @@ def _action_out(action: Action) -> dict[str, Any]:
             for name, p in action.params.items()
         ],
         "params_schema": schema.for_params(action.label or action.name, dict(action.params)),
+        "has_launch_checks": bool(action.checks),
         "creates": [
             {
                 "type": c.type,
@@ -388,7 +392,7 @@ def output_review(
 # --- Runs --------------------------------------------------------------------------------------
 
 
-class RunIn(Schema):
+class RunCheckIn(Schema):
     project: UUID = Field(description="Where it runs. Entities it creates belong to it.")
     inputs: dict[str, UUID | list[UUID]] = Field(
         default_factory=dict,
@@ -400,18 +404,25 @@ class RunIn(Schema):
         max_length=2000,
         description="The operator's reason. Required when changing an input whose lock was lifted.",
     )
+    add_to_project: bool = Field(
+        False,
+        description="A run reads only what's in its project (ADR 0066). Set true to share "
+        "inputs from other projects with its members. Launching adds the links and audits "
+        "each as `entity.linked`. Without it, such inputs are refused with 409 "
+        "`inputs_outside_project`, which lists them.",
+    )
+
+
+class RunCheckOut(Schema):
+    ok: Literal[True]
+
+
+class RunIn(RunCheckIn):
     reuse: bool = Field(
         True,
         description="For a deterministic action: reuse the results of an identical run that "
         "succeeded, which you can read, instead of running again (ADR 0057). The run ends at "
         "once, with `reused_from`. Set false to run it anyway.",
-    )
-    add_to_project: bool = Field(
-        False,
-        description="A run reads only what's in its project (ADR 0066). Set true to add "
-        "inputs from other projects to it first, which its members can then read; each is "
-        "audited as `entity.linked`. Without it, such inputs are refused with 409 "
-        "`inputs_outside_project`, which lists them.",
     )
     labels: list[str] = Field(
         default_factory=list,
@@ -426,6 +437,12 @@ class RunIn(Schema):
         description="For an action that sends data to outside APIs: each API, by qualified "
         "name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the "
         "launch is refused with 409 `consent_required`, which gives the statements.",
+    )
+    step: NotebookStepIn | None = Field(
+        None,
+        description="The notebook entry's step it's launched from (ADR 0335), in the entry's "
+        "project. It's recorded against the step once per idempotency key: a retry with the "
+        "same key answers with the run already launched, and launches nothing more.",
     )
 
 
@@ -470,6 +487,10 @@ class OutputErrorOut(Schema):
 class ErrorOut(Schema):
     code: str
     message: str
+    service: str | None = Field(None, description="The outside service named in a fetch failure.")
+    retryable: bool | None = Field(
+        None, description="Whether the same request may succeed when tried later."
+    )
     errors: list[OutputErrorOut] = Field(
         default_factory=list, description="For `invalid_output` and `schema_changed`."
     )
@@ -506,8 +527,9 @@ class RunCan(Schema):
         "code this deployment still has, and you may run its tier in its project."
     )
     run_again: bool = Field(
-        description="It reused another run's results, and you may launch its action in its "
-        "project: launching it with `reuse: false` runs it after all."
+        description="It reused another run's results, or failed with a `retryable` error, and "
+        "you may launch its action in its project: launching it again on its inputs with "
+        "`reuse: false` runs it after all."
     )
 
 
@@ -1295,7 +1317,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "given_by": c.given_by,
             "given_at": c.given_at,
             "via": c.via,
-            "agent": agent_out(c.agent, c.client),
+            "agent": agent_out(c.agent),
             "statements": c.statements,
         }
         for c in ApiConsent.objects.filter(
@@ -1318,7 +1340,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
         {
             **{f: getattr(run, f) for f in _RUN_FIELDS},
             "status_info": RunStatus(run.status).wording(),
-            "agent": agent_out(run.agent, run.client),
+            "agent": agent_out(run.agent),
             "project_id": run.project_id,
             "requested_by": run.requested_by,
             "approval": held.get(run.approval_id) if run.approval_id else None,
@@ -1398,13 +1420,18 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
                 "reproduce": (run.reused_from_id or run.reproduces_id or run.pk) not in unavailable
                 and _may_reproduce(run, refs, here, may_cancel, available_builds),
                 "run_again": run.pk not in missing_direct
-                and run.reused_from_id is not None
+                and (run.reused_from_id is not None or _retryable(run))
                 and catalog.action(run.action) is not None
                 and may_cancel[(run.project_id, run.tier)],
             },
         }
         for run in runs
     ]
+
+
+def _retryable(run: ActionRun) -> bool:
+    """It failed only because an outside service was unavailable: the same run may succeed."""
+    return run.status == RunStatus.FAILED and bool(run.error and run.error.get("retryable"))
 
 
 def _imported(me: User, run: ActionRun, hidden: set[UUID]) -> dict[str, Any] | None:
@@ -1538,6 +1565,44 @@ def invalid_problem(error: Invalid) -> Problem:
     )
 
 
+def _run_request(
+    request: HttpRequest, name: str, payload: RunCheckIn
+) -> tuple[User, Action, Project, dict[str, list[UUID]]]:
+    me = caller(request)
+    action = _action(name)
+    target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
+    inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
+    return me, action, target, inputs
+
+
+@router.post(
+    "/actions/{qualified:name}/runs/check",
+    response=RunCheckOut,
+    summary="Check an action's inputs and launch rules",
+    tags=["runs"],
+)
+def check_run(request: HttpRequest, name: str, payload: RunCheckIn) -> RunCheckOut:
+    """Preview the launch checks on the current input revisions and params. This read-only
+    operation requires the same project role as launching the action. The launch checks
+    the actual inputs again when it queues the run."""
+    me, action, target, inputs = _run_request(request, name, payload)
+    try:
+        services.check_launch(
+            me,
+            action,
+            target,
+            inputs,
+            payload.params,
+            reason=payload.reason,
+            add_to_project=payload.add_to_project,
+        )
+    except Invalid as error:
+        raise invalid_problem(error) from None
+    except services.OutsideProject as error:
+        raise outside_problem(error) from None
+    return RunCheckOut(ok=True)
+
+
 @router.post(
     "/actions/{qualified:name}/runs", response={201: RunOut}, summary="Run an action", tags=["runs"]
 )
@@ -1548,12 +1613,10 @@ def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpRe
     for the records the action creates. Give the operator's reason if
     an input it changes has been unlocked. Iki records that reason on the revision. Inputs from
     other projects need `add_to_project`."""
-    me = caller(request)
-    action = _action(name)
-    target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
-    inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
-    try:
-        run = services.launch(
+    me, action, target, inputs = _run_request(request, name, payload)
+
+    def launch() -> ActionRun:
+        return services.launch(
             me,
             action,
             target,
@@ -1565,6 +1628,12 @@ def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpRe
             labels=payload.labels,
             consent=payload.consent,
         )
+
+    try:
+        if payload.step is None:
+            run = launch()
+        else:
+            run, _ = notebook_steps.launch(me, step_of(me, payload.step), target.pk, launch)
     except Invalid as error:
         raise invalid_problem(error) from None
     except services.OutsideProject as error:
@@ -1620,6 +1689,12 @@ class RunBatchIn(Schema):
         description="For an action that sends data to outside APIs: each API, by qualified "
         "name, agreeing to what its `statement` says every run sends (ADR 0130).",
     )
+    step: NotebookStepIn | None = Field(
+        None,
+        description="The notebook entry's step it's launched from (ADR 0335), in the entry's "
+        "project. It's recorded against the step once per idempotency key: a retry with the "
+        "same key answers with the batch already launched, and launches nothing more.",
+    )
 
 
 class BatchCan(Schema):
@@ -1668,7 +1743,7 @@ def _batches_out(me: User, batches: list[RunBatch]) -> list[dict[str, Any]]:
         out.append(
             {
                 **{f: getattr(batch, f) for f in _BATCH_FIELDS},
-                "agent": agent_out(batch.agent, batch.client),
+                "agent": agent_out(batch.agent),
                 "project_id": batch.project_id,
                 "requested_by": batch.requested_by,
                 "statuses": counts,
@@ -1701,8 +1776,9 @@ def launch_runs(request: HttpRequest, name: str, payload: RunBatchIn) -> Any:  #
     action = _action(name)
     target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
     inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
-    try:
-        launched = services.launch_each(
+
+    def launch() -> list[ActionRun]:
+        return services.launch_each(
             me,
             action,
             target,
@@ -1716,6 +1792,14 @@ def launch_runs(request: HttpRequest, name: str, payload: RunBatchIn) -> Any:  #
             labels=payload.labels,
             consent=payload.consent,
         )
+
+    try:
+        if payload.step is None:
+            launched = launch()
+        else:
+            launched, _ = notebook_steps.launch_each(
+                me, step_of(me, payload.step), target.pk, launch
+            )
     except Invalid as error:
         raise invalid_problem(error) from None
     except services.OutsideProject as error:
@@ -1890,7 +1974,7 @@ def _approvals_out(me: User, ids: set[Any]) -> dict[Any, dict[str, Any]]:
             "id": a.pk,
             "state": a.state,
             "client": a.client,
-            "agent": agent_out(a.agent, a.client),
+            "agent": agent_out(a.agent),
             "trigger": trigger_ref(a.trigger) if a.trigger is not None else None,
             "decider": approvals.decider(a),
             "requested_by": a.requested_by,

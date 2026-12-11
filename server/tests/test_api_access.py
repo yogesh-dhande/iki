@@ -571,6 +571,32 @@ def request_sent_from(w: World) -> tuple[Any, ...]:
     return f"/projects/{w.project.pk}/sent-from", None
 
 
+def served_lines(suffix: str) -> Build:
+    """A request sent to the world's project as a service, with a sample's line on it (ADR
+    0335): both sides read its lines, and the service's Editors set where it is."""
+
+    def build(w: World) -> tuple[Any, ...]:
+        from iki_server.accounts.models import User
+        from iki_server.entities import services as entities
+        from iki_server.entities.models import Request, RequestLine
+
+        request_sent_from(w)
+        chemist = User.objects.get(email=f"chemist-{w.project.pk}@example.com")
+        sent = Request.objects.select_related("entity").get(service=w.project)
+        asking = sent.entity.owner_project
+        assert asking is not None
+        made: Any = entities.create(chemist, "acme/protein.Sample", asking, {"label": "S-1"})
+        line = RequestLine.objects.create(
+            request=sent, number=1, sample=made.entity, item=made.entity, by_receipt=False
+        )
+        if not suffix:
+            return f"/entities/{sent.entity_id}/request/lines", None
+        body = {"lines": [{"id": str(line.pk), "revision": 1}], "state": "received"}
+        return f"/entities/{sent.entity_id}/request/lines{suffix}", body
+
+    return build
+
+
 INTAKE = {"types": ["acme/protein.AssayRequest"], "from_registry": True, "projects": []}
 
 
@@ -1013,6 +1039,11 @@ def _run(w: World) -> Any:
 def launch_run(w: World) -> tuple[str, Any]:
     body = {"project": str(w.project.pk), "inputs": {"protein": str(_protein(w).pk)}}
     return "/actions/acme/protein.compute_properties/runs", body
+
+
+def check_run(w: World) -> tuple[str, Any]:
+    path, body = launch_run(w)
+    return f"{path}/check", body
 
 
 def launch_batch(w: World) -> tuple[str, Any]:
@@ -2258,6 +2289,9 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/projects/{project_id}/sent-from", request_sent_from, visible(200, org_admin=403)),
     ("POST", "/entities/{ref}/submit", request_submit, editors(200)),
     ("GET", "/entities/{ref}/request", request_sides, readers(200)),
+    ("GET", "/entities/{ref}/request/lines", served_lines(""), readers(200)),
+    ("POST", "/entities/{ref}/request/lines/state", served_lines("/state"), editors(200)),
+    ("GET", "/entities/{ref}/request-lines", entity("/request-lines"), readers(200)),
     # Whom its records can name is its data: an Org Admin sees the project, not its people.
     ("GET", "/projects/{project_id}/people", project("/people"), readers(200, org_admin=403)),
     # Each person's work is their own: there's always some, if only none.
@@ -2387,6 +2421,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/actions/{name}/runs",
         launch_run,
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
+    ),
+    (
+        "POST",
+        "/actions/{name}/runs/check",
+        check_run,
+        visible(403, **dict.fromkeys(ENTITY_EDITORS, 200)),
     ),
     (
         "POST",
@@ -3468,6 +3508,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 409)),
     ),
     ("GET", "/notebook-entries/{ref}/protocol-run", notebook("/protocol-run"), readers(200)),
+    ("GET", "/notebook-entries/{ref}/step-work", notebook("/step-work"), readers(200)),
     (
         "PUT",
         "/notebook-entries/{ref}/protocol-run/steps/{block_id}",

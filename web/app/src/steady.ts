@@ -13,7 +13,7 @@
  * nothing (MessagesProvider), and a form's problems change only when it's sent (useForm).
  */
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 const listeners = new Set<() => void>();
 const pointers = new Set<number>();
@@ -52,19 +52,32 @@ function lost() {
   letGo();
 }
 
+function install() {
+  if (installed) return;
+  installed = true;
+  // Captured at the window, so a press is seen before anything it's on handles it.
+  window.addEventListener("pointerdown", down, true);
+  window.addEventListener("pointerup", up, true);
+  window.addEventListener("pointercancel", up, true);
+  window.addEventListener("blur", lost);
+}
+
 function subscribe(listener: () => void): () => void {
-  if (!installed) {
-    installed = true;
-    // Captured at the window, so a press is seen before anything it's on handles it.
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
-    window.addEventListener("blur", lost);
-  }
+  install();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
+}
+
+/**
+ * Whether a pointer is down now: between a press and its release, not the task after. What
+ * a press focuses is focused here, before the release that makes its click. Watched from the
+ * first call (or `usePressing`) on.
+ */
+export function isPointerDown(): boolean {
+  install();
+  return pointers.size > 0;
 }
 
 /** Whether a press is on, anywhere on the page, till the task after it's let go. */
@@ -115,4 +128,24 @@ export function useSteadyBlock(drawn: ReactNode): [shown: ReactNode, onPointerDo
     hold((now) => now ?? { drawn });
   };
   return [held && pressing ? held.drawn : drawn, onPointerDown];
+}
+
+/**
+ * `value` once it has held still for `ms`: what a server is asked about as someone types,
+ * once they pause. Till then, the value it last held still at.
+ *
+ * `value` as for `useSteady`: a string or a state, not an object made afresh each draw,
+ * which never holds still.
+ */
+export function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSettled(value);
+    }, ms);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [value, ms]);
+  return settled;
 }

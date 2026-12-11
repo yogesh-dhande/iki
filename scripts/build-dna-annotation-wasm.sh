@@ -4,7 +4,7 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 module=dna-annotation.wasm
-notice=rust-standard-library.html
+notice=$module.notices.html
 digest="$root/plugins/plasmid/data/dna-annotation.wasm.sha256"
 
 build() {
@@ -31,7 +31,7 @@ if [ "$#" -gt 1 ] || { [ "$check" = true ] && [ "$#" -ne 0 ]; }; then
   exit 2
 fi
 
-output="${1:-$root/spec/src/iki_spec}"
+output="${1:-$root/spec/src/iki_spec/modules}"
 if "$check"; then
   staged=$(mktemp -d)
 else

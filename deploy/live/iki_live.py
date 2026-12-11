@@ -67,6 +67,14 @@ HBB = (
 )
 
 
+def copy_cloud_deployment(cloud: str, work: Path, *ignored: str) -> None:
+    """Copy a cloud's deployment along with the shared role setup it runs."""
+    ignore = shutil.ignore_patterns(".terraform", "*.tfstate*", "terraform.tfvars*", *ignored)
+    for folder in (cloud, "sql"):
+        source = REPO / "deploy" / folder
+        shutil.copytree(source, work / "deploy" / folder, dirs_exist_ok=True, ignore=ignore)
+
+
 # --- Whether it runs -----------------------------------------------------------------------
 
 

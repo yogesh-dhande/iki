@@ -261,6 +261,10 @@ async function recordOverviewFixture(
       })) as Overview["mentioned_in"] | Overview["mentioned_in"]["items"] | undefined;
       return Array.isArray(found) ? page(found) : found?.items ? found : page([]);
     })(),
+    sent_in: await (async () => {
+      const found = (await lookup("request-lines")) as Overview["sent_in"] | undefined;
+      return found?.items ? found : { ...page([]), refs: {} };
+    })(),
   };
 }
 
@@ -429,6 +433,8 @@ const composedFixtures = [
   // Every record has a discussion, empty until a test says otherwise (ADR 0362).
   [/^\/api\/v1\/entities\/([^/]+)\/comment-threads$/, () => page([])],
   [/^\/api\/v1\/entities\/([^/]+)\/comment-audit$/, () => page([])],
+  // Nothing done at the bench from an entry's steps, until a test says otherwise (ADR 0335).
+  [/^\/api\/v1\/notebook-entries\/([^/]+)\/step-work$/, () => ({ ...page([]), refs: {} })],
 ] as const;
 
 export const serverFetch: typeof fetch = async (input, init) => {

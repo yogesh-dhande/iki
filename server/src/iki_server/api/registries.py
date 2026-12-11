@@ -35,13 +35,10 @@ from iki_server.api.entities import (
     TrailFilter,
     _created,
     _etag,
-    _find,
     _invalid,
-    _lookup,
     _one,
     _revision,
     _runs_of,
-    _title,
     revision_states,
     undisclosed,
 )
@@ -49,7 +46,7 @@ from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef, RegistryRef, TeamRef, UserOut
-from iki_server.entities import access, entries, lists, registry, services
+from iki_server.entities import access, entries, lists, registry, resolve, services
 from iki_server.entities.history import FieldNames
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid, ids_in, shape, to_json
@@ -526,7 +523,7 @@ def _not_an_option(entry: Entity, change: str, path: str) -> None:
 def _entry_references(
     user: User, entry: Entity, curates: bool, wanted: dict[str, set[Any]]
 ) -> tuple[dict[Any, dict[str, Any]], dict[Any, dict[str, Any]]]:
-    refs, files = _lookup(user, wanted)
+    refs, files = resolve.lookup(user, wanted)
     if curates:
         # A registrar reads the entries the registry's facts name.
         names = set(wanted["ref"]) - set(refs)
@@ -863,7 +860,7 @@ def get_entry_revision(request: HttpRequest, ref: str, number: int) -> dict[str,
     shown = {n: to_json(fields[n], v, readable_refs=refs) for n, v in values.items()}
     return {
         **told,
-        "title": _title(entry, shown),
+        "title": resolve.title(entry, shown),
         "values": shown,
         "changes": {
             name: {
@@ -948,7 +945,7 @@ def move_entity(
     fields the two types share and ``values``, while this one is archived, keeping its
     history, signatures and runs."""
     me = caller(request)
-    record = _find(me, ref)
+    record = resolve.find(me, ref)
     assert record.owner_project_id is not None  # noqa: S101 - records have projects
     project(me, record.owner_project_id, Action.PROJECT_EDIT)
     expected = preconditions.expected(if_match)
@@ -972,6 +969,6 @@ def move_entity(
                 for name, messages in error.errors.items()
             ],
         ) from None
-    refs, _ = _lookup(me, {"ref": {e.pk for e in moved.repointed}, "file": set()})
+    refs, _ = resolve.lookup(me, {"ref": {e.pk for e in moved.repointed}, "file": set()})
     out = _one(me, Entity.objects.select_related("created_by").get(pk=moved.record.pk), response)
     return {**out, "repointed": [refs[e.pk] for e in moved.repointed if e.pk in refs]}

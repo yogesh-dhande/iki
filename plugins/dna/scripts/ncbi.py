@@ -110,19 +110,20 @@ def efetch(ids: list[str], email: str) -> str:
                 data = response.read(MAX_BYTES + 1)
         except urllib.error.HTTPError as error:
             error.close()
-            if attempt < ATTEMPTS and (error.code == 429 or error.code >= 500):
-                time.sleep(2**attempt)
-                continue
-            if error.code == 400:
+            if error.code == 429 or 500 <= error.code < 600:
+                if attempt < ATTEMPTS:
+                    time.sleep(2**attempt)
+                    continue
+                raise iki.OutsideServiceUnavailable("NCBI") from None
+            if error.code in (400, 404):
                 # NCBI answers 400 when none of the IDs is a record it holds.
                 return ""
             raise UnreadableError(f"NCBI answered {error.code} {error.reason}.") from None
-        except (urllib.error.URLError, TimeoutError) as error:
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt < ATTEMPTS:
                 time.sleep(2**attempt)
                 continue
-            reason = getattr(error, "reason", error)
-            raise UnreadableError(f"Couldn't reach NCBI: {reason}.") from None
+            raise iki.OutsideServiceUnavailable("NCBI") from None
         if len(data) > MAX_BYTES:
             raise UnreadableError("NCBI's answer is over 1 GiB: fetch fewer records at once.")
         return data.decode("utf-8", errors="replace")
@@ -147,7 +148,9 @@ def fetch(asked: list[str], email: str) -> list[Record]:
         for accession in batch:
             found = next((r for r in got if matches(accession, r)), None)
             if found is None:
-                raise UnreadableError(f"NCBI has no nucleotide record {accession}.")
+                raise iki.OutsideRecordNotFound(
+                    "NCBI", f"NCBI has no nucleotide record {accession}."
+                )
             found.label = str(found.values.get("accession") or accession)
             records.append(found)
     return records

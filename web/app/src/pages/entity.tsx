@@ -36,7 +36,6 @@ import {
   revisionQuery,
   typeLabel,
   typesQuery,
-  lineageOf,
   type Entity,
   type EntityType,
   type FieldDef,
@@ -65,6 +64,7 @@ import { EntityHolds } from "./entity-holds";
 import { EntityReviewers } from "./entity-reviewers";
 import { EntitySignatures } from "./entity-signatures";
 import { EntityRequest, ResultNote } from "./entity-request";
+import { RequestLines, SentInCard } from "./request-lines";
 import { EntityAmount } from "./entity-amount";
 import { EntityLocation } from "./entity-location";
 import { EntityState, usePinned } from "./entity-state";
@@ -104,10 +104,6 @@ import { refreshFor } from "../refreshed-when";
 
 // Loaded with the records that have them, not with every record's page: quietly, if the page
 // is left while they load (lazy-part.tsx).
-const EntityGel = lazyPart(
-  () => import("./entity-gel").then((m) => m.default),
-  "The virtual gel couldn’t load.",
-);
 const NotebookEntryPanel = lazyPart(
   () => import("./notebook-entry").then((m) => m.default),
   "The entry couldn’t load.",
@@ -1177,12 +1173,6 @@ export function EntityOverview() {
     focusFeatureRow,
   );
   const features = map ?? (editor.editable && type ? miniMapOf(entity, type, true) : null);
-  const lineage = lineageOf(entity.type, types);
-  const gel = lineage.includes("iki/plasmid.Assembly")
-    ? "assembly"
-    : lineage.includes("iki/plasmid.Plasmid")
-      ? "plasmid"
-      : null;
   return (
     <>
       <div className="record-body">
@@ -1215,6 +1205,9 @@ export function EntityOverview() {
           {!entity.archived ? <EntityHolds entity={entity} /> : null}
           {type?.result ? <ResultNote entity={entity} type={type} /> : null}
           {type && sides ? <EntityRequest entity={entity} type={type} /> : null}
+          {type?.request?.materials?.length && sides?.submitted ? (
+            <RequestLines entity={entity} />
+          ) : null}
           {!entity.archived ? (
             <EntityState entity={entity} type={type} drawn={page.review_flow} />
           ) : null}
@@ -1265,11 +1258,6 @@ export function EntityOverview() {
                 map={map}
               />
             </section>
-          ) : null}
-          {gel ? (
-            <Suspense fallback={<Loading label="Loading virtual gel…" />}>
-              <EntityGel key={entity.id} entity={entity} kind={gel} />
-            </Suspense>
           ) : null}
           <section className="card record-section" aria-labelledby="values-title">
             <div className="section-head">
@@ -1341,6 +1329,7 @@ export function EntityOverview() {
           <LineageCard entity={entity} graph={page.lineage_preview} types={types} />
           <UsedByCard entryId={entity.id} first={overview.data?.used_by} />
           <MentionedInCard recordId={entity.id} first={overview.data?.mentioned_in} />
+          <SentInCard recordId={entity.id} first={overview.data?.sent_in} />
         </aside>
       </div>
     </>

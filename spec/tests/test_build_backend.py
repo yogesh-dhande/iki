@@ -67,7 +67,9 @@ def test_from_a_checkout_it_builds_iki_wasm_first(tmp_path: Path) -> None:
     project = checkout(
         tmp_path,
         f'cd "$(dirname "$0")/.." && printf wasm > {wasm}\n'
-        f"cp {wasm} spec/src/iki_spec/oligo-measurement.wasm\n"
+        "mkdir -p spec/src/iki_spec/modules\n"
+        f"cp {wasm} spec/src/iki_spec/modules/oligo-measurement.wasm\n"
+        "printf notice > spec/src/iki_spec/modules/oligo-measurement.wasm.notices.html\n"
         "printf notice > spec/src/iki_spec/rust-standard-library.html",
     )
     (project / "src" / "iki_spec" / "iki_wasm.wasm").write_text("stale")
@@ -76,6 +78,7 @@ def test_from_a_checkout_it_builds_iki_wasm_first(tmp_path: Path) -> None:
         build.write_text(
             f'#!/bin/sh\nset -eu\ncd "$(dirname "$0")/.."\nmkdir -p spec/src/iki_spec/modules\n'
             f"printf module > spec/src/iki_spec/modules/{carried}\n"
+            f"printf notice > spec/src/iki_spec/modules/{carried}.notices.html\n"
         )
         build.chmod(build.stat().st_mode | stat.S_IXUSR)
 
@@ -83,7 +86,10 @@ def test_from_a_checkout_it_builds_iki_wasm_first(tmp_path: Path) -> None:
 
     assert built.read_text() == "wasm"
     modules = project / "src" / "iki_spec" / "modules"
-    assert sorted(p.name for p in modules.iterdir()) == ["oligo-checks.wasm", "plasmid-tools.wasm"]
+    assert {p.name for p in modules.glob("*.wasm")} == {
+        "oligo-measurement.wasm",
+        *backend().PLUGIN_MODULES.values(),
+    }
 
 
 def test_a_failed_wasm_build_fails_the_package_build(tmp_path: Path) -> None:
@@ -102,20 +108,23 @@ def test_without_a_checkout_iki_wasm_must_be_there(tmp_path: Path) -> None:
     (project / "src" / "iki_spec" / "iki_wasm.wasm").write_bytes(b"\0asm")
     with pytest.raises(RuntimeError, match=r"iki-spec needs oligo-measurement\.wasm"):
         backend().ensure_wasm(project)
-    (project / "src" / "iki_spec" / "oligo-measurement.wasm").write_bytes(b"\0asm")
+    resources = project / "src" / "iki_spec"
+    modules = resources / "modules"
+    modules.mkdir()
+    for carried in ("oligo-measurement.wasm", *backend().PLUGIN_MODULES.values()):
+        module = modules / carried
+        with pytest.raises(RuntimeError, match=rf"iki-spec needs {carried}"):
+            backend().ensure_wasm(project)
+        module.write_bytes(b"")
+        with pytest.raises(RuntimeError, match=rf"iki-spec needs {carried}"):
+            backend().ensure_wasm(project)
+        module.write_bytes(b"\0asm")
+        with pytest.raises(RuntimeError, match=rf"iki-spec needs {carried}.notices.html"):
+            backend().ensure_wasm(project)
+        (modules / f"{carried}.notices.html").write_text("notice")
     with pytest.raises(RuntimeError, match=r"iki-spec needs rust-standard-library\.html"):
         backend().ensure_wasm(project)
-    (project / "src" / "iki_spec" / "rust-standard-library.html").write_text("notice")
-    # Each first-party plugin's module, which a deployment of the plugin is built from.
-    modules = project / "src" / "iki_spec" / "modules"
-    modules.mkdir()
-    for carried in backend().PLUGIN_MODULES.values():
-        with pytest.raises(RuntimeError, match=rf"iki-spec needs {carried}"):
-            backend().ensure_wasm(project)
-        (modules / carried).write_bytes(b"")
-        with pytest.raises(RuntimeError, match=rf"iki-spec needs {carried}"):
-            backend().ensure_wasm(project)
-        (modules / carried).write_bytes(b"\0asm")
+    (resources / "rust-standard-library.html").write_text("notice")
     assert backend().ensure_wasm(project).is_file()
 
 
@@ -125,7 +134,9 @@ def test_a_checkout_whose_plugin_module_isnt_built_builds_no_package(tmp_path: P
     project = checkout(
         tmp_path,
         'cd "$(dirname "$0")/.." && printf wasm > spec/src/iki_spec/iki_wasm.wasm\n'
-        "printf wasm > spec/src/iki_spec/oligo-measurement.wasm\n"
+        "mkdir -p spec/src/iki_spec/modules\n"
+        "printf wasm > spec/src/iki_spec/modules/oligo-measurement.wasm\n"
+        "printf notice > spec/src/iki_spec/modules/oligo-measurement.wasm.notices.html\n"
         "printf notice > spec/src/iki_spec/rust-standard-library.html",
     )
     with pytest.raises(RuntimeError, match=r"iki-spec needs plasmid-tools\.wasm"):

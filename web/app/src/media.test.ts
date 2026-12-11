@@ -139,6 +139,7 @@ describe("media", () => {
       extensions: [".log.gz"],
       signatures: [{ offset: 1, hex: "313233" }],
       viewer: null,
+      opens_in: null,
       reader: null,
       parsers: [],
     };

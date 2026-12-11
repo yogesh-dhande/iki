@@ -17,6 +17,7 @@ from iki_server.api import (
     notebooks,
     notifications,
     registries,
+    request_lines,
     reviews,
     signatures,
 )
@@ -26,14 +27,14 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef
 from iki_server.components import places
 from iki_server.components.installed import components
-from iki_server.entities import app_specs, search
+from iki_server.entities import app_specs, resolve, search
 from iki_server.entities import folders as filing
 from iki_server.entities import notebooks as notebook_entries
 from iki_server.entities.models import Entity
 from iki_server.notifications import watches
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
-from iki_spec.components import EVERY_RECORD
+from iki_spec.model import CORE_ENTITY
 
 router = Router(tags=["record pages"])
 
@@ -109,7 +110,7 @@ def _record(me: User, ref: str, params: RecordPageParams) -> Entity:
         )
         if project_id is None:
             raise Problem(404, "There’s no such project, or you can’t see it.")
-    return entities._find(me, ref, project_id)
+    return resolve.find(me, ref, project_id)
 
 
 def _review_flow(me: User, entity: Entity, record: dict[str, Any]) -> dict[str, Any] | None:
@@ -139,7 +140,7 @@ def _component_tabs(me: User, entity: Entity) -> list[dict[str, str]]:
         slot = places.tab_for(component, entity.type)
         if slot is None:
             continue
-        if slot.type == EVERY_RECORD:
+        if slot.type == CORE_ENTITY:
             try:
                 with search.time_limit():
                     _, matches = places.found(me, component, places.Place(entity=entity.pk), None)
@@ -253,6 +254,10 @@ class RecordOverviewOut(Schema):
         description="The first notebook entries you can read whose latest revision mentions "
         "it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`."
     )
+    sent_in: request_lines.SentInPage = Field(
+        description="The first requests it went on that you can read, newest first: as "
+        "`GET /entities/{ref}/request-lines`."
+    )
     used_by: Page[notebooks.NotebookUsedByOut] | None = Field(
         None,
         description="For a notebook entry, the first later entries you can read that used "
@@ -270,7 +275,7 @@ def record_overview(request: HttpRequest, ref: str, response: HttpResponse) -> d
     """The first page of each of the Overview's source lists, with their cursors.
     The full collections can be read separately."""
     me = caller(request)
-    entity = entities._find(me, ref)
+    entity = resolve.find(me, ref)
     first = PageParams(cursor=None, limit=50)
     response["Cache-Control"] = "no-store"
     return {
@@ -281,6 +286,7 @@ def record_overview(request: HttpRequest, ref: str, response: HttpResponse) -> d
         "bundles": entities.record_bundle_origins(me, entity, first),
         "entry_records": registries.entry_records(me, entity.entry_id) if entity.entry_id else [],
         "mentioned_in": notebooks.mentioned_in(me, entity.pk, PageParams(cursor=None, limit=20)),
+        "sent_in": request_lines.sent_in(me, entity, PageParams(cursor=None, limit=20)),
         "used_by": notebooks.used_by(me, entity, PageParams(cursor=None, limit=20))
         if notebook_entries.is_entry(entity.type)
         else None,

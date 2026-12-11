@@ -127,7 +127,14 @@ done
 
 stage=$(mktemp -d "${TMPDIR:-/tmp}/iki-writer.XXXXXX")
 stage=$(cd "$stage" && pwd -P)
-trap 'rm -rf "$stage"' EXIT
+cache_stage=
+cleanup() {
+  rm -rf "$stage"
+  if [ -n "$cache_stage" ]; then
+    rm -rf "$cache_stage"
+  fi
+}
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 mirror=
@@ -277,7 +284,9 @@ done
 # Where fetch gathers the crates its Cargo.lock pins: named by the lock, which holds
 # every crate's checksum, so it's the same crates whenever it's the same name.
 if [ -f "$crate/Cargo.lock" ]; then
-  gathered="$cargo_home/iki-writer/crates-$(sha256 "$crate/Cargo.lock")"
+  cache="$cargo_home/iki-writer"
+  cache_key="crates-v2-$(sha256 "$crate/Cargo.lock")"
+  gathered="$cache/$cache_key"
   checked "$gathered"
 fi
 
@@ -336,15 +345,22 @@ case "$step" in
       ${CARGO:-cargo} fetch --locked
       exit 0
     fi
-    gather "$stage/gathered"
-    mkdir -p "$(dirname "$gathered")"
-    rm -rf "$gathered"
-    mv "$stage/gathered" "$gathered"
-    # Every pin resolves from what was gathered, offline.
+    # Stage on the cache's filesystem. The final rename only becomes visible once
+    # every pin resolves offline, and it never removes a directory a build is reading.
+    mkdir -p "$cache"
+    cache_stage=$(mktemp -d "$cache/.gather.XXXXXX")
+    pending="$cache_stage/$cache_key"
+    gather "$pending"
     # shellcheck disable=SC2086
     ${CARGO:-cargo} metadata --locked --offline --format-version 1 \
       --config 'source.crates-io.replace-with="iki-writer-crates"' \
-      --config "source.iki-writer-crates.directory=\"$gathered\"" >/dev/null
+      --config "source.iki-writer-crates.directory=\"$pending\"" >/dev/null
+    # The basename is the cache key. Moving into the parent keeps an already
+    # published, nonempty directory in place if another build won the race.
+    if ! mv "$pending" "$cache/" 2>"$stage/publish-error" && [ ! -d "$gathered" ]; then
+      cat "$stage/publish-error" >&2
+      exit 1
+    fi
     exit 0
     ;;
   vendor)

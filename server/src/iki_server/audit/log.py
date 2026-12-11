@@ -15,7 +15,6 @@ import contextlib
 import dataclasses
 import hashlib
 import json
-import re
 from collections.abc import Awaitable, Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -260,6 +259,7 @@ ACTIONS: dict[str, str] = {
     "entity.labelled": "Prepared a record's label for printing",
     "request.receipt_started": "Started a receipt for a request",
     "request.receipt_completed": "Received a request's material against what it expected",
+    "request.lines_changed": "Set where a request's samples are",
     "storage.observation_recorded": "Recorded a receiving or reconciliation observation",
     "storage.reconciled": "Reconciled a container's contents with what's recorded in it",
     "signature.requested": "Started signing a record, and was sent to sign in again",
@@ -331,6 +331,7 @@ ACTIONS: dict[str, str] = {
     "folder.path_changed": "Changed the path of a folder holding a record",
     "notebook.protocol_step_recorded": "Recorded a notebook protocol step",
     "notebook.results_submitted": "Submitted a notebook result table",
+    "notebook.step_work_recorded": "Recorded work done from a notebook step",
     "notebook.autosaved": "Autosaved a notebook draft",
     "notebook.amendment_started": "Started an amendment to a signed notebook entry",
     "notebook.amendment_released": "Released a signed notebook amendment",
@@ -358,7 +359,7 @@ class AgentInfo:
     model: str = ""
 
     def label(self) -> str:
-        """As records named the client before agents were stored: "Name (client ID)"."""
+        """The client’s display label: "Name (client ID)"."""
         return f"{self.client_name} ({self.client_id[:40]})"[:254]
 
     def key(self) -> str:
@@ -415,8 +416,7 @@ def current_via() -> str:
 
 
 def current_oauth_client() -> str:
-    """The OAuth app the current change comes through, if any, labelled as records named
-    it before agents were stored ("Name (client ID)")."""
+    """The current OAuth client’s display label, if any."""
     return _context.get(_SYSTEM).oauth_client
 
 
@@ -433,18 +433,6 @@ def note_agent(agent: AgentInfo) -> None:
 def current_agent_info() -> AgentInfo | None:
     """The agent the current request comes through, if any, without storing it."""
     return _context.get(_SYSTEM).agent
-
-
-_LABEL = re.compile(r"(?P<name>.*) \((?P<client_id>[^()\s]+)\)")
-
-
-def legacy_agent(label: str) -> tuple[str, str | None]:
-    """The client name and ID a label recorded before agents were stored says: "Name
-    (client ID)". The ID is None when the label doesn't end with one."""
-    found = _LABEL.fullmatch(label)
-    if found is None:
-        return label, None
-    return found["name"], found["client_id"]
 
 
 def current_agent() -> Agent | None:

@@ -1,0 +1,218 @@
+"""Resolve readable entities and files, with project-aware record titles."""
+
+from collections.abc import Iterable
+from typing import Any
+from uuid import UUID
+
+from django.db.models import F
+
+from iki_server.accounts.models import User
+from iki_server.api.problems import Problem
+from iki_server.entities import access, lists, registry, services
+from iki_server.entities.models import Entity
+from iki_server.entities.values import shape, to_json
+from iki_spec import titles
+
+
+def find(user: User, ref: str, project_id: UUID | None = None) -> Entity:
+    """The entity, by ID or HRID, if the user can read it. Otherwise 404.
+
+    A registry entry's ID or HRID (ADR 0115) names a project's record of it: the one the
+    user can read, or ``project_id``'s. When they can read several, it answers 409."""
+    readable = access.visible(user).select_related("created_by")
+    try:
+        key = UUID(ref)
+    except ValueError:
+        key = None
+    if key is not None:
+        found = readable.filter(pk=key).first()
+        if found is not None:
+            return found
+        candidates = readable.filter(entry_id=key)
+    else:
+        candidates = readable.filter(hrid=ref.upper())
+    if project_id is not None:
+        candidates = candidates.filter(links__project_id=project_id)
+    records = list(candidates.select_related("owner_project").order_by("created_at", "pk")[:21])
+    if project_id is not None:
+        own = [r for r in records if r.owner_project_id == project_id]
+        records = own or records
+    if len(records) == 1:
+        return records[0]
+    if not records:
+        _gone(user, ref)
+        raise Problem(404, "No such entity, or you can’t read it.")
+    raise _choose_project(user, ref, records)
+
+
+def _choose_project(user: User, ref: str, records: list[Entity]) -> Problem:
+    """Several of the user's projects have a record of the entry: which is meant."""
+    readable = {p.pk: p for p in access.readable_projects(user)}
+    choices = []
+    for record in records:
+        owner = readable.get(record.owner_project_id) if record.owner_project_id else None
+        if owner is not None:
+            choices.append(
+                {
+                    "entity": str(record.pk),
+                    "project": {"id": str(owner.pk), "name": owner.name, "slug": owner.slug},
+                }
+            )
+    return Problem(
+        409,
+        f"{records[0].hrid} is in several projects you can read: say which, with ?project=, "
+        "or name the record by its ID.",
+        code="choose_project",
+        extensions={"records": choices},
+    )
+
+
+def _gone(user: User, ref: str) -> None:
+    """Answers 410 for a purged entity the user could read (ADR 0092): its tombstone."""
+    gone = access.tombstones(user).select_related("tombstone__purge")
+    try:
+        found = gone.filter(pk=UUID(ref)).first()
+    except ValueError:
+        found = gone.filter(hrid=ref.upper()).first()
+    if found is None:
+        return
+    stone = getattr(found, "tombstone", None)
+    plugin = stone.purge.plugin if stone is not None else found.type.partition(".")[0]
+    assert found.purged_at is not None  # noqa: S101 - a tombstone has it
+    raise Problem(
+        410,
+        f"{found.hrid} was purged on {found.purged_at:%Y-%m-%d}, with the rest of the "
+        f"{plugin} plugin’s data. Its ID, HRID and type are kept, so what refers to it "
+        "still does.",
+        code="purged",
+        extensions={
+            "entity": {
+                "id": str(found.pk),
+                "hrid": found.hrid,
+                "type": found.type,
+                "purged_at": found.purged_at.isoformat(),
+                "content_sha256": stone.content_sha256 if stone is not None else None,
+            }
+        },
+    )
+
+
+def lookup(
+    user: User, wanted: dict[str, set[Any]], *, projects: Iterable[Any] = ()
+) -> tuple[dict[Any, dict[str, Any]], dict[Any, dict[str, Any]]]:
+    """The entities and files with these IDs that the user can read, as ``refs`` and
+    ``files``. A reference to an identity names its registry entry (ADR 0115): it's titled
+    by a record of it the user can read, the oldest; and for each of ``projects`` that has
+    a record of it, by that one too, keyed by the entry's ID and the project's."""
+    found = list(access.visible(user).filter(pk__in=wanted["ref"])) if wanted["ref"] else []
+    entries = (
+        list(access.visible_entries(user).filter(pk__in=wanted["ref"] - {e.pk for e in found}))
+        if wanted["ref"]
+        else []
+    )
+    preferred = {p for p in projects if p is not None}
+    record_of: dict[Any, Entity] = {}
+    record_in: dict[tuple[Any, Any], Entity] = {}
+    if entries:
+        for record in (
+            access.visible(user)
+            .filter(entry__in=[e.pk for e in entries])
+            .order_by("-created_at", "-pk")
+        ):
+            record_of[record.entry_id] = record
+            if record.owner_project_id in preferred:
+                record_in[(record.entry_id, record.owner_project_id)] = record
+    titled = [
+        e
+        for e in {r.pk: r for r in [*found, *record_of.values(), *record_in.values()]}.values()
+        if _template(e.type) is not None
+    ]
+    titled_values = services.current_values_of(titled) if titled else {}
+
+    def ref(e: Entity, shown_by: Entity) -> dict[str, Any]:
+        fields = shape(e.type).fields()
+        shown = {n: to_json(fields[n], v) for n, v in titled_values.get(shown_by.pk, {}).items()}
+        out = {
+            "hrid": e.hrid,
+            "title": title(shown_by, shown),
+            "type": e.type,
+            # Archived as the record it's shown by is: itself, or an identity's record of it.
+            "archived": shown_by.archived_at is not None,
+            "purged": False,
+        }
+        if e.pk in named:
+            # A lab list's option (ADR 0270): its code is what it is, whatever it's called
+            # now, and it has no record to be titled by.
+            out["code"], out["title"] = named[e.pk]
+            out["superseded"] = e.superseded_by_id is not None
+        return out
+
+    listed = registry.lab_lists()
+    named = lists.names_of([e.pk for e in entries if e.type in listed])
+
+    refs: dict[Any, dict[str, Any]] = {}
+    for e in [*found, *entries]:
+        refs[e.pk] = ref(e, record_of.get(e.pk, e))
+    by_pk = {e.pk: e for e in entries}
+    for (entry, holder), record in record_in.items():
+        if record is not record_of.get(entry):
+            refs[(entry, holder)] = ref(by_pk[entry], record)
+    formerly = _formerly({k for k in refs if not isinstance(k, tuple)})
+    for key, r in refs.items():
+        hrids = formerly.get(key[0] if isinstance(key, tuple) else key)
+        if hrids:
+            r["formerly"] = hrids
+    missing = wanted["ref"] - set(refs)
+    if missing:
+        # What a purge left (ADR 0092): the reference still names it, as purged.
+        for e in access.tombstones(user).filter(pk__in=missing):
+            refs[e.pk] = {
+                "hrid": e.hrid,
+                "title": e.hrid,
+                "type": e.type,
+                "archived": e.archived_at is not None,
+                "purged": True,
+            }
+    files = (
+        {
+            pk: {"name": name, "media_type": media_type, "size": size}
+            for pk, name, media_type, size in access.readable_files(user)
+            .filter(pk__in=wanted["file"])
+            .values_list("pk", "name", "media_type", "blob__size")
+        }
+        if wanted["file"]
+        else {}
+    )
+    return refs, files
+
+
+def _formerly(ids: set[Any]) -> dict[Any, list[str]]:
+    """The HRIDs each had where it was imported from, when it got a new one here."""
+    if not ids:
+        return {}
+    from iki_server.bundles.models import ImportEntity, ImportState
+
+    out: dict[Any, set[str]] = {}
+    applied = ImportEntity.objects.filter(bundle_import__state=ImportState.APPLIED).exclude(
+        hrid=F("hrid_here")
+    )
+    for pk, hrid in applied.filter(entity_id__in=ids).values_list("entity_id", "hrid"):
+        out.setdefault(pk, set()).add(hrid)
+    # A registry entry (ADR 0115) had the HRID its imported records had.
+    for entry, hrid in applied.filter(entry_id__in=ids).values_list("entry_id", "hrid"):
+        out.setdefault(entry, set()).add(hrid)
+    return {pk: sorted(hrids) for pk, hrids in out.items()}
+
+
+def _template(type_name: str) -> str | None:
+    entity_type = registry.types().get(type_name)
+    return (
+        registry.effective(entity_type.qualified_name).display_title
+        if entity_type is not None
+        else None
+    )
+
+
+def title(entity: Entity, values: dict[str, Any]) -> str:
+    """Its display title, from its values as JSON."""
+    return titles.render(_template(entity.type), values, entity.hrid, shape(entity.type).fields())

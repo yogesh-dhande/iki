@@ -14,14 +14,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type RefObject, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
-import {
-  inSentence,
-  recordQuery,
-  typeLabel,
-  typesQuery,
-  type Entity,
-  type EntityType,
-} from "../entities";
+import { inSentence, typeLabel, typesQuery, type Entity, type EntityType } from "../entities";
 import { parseLabels } from "../compute";
 import { money } from "../costs";
 import { FieldInput } from "../entity-inputs";
@@ -46,8 +39,11 @@ import {
   MAX_BATCH,
   runEntitiesQuery,
   type Action,
+  CHECKS_PASS,
   inputField,
+  launchCheckQuery,
   type ActionInput,
+  type LaunchCheck,
 } from "../runs";
 import {
   Button,
@@ -60,9 +56,17 @@ import {
 } from "../ui";
 import { useProject } from "../project";
 import { listed } from "../requests";
+import { fromStep, StepNote, type FromStep } from "./step-note";
+import { useSettled } from "../steady";
 import { outputReviewQuery, type OutputReviewBlocker } from "../starters";
 
 const AND = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** How long the form waits, once the person pauses, before it asks the launch checks. */
+const CHECK_PAUSE_MS = 400;
+
+/** No answer from the launch checks: for no launch, it says nothing. */
+const NOT_CHECKED = { launch: "", errors: CHECKS_PASS, at: 0 };
 
 type Input = ActionInput;
 
@@ -162,6 +166,7 @@ export function NewRun() {
       chosen={search.action}
       fileId={search.file}
       fileParam={search.fileParam}
+      step={fromStep(search)}
     />
   );
 }
@@ -173,10 +178,12 @@ function Chooser({
   chosen,
   fileId,
   fileParam,
+  step,
 }: {
   project: Project;
   fileId: string | undefined;
   fileParam: string | undefined;
+  step: FromStep | undefined;
   hrids: string[];
   types: EntityType[];
   chosen: string | undefined;
@@ -226,6 +233,12 @@ function Chooser({
         In {project.name}: entities it makes belong to {project.name}, and the run is recorded with
         who started it, and why.
       </p>
+      {step ? (
+        <StepNote step={step}>
+          The run is recorded against that step once, even if you press Start again after a timeout.
+          It runs in the entry’s project.
+        </StepNote>
+      ) : null}
       {missing.length ? (
         <div className="alert alert-warning" role="alert">
           <p>
@@ -310,6 +323,7 @@ function Chooser({
           entities={entities}
           each={entities.length ? inputTaking(action, kinds, types) : undefined}
           types={types}
+          step={step}
         />
       ) : (
         <div className="actions">
@@ -416,8 +430,10 @@ function RunForm({
   each,
   types,
   file,
+  step,
 }: {
   project: Project;
+  step?: FromStep | undefined;
   action: Action;
   file?: { id: string; name: string; size: number; param: string } | undefined;
   entities: Entity[];
@@ -447,34 +463,6 @@ function RunForm({
       }),
     ),
   }));
-  const reviewsPrep = action.name === "iki/plasmid.record_plasmid_verification";
-  const alignment = drafts["inputs/alignment"];
-  const selectedAlignment =
-    reviewsPrep && alignment && typeof alignment === "object" && "id" in alignment
-      ? alignment.id
-      : "";
-  const alignmentRecord = useQuery({
-    ...recordQuery(selectedAlignment, project.id),
-    enabled: Boolean(selectedAlignment),
-  });
-  const evidence =
-    reviewsPrep && each?.name === "alignment" && entities.length === 1
-      ? entities[0]
-      : alignmentRecord.data;
-  const verdict = evidence?.values["verdict"];
-  const overridesVerdict =
-    drafts["params/outcome"] === "match" && (verdict === "differs" || verdict === "incomplete");
-  let verdictNote: string | undefined;
-  if (evidence) {
-    verdictNote =
-      typeof verdict === "string"
-        ? `The alignment reports “${verdict}”.`
-        : "The alignment has no reported verdict.";
-  } else if (selectedAlignment) {
-    verdictNote = alignmentRecord.isError
-      ? "The alignment’s verdict could not be loaded."
-      : "Loading the alignment’s verdict…";
-  }
   const needsChangeReason = action.updates.some(({ input }) => {
     if (input === each?.name) return entities.some((e) => !e.locked && e.can.edit_reason_required);
     const selected = drafts[`inputs/${input}`];
@@ -505,6 +493,21 @@ function RunForm({
     if (refusedForReview) reviewNotice.current?.focus();
   }, [refusedForReview]);
 
+  // Whether the person agreed to add inputs from other projects to this one: what Start then
+  // sends, and what the launch checks read since.
+  const [shared, setShared] = useState(false);
+
+  /** The run's inputs, with the ones it's opened for, as one run is sent. */
+  function oneRun(inputs: Launch["inputs"]): Launch["inputs"] {
+    return each
+      ? {
+          ...inputs,
+          [each.name]:
+            each.cardinality === "many" ? entities.map((e) => e.id) : (entities[0]?.id ?? ""),
+        }
+      : inputs;
+  }
+
   const launch = useApiMutation(async (body: Launch) => {
     const common = {
       project: project.id,
@@ -514,6 +517,9 @@ function RunForm({
       add_to_project: body.addToProject,
       labels: selfHosted ? parseLabels(labels) : [],
       consent: agreed ? consentFor(action.apis) : [],
+      ...(step
+        ? { step: { entry: step.entry, block_id: step.blockId, idempotency_key: step.key } }
+        : {}),
     };
     if (batch) {
       const made = unwrap(
@@ -529,13 +535,7 @@ function RunForm({
       );
       return { runs: made.runs, batch: made.batch };
     }
-    const inputs = each
-      ? {
-          ...body.inputs,
-          [each.name]:
-            each.cardinality === "many" ? entities.map((e) => e.id) : (entities[0]?.id ?? ""),
-        }
-      : body.inputs;
+    const inputs = oneRun(body.inputs);
     return {
       runs: [
         unwrap(
@@ -561,9 +561,8 @@ function RunForm({
   // A launch refused for inputs from other projects, to send again adding them.
   const [outside, setOutside] = useState<{ body: Launch; records: string[] } | null>(null);
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (uploads.waiting || unready.length) return;
+  /** What the form would send, and what it lacks first: worked out from what's filled in. */
+  function filled() {
     const errors: Record<string, string> = {};
     const inputs: Record<string, string | string[]> = {};
     for (const input of others) {
@@ -590,15 +589,6 @@ function RunForm({
       if (encoded.ok) values[param.name] = encoded.value;
       else errors[key] = encoded.error;
     }
-    const overrideReason = values["override_reason"];
-    if (
-      overridesVerdict &&
-      !errors["params/override_reason"] &&
-      (typeof overrideReason !== "string" || !overrideReason.trim())
-    ) {
-      errors["params/override_reason"] =
-        "Give a reason to record a match over differing or incomplete evidence.";
-    }
     if (needsChangeReason && !reason.trim()) {
       errors["reason"] = "Give a reason for changing a record after its lock was lifted.";
     }
@@ -606,6 +596,73 @@ function RunForm({
     if (action.apis.length && !agreed) {
       errors["consent"] = "Agree to send this data, or don’t start the run.";
     }
+    return { errors, inputs, params: values };
+  }
+
+  // The action's own launch checks (ADR 0042), read as the form is filled in, once the
+  // person pauses: what Start would refuse, said on its fields before it's pressed. Only for
+  // one run that Start could send. Start checks again, and is what refuses.
+  const now = filled();
+  const checkable =
+    action.has_launch_checks &&
+    !batch &&
+    !uploads.waiting &&
+    unready.length === 0 &&
+    Object.keys(now.errors).length === 0;
+  /** The launch the checks read: the run Start would send, as JSON; "" if it can't. */
+  function toCheck(addToProject: boolean): string {
+    if (!checkable) return "";
+    const body: LaunchCheck = {
+      project: project.id,
+      inputs: oneRun(now.inputs),
+      params: now.params,
+      reason: reason.trim(),
+      add_to_project: addToProject,
+    };
+    return JSON.stringify(body);
+  }
+  const checking = useSettled(toCheck(shared), CHECK_PAUSE_MS);
+  const check = useQuery({
+    ...launchCheckQuery(action.name, checking),
+    enabled: checkable && checking !== "",
+  });
+  // The latest answer, and the launch it's for, held while the next is asked. A request
+  // that failed says nothing, nor does a form that can't be checked.
+  const [checked, setChecked] = useState(NOT_CHECKED);
+  const latest =
+    !checkable || check.isError
+      ? NOT_CHECKED
+      : check.isSuccess
+        ? { launch: checking, errors: check.data, at: check.dataUpdatedAt }
+        : checked;
+  if (
+    latest.launch !== checked.launch ||
+    latest.errors !== checked.errors ||
+    latest.at !== checked.at
+  ) {
+    setChecked(latest);
+  }
+  // What Start says, when pressed, is said as it always was, and stays until the checks
+  // answer for a launch other than the one it sent: what's been changed since.
+  const [pressed, setPressed] = useState({ launch: "", at: 0 });
+  const superseded = checked.at > pressed.at && checked.launch !== pressed.launch;
+  // Machine labels are Start's alone: the checks don't read them.
+  const labelsError = form.errors["labels"];
+  const messages: Record<string, string> = superseded
+    ? { ...(labelsError ? { labels: labelsError } : {}), ...checked.errors }
+    : form.errors;
+  // Heard as they come, once: not what Start said already, which took focus.
+  const heard = superseded
+    ? Object.entries(checked.errors)
+        .filter(([key, message]) => form.errors[key] !== message)
+        .map(([, message]) => message)
+    : [];
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (uploads.waiting || unready.length) return;
+    setPressed({ launch: toCheck(false), at: Date.now() });
+    const { errors, inputs, params: values } = filled();
     if (!form.validate(errors)) return;
     start({ inputs, params: values, addToProject: false });
   }
@@ -680,7 +737,8 @@ function RunForm({
 
   return (
     <form {...form.props} onSubmit={submit}>
-      {form.alert}
+      {/* Start's "Check the highlighted fields" goes with the fields it meant. */}
+      {superseded && !labelsError && Object.keys(form.errors).length ? null : form.alert}
       {action.description ? <p>{action.description}</p> : null}
       <ul className="run-facts">
         <li>
@@ -744,7 +802,7 @@ function RunForm({
           <Given
             entities={entities}
             project={project}
-            error={form.errors[`inputs/${each.name}`] ?? form.errors["entities"]}
+            error={messages[`inputs/${each.name}`] ?? messages["entities"]}
           />
         </fieldset>
       ) : null}
@@ -762,9 +820,9 @@ function RunForm({
             Every {inSentence(typeLabel(types, input.type))} {project.name} keeps, as each is now.
             {input.description ? ` ${input.description}` : ""}
           </p>
-          {form.errors[`inputs/${input.name}`] ? (
-            <p className="field-error" role="alert">
-              {form.errors[`inputs/${input.name}`]}
+          {messages[`inputs/${input.name}`] ? (
+            <p className="field-error" role={superseded ? undefined : "alert"}>
+              {messages[`inputs/${input.name}`]}
             </p>
           ) : null}
         </div>
@@ -779,7 +837,7 @@ function RunForm({
           onChange={(draft) => {
             setDrafts((d) => ({ ...d, [`inputs/${input.name}`]: draft }));
           }}
-          error={form.errors[`inputs/${input.name}`]}
+          error={messages[`inputs/${input.name}`]}
           projectId={project.id}
         />
       ))}
@@ -793,8 +851,7 @@ function RunForm({
           onChange={(draft) => {
             setDrafts((d) => ({ ...d, [`params/${param.name}`]: draft }));
           }}
-          error={form.errors[`params/${param.name}`]}
-          note={param.name === "outcome" ? verdictNote : undefined}
+          error={messages[`params/${param.name}`]}
           projectId={project.id}
         />
       ))}
@@ -803,7 +860,7 @@ function RunForm({
           label="Machine labels"
           value={labels}
           onChange={setLabels}
-          error={form.errors["labels"]}
+          error={messages["labels"]}
           optional
           help="Only a machine with all of these takes it, such as lab-3 for one lab’s instrument, separated by commas."
         />
@@ -812,7 +869,7 @@ function RunForm({
         label="Reason"
         value={reason}
         onChange={setReason}
-        error={form.errors["reason"]}
+        error={messages["reason"]}
         maxLength={2000}
         optional={!needsChangeReason}
         multiline
@@ -828,7 +885,7 @@ function RunForm({
         missing={sending.unapproved}
         agreed={agreed}
         onAgree={setAgreed}
-        error={form.errors["consent"]}
+        error={messages["consent"]}
       />
       {unready.length ? (
         <ReviewUnready
@@ -866,6 +923,11 @@ function RunForm({
         </Link>
       </div>
       {uploads.note}
+      {/* Polite, and there from the start: a field's launch-check message is heard as it
+          comes, once, though focus stays where the person is typing. */}
+      <p className="visually-hidden" role="status">
+        {heard.join(" ")}
+      </p>
       <ConfirmDialog
         isOpen={outside !== null}
         title={`Add to ${project.name}?`}
@@ -883,7 +945,10 @@ function RunForm({
           setOutside(null);
         }}
         onConfirm={() => {
-          if (outside) start({ ...outside.body, addToProject: true });
+          if (!outside) return;
+          setShared(true);
+          setPressed({ launch: toCheck(true), at: Date.now() });
+          start({ ...outside.body, addToProject: true });
         }}
       >
         <p>

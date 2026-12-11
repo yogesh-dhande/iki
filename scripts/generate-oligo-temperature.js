@@ -7,7 +7,7 @@ import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
 const wasmDir = fileURLToPath(new URL("../web/packages/science/wasm/", import.meta.url));
-const digestFile = new URL("../plugins/dna/data/oligo-measurement.sha256", import.meta.url);
+const digestFile = new URL("../plugins/dna/data/oligo-measurement.wasm.sha256", import.meta.url);
 const generated = new URL(
   "../web/packages/science/generated/oligo-temperature.js",
   import.meta.url,
@@ -63,15 +63,17 @@ try {
   if (!globalThis.WebAssembly.validate(bytes))
     throw new Error("Expected the built DNA measurement module.");
 
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const checksum = digest + "  oligo-measurement.wasm\n";
+
   if (checking) {
     const recorded = readFileSync(digestFile, "utf8");
-    if (!/^[a-f0-9]{64}\n$/.test(recorded))
+    if (!/^[a-f0-9]{64} {2}oligo-measurement\.wasm\n$/.test(recorded))
       throw new Error("Expected the recorded DNA measurement SHA-256.");
     const source = readFileSync(generated, "utf8");
     if (!source) throw new Error("Expected the generated browser temperature measurement.");
     if (canonicalHost) {
-      const digest = createHash("sha256").update(bytes).digest("hex") + "\n";
-      if (recorded !== digest) {
+      if (recorded !== checksum) {
         throw new Error("The DNA measurement digest is stale. Run pnpm generate:temperature.");
       }
       if (source !== translate(binary)) {
@@ -87,7 +89,7 @@ try {
   } else {
     const source = translate(binary);
     writeFileSync(generated, source);
-    writeFileSync(digestFile, createHash("sha256").update(bytes).digest("hex") + "\n");
+    writeFileSync(digestFile, checksum);
   }
   // The parity test instantiates the complete module produced by this invocation.
   renameSync(binary, join(wasmDir, "oligo-measurement.wasm"));

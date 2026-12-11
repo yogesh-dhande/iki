@@ -7,6 +7,7 @@ import re
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from asgiref.sync import sync_to_async
@@ -19,6 +20,7 @@ from iki_server.mcp import runtime
 from iki_server.oauth.models import Client
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import catalog
+from iki_server.runs.models import ActionRun
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -297,6 +299,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "list_runs",
         "get_run",
         "get_run_log",
+        "check_action_run",
         "run_action",
         "run_batch",
         "get_batch",
@@ -1624,6 +1627,83 @@ async def test_agents_send_requests_to_services(world: World) -> None:
     assert "(409" in again
 
 
+async def test_an_agent_records_bench_work_once_with_the_person_and_agent() -> None:
+    from test_amounts import sample
+    from test_notebook_step_work import _world as bench_world
+    from test_notebook_step_work import api, bench_entry, core, given_step
+    from test_oauth import bearer
+    from test_runs import COMPUTE
+
+    world = await sync_to_async(bench_world)()
+    entry, (thaw, assay) = await sync_to_async(bench_entry)(world)
+    lysate = await sync_to_async(sample)(world, "ABL lysate", {"value": 100, "unit": "uL"})
+    reagent = await sync_to_async(lambda: protein(api(world), world.project))()
+    facility = await sync_to_async(core)(world)
+    project = str(world.project.pk)
+    token = await token_for(world, scope="read write run")
+
+    draw = {
+        "ref": lysate["hrid"],
+        "amount": {"value": "10", "unit": "uL"},
+        "reason": "Lysate for the assay",
+        "step": given_step(entry, thaw, str(uuid4())),
+    }
+    first = data(await tool(token, "draw_amount", **draw))
+    replay = data(await tool(token, "draw_amount", **draw))
+    assert replay["movement"]["id"] == first["movement"]["id"]
+    assert replay["amount"]["value"] == "90"
+
+    run = {
+        "name": COMPUTE,
+        "project": project,
+        "inputs": {"protein": reagent["id"]},
+        "step": given_step(entry, assay, str(uuid4())),
+    }
+    launched = data(await tool(token, "run_action", **run))
+    assert data(await tool(token, "run_action", **run))["id"] == launched["id"]
+
+    batch = {
+        "name": COMPUTE,
+        "project": project,
+        "each": "protein",
+        "entities": [reagent["id"]],
+        "step": given_step(entry, assay, str(uuid4())),
+    }
+    queued = data(await tool(token, "run_batch", **batch))
+    assert data(await tool(token, "run_batch", **batch))["batch"]["id"] == queued["batch"]["id"]
+
+    request = {
+        "type": "acme/protein.AssayRequest",
+        "project": project,
+        "values": {"title": "Purity", "samples": [lysate["id"]]},
+        "reason": "Send the sample for the purity assay",
+        "step": given_step(entry, assay, str(uuid4())),
+    }
+    refused = error(await tool(token, "create_entity", **request))
+    assert "#/send_to" in refused
+    sent = data(await tool(token, "create_entity", **request, send_to=str(facility.pk)))
+    again = data(await tool(token, "create_entity", **request, send_to=str(facility.pk)))
+    assert again["id"] == sent["id"] and again["reused"] is True
+
+    response = await sync_to_async(bearer)(
+        token, "GET", f"/notebook-entries/{entry['id']}/step-work"
+    )
+    assert response.status_code == 200, response.content
+    draws, runs, batches, requests = response.json()["items"]
+    assert (draws["step"], draws["draw"]["movement"]) == (thaw, first["movement"]["id"])
+    assert (runs["step"], runs["run"]["id"]) == (assay, launched["id"])
+    assert (batches["step"], batches["batch"]["id"]) == (assay, queued["batch"]["id"])
+    assert (requests["step"], requests["request"]["id"]) == (assay, sent["id"])
+    assert requests["request"]["service"]["id"] == str(facility.pk)
+    assert requests["request"]["counts"] == {"expected": 1}
+
+    for work in (draws, runs, batches, requests):
+        assert work["via"] == "mcp"
+        assert work["user"]["id"] == str(world.users["editor"].pk)
+        assert work["agent"]["client_id"]
+        assert work["agent"]["grant"]
+
+
 async def test_agent_reads_request_references_with_its_persons_access(world: World) -> None:
     from test_requests import build_lab, request_with_private_sample
 
@@ -1817,6 +1897,18 @@ async def test_agents_run_actions_and_costly_runs_wait_for_the_person(
     abl, src, lck = await sync_to_async(proteins)()
     token = await token_for(world, "runner", scope="read write run")
     project = str(world.project.pk)
+
+    check = {
+        "name": "acme/protein.compute_properties",
+        "project": project,
+        "inputs": {"protein": abl["id"]},
+    }
+    assert data(await tool(token, "check_action_run", **check)) == {"ok": True}
+    invalid = await tool(token, "check_action_run", **check, params={"unknown": 0})
+    assert "#/params/unknown" in error(invalid)
+    limited = await token_for(world, "runner", scope="read")
+    assert "403" in error(await tool(limited, "check_action_run", **check))
+    assert not await ActionRun.objects.aexists()
 
     # The backend tier runs at once.
     computed = await tool(

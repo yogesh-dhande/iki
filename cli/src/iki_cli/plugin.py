@@ -3,24 +3,18 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TextIO
 
-from iki_cli import server_tools
+from iki_cli import plugin_loading, server_tools
 from iki_codegen import build as build_apps
 from iki_spec import API_VERSION, action_helper, naming
-from iki_spec.lockfile import redact_credentials
-from iki_spec.model import Plugin
-from iki_spec.problems import Problem
-from iki_spec.validate import Result, check_settings_values, load_plugin
-from iki_spec.yamlsource import read_documents
+from iki_spec.validate import check_settings_values, load_plugin
 
 
 def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -221,47 +215,28 @@ def run_validate(args: argparse.Namespace, out: TextIO | None = None) -> int:
     warnings = len(problems) - errors
     failed = errors > 0 or (args.strict and warnings > 0)
     if args.format == "json":
-        _json(out, result, problems, directory, failed=failed)
+        plugin_loading.write_json(out, result, problems, directory, failed=failed)
     elif args.format == "github":
-        _github(out, problems, directory, sources)
-        out.write(_summary(result, errors, warnings, color=False) + "\n")
+        plugin_loading.write_github(out, result, problems, directory, sources, errors, warnings)
     else:
-        _text(out, result, problems, directory, sources, errors, warnings)
+        plugin_loading.write_text(out, result, problems, directory, sources, errors, warnings)
     return 1 if failed else 0
-
-
-def _load(
-    directory: Path,
-    dependencies: Sequence[Path],
-    out: TextIO,
-    *,
-    historical: bool = False,
-) -> Result | None:
-    """The plugin, or None after printing why it can't be built."""
-    result = load_plugin(directory, dependencies=dependencies, historical=historical)
-    if result.plugin is not None:
-        return result
-    problems = list(result.problems)
-    sources = {p.file: directory / p.file for p in problems if p.file}
-    errors = sum(p.is_error for p in problems)
-    _text(out, result, problems, directory, sources, errors, len(problems) - errors)
-    return None
 
 
 def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
     out = out or sys.stdout
     directories: list[Path] = args.directories
-    missing = _missing_dependencies(directories)
+    missing = plugin_loading.missing_dependencies(directories)
     if missing:
         sys.stderr.write("".join(f"error: {m}\n" for m in missing))
         return 1
     plugins = []
     for directory in directories:
         others = [d for d in directories if d != directory]
-        result = _load(directory, others, sys.stderr)
+        result = plugin_loading.load(directory, others, sys.stderr)
         if result is None:
             return 1
-        assert result.plugin is not None  # noqa: S101 - _load returns loaded plugins
+        assert result.plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
         plugins.append((result.plugin, directory))
     try:
         packages = build_apps(
@@ -271,7 +246,7 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
             sources={p.name: d for p, d in plugins},
             # Built without a deployment, settings take their defaults, as they do when a
             # deployment leaves them out.
-            settings={p.name: _defaults(p) for p, _ in plugins},
+            settings={p.name: plugin_loading.defaults(p) for p, _ in plugins},
         )
     except ValueError as error:
         sys.stderr.write(f"error: {error}.\n")
@@ -281,45 +256,24 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
     return 0
 
 
-def _defaults(plugin: Plugin) -> dict[str, Any]:
-    return {
-        name: setting.default for name, setting in plugin.settings.items() if setting.has_default
-    }
-
-
-def _missing_dependencies(directories: Sequence[Path]) -> list[str]:
-    """Plugins the given ones depend on but that weren't given, from each plugin.yaml."""
-    declared: dict[str, list[str]] = {}
-    for directory in directories:
-        documents, _ = read_documents(directory / "plugin.yaml", "plugin.yaml")
-        data = documents[0].data if documents else None
-        if isinstance(data, dict) and isinstance(data.get("name"), str):
-            dependencies = data.get("dependencies")
-            declared[data["name"]] = sorted(dependencies) if isinstance(dependencies, dict) else []
-    return [
-        f"{name} needs the {dependency} plugin: give its directory too."
-        for name, dependencies in declared.items()
-        for dependency in dependencies
-        if dependency not in declared
-    ]
-
-
 def run_makemigrations(args: argparse.Namespace) -> int:
     if not server_tools.available(sys.stderr):
         return 1
     directory: Path = args.directory
     dependencies: list[Path] = args.dependencies
-    result = _load(directory, dependencies, sys.stderr)
+    result = plugin_loading.load(directory, dependencies, sys.stderr)
     if result is None:
         return 1
     plugin = result.plugin
-    assert plugin is not None  # noqa: S101 - _load returns loaded plugins
+    assert plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
     plugins = [(plugin, directory)]
     for dependency in dependencies:
-        loaded = _load(dependency, [d for d in dependencies if d != dependency], sys.stderr)
+        loaded = plugin_loading.load(
+            dependency, [d for d in dependencies if d != dependency], sys.stderr
+        )
         if loaded is None:
             return 1
-        assert loaded.plugin is not None  # noqa: S101 - _load returns loaded plugins
+        assert loaded.plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
         has_models = bool(loaded.plugin.types or loaded.plugin.extensions)
         if has_models and not any((dependency / "migrations").glob("0*.py")):
             sys.stderr.write(
@@ -356,7 +310,7 @@ def run_makemigrations(args: argparse.Namespace) -> int:
             **os.environ,
             "PYTHONPATH": os.pathsep.join(filter(None, [tmp, os.environ.get("PYTHONPATH")])),
             "PYTHONDONTWRITEBYTECODE": "1",
-            "IKI_MIGRATIONS_DISPLAY_DIR": _display_path(target, None, {}),
+            "IKI_MIGRATIONS_DISPLAY_DIR": str(target),
         }
         code = subprocess.run(command, env=env, check=False).returncode  # noqa: S603 - our own module, with this interpreter
         new = sorted(f for f in built.glob("*.py") if f.name not in before)
@@ -365,179 +319,3 @@ def run_makemigrations(args: argparse.Namespace) -> int:
             for file in new:
                 shutil.copyfile(file, target / file.name)
     return code
-
-
-# --- Output --------------------------------------------------------------------------------------
-
-
-def _display_path(directory: Path, file: str | None, sources: dict[str, Path]) -> str:
-    """Relative to the current directory when inside it (so editors can open it), else as given."""
-    if file is None:
-        return str(directory)
-    path = sources.get(file, directory / file)
-    try:
-        return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
-    except ValueError:
-        return str(path)
-
-
-class _Style:
-    def __init__(self, out: TextIO) -> None:
-        force = os.environ.get("FORCE_COLOR") not in (None, "", "0")
-        self.on = "NO_COLOR" not in os.environ and (force or (out.isatty()))
-
-    def __call__(self, text: str, code: str) -> str:
-        return f"\033[{code}m{text}\033[0m" if self.on else text
-
-
-def _text(
-    out: TextIO,
-    result: Result,
-    problems: Sequence[Problem],
-    directory: Path,
-    sources: dict[str, Path],
-    errors: int,
-    warnings: int,
-) -> None:
-    style = write_problems(out, problems, directory, sources)
-    out.write(_summary(result, errors, warnings, color=style.on) + "\n")
-
-
-def write_problems(
-    out: TextIO,
-    problems: Sequence[Problem],
-    directory: Path,
-    sources: dict[str, Path],
-    *,
-    label: str | None = None,
-) -> _Style:
-    """Each problem the way compilers print them. ``label`` names files instead of their paths."""
-    style = _Style(out)
-    lines_cache: dict[str, list[str]] = {}
-    for problem in problems:
-        if label is not None:
-            where = f"{label}/{problem.file}" if problem.file else label
-        else:
-            where = _display_path(directory, problem.file, sources)
-        if problem.location:
-            where += f":{problem.location.line}:{problem.location.column}"
-        level = style("error", "1;31") if problem.is_error else style("warning", "1;33")
-        out.write(
-            f"{style(where, '1')}: {level}: {problem.message} {style(f'[{problem.code}]', '2')}\n"
-        )
-        if problem.file and problem.location and not problem.extra.get("hide_source"):
-            source = _source_line(
-                sources, directory, problem.file, problem.location.line, lines_cache
-            )
-            if source is not None:
-                number = str(problem.location.line)
-                gutter = " " * len(number)
-                caret = " " * (problem.location.column - 1) + "^"
-                out.write(f" {style(number, '2')} | {source}\n")
-                out.write(f" {gutter} | {style(caret, '1;31' if problem.is_error else '1;33')}\n")
-        if problem.hint:
-            out.write(f"  {style('hint', '1;36')}: {problem.hint}\n")
-        out.write("\n")
-    return style
-
-
-def _source_line(
-    sources: dict[str, Path], directory: Path, file: str, line: int, cache: dict[str, list[str]]
-) -> str | None:
-    if file not in cache:
-        path = sources.get(file, directory / file)
-        try:
-            cache[file] = path.read_text("utf-8").splitlines()
-        except (OSError, UnicodeDecodeError):
-            cache[file] = []
-    lines = cache[file]
-    if 0 < line <= len(lines):
-        # A URL's user, token or password is never printed, from any file.
-        return redact_credentials(lines[line - 1].expandtabs(1))
-    return None
-
-
-def _summary(result: Result, errors: int, warnings: int, *, color: bool) -> str:
-    plugin = result.plugin
-    if errors:
-        counts = _count(errors, "error") + (
-            f" and {_count(warnings, 'warning')}" if warnings else ""
-        )
-        return f"{counts} in {result.directory}."
-    assert plugin is not None  # noqa: S101 - a plugin without errors was read
-    parts = [
-        _count(len(plugin.types), "entity type"),
-        _count(len(plugin.extensions), "extension"),
-        _count(len(plugin.settings), "setting"),
-        _count(len(plugin.actions), "action"),
-        _count(len(plugin.environments), "environment"),
-        _count(len(plugin.workflows), "workflow"),
-        _count(len(plugin.triggers), "trigger"),
-        _count(len(plugin.components), "component"),
-        _count(len(plugin.writers), "writer"),
-    ]
-    tail = f", with {_count(warnings, 'warning')}" if warnings else ""
-    mark = "\033[1;32m✓\033[0m" if color else "✓"
-    return f"{mark} {plugin.name} {plugin.version} is valid: {', '.join(parts)}{tail}."
-
-
-def _count(n: int, word: str) -> str:
-    return f"{n} {word}" + ("" if n == 1 else "s")
-
-
-def _github(
-    out: TextIO, problems: Sequence[Problem], directory: Path, sources: dict[str, Path]
-) -> None:
-    for problem in problems:
-        level = "error" if problem.is_error else "warning"
-        properties = [f"title={_escape_property(problem.code)}"]
-        if problem.file:
-            properties.insert(
-                0, f"file={_escape_property(_display_path(directory, problem.file, sources))}"
-            )
-        if problem.location:
-            properties.insert(1, f"line={problem.location.line}")
-            properties.insert(2, f"col={problem.location.column}")
-        message = problem.message + (f"\n{problem.hint}" if problem.hint else "")
-        out.write(f"::{level} {','.join(properties)}::{_escape_data(message)}\n")
-
-
-def _escape_data(text: str) -> str:
-    # https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
-    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-
-
-def _escape_property(text: str) -> str:
-    return _escape_data(text).replace(":", "%3A").replace(",", "%2C")
-
-
-def _json(
-    out: TextIO, result: Result, problems: Sequence[Problem], directory: Path, *, failed: bool
-) -> None:
-    plugin = result.plugin
-    document = {
-        "apiVersion": API_VERSION,
-        "directory": str(directory),
-        "valid": not failed,
-        "plugin": (
-            {
-                "name": plugin.name,
-                "version": plugin.version,
-                "types": sorted(plugin.types),
-                "extensions": [e.adds_to for e in plugin.extensions],
-                "settings": sorted(plugin.settings),
-                "actions": sorted(plugin.actions),
-                "environments": sorted(plugin.environments),
-                "workflows": sorted(plugin.workflows),
-                "triggers": sorted(plugin.triggers),
-                "components": sorted(plugin.components),
-            }
-            if plugin
-            else None
-        ),
-        "errors": sum(p.is_error for p in problems),
-        "warnings": sum(not p.is_error for p in problems),
-        "problems": [p.as_dict() for p in problems],
-    }
-    json.dump(document, out, indent=2, ensure_ascii=False)
-    out.write("\n")

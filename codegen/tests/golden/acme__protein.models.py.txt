@@ -26,7 +26,7 @@ import iki_plugin_iki__core.models
 
 
 class AssayRequest(Entity):
-    """Assay request (acme/protein.AssayRequest), schema version 1. Samples a project sends a core facility to measure (ADR 0132)."""
+    """Assay request (acme/protein.AssayRequest), schema version 2. Samples a project sends a core facility to measure (ADR 0132)."""
 
     IKI_TYPE = 'acme/protein.AssayRequest'
 
@@ -188,7 +188,7 @@ class AssayRequest_tubes(models.Model):
         related_name='+',
     )
     position = models.PositiveIntegerField()
-    item = models.ForeignKey('Tube', models.PROTECT, related_name='+')
+    item = models.ForeignKey(Entity, models.PROTECT, related_name='+')
 
     class Meta:
         db_table = 'acme__protein_assayrequest__tubes'

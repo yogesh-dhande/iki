@@ -7,6 +7,7 @@
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
   [0149](0149-a-result-leaves-its-service-only-by-release.md),
+  [0180](0180-where-material-is-and-how-its-received-moved-and-counted.md),
   [0189](0189-an-experiment-pins-the-evidence-its-witness-signs.md)
 
 ## Context
@@ -261,10 +262,8 @@ When the template specifies a protocol, the entry also pins its current effectiv
 in the running project. The entry follows its own project's review procedure.
 
 An issued entry keeps its edition pin after supersession, retirement, or a change in
-sharing. The receiving project's readers can retrieve that exact form. Existing unsigned
-templates enter a migration-only review flow that preserves their history and keeps them
-available to managers as the basis for a new draft. Informal reuse by copying an existing
-entry remains available. The controls support electronic issuance of
+sharing. The receiving project's readers can retrieve that exact form. Informal reuse by
+copying an existing entry remains available. The controls support electronic issuance of
 traceable blank forms under [FDA data integrity guidance, question 6](https://www.fda.gov/media/119267/download)
 and [MHRA data integrity guidance, section 6.7](https://assets.publishing.service.gov.uk/media/5aa2b9ede5274a3e391e37f3/MHRA_GxP_data_integrity_guide_March_edited_Final.pdf).
 
@@ -273,15 +272,16 @@ and [MHRA data integrity guidance, section 6.7](https://assets.publishing.servic
 Editions are numbered in creation order within their family, counting every edition,
 including archived and purged ones. An edition's number therefore never changes. The
 editions list is for the owning project only, newest first. Each reader sees only the
-editions they may read: published ones, plus drafts and submitted work for their managers
-and approvers. Another project sees only the edition it can start from, so it gets no
-editions list. Every exact edition read also names the edition currently in use, if any.
+editions they may read. Managers can read drafts and submissions. The chosen procedure's
+approver role also reads submissions. Another project sees only the edition it can start
+from, so it gets no editions list. Every exact edition read also names the edition
+currently in use, if any.
 
 A template's page shows its edition number, where its review has got to and what comes
 next. A draft links to its record's page to be signed there. That page carries the
 Signatures and States sections, and signing goes to the identity provider and back. The
-latest published edition, or a legacy one, offers its managers the next edition. That
-draft starts as a copy and opens for writing. If a draft already exists, the page links to
+latest published edition offers its managers the next edition. That draft starts as a
+copy and opens for writing. If a draft already exists, the page links to
 it instead of offering a second one. The edition in use can be retired from its page. The
 dialog sets its availability to retired with the required reason, as the States section
 does. Changing a draft returned for correction asks for the reason the server requires.
@@ -470,6 +470,113 @@ or sample normalisation starter. The draft follows the project's template approv
 Only a current, approved edition can supply its working table layout and named values to
 a new entry. Rows and evidence are supplied in the entry. Notebook search includes literal
 prose, captions and attachment names, with file names filtered by the caller's current access.
+
+## Implementation of 62w
+
+### Work done from a step
+
+A step block in an entry is where its bench work starts. An Editor of the entry draws stock for
+the step and launches its analysis from the step's own menu, whether the step is required or
+optional. Each is the ordinary operation, a draw from a record's amount (ADR 0139) or an action
+run or batch (ADR 0042), sent with a `step`: the entry, the step's block ID, and an idempotency
+key the client chooses for that piece of work. A draw goes into the entry, so the entry's
+receipt of it in `material_draws` names the step too, and the entry's signature covers it. A
+run from a step runs in the entry's project.
+
+Iki records the work against the step in `iki_notebook_step_work`, in the same transaction as
+the work, once per key in the entry. A retried submission, after a timeout or a lost answer,
+sends the same key and gets back the draw or run already made, with nothing drawn or launched
+again. Two submissions of one key at once serialize on the key's unique index: the one that
+loses rolls its work back and answers with the first's. A key names one piece of work: sent
+again for another step, another record or another kind of work, or by someone else, it's
+refused. The web keeps a draw's key for the life of its dialog, and a run's in the run form's
+address, so a reload resends the same one. The MCP tools `draw_amount`, `run_action`,
+and `run_batch` accept the same `step` object. To create and send a request in one
+operation, `create_entity` accepts `step` and `send_to`. These tools call the same
+REST routes and record the authorizing person and the agent on the work.
+
+Work is recorded only while the entry can change. A locked or released entry refuses it, as it
+refuses any change: a later draw for its work goes through an amendment (ADR 0361). The table
+is append-only. Each row names who did the work, through which agent and client, and when, and
+`notebook.step_work_recorded` records it in the entry's project's audit trail. The step lists
+what it did beneath it, from `GET /notebook-entries/{ref}/step-work`, for everyone who can read
+the entry. A drawn record or a run a reader can't open is named as such.
+
+### Request lines
+
+A request type names its physical material in `request: materials`. When the request is sent,
+Iki gives each sample it carries a line of its own in `iki_request_line`. A sample named
+alone is its own item. A plate, rack or box named on the request is one item, and its lines
+are what each of its positions holds as it's sent: the container's revision, and the
+position as the container names it (A1, or 17 in a numbered rack). A container inside it is
+opened in turn, three deep at most, so a rack's boxes give their tubes. What the container
+carries is linked into the service with it, checked as anything sent is (ADR 0067), so the
+service can read and report on each sample. Moving a tube afterwards changes nothing sent.
+A record named twice gets one line. The first-party request type's `tubes` take boxes and
+racks as well as tubes.
+
+A line's state is the service's: expected, then received or rejected, in progress, failed,
+released, or withdrawn.
+
+- **Receiving.** A receipt (ADR 0180) receives the lines of each record it checks.
+  - Matched or damaged makes them received; damaged keeps its note as the line's reason.
+  - Rejected rejects them, with the receipt's note.
+  - A missing record's lines stay expected, for a later receipt.
+- **By hand.** Material the type doesn't receive with a receipt is marked received by hand.
+- **Work.** The service's Editors then mark lines in progress, or failed with a reason. They
+  can also reject an expected or received line, with a reason.
+- **One change for many lines.** One change sets up to 1,536 lines, all or none. Each line is
+  sent at the revision last read, and a stale one refuses the whole change. A line already in
+  the state asked, for the same reason, is left as it is, so a retry after a lost answer
+  records nothing twice.
+- **Release.** Released is set only by releasing a result. The result's material is followed
+  to the lines it covers, through aliquots and draws as coverage already is (ADR 0149): a
+  sample's own line, or each line of the container it names. Each of those lines links to
+  the result at its released revision in `iki_request_line_result`. Every line not yet final
+  is then released. Coverage counts each sample a container carried as a requested
+  material while its line isn't withdrawn, so a per-sample result may name a tube that
+  travelled in a box.
+- **Withdrawal.** A material the asking project takes off a sent request withdraws its lines.
+  New material it names gets new lines, numbered on.
+- **Final states and delivery.** Rejected, failed, released and withdrawn are final. A
+  request with lines is delivered once each line is final. A rejected or failed sample no
+  longer holds delivery up, because its reason is the answer, and sending it again is a new
+  request.
+
+Each change appends a `RequestLineEvent` with who made it, through which agent, and why, or
+with the receipt or result that made it. A change made by hand is also audited as
+`request.lines_changed` in both projects.
+
+Both sides read a request's lines, in the order sent, from `GET
+/entities/{ref}/request/lines`. The answer counts the lines in each state, and says which
+states the reader may set. The service sets them with `POST
+/entities/{ref}/request/lines/state`.
+
+A sample's page lists the requests it went on in "Sent to services": its state, its
+position and its results, from `GET /entities/{ref}/request-lines`. The record's Overview
+carries the first page of that list. The request's page lists the lines in a Samples table
+under the request. The service chooses lines there and marks them received, started,
+rejected or failed. A disabled action says why.
+
+### Sending a step's samples
+
+A step's samples go to a service from the step's own menu, through the request type's
+ordinary new-record form, offered for a request type with `materials`. The form's address
+carries the step and its key, as the run form's does. `POST /entities` with a `step` and
+`send_to` makes the request in the entry's project and sends it to that service in one
+transaction, and records it against the step as work of kind `request`, once per key. A
+retry with the same key answers 200 with the request already sent, marked `reused`, so a
+timeout never leaves a second request or a request made but not sent. Anything that would
+refuse the send, such as a service that doesn't take the type or a sample the project can't
+share, refuses the whole call, and nothing is made. The step's problems are reported at
+`#/step`, and the request's values' at `#/values` as for any new record.
+
+The step lists the request it sent, with its service and how many of its lines are in each
+state, so the entry shows where each sample is until its results are released. The request
+names the step it came from, to anyone who can read the entry: the Samples table on its
+page says "Sent from the step … in" and links to the entry, from the lines' `from_step`.
+Each released result is linked to its sample's line, so the result, the sample and the
+entry's step reach each other.
 
 ## Amendment of 2026-12-06 — working tables have text columns, and result tables say their decimal mark
 

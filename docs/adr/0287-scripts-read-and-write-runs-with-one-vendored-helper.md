@@ -58,7 +58,12 @@ script imports it as `import iki_action as iki`. It provides:
   dict's.
 - `Output`: `update`, `create` (which qualifies a type of the plugin's own),
   `info`, `warning`, `error` and `metric`.
-- `iki.Refused`, whose reason becomes the run's `::error` line. `refuse=`
+- `iki.Refused`, whose reason becomes the run's `::error` line. Outside
+  database fetches raise `iki.OutsideServiceUnavailable(service)` after
+  exhausting their retries on network errors, 429 or 5xx, and
+  `iki.OutsideRecordNotFound(service, reason)` when the source has no matching
+  record. The helper includes the code and service in the failure report
+  (ADR 0046). `refuse=`
   names other exception classes to treat the same way, such as a parser's
   `ValueError`.
 - `iki.is_a(entity, type)`, which reads the entity's `types` lineage that the

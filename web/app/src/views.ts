@@ -5,7 +5,8 @@
  * one has a viewer of its own. Each viewer keeps its own part of the state: the sequence
  * viewer the feature it showed, the alignment viewer the residue its cursor was on, the
  * structure viewer where the camera was and, for each structure, its colour, whether it's
- * hidden, how it was moved to superpose it, and what was selected. `version` says which
+ * hidden, how it was moved to superpose it, and what was selected. The virtual gel keeps
+ * nothing of its own: it shows the fragments of the revision saved. `version` says which
  * shape the state is, so views saved before keep opening as the viewers grow.
  */
 
@@ -99,7 +100,12 @@ export interface ViewTarget {
   viewer: ViewerName;
 }
 
-const VIEWERS = new Set<string>(["sequence", "structure", "alignment"]);
+const VIEWERS: ReadonlySet<string> = new Set<ViewerName>([
+  "sequence",
+  "structure",
+  "alignment",
+  "gel",
+]);
 
 /** The entities a view shows, in order. */
 export function viewTargets(view: Entity): ViewTarget[] {

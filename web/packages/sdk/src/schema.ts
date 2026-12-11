@@ -108,6 +108,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/actions/{name}/runs/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check an action's inputs and launch rules
+         * @description Preview the launch checks on the current input revisions and params. This read-only
+         *     operation requires the same project role as launching the action. The launch checks
+         *     the actual inputs again when it queues the run.
+         */
+        post: operations["iki_server_api_runs_check_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/check": {
         parameters: {
             query?: never;
@@ -2234,6 +2256,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/request-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The requests a sample went on
+         * @description Newest first: each line the record went on, in the requests you can read, with its
+         *     state and released results (ADR 0335).
+         */
+        get: operations["iki_server_api_request_lines_list_sent_in"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{ref}/request/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each sample a request sent
+         * @description In the order sent: each sample, what it went in and where, its state, and the results
+         *     released for it (ADR 0335). Both the project that asked and its service read them.
+         *     `state` lists only the lines in it.
+         */
+        get: operations["iki_server_api_request_lines_list_lines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{ref}/request/lines/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set where a request's samples are
+         * @description For its service's Editors: marks lines received by hand (for material it doesn't receive
+         *     with a receipt), rejected, in progress or failed, each from the state before it, giving a
+         *     reason to reject or fail. Every line changes, or none does: a line at another revision
+         *     than the one sent answers 422, as one that can't go to `state` does. Released is set by
+         *     releasing a result that covers the line; a delivered request's lines are final (409).
+         */
+        post: operations["iki_server_api_request_lines_set_line_state"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/review-assignments": {
         parameters: {
             query?: never;
@@ -4032,6 +4121,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notebook-entries/{ref}/step-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an entry's steps did
+         * @description Oldest first: the stock drawn for each step and the analyses launched from it, each
+         *     once, with who did it and when (ADR 0335). Readers of the entry read it.
+         */
+        get: operations["iki_server_api_notebook_steps_list_step_work"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notebook-entries/{ref}/used-by": {
         parameters: {
             query?: never;
@@ -4311,7 +4421,7 @@ export interface paths {
         put?: never;
         /**
          * Draft a successor template edition
-         * @description Copy the latest publication or a legacy template into a separately reviewed draft.
+         * @description Copy the latest publication into a separately reviewed draft.
          */
         post: operations["iki_server_api_notebook_templates_create_notebook_template_edition"];
         delete?: never;
@@ -8486,6 +8596,11 @@ export interface components {
             environment: string;
             /** @description On the container and VM tiers, what a run may cost (ADR 0070). Null where runs cost nothing, or the templates have no price. */
             estimate: components["schemas"]["EstimateOut"] | null;
+            /**
+             * Has Launch Checks
+             * @description Whether this action declares launch checks.
+             */
+            has_launch_checks: boolean;
             /** Inputs */
             inputs: components["schemas"]["InputOut"][];
             /** Label */
@@ -8600,9 +8715,9 @@ export interface components {
         AgentOut: {
             /**
              * Client Id
-             * @description The OAuth client's ID. Null for older records whose label doesn't name it.
+             * @description The OAuth client's ID.
              */
-            client_id: string | null;
+            client_id: string;
             /**
              * Grant
              * @description The person's grant to the client it acted under, if recorded.
@@ -12592,6 +12707,19 @@ export interface components {
             capacity?: components["schemas"]["CapacityMeasurement"] | null;
             source: components["schemas"]["UpgradeBuild"];
         };
+        /** DesktopSoftwareOut */
+        DesktopSoftwareOut: {
+            /**
+             * Noun
+             * @description The file as a noun phrase, if the format provides one.
+             */
+            noun: string | null;
+            /**
+             * Software
+             * @description Desktop software a lab uses to open the file.
+             */
+            software: string;
+        };
         /** DifferenceOut */
         DifferenceOut: {
             /**
@@ -12657,6 +12785,8 @@ export interface components {
              * @default
              */
             reason: string;
+            /** @description The notebook entry's step it's drawn for (ADR 0335): the entry is what it's used in, so `used_in` is left out or names the entry. The draw is recorded against the step once per idempotency key: a retry with the same key answers with the draw already made, and draws nothing more. */
+            step?: components["schemas"]["NotebookStepIn"] | null;
             /**
              * Used In
              * @description What it went into, by ID or HRID: a record in a project you edit, such as an analysis or an experiment, which depends on it from then on (ADR 0180).
@@ -12953,6 +13083,13 @@ export interface components {
              * @default
              */
             reason: string;
+            /**
+             * Send To
+             * @description With `step`: the service project to send the request to, which must take its type from the entry's project.
+             */
+            send_to?: string | null;
+            /** @description For a request (ADR 0132) made from a notebook entry's step (ADR 0335): it's made in the entry's project and sent to `send_to` at once, and recorded against the step. A retry with the same key answers 200 with the request already sent, and `reused`. */
+            step?: components["schemas"]["NotebookStepIn"] | null;
             /**
              * Type
              * @description Qualified, such as iki/dna.DNASequence.
@@ -13388,7 +13525,7 @@ export interface components {
              * Viewers
              * @description Iki's own viewers on its entities' pages, each a tab: its own, or its nearest parent's.
              */
-            viewers: (components["schemas"]["SequenceViewerOut"] | components["schemas"]["StructureViewerOut"] | components["schemas"]["AlignmentViewerOut"])[];
+            viewers: (components["schemas"]["SequenceViewerOut"] | components["schemas"]["StructureViewerOut"] | components["schemas"]["AlignmentViewerOut"] | components["schemas"]["GelViewerOut"])[];
         };
         /** EntryCan */
         EntryCan: {
@@ -13596,6 +13733,16 @@ export interface components {
             errors?: components["schemas"]["OutputErrorOut"][];
             /** Message */
             message: string;
+            /**
+             * Retryable
+             * @description Whether the same request may succeed when tried later.
+             */
+            retryable?: boolean | null;
+            /**
+             * Service
+             * @description The outside service named in a fetch failure.
+             */
+            service?: string | null;
         };
         /** EstimateOut */
         EstimateOut: {
@@ -15165,6 +15312,24 @@ export interface components {
              */
             reason: string;
         };
+        /** GelViewerOut */
+        GelViewerOut: {
+            /**
+             * Fragments
+             * @description The field holding fragment rows, with part and length.
+             */
+            fragments: string;
+            /**
+             * Label
+             * @description What its tab is called.
+             */
+            label: string;
+            /**
+             * @description `gel`: recorded fragment sizes on a virtual gel. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            viewer: "gel";
+        };
         /** GivenOut */
         GivenOut: {
             /** Unit */
@@ -15581,9 +15746,12 @@ export interface components {
              * @description The registry entry revision, if known.
              */
             entry_revision?: number | null;
-            /** Held At */
-            held_at: string | null;
-            /** @description Who saved it, when known. */
+            /**
+             * Held At
+             * Format: date-time
+             */
+            held_at: string;
+            /** @description Who saved it, or null for Iki’s check. */
             held_by: components["schemas"]["UserOut"] | null;
             /**
              * Id
@@ -15598,16 +15766,10 @@ export interface components {
              */
             last_revision: number;
             /**
-             * Legacy Gap
-             * @description Earlier repeated failures have incomplete evidence.
-             * @default false
-             */
-            legacy_gap: boolean;
-            /**
              * Message
-             * @description What the save was told, when kept in the evidence.
+             * @description What the save was told.
              */
-            message: string | null;
+            message: string;
             /**
              * Occurrence Id
              * Format: uuid
@@ -15615,9 +15777,9 @@ export interface components {
             occurrence_id: string;
             /**
              * Reason
-             * @description Why it was saved anyway, when recorded.
+             * @description Why it was saved anyway.
              */
-            reason: string | null;
+            reason: string;
             /**
              * Review Reason
              * @description Why the reviewer let it stand.
@@ -15875,10 +16037,11 @@ export interface components {
             entry_revision?: number | null;
             /**
              * Held At
-             * @description When the save was held, when known.
+             * Format: date-time
+             * @description When the save was held.
              */
-            held_at: string | null;
-            /** @description Who saved it, when known. */
+            held_at: string;
+            /** @description Who saved it, or null for Iki’s check. */
             held_by: components["schemas"]["UserOut"] | null;
             /**
              * Id
@@ -15888,21 +16051,15 @@ export interface components {
             /** Label */
             label: string;
             /**
-             * Legacy Gap
-             * @description Earlier repeated failures have incomplete evidence.
-             * @default false
-             */
-            legacy_gap: boolean;
-            /**
              * Message
-             * @description What the save was told, when kept in the evidence.
+             * @description What the save was told.
              */
-            message: string | null;
+            message: string;
             /**
              * Reason
-             * @description Why it was saved anyway, when recorded.
+             * @description Why it was saved anyway.
              */
-            reason: string | null;
+            reason: string;
             /**
              * Revision
              * @description The record revision this evidence is about.
@@ -16969,6 +17126,7 @@ export interface components {
              * @description The canonical media type followed by its aliases.
              */
             media_types: string[];
+            opens_in: components["schemas"]["DesktopSoftwareOut"] | null;
             /**
              * Parsers
              * @description Installed actions whose file inputs accept the format.
@@ -17504,6 +17662,48 @@ export interface components {
              */
             reason: string;
         };
+        /** LineIn */
+        LineIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Revision
+             * @description The line's revision you last read.
+             */
+            revision: number;
+        };
+        /** LineResultOut */
+        LineResultOut: {
+            /**
+             * Result
+             * @description The released result, or `unreadable`.
+             */
+            result: string | "unreadable";
+            /**
+             * Revision
+             * @description The result's revision that released it.
+             */
+            revision: number;
+        };
+        /** LineStateIn */
+        LineStateIn: {
+            /** Lines */
+            lines: components["schemas"]["LineIn"][];
+            /**
+             * Reason
+             * @description Why: required to reject a sample or record a failure.
+             * @default
+             */
+            reason: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "received" | "rejected" | "in_progress" | "failed";
+        };
         /** LineageReferenceOut */
         LineageReferenceOut: {
             /** Field */
@@ -17518,6 +17718,15 @@ export interface components {
              * Format: uuid
              */
             on: string;
+        };
+        /** LinesOut */
+        LinesOut: {
+            /** Lines */
+            lines: components["schemas"]["RequestLineOut"][];
+            /** Refs */
+            refs: {
+                [key: string]: components["schemas"]["RefOut"];
+            };
         };
         /**
          * LinkedRecordOut
@@ -19623,6 +19832,31 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * NotebookStepIn
+         * @description The step of a notebook entry this work is done from (ADR 0335). Iki records the work
+         *     against the step once per key: send the same key to retry the same work after a
+         *     timeout, and it's found rather than done again. A new piece of work needs a new key.
+         */
+        NotebookStepIn: {
+            /**
+             * Block Id
+             * Format: uuid
+             * @description The step block's ID in the entry's document.
+             */
+            block_id: string;
+            /**
+             * Entry
+             * @description The notebook entry, by ID or HRID.
+             */
+            entry: string;
+            /**
+             * Idempotency Key
+             * Format: uuid
+             * @description Chosen by the client for this piece of work, such as a random UUID.
+             */
+            idempotency_key: string;
+        };
         /** NotebookTemplateChanges */
         NotebookTemplateChanges: {
             /**
@@ -20958,6 +21192,24 @@ export interface components {
              * @description Ranges don't clash with the same values of these (ADR 0327): two pulls of one tube from the same storage may overlap.
              */
             unless_same: string[];
+        };
+        /** OverlayOut */
+        OverlayOut: {
+            /**
+             * Field
+             * @description The json field holding regions along the sequence.
+             */
+            field: string;
+            /**
+             * Label
+             * @description What the overlay is called.
+             */
+            label: string;
+            /**
+             * Source
+             * @description The field naming the source of the regions, if any.
+             */
+            source: string | null;
         };
         /** OverviewOut */
         OverviewOut: {
@@ -25294,6 +25546,8 @@ export interface components {
             provenance: {
                 [key: string]: components["schemas"]["RevisionOut"];
             };
+            /** @description The first requests it went on that you can read, newest first: as `GET /entities/{ref}/request-lines`. */
+            sent_in: components["schemas"]["SentInPage"];
             /** @description For a notebook entry, the first later entries you can read that used what it made: as `GET /notebook-entries/{ref}/used-by`. Null for other records. */
             used_by?: components["schemas"]["Page_NotebookUsedByOut_"] | null;
         };
@@ -25907,6 +26161,106 @@ export interface components {
              */
             not_compared: string[];
         };
+        /** RequestLineOut */
+        RequestLineOut: {
+            /**
+             * By Receipt
+             * @description Whether its service receives it with a receipt, rather than marking it received by hand.
+             */
+            by_receipt: boolean;
+            /**
+             * Container
+             * @description The container that held it, if any.
+             */
+            container: string | "unreadable" | null;
+            /**
+             * Container Revision
+             * @description The container's revision sent, whose contents the lines were filled from.
+             */
+            container_revision: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Item
+             * @description What the request names that it went in: the sample, or its plate, rack or box.
+             */
+            item: string | "unreadable";
+            /**
+             * Number
+             * @description Its place in the request, from 1.
+             */
+            number: number;
+            /**
+             * Position
+             * @description Where in its container, as the container names it: A1.
+             */
+            position: string;
+            /**
+             * Reason
+             * @description Why it's rejected, failed or withdrawn.
+             */
+            reason: string;
+            /**
+             * Results
+             * @description Its released results, oldest first.
+             */
+            results: components["schemas"]["LineResultOut"][];
+            /**
+             * Revision
+             * @description The line's revision: send it back to change its state.
+             */
+            revision: number;
+            /**
+             * Sample
+             * @description The sample's record, or `unreadable`.
+             */
+            sample: string | "unreadable";
+            /**
+             * State
+             * @description `expected` as it's sent; `received` or `rejected` by its service, with a receipt or by hand; `in_progress`; `failed`; `released` once a result covering it is released; `withdrawn` once its project takes it off the request.
+             * @enum {string}
+             */
+            state: "expected" | "received" | "rejected" | "in_progress" | "failed" | "released" | "withdrawn";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** RequestLinePage */
+        RequestLinePage: {
+            /**
+             * Can Set
+             * @description The states you may set its lines to: its service's Editors' until it's delivered. Empty for anyone else.
+             */
+            can_set: ("received" | "rejected" | "in_progress" | "failed")[];
+            /**
+             * Counts
+             * @description How many of its lines are in each state.
+             */
+            counts: {
+                [key: string]: number;
+            };
+            /** @description The notebook entry's step it was sent from (ADR 0335), if it was and you can read the entry. */
+            from_step?: components["schemas"]["SentFromStepOut"] | null;
+            /** Items */
+            items: components["schemas"]["RequestLineOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+            /**
+             * Refs
+             * @description The samples, containers and results you can read.
+             */
+            refs?: {
+                [key: string]: components["schemas"]["RefOut"];
+            };
+        };
         /**
          * RequestOut
          * @description A request's two sides (ADR 0132).
@@ -25973,6 +26327,11 @@ export interface components {
          * @description What makes a type's records requests between projects (ADR 0132).
          */
         RequestTypeOut: {
+            /**
+             * Materials
+             * @description Its references to the physical material it sends: each sample they name, or a box or rack they name holds, is a line of its own once it's sent (ADR 0335).
+             */
+            materials?: string[];
             /**
              * Received By
              * @description The lab roles in the service that receive it: any of its Editors, if none.
@@ -27053,6 +27412,8 @@ export interface components {
              * @default true
              */
             reuse: boolean;
+            /** @description The notebook entry's step it's launched from (ADR 0335), in the entry's project. It's recorded against the step once per idempotency key: a retry with the same key answers with the batch already launched, and launches nothing more. */
+            step?: components["schemas"]["NotebookStepIn"] | null;
         };
         /** RunBatchOut */
         RunBatchOut: {
@@ -27071,9 +27432,49 @@ export interface components {
             reproduce: boolean;
             /**
              * Run Again
-             * @description It reused another run's results, and you may launch its action in its project: launching it with `reuse: false` runs it after all.
+             * @description It reused another run's results, or failed with a `retryable` error, and you may launch its action in its project: launching it again on its inputs with `reuse: false` runs it after all.
              */
             run_again: boolean;
+        };
+        /** RunCheckIn */
+        RunCheckIn: {
+            /**
+             * Add To Project
+             * @description A run reads only what's in its project (ADR 0066). Set true to share inputs from other projects with its members. Launching adds the links and audits each as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.
+             * @default false
+             */
+            add_to_project: boolean;
+            /**
+             * Inputs
+             * @description Entity IDs for each input: one, or a list for inputs that take many.
+             */
+            inputs?: {
+                [key: string]: string | string[];
+            };
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Project
+             * Format: uuid
+             * @description Where it runs. Entities it creates belong to it.
+             */
+            project: string;
+            /**
+             * Reason
+             * @description The operator's reason. Required when changing an input whose lock was lifted.
+             * @default
+             */
+            reason: string;
+        };
+        /** RunCheckOut */
+        RunCheckOut: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
         };
         /** RunCostOut */
         RunCostOut: {
@@ -27203,7 +27604,7 @@ export interface components {
         RunIn: {
             /**
              * Add To Project
-             * @description A run reads only what's in its project (ADR 0066). Set true to add inputs from other projects to it first, which its members can then read; each is audited as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.
+             * @description A run reads only what's in its project (ADR 0066). Set true to share inputs from other projects with its members. Launching adds the links and audits each as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.
              * @default false
              */
             add_to_project: boolean;
@@ -27246,6 +27647,8 @@ export interface components {
              * @default true
              */
             reuse: boolean;
+            /** @description The notebook entry's step it's launched from (ADR 0335), in the entry's project. It's recorded against the step once per idempotency key: a retry with the same key answers with the run already launched, and launches nothing more. */
+            step?: components["schemas"]["NotebookStepIn"] | null;
         };
         /** RunInclusionOut */
         RunInclusionOut: {
@@ -28280,6 +28683,120 @@ export interface components {
              */
             kind: "section";
         };
+        /** SentFromStepOut */
+        SentFromStepOut: {
+            /**
+             * Block Id
+             * Format: uuid
+             * @description Its step's block.
+             */
+            block_id: string;
+            /**
+             * Entry
+             * Format: uuid
+             * @description The notebook entry, in `refs`.
+             */
+            entry: string;
+            /**
+             * Instruction
+             * @description What the step says, in the entry as it is now.
+             */
+            instruction: string;
+        };
+        /** SentInOut */
+        SentInOut: {
+            /**
+             * By Receipt
+             * @description Whether its service receives it with a receipt, rather than marking it received by hand.
+             */
+            by_receipt: boolean;
+            /**
+             * Container
+             * @description The container that held it, if any.
+             */
+            container: string | "unreadable" | null;
+            /**
+             * Container Revision
+             * @description The container's revision sent, whose contents the lines were filled from.
+             */
+            container_revision: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Item
+             * @description What the request names that it went in: the sample, or its plate, rack or box.
+             */
+            item: string | "unreadable";
+            /**
+             * Number
+             * @description Its place in the request, from 1.
+             */
+            number: number;
+            /**
+             * Position
+             * @description Where in its container, as the container names it: A1.
+             */
+            position: string;
+            /**
+             * Reason
+             * @description Why it's rejected, failed or withdrawn.
+             */
+            reason: string;
+            /**
+             * Request
+             * Format: uuid
+             * @description The request it went on.
+             */
+            request: string;
+            /**
+             * Results
+             * @description Its released results, oldest first.
+             */
+            results: components["schemas"]["LineResultOut"][];
+            /**
+             * Revision
+             * @description The line's revision: send it back to change its state.
+             */
+            revision: number;
+            /**
+             * Sample
+             * @description The sample's record, or `unreadable`.
+             */
+            sample: string | "unreadable";
+            /** @description The service it was sent to. */
+            service: components["schemas"]["ProjectRef"];
+            /**
+             * State
+             * @description `expected` as it's sent; `received` or `rejected` by its service, with a receipt or by hand; `in_progress`; `failed`; `released` once a result covering it is released; `withdrawn` once its project takes it off the request.
+             * @enum {string}
+             */
+            state: "expected" | "received" | "rejected" | "in_progress" | "failed" | "released" | "withdrawn";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** SentInPage */
+        SentInPage: {
+            /** Items */
+            items: components["schemas"]["SentInOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+            /**
+             * Refs
+             * @description The requests, containers and results you can read, by ID.
+             */
+            refs?: {
+                [key: string]: components["schemas"]["RefOut"];
+            };
+        };
         /** SequenceViewerOut */
         SequenceViewerOut: {
             /**
@@ -28298,6 +28815,11 @@ export interface components {
              * @description What its tab is called.
              */
             label: string;
+            /**
+             * Overlays
+             * @description Read-only overlays along the same sequence.
+             */
+            overlays?: components["schemas"]["OverlayOut"][];
             /**
              * Sequence
              * @description The field holding the sequence.
@@ -30767,6 +31289,150 @@ export interface components {
          * @enum {string}
          */
         StepState: "waiting" | "awaiting_approval" | "running" | "succeeded" | "failed" | "cancelled" | "skipped" | "declined";
+        /** StepWorkBatchOut */
+        StepWorkBatchOut: {
+            /** Action */
+            action: string;
+            /**
+             * Hrid
+             * @description Such as BAT-000123.
+             */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Size
+             * @description How many runs it launched.
+             */
+            size: number;
+        };
+        /** StepWorkDrawOut */
+        StepWorkDrawOut: {
+            /**
+             * Amount
+             * @description How much, in `unit`.
+             */
+            amount: string;
+            /**
+             * Movement
+             * Format: uuid
+             * @description The draw in the record's ledger.
+             */
+            movement: string;
+            /** Purpose */
+            purpose: string | null;
+            /**
+             * Record
+             * @description What it was drawn from, or `unreadable` if you can't read it.
+             */
+            record: string | "unreadable";
+            /** Unit */
+            unit: string;
+            /**
+             * Unit Symbol
+             * @description `unit` as people write it, such as μL.
+             */
+            unit_symbol: string;
+        };
+        /** StepWorkOut */
+        StepWorkOut: {
+            /** @description The agent that did it for them, if one did. */
+            agent: components["schemas"]["AgentOut"] | null;
+            /** @description For a batch, if you can read its project. */
+            batch: components["schemas"]["StepWorkBatchOut"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** @description For a draw. */
+            draw: components["schemas"]["StepWorkDrawOut"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @description `draw`: stock drawn for the step; `run`: an analysis launched from it; `batch`: an analysis launched on each of several records; `request`: its samples sent to a service.
+             * @enum {string}
+             */
+            kind: "draw" | "run" | "batch" | "request";
+            /** @description For a request, if you can read it. */
+            request: components["schemas"]["StepWorkRequestOut"] | null;
+            /** @description For a run, if you can read its project. */
+            run: components["schemas"]["StepWorkRunOut"] | null;
+            /**
+             * Step
+             * Format: uuid
+             * @description The step block's ID in the entry's document.
+             */
+            step: string;
+            /** @description Who did it. */
+            user: components["schemas"]["PersonRef"];
+            /** Via */
+            via: string;
+        };
+        /** StepWorkPage */
+        StepWorkPage: {
+            /** Items */
+            items: components["schemas"]["StepWorkOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+            /**
+             * Refs
+             * @description The records drawn from that you can read, by ID.
+             */
+            refs?: {
+                [key: string]: components["schemas"]["RefOut"];
+            };
+        };
+        /** StepWorkRequestOut */
+        StepWorkRequestOut: {
+            /**
+             * Counts
+             * @description How many of its samples' lines are in each state (ADR 0335): `GET /entities/{ref}/request/lines` lists them.
+             */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Hrid
+             * @description Such as REQ-000123.
+             */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description The service it was sent to. */
+            service: components["schemas"]["ProjectRef"];
+            /** Title */
+            title: string;
+        };
+        /** StepWorkRunOut */
+        StepWorkRunOut: {
+            /** Action */
+            action: string;
+            /**
+             * Hrid
+             * @description Such as RUN-000123.
+             */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["RunStatus"];
+        };
         /**
          * StockActions
          * @description Qualified action names for a catalogue's stock page shortcuts.
@@ -33954,6 +34620,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunBatchOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_runs_check_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunCheckIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCheckOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -43013,6 +43766,248 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_request_lines_list_sent_in: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentInPage"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_request_lines_list_lines: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                state?: ("expected" | "received" | "rejected" | "in_progress" | "failed" | "released" | "withdrawn") | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestLinePage"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_request_lines_set_line_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LineStateIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinesOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_reviews_get_review_assignments: {
         parameters: {
             query?: {
@@ -50835,6 +51830,83 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebook_steps_list_step_work: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepWorkPage"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

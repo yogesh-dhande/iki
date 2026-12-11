@@ -16,7 +16,6 @@ from test_api_entities import api_as, create, patch
 from test_runs import protein, world
 from test_states import ANALYST, QA, REVIEWER, put, roles, set_
 
-from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import breaches, checking, holds, registry
 from iki_server.entities import services as entity_services
@@ -536,81 +535,6 @@ def test_a_hold_keeps_each_failing_observation_and_excludes_every_contributor(wo
         RuleHoldOccurrence.objects.filter(pk=first["id"]).update(reason="Changed.")
 
 
-def test_legacy_hold_backfill_preserves_known_evidence_and_marks_the_gap(world: World) -> None:
-    roles(world, admin=(QA,), viewer=(QA,))
-    saved = made(world, {"name": "Initial name"})
-    edited = change(world, saved["id"], {"name": "Changed by second recorder"}, "admin")
-    assert edited.status_code == 200, edited.content
-    entity = Entity.objects.get(pk=saved["id"])
-    hold = RuleHold.objects.create(
-        entity=entity,
-        rule="purity_in_specification",
-        label="Purity in specification",
-        roles=[QA],
-        message="Latest reading: 81%.",
-        reason="First reading kept.",
-        held_by=world.users["editor"],
-        revision=1,
-        last_revision=2,
-    )
-    audit.record(
-        "entity.held",
-        target=entity,
-        project=world.project,
-        actor=world.users["editor"],
-        data={"hold": str(hold.pk), "revision": 1, "message": "Original reading: 82%."},
-    )
-    registered = protein(api_as(world, "editor"), world.project)
-    record = Entity.objects.get(pk=registered["id"])
-    registered_hold = RuleHold.objects.create(
-        entity=record,
-        rule="registry_facts",
-        label="Registry facts",
-        roles=[QA],
-        message="A registry fact was entered.",
-        reason="Opening registry observation.",
-        held_by=world.users["editor"],
-        revision=record.revision,
-        last_revision=record.revision,
-    )
-    audit.record(
-        "entity.held",
-        target=record,
-        project=world.project,
-        actor=world.users["editor"],
-        data={"hold": str(registered_hold.pk), "message": registered_hold.message},
-    )
-    entry_edit = change(world, registered["id"], {"ec_number": "1.1.1.1"}, "admin")
-    assert entry_edit.status_code == 200, entry_edit.content
-    assert entry_edit.json()["revision"] == record.revision
-    migration = import_module("iki_server.entities.migrations.0023_ruleholdoccurrence")
-    with connection.cursor() as cursor:
-        cursor.execute(migration.BACKFILL)
-
-    path = f"/entities/{entity.pk}"
-    admin = api_as(world, "admin")
-    fetched = admin.get(path)
-    [held] = fetched.json()["holds"]
-    original, incomplete = held["occurrences"]
-    assert held["message"] == original["message"] == "Original reading: 82%."
-    assert original["reason"] == "First reading kept."
-    assert incomplete["message"] == "Latest reading: 81%."
-    assert incomplete["reason"] is None and incomplete["held_by"] is None
-    assert incomplete["held_at"] is None and incomplete["legacy_gap"]
-    assert not held["can_review"] and "earlier evidence was incomplete" in held["why_not"]
-    [later] = admin.get(f"{path}/revisions/2").json()["holds"]
-    assert later["message"] == incomplete["message"] and later["reason"] is None
-    [earlier] = admin.get(f"{path}/revisions/1").json()["holds"]
-    assert earlier["message"] == original["message"] and earlier["reason"] == original["reason"]
-    assert api_as(world, "viewer").get(path).json()["holds"][0]["can_review"]
-    [registered_output] = admin.get(f"/entities/{record.pk}").json()["holds"]
-    original, incomplete = registered_output["occurrences"]
-    assert original["message"] == registered_hold.message
-    assert incomplete["legacy_gap"] and incomplete["message"] is None
-    assert incomplete["revision"] == original["revision"]
-    assert not registered_output["can_review"]
-
-
 def test_hold_keeps_distinct_observations_of_the_same_record_revision(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -644,20 +568,6 @@ def test_hold_keeps_distinct_observations_of_the_same_record_revision(
     path = f"/entities/{saved['id']}/revisions/{saved['revision']}"
     history = api_as(world, "viewer").get(path).json()
     assert [o["reason"] for o in history["holds"]] == ["First fact.", "Second fact."]
-
-
-def test_hold_excludes_editors_in_a_gap_left_by_an_old_web_process(world: World) -> None:
-    roles(world, admin=(QA,), viewer=(QA,))
-    saved = made(world, {"purity": 82.0}, hold_reason="First measurement kept.")
-    edited = change(world, saved["id"], {"name": "New label"}, "admin")
-    [hold] = edited.json()["holds"]
-    assert hold["can_review"]
-    # An older process still updates the aggregate while the new workers roll out.
-    RuleHold.objects.filter(pk=hold["id"]).update(last_revision=edited.json()["revision"])
-    path = f"/entities/{saved['id']}"
-    [held] = api_as(world, "admin").get(path).json()["holds"]
-    assert not held["can_review"] and "earlier evidence was incomplete" in held["why_not"]
-    assert api_as(world, "viewer").get(path).json()["holds"][0]["can_review"]
 
 
 def test_a_held_record_cant_be_set_to_a_state_that_locks_it(world: World) -> None:

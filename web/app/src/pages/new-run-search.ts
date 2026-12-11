@@ -1,6 +1,8 @@
 /** A new run's address: `?action=…&entities=PRT-000001,PRT-000002`. */
 
-export interface NewRunSearch {
+import { stepSearch, UUID, type StepSearch } from "../step-search";
+
+export interface NewRunSearch extends StepSearch {
   action?: string | undefined;
   /** HRIDs, comma-separated. */
   entities?: string | undefined;
@@ -19,12 +21,12 @@ export function validateNewRunSearch(search: Record<string, unknown>): NewRunSea
   const param = search["fileParam"];
   if (
     typeof file === "string" &&
-    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(file) &&
+    UUID.test(file) &&
     typeof param === "string" &&
     /^[a-z][a-z0-9_]{0,62}$/.test(param)
   ) {
     out.file = file;
     out.fileParam = param;
   }
-  return out;
+  return { ...out, ...stepSearch(search) };
 }

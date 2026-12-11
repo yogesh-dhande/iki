@@ -10,7 +10,7 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q, QuerySet, Subquery, Value
+from django.db.models import Exists, F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Coalesce
 
@@ -41,7 +41,6 @@ ORIGINAL = "original_template"
 REVIEW = "review"
 FINAL = ("signed", "approved")
 REGULATED = "regulated_qc"
-LEGACY = "legacy"
 BLOCKS = frozenset(
     {"section", "prose", "checklist", "prompt", "table", "working_table", "working_values"}
 )
@@ -218,10 +217,7 @@ def _staff_scope(user: User | AnonymousUser, submitted: Q) -> Q:
     """:func:`staff_scope`, with ``submitted`` saying when the approver reads an edition."""
     if not user.is_authenticated:
         return Q(pk__in=[])
-    approver = Coalesce(
-        _approver_role(),
-        Value("iki/lab_roles.approver"),
-    )
+    approver = _approver_role()
     scope = Q()
     for principal in permissions.principals(user):
         grants = LabRoleGrant.objects.filter(
@@ -356,7 +352,7 @@ def state_problem(
             return "Only a published template edition can be retired."
     if field != REVIEW:
         return None
-    if values.get("review_procedure") != REVIEW_PROCEDURE or values.get("review_flow") == LEGACY:
+    if values.get("review_procedure") != REVIEW_PROCEDURE:
         return "Start a new draft of this template under the project's template approval procedure."
     if values[REVIEW] in FINAL:
         return "A published edition keeps its approval. Start a new draft."
@@ -391,7 +387,7 @@ def new_draft(
     latest = _approved(_family_editions(root)).order_by("-pk").first()
     if latest is not None and latest.pk != source.pk:
         raise Refused("Start a new draft from the most recently published edition.")
-    if latest is None and source.review_flow != LEGACY:
+    if latest is None:
         raise Refused("Keep editing the existing draft until the first edition is published.")
     values = services.current_values(source)
     inputs = {key: values[key] for key in ("title", notebooks.ENTRY_KIND, "protocol", "sharing")}

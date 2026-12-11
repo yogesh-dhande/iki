@@ -231,11 +231,11 @@ def test_all_web_prerequisites(tmp_path: Path, missing: str, fix: str) -> None:
     assert failure.returncode != 0 and missing in failure.stderr and fix in failure.stderr
 
 
-@pytest.mark.parametrize("marker", ["sample.sha256", "sample.wasm.sha256"])
-def test_builds_packaged_module_and_checks_delivered_bytes(tmp_path: Path, marker: str) -> None:
+def test_builds_packaged_module_and_checks_delivered_bytes(tmp_path: Path) -> None:
     build_wasm(tmp_path)
     write(tmp_path, "worker/crates/iki-wasm/standalone/sample/Cargo.toml", b"[package]")
     write(tmp_path, "plugins/sample/data/unrelated.sha256", b"lock for a different asset")
+    marker = "sample.wasm.sha256"
     lock = write(
         tmp_path, f"plugins/sample/data/{marker}", hashlib.sha256(WASM).hexdigest().encode()
     )
@@ -244,12 +244,15 @@ def test_builds_packaged_module_and_checks_delivered_bytes(tmp_path: Path, marke
     assert missing_builder.returncode != 0 and builder in missing_builder.stderr
     script = write(tmp_path, builder, b"#!/bin/sh\nexit 0\n")
     script.chmod(0o755)
-    package = tmp_path / "spec/src/iki_spec"
+    package = tmp_path / "spec/src/iki_spec/modules"
     module = package / "sample.wasm"
     missing = run_check(tmp_path, "wasm")
-    assert missing.returncode != 0 and "spec/src/iki_spec/sample.wasm" in missing.stderr
-    script.write_text("#!/bin/sh\ncp web/app/wasm/iki_wasm.wasm spec/src/iki_spec/sample.wasm\n")
-    notice = package / "rust-standard-library.html"
+    assert missing.returncode != 0 and "spec/src/iki_spec/modules/sample.wasm" in missing.stderr
+    script.write_text(
+        "#!/bin/sh\nmkdir -p spec/src/iki_spec/modules\n"
+        "cp web/app/wasm/iki_wasm.wasm spec/src/iki_spec/modules/sample.wasm\n"
+    )
+    notice = package / "sample.wasm.notices.html"
     missing_notice = run_check(tmp_path, "wasm")
     assert missing_notice.returncode != 0 and notice.name in missing_notice.stderr
     notice.write_text("<p>Rust library notice</p>")
@@ -260,7 +263,7 @@ def test_builds_packaged_module_and_checks_delivered_bytes(tmp_path: Path, marke
     assert mismatch.returncode != 0 and marker in mismatch.stderr
     lock.unlink()
     no_lock = run_check(tmp_path, "wasm")
-    assert no_lock.returncode != 0 and "sample.sha256" in no_lock.stderr
+    assert no_lock.returncode != 0 and marker in no_lock.stderr
 
 
 def test_the_gate_checks_the_three_parser_copies(tmp_path: Path) -> None:
@@ -297,10 +300,10 @@ def test_oligo_factory_outputs_and_pin_follow_the_actual_build_host(
     monkeypatch.chdir(tmp_path)
     build_wasm(tmp_path)
     name = "oligo-measurement.wasm"
-    package = write(tmp_path, f"spec/src/iki_spec/{name}", WASM)
+    package = write(tmp_path, f"spec/src/iki_spec/modules/{name}", WASM)
     plugin = write(tmp_path, f"plugins/dna/data/{name}", WASM)
-    notice = write(tmp_path, "spec/src/iki_spec/rust-standard-library.html", b"notice")
-    pin = write(tmp_path, "plugins/dna/data/oligo-measurement.sha256", b"0" * 64)
+    notice = write(tmp_path, f"spec/src/iki_spec/modules/{name}.notices.html", b"notice")
+    pin = write(tmp_path, f"plugins/dna/data/{name}.sha256", f"{'0' * 64}  {name}\n".encode())
     build = write(
         tmp_path,
         "scripts/build-oligo-wasm.sh",
@@ -328,7 +331,7 @@ def test_oligo_factory_outputs_and_pin_follow_the_actual_build_host(
     plugin.write_bytes(WASM)
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    with pytest.raises(SystemExit, match=r"oligo-measurement\.sha256"):
+    with pytest.raises(SystemExit, match=r"oligo-measurement\.wasm\.sha256"):
         check()
-    pin.write_text(hashlib.sha256(WASM).hexdigest() + "\n")
+    pin.write_text(f"{hashlib.sha256(WASM).hexdigest()}  {name}\n")
     check()

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from iki_spec import apis, schemas
+from iki_spec import apis, launch_checks, schemas
 from iki_spec import validate as _validate
 from iki_spec.model import (
     LIST_FIELDS,
@@ -29,6 +29,7 @@ from iki_spec.model import (
     HoldEffect,
     Input,
     Keeps,
+    LaunchCheck,
     Metric,
     Resources,
     Secret,
@@ -41,6 +42,7 @@ from iki_spec.model import (
     qualify,
 )
 from iki_spec.problems import Path, Severity
+from iki_spec.values import value_problems
 
 if TYPE_CHECKING:
     from iki_spec.yamlsource import Document
@@ -122,6 +124,7 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
     return Action(
         plugin=plugin,
         name=name,
+        checks={n: LaunchCheck(**spec) for n, spec in (body.get("checks") or {}).items()},
         project_calendar=bool(body.get("project_calendar", False)),
         annotations=dict(body.get("annotations") or {}),
         label=body.get("label") or name.replace("_", " ").capitalize(),
@@ -635,6 +638,7 @@ class _Rules:
                 )
             self.param(param, source, path)
         self.effects(action, source)
+        launch_checks.validate(self.s, action, source, ("checks",))
         self.runs_on(action, source)
         self.command(action, source)
         self.reach(action, source)
@@ -813,7 +817,7 @@ class _Rules:
         if param.type == "quantity":
             self.s.quantity(param, source, path)
         if param.has_default:
-            for message in _validate.value_problems(param, param.default):
+            for message in value_problems(param, param.default):
                 self.add("invalid-default", f"The default {message}", source, (*path, "default"))
 
     def match_on(self, name: str, target: EntityType, source: Document, path: Path) -> None:

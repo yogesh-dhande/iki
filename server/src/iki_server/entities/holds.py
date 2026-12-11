@@ -31,7 +31,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from iki_server.audit import log
-from iki_server.entities.models import Entity, Revision, RuleHold, RuleHoldOccurrence, RulesChecked
+from iki_server.entities.models import Entity, RuleHold, RuleHoldOccurrence, RulesChecked
 from iki_server.entities.values import Invalid
 from iki_server.notifications import kinds
 from iki_server.org import lab_roles, permissions
@@ -255,54 +255,7 @@ def why_not_review(
         return "Someone else reviews it: you saved what held it.", True
     if any(o.held_by_id == user.pk for o in occurrences):
         return "Someone else reviews it: you saved a reading that broke this rule.", True
-    gap = next((o for o in occurrences if o.legacy_gap_ended_at is not None), None)
-    if _may_have_contributed(user, entity, made, occurrences, gap):
-        return (
-            "Someone else reviews it: you made changes while earlier evidence was incomplete.",
-            True,
-        )
     return None
-
-
-def _may_have_contributed(
-    user: User,
-    entity: Entity,
-    made: RuleHold,
-    occurrences: Sequence[RuleHoldOccurrence],
-    gap: RuleHoldOccurrence | None,
-) -> bool:
-    """Old repeated holds only kept their last offending revision. Exclude potential
-    contributors to those missing observations without attributing them to anyone.
-    """
-    # Old web pods can still save holds while the deployment replaces them.
-    recorded = max((o.revision for o in occurrences), default=made.revision)
-    if (
-        made.last_revision > recorded
-        and Revision.objects.filter(
-            entity=entity, number__gt=recorded, number__lte=made.last_revision, user=user
-        ).exists()
-    ):
-        return True
-    if gap is None:
-        return False
-    assert gap.legacy_gap_ended_at is not None  # noqa: S101 - only an incomplete occurrence
-    if Revision.objects.filter(
-        entity=entity, number__gt=made.revision, number__lte=gap.revision, user=user
-    ).exists():
-        return True
-    entries = set(
-        Revision.objects.filter(entity=entity, moved_from__isnull=False).values_list(
-            "moved_from_id", flat=True
-        )
-    )
-    if entity.entry_id is not None:
-        entries.add(entity.entry_id)
-    return Revision.objects.filter(
-        entity_id__in=entries,
-        user=user,
-        created_at__gte=made.held_at,
-        created_at__lte=gap.legacy_gap_ended_at,
-    ).exists()
 
 
 def review_version(

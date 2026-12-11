@@ -213,6 +213,7 @@ export const ACTION = {
     required: [],
     additionalProperties: false,
   },
+  has_launch_checks: false,
   creates: [],
   updates: [],
   metrics: [],

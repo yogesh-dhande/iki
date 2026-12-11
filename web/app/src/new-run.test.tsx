@@ -63,6 +63,127 @@ function onProject(can: Partial<Schemas["ProjectOut"]["can"]> = {}): void {
   );
 }
 
+const VERIFY = "iki/plasmid.record_plasmid_verification";
+const VERIFY_RUNS = `/api/v1/actions/${VERIFY}/runs`;
+const VERIFY_CHECK = `${VERIFY_RUNS}/check`;
+// The checks are the action's own, run by the server on the revisions the run would read.
+const OVERRIDE = "Give a reason to record a match over differing or incomplete evidence.";
+
+/** The launch checks' refusal of a match recorded without a reason, as Start's too. */
+function refused(body: { params: Record<string, unknown> }): Response | undefined {
+  return body.params["override_reason"]
+    ? undefined
+    : problem(422, "validation_failed", "Some inputs or params are invalid.", [
+        { pointer: "#/params/override_reason", detail: OVERRIDE },
+      ]);
+}
+
+/** Plasmid verification, on a prep, with an alignment that reports differences: Start, and
+ * the launch checks, refuse a match without a reason for overriding the verdict. */
+function onVerification(overrides: Partial<Schemas["ActionOut"]> = {}) {
+  onProject();
+  const prep = entity({ hrid: "PREP-000001", type: "iki/plasmid.PlasmidPrep" });
+  const alignment = entity({
+    id: SECOND_ID,
+    hrid: "ALN-000001",
+    type: "iki/core.Alignment",
+    values: { name: "Synthetic alignment", verdict: "differs" },
+  });
+  const param = {
+    default: null,
+    min: null,
+    max: null,
+    min_length: null,
+    max_length: null,
+    pattern: null,
+  };
+  answer(
+    "GET /api/v1/actions",
+    page([
+      {
+        ...ACTION,
+        name: VERIFY,
+        label: "Record plasmid verification",
+        has_launch_checks: true,
+        inputs: [
+          {
+            name: "prep",
+            label: "Physical prep",
+            type: prep.type,
+            optional: false,
+            cardinality: "one",
+            max: null,
+            from_project: false,
+            description: null,
+          },
+          {
+            name: "alignment",
+            label: "Alignment",
+            type: alignment.type,
+            optional: true,
+            cardinality: "one",
+            max: null,
+            from_project: false,
+            description: null,
+          },
+        ],
+        params: [
+          {
+            ...param,
+            ...field({
+              name: "outcome",
+              label: "Outcome",
+              type: "enum",
+              values: ["match", "discrepancy", "inconclusive"],
+              required: true,
+            }),
+          },
+          {
+            ...param,
+            ...field({
+              name: "override_reason",
+              label: "Reason for overriding the verdict",
+              type: "string",
+              description:
+                "Required to record a match when the alignment reports differences or is incomplete.",
+            }),
+          },
+        ],
+        params_schema: {},
+        ...overrides,
+      },
+    ]),
+  );
+  answer("POST /api/v1/entities/search", page([prep]));
+  answer("GET /api/v1/entities", page([alignment]));
+  answer(
+    "POST " + VERIFY_RUNS,
+    (r: { body: { params: Record<string, unknown> } }) =>
+      refused(r.body) ?? run({ action: VERIFY }),
+  );
+  answer(
+    "POST " + VERIFY_CHECK,
+    (r: { body: { params: Record<string, unknown> } }) => refused(r.body) ?? { ok: true },
+  );
+  answer("GET /api/v1/runs/RUN-000001", run({ action: VERIFY }));
+  answer("GET /api/v1/runs/RUN-000001/attempts", page([]));
+}
+
+/** Opens plasmid verification on the prep, and records a match on the differing alignment. */
+async function matchOnDifferingAlignment() {
+  const opened = await renderApp(
+    "/projects/kinase-atlas/runs/new/?entities=PREP-000001&action=" + VERIFY,
+  );
+  const { user } = opened;
+  await user.type(await screen.findByRole("combobox", { name: /^Alignment/ }), "synthetic");
+  await user.click(await screen.findByRole("option", { name: /Synthetic alignment/ }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Outcome" }), "match");
+  return opened;
+}
+
+/** Long enough for the form's pause before it checks, and the answer. */
+const SETTLED = { timeout: 3000 };
+
 describe("starting a run", () => {
   it("opens from an entity's page, for the entity", async () => {
     withTypes();
@@ -149,111 +270,41 @@ describe("starting a run", () => {
     expect(await screen.findByText("Started RUN-000001.")).toBeVisible();
   });
 
-  it("shows the alignment verdict and requires a reason to override it", async () => {
-    onProject();
-    const prep = entity({ hrid: "PREP-000001", type: "iki/plasmid.PlasmidPrep" });
-    const alignment = entity({
-      id: SECOND_ID,
-      hrid: "ALN-000001",
-      type: "iki/core.Alignment",
-      values: { name: "Synthetic alignment", verdict: "differs" },
-    });
-    const actionName = "iki/plasmid.record_plasmid_verification";
-    const param = {
-      default: null,
-      min: null,
-      max: null,
-      min_length: null,
-      max_length: null,
-      pattern: null,
-    };
-    answer(
-      "GET /api/v1/actions",
-      page([
-        {
-          ...ACTION,
-          name: actionName,
-          label: "Record plasmid verification",
-          inputs: [
-            {
-              name: "prep",
-              label: "Physical prep",
-              type: prep.type,
-              optional: false,
-              cardinality: "one",
-              max: null,
-              from_project: false,
-              description: null,
-            },
-            {
-              name: "alignment",
-              label: "Alignment",
-              type: alignment.type,
-              optional: true,
-              cardinality: "one",
-              max: null,
-              from_project: false,
-              description: null,
-            },
-          ],
-          params: [
-            {
-              ...param,
-              ...field({
-                name: "outcome",
-                label: "Outcome",
-                type: "enum",
-                values: ["match", "discrepancy", "inconclusive"],
-                required: true,
-              }),
-            },
-            {
-              ...param,
-              ...field({
-                name: "override_reason",
-                label: "Reason for overriding the verdict",
-                type: "string",
-              }),
-            },
-          ],
-          params_schema: {},
-        },
-      ]),
-    );
-    answer("POST /api/v1/entities/search", page([prep]));
-    answer("GET /api/v1/entities", page([alignment]));
-    answer("GET /api/v1/entities/" + SECOND_ID, alignment);
-    const launched = "POST /api/v1/actions/" + actionName + "/runs";
-    answer(launched, run({ action: actionName }));
-    answer("GET /api/v1/runs/RUN-000001", run({ action: actionName }));
-    answer("GET /api/v1/runs/RUN-000001/attempts", page([]));
-    const { user } = await renderApp(
-      "/projects/kinase-atlas/runs/new/?entities=PREP-000001&action=" + actionName,
-    );
-    await user.type(await screen.findByRole("combobox", { name: /^Alignment/ }), "synthetic");
-    await user.click(await screen.findByRole("option", { name: /Synthetic alignment/ }));
-    const outcome = screen.getByRole("combobox", { name: "Outcome" });
-    await screen.findByText("The alignment reports “differs”.");
-    expect(outcome).toHaveAccessibleDescription("The alignment reports “differs”.");
-    await user.selectOptions(outcome, "match");
+  it("shows the action's launch checks on the params they name, then starts once they pass", async () => {
+    // Start's own refusal, for an action the form doesn't check before it's pressed.
+    onVerification({ has_launch_checks: false });
+    const { user, router } = await matchOnDifferingAlignment();
+    const reason = screen.getByRole("textbox", { name: /^Reason for overriding/ });
+    expect(reason).toHaveAccessibleDescription(/Required to record a match/);
     await user.click(screen.getByRole("button", { name: "Start run" }));
-    expect(screen.getByText(/Give a reason to record a match/)).toBeVisible();
-    expect(calls("POST", "/api/v1/actions/" + actionName + "/runs")).toHaveLength(0);
 
-    await user.type(
-      screen.getByRole("textbox", { name: /^Reason for overriding/ }),
-      "The second report explains this discrepancy.",
-    );
+    // Said on the field it names, which takes focus, with the form's summary above.
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toBeInvalid();
+    expect(reason).toHaveAccessibleDescription(new RegExp(OVERRIDE));
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the highlighted fields.");
+    expect(screen.queryByText(/The alignment reports/)).toBeNull();
+
+    await user.type(reason, "The second report explains this discrepancy.");
     await user.click(screen.getByRole("button", { name: "Start run" }));
     await waitFor(() => {
-      expect(calls("POST", "/api/v1/actions/" + actionName + "/runs")[0]?.body).toMatchObject({
+      expect(router.state.location.pathname).toBe("/runs/RUN-000001/");
+    });
+    expect(calls("POST", VERIFY_RUNS).map((c) => c.body)).toMatchObject([
+      { inputs: { prep: PROTEIN_ID, alignment: SECOND_ID }, params: { outcome: "match" } },
+      {
         inputs: { prep: PROTEIN_ID, alignment: SECOND_ID },
         params: {
           outcome: "match",
           override_reason: "The second report explains this discrepancy.",
         },
-      });
-    });
+      },
+    ]);
+    // Nothing reads the alignment's verdict here: the action's checks do, on the server.
+    expect(calls("GET", "/api/v1/entities/" + SECOND_ID)).toHaveLength(0);
+    expect(calls("POST", VERIFY_CHECK)).toHaveLength(0);
   });
 
   it("offers to add inputs from other projects to this one, then starts the run", async () => {
@@ -930,5 +981,165 @@ describe("what a run creates", () => {
     // The closed dialog doesn't take focus back to Start.
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(notice).toHaveFocus();
+  });
+});
+
+describe("an action's launch checks, before Start", () => {
+  it("says what they'd refuse on the field they name, before Start, without moving focus", async () => {
+    onVerification();
+    await matchOnDifferingAlignment();
+    const outcome = screen.getByRole("combobox", { name: "Outcome" });
+    const reason = screen.getByRole("textbox", { name: /^Reason for overriding/ });
+
+    await waitFor(() => {
+      expect(reason).toHaveAccessibleDescription(new RegExp(OVERRIDE));
+    }, SETTLED);
+    expect(reason).toBeInvalid();
+    // Heard once, politely, while focus stays where the person is.
+    expect(screen.getByText(OVERRIDE, { selector: "[role=status]" })).toBeInTheDocument();
+    expect(outcome).toHaveFocus();
+    // Not Start's refusal: no summary, and nothing launched.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(calls("POST", VERIFY_RUNS)).toHaveLength(0);
+    // The run Start would send, but nothing only Start sends.
+    expect(calls("POST", VERIFY_CHECK).at(-1)?.body).toEqual({
+      project: KINASE.id,
+      inputs: { prep: PROTEIN_ID, alignment: SECOND_ID },
+      params: { outcome: "match" },
+      reason: "",
+      add_to_project: false,
+    });
+  });
+
+  it("clears the message once the checks pass, and asks once the person pauses", async () => {
+    onVerification();
+    const { user } = await matchOnDifferingAlignment();
+    const reason = screen.getByRole("textbox", { name: /^Reason for overriding/ });
+    await waitFor(() => {
+      expect(reason).toBeInvalid();
+    }, SETTLED);
+    const asked = calls("POST", VERIFY_CHECK).length;
+
+    await user.type(reason, "Second report explains it.");
+    await waitFor(() => {
+      expect(reason).toBeValid();
+    }, SETTLED);
+    expect(screen.queryByText(OVERRIDE)).toBeNull();
+    expect(reason).not.toHaveAccessibleDescription(new RegExp(OVERRIDE));
+    // One question for what was typed, not one a key.
+    expect(calls("POST", VERIFY_CHECK).length - asked).toBe(1);
+    expect(calls("POST", VERIFY_CHECK).at(-1)?.body).toMatchObject({
+      params: { outcome: "match", override_reason: "Second report explains it." },
+    });
+    expect(reason).toHaveFocus();
+  });
+
+  it("shows only the latest answer, not one that comes after it", async () => {
+    onVerification();
+    let release: (() => void) | undefined;
+    answer("POST " + VERIFY_CHECK, (r: { body: { params: Record<string, unknown> } }) => {
+      const answered = refused(r.body) ?? { ok: true };
+      // The first question, for a match without a reason, is answered last.
+      if (release === undefined && r.body.params["outcome"] === "match") {
+        return new Promise((resolve) => {
+          release = () => {
+            resolve(answered);
+          };
+        });
+      }
+      return answered;
+    });
+    const { user } = await matchOnDifferingAlignment();
+    await waitFor(() => {
+      expect(release).toBeDefined();
+    }, SETTLED);
+    const reason = screen.getByRole("textbox", { name: /^Reason for overriding/ });
+    await user.type(reason, "Second report explains it.");
+    await waitFor(() => {
+      expect(calls("POST", VERIFY_CHECK).at(-1)?.body).toMatchObject({
+        params: { override_reason: "Second report explains it." },
+      });
+    }, SETTLED);
+
+    release?.();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByText(OVERRIDE)).toBeNull();
+    expect(reason).toBeValid();
+  });
+
+  it("says nothing when the check itself fails, and Start still starts", async () => {
+    onVerification();
+    answer("POST " + VERIFY_CHECK, () => problem(500, "internal_error", "Something went wrong."));
+    const { user, router } = await matchOnDifferingAlignment();
+    const reason = screen.getByRole("textbox", { name: /^Reason for overriding/ });
+    await user.type(reason, "Second report explains it.");
+    await waitFor(() => {
+      expect(calls("POST", VERIFY_CHECK).at(-1)?.body).toMatchObject({
+        params: { override_reason: "Second report explains it." },
+      });
+    }, SETTLED);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Something went wrong.")).toBeNull();
+    expect(reason).toBeValid();
+
+    await user.click(screen.getByRole("button", { name: "Start run" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/runs/RUN-000001/");
+    });
+    expect(calls("POST", VERIFY_RUNS)).toHaveLength(1);
+  });
+
+  it("leaves Start's refusal as it was: on the field, which takes focus, with the summary", async () => {
+    onVerification();
+    const { user } = await matchOnDifferingAlignment();
+    const reason = screen.getByRole("textbox", { name: /^Reason for overriding/ });
+    await waitFor(() => {
+      expect(reason).toBeInvalid();
+    }, SETTLED);
+    expect(reason).not.toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Start run" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the highlighted fields.");
+    expect(reason).toHaveAccessibleDescription(new RegExp(OVERRIDE));
+    // Said once on the field: Start's, not the checks' as well, and not heard twice.
+    expect(screen.getAllByText(OVERRIDE, { selector: ".field-error" })).toHaveLength(1);
+    expect(screen.queryByText(OVERRIDE, { selector: "[role=status]" })).toBeNull();
+    expect(calls("POST", VERIFY_RUNS)).toHaveLength(1);
+
+    // Put right, it's the checks' answer for what changed that the form shows, summary and all.
+    await user.type(reason, "Second report explains it.");
+    await waitFor(() => {
+      expect(reason).toBeValid();
+    }, SETTLED);
+    expect(screen.queryByText(OVERRIDE)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(calls("POST", VERIFY_RUNS)).toHaveLength(1);
+  });
+
+  it("isn't asked for an action without launch checks", async () => {
+    onProject();
+    const { user } = await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=${ACTION.name}`,
+    );
+    const ph = await screen.findByRole("textbox", { name: /pH/ });
+    await user.clear(ph);
+    await user.type(ph, "7.4");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs/check`)).toHaveLength(0);
+  });
+
+  it("isn't asked for several runs at once, which Start checks together", async () => {
+    onProject();
+    answer("GET /api/v1/actions", page([{ ...COMPUTE, has_launch_checks: true }]));
+    await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001,PRT-000002&action=${ACTION.name}`,
+    );
+    await screen.findByRole("button", { name: "Start 2 runs" });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs/check`)).toHaveLength(0);
   });
 });

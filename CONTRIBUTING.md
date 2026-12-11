@@ -151,9 +151,10 @@ installs the browsers' system libraries.
 `make test-wasm` builds the shared module for the browser and Python, then
 runs the checkout's standalone module builders (`scripts/build-<name>-wasm.sh`).
 Each standalone crate and builder needs a matching lock under `plugins/*/data/`.
-A pin may use `<name>.wasm.sha256` or the earlier `<name>.sha256` name.
-A bare digest pins the module delivered by the Python package, which also
-carries the Rust notice. A checksum record naming the module identifies
+A module pin is named `<name>.wasm.sha256`.
+A bare digest pins the exact release module delivered by the Python package.
+The package carries each module's Rust notice as `<name>.wasm.notices.html`.
+A checksum record naming the module identifies
 the copies in the plugin and Python package. The gate verifies those copies
 match and checks their release digest on Linux x86-64. Developers on other
 hosts can use the matching copies produced by their local build.
@@ -174,8 +175,11 @@ enforces the same rules. A gate failure lists each unexpected pytest skip. When 
 new capability or opt-in suite warrants a skip, record its exact reason and
 the tests it applies to in `scripts/ci/pytest_gate_skips.py`.
 
-When a shared Playwright browser test fails, CI keeps its context traces for
-three days in `browser-failures-<run_id>-<run_attempt>-<python>-<shard>`.
+When a shared Playwright browser test fails, post-merge and nightly Python
+jobs keep its context traces for three days. Find them in
+`browser-failures-<run_id>-<run_attempt>-<suffix>`, where the suffix is
+`<python>-<shard>` for post-merge, `nightly-<shard>` for nightly Firefox and
+WebKit, or `postgres-17-<shard>` for nightly PostgreSQL 17.
 A local `make check-python` or `make check` that reaches pytest prints its run
 and attempt IDs. A failure leaves `build/browser-failures/<run>/traces.tar.gz`.
 Each trace identifies the execution attempt, worker, test, and test attempt in

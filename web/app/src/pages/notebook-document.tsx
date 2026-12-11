@@ -28,6 +28,7 @@ import { PROTOCOL_STEP_STATUS } from "../status-words";
 import { buttonClass, Loading } from "../ui";
 import { mentionText, useReferences } from "../notebook-references";
 import { BlockDiscussion } from "./block-discussion";
+import { StepWork } from "./notebook-bench";
 import { MentionChip, RecordBlockView } from "./notebook-mention";
 import { ProseText } from "./notebook-prose";
 import { ResultTableView } from "./notebook-table";
@@ -111,18 +112,6 @@ function FileLine({
   );
 }
 
-/** A file block's file: its name, size, a preview where Iki can show it, and download. */
-export function NotebookFileCard({ id }: { id: string }) {
-  const file = useQuery(fileQuery(id));
-  if (file.error) return <p className="nb-missing">{problemOf(file.error).detail}</p>;
-  if (!file.data) return <Loading label="Loading the file…" />;
-  return (
-    <div className="nb-file">
-      <FileLine file={file.data} />
-    </div>
-  );
-}
-
 /** A protocol step's outcome as the page shows it: who recorded it named, not their ID. */
 export interface Outcome {
   status: "pending" | "done" | "done_with_deviation" | "skipped";
@@ -144,11 +133,14 @@ function Recorded({ value }: { value: string }) {
  * protocol's approved version gives it, which isn't written in the entry, and its outcome,
  * which is recorded apart from the document. `actions` is where recording one goes. */
 export function ProtocolStep({
+  blockId,
   instruction,
   required,
   outcome,
   actions,
 }: {
+  /** Its block in the entry: what it did is listed under it (ADR 0335). */
+  blockId?: string | undefined;
   instruction: string;
   required: boolean;
   outcome?: Outcome | undefined;
@@ -208,6 +200,7 @@ export function ProtocolStep({
         </p>
       ) : null}
       {actions}
+      {blockId ? <StepWork blockId={blockId} instruction={instruction} /> : null}
     </div>
   );
 }
@@ -313,7 +306,12 @@ export function BlockView({
       return <RecordBlockView blockId={block.block_id} recordId={block.record_id} />;
     case "step":
       return (
-        <ProtocolStep instruction={block.instruction} required={block.required} outcome={outcome} />
+        <ProtocolStep
+          blockId={block.block_id ?? undefined}
+          instruction={block.instruction}
+          required={block.required}
+          outcome={outcome}
+        />
       );
   }
 }

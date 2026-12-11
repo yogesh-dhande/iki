@@ -1517,6 +1517,7 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
     case "step":
       return (
         <ProtocolStep
+          blockId={block.block_id}
           instruction={block.instruction}
           required={block.required}
           outcome={props.outcome}

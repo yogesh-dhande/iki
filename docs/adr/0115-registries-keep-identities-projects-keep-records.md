@@ -284,6 +284,11 @@ derived values on it (a compound's descriptors, a protein's properties),
 so a second project's record of a compound doesn't compute them again.
 `entity.created` still fires for every new record.
 
+The entities layer provides the shared resolver for record IDs and HRIDs,
+references to readable records and files, and display titles. REST, realtime
+and storage use it so a reference resolves under the same visibility and
+project rules wherever it is read.
+
 ## Consequences
 
 - One ID per identity in a registry: reports, notebooks and partners cite

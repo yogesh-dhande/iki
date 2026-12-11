@@ -250,6 +250,11 @@
             ],
             "description": "On the container and VM tiers, what a run may cost (ADR 0070). Null where runs cost nothing, or the templates have no price."
           },
+          "has_launch_checks": {
+            "description": "Whether this action declares launch checks.",
+            "title": "Has Launch Checks",
+            "type": "boolean"
+          },
           "inputs": {
             "items": {
               "$ref": "#/components/schemas/InputOut"
@@ -365,6 +370,7 @@
           "labels",
           "params",
           "params_schema",
+          "has_launch_checks",
           "creates",
           "updates",
           "metrics",
@@ -460,16 +466,9 @@
         "description": "The agent that acted for the person (ADR 0072): an OAuth client, through one of\nthe person's grants.",
         "properties": {
           "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The OAuth client's ID. Null for older records whose label doesn't name it.",
-            "title": "Client Id"
+            "description": "The OAuth client's ID.",
+            "title": "Client Id",
+            "type": "string"
           },
           "grant": {
             "anyOf": [
@@ -9607,6 +9606,33 @@
         "title": "DeploymentPreflightRequest",
         "type": "object"
       },
+      "DesktopSoftwareOut": {
+        "properties": {
+          "noun": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file as a noun phrase, if the format provides one.",
+            "title": "Noun"
+          },
+          "software": {
+            "description": "Desktop software a lab uses to open the file.",
+            "title": "Software",
+            "type": "string"
+          }
+        },
+        "required": [
+          "software",
+          "noun"
+        ],
+        "title": "DesktopSoftwareOut",
+        "type": "object"
+      },
       "DifferenceOut": {
         "properties": {
           "original": {
@@ -9711,6 +9737,17 @@
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookStepIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The notebook entry's step it's drawn for (ADR 0335): the entry is what it's used in, so `used_in` is left out or names the entry. The draw is recorded against the step once per idempotency key: a retry with the same key answers with the draw already made, and draws nothing more."
           },
           "used_in": {
             "anyOf": [
@@ -10336,6 +10373,30 @@
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
+          },
+          "send_to": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `step`: the service project to send the request to, which must take its type from the entry's project.",
+            "title": "Send To"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookStepIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a request (ADR 0132) made from a notebook entry's step (ADR 0335): it's made in the entry's project and sent to `send_to` at once, and recorded against the step. A retry with the same key answers 200 with the request already sent, and `reused`."
           },
           "type": {
             "description": "Qualified, such as iki/dna.DNASequence.",
@@ -11244,6 +11305,7 @@
               "discriminator": {
                 "mapping": {
                   "alignment": "#/components/schemas/AlignmentViewerOut",
+                  "gel": "#/components/schemas/GelViewerOut",
                   "sequence": "#/components/schemas/SequenceViewerOut",
                   "structure": "#/components/schemas/StructureViewerOut"
                 },
@@ -11258,6 +11320,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/AlignmentViewerOut"
+                },
+                {
+                  "$ref": "#/components/schemas/GelViewerOut"
                 }
               ]
             },
@@ -11675,6 +11740,30 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the same request may succeed when tried later.",
+            "title": "Retryable"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outside service named in a fetch failure.",
+            "title": "Service"
           }
         },
         "required": [
@@ -15428,6 +15517,33 @@
         "title": "FreezeIn",
         "type": "object"
       },
+      "GelViewerOut": {
+        "properties": {
+          "fragments": {
+            "description": "The field holding fragment rows, with part and length.",
+            "title": "Fragments",
+            "type": "string"
+          },
+          "label": {
+            "description": "What its tab is called.",
+            "title": "Label",
+            "type": "string"
+          },
+          "viewer": {
+            "const": "gel",
+            "description": "`gel`: recorded fragment sizes on a virtual gel.",
+            "title": "Viewer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "viewer",
+          "label",
+          "fragments"
+        ],
+        "title": "GelViewerOut",
+        "type": "object"
+      },
       "GivenOut": {
         "properties": {
           "unit": {
@@ -16290,16 +16406,9 @@
             "title": "Entry Revision"
           },
           "held_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Held At"
+            "format": "date-time",
+            "title": "Held At",
+            "type": "string"
           },
           "held_by": {
             "anyOf": [
@@ -16310,7 +16419,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who saved it, when known."
+            "description": "Who saved it, or null for Iki’s check."
           },
           "id": {
             "format": "uuid",
@@ -16326,23 +16435,10 @@
             "title": "Last Revision",
             "type": "integer"
           },
-          "legacy_gap": {
-            "default": false,
-            "description": "Earlier repeated failures have incomplete evidence.",
-            "title": "Legacy Gap",
-            "type": "boolean"
-          },
           "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the save was told, when kept in the evidence.",
-            "title": "Message"
+            "description": "What the save was told.",
+            "title": "Message",
+            "type": "string"
           },
           "occurrence_id": {
             "format": "uuid",
@@ -16350,16 +16446,9 @@
             "type": "string"
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why it was saved anyway, when recorded.",
-            "title": "Reason"
+            "description": "Why it was saved anyway.",
+            "title": "Reason",
+            "type": "string"
           },
           "review_reason": {
             "description": "Why the reviewer let it stand.",
@@ -16869,17 +16958,10 @@
             "title": "Entry Revision"
           },
           "held_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the save was held, when known.",
-            "title": "Held At"
+            "description": "When the save was held.",
+            "format": "date-time",
+            "title": "Held At",
+            "type": "string"
           },
           "held_by": {
             "anyOf": [
@@ -16890,7 +16972,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who saved it, when known."
+            "description": "Who saved it, or null for Iki’s check."
           },
           "id": {
             "format": "uuid",
@@ -16901,35 +16983,15 @@
             "title": "Label",
             "type": "string"
           },
-          "legacy_gap": {
-            "default": false,
-            "description": "Earlier repeated failures have incomplete evidence.",
-            "title": "Legacy Gap",
-            "type": "boolean"
-          },
           "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the save was told, when kept in the evidence.",
-            "title": "Message"
+            "description": "What the save was told.",
+            "title": "Message",
+            "type": "string"
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why it was saved anyway, when recorded.",
-            "title": "Reason"
+            "description": "Why it was saved anyway.",
+            "title": "Reason",
+            "type": "string"
           },
           "revision": {
             "description": "The record revision this evidence is about.",
@@ -19170,6 +19232,16 @@
             "title": "Media Types",
             "type": "array"
           },
+          "opens_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesktopSoftwareOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "parsers": {
             "description": "Installed actions whose file inputs accept the format.",
             "items": {
@@ -19217,6 +19289,7 @@
           "signatures",
           "reader",
           "viewer",
+          "opens_in",
           "parsers"
         ],
         "title": "InstalledFormatOut",
@@ -20296,6 +20369,92 @@
         "title": "LiftIn",
         "type": "object"
       },
+      "LineIn": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The line's revision you last read.",
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision"
+        ],
+        "title": "LineIn",
+        "type": "object"
+      },
+      "LineResultOut": {
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              }
+            ],
+            "description": "The released result, or `unreadable`.",
+            "title": "Result"
+          },
+          "revision": {
+            "description": "The result's revision that released it.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "result",
+          "revision"
+        ],
+        "title": "LineResultOut",
+        "type": "object"
+      },
+      "LineStateIn": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineIn"
+            },
+            "maxItems": 1536,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "reason": {
+            "default": "",
+            "description": "Why: required to reject a sample or record a failure.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "received",
+              "rejected",
+              "in_progress",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines",
+          "state"
+        ],
+        "title": "LineStateIn",
+        "type": "object"
+      },
       "LineageReferenceOut": {
         "properties": {
           "field": {
@@ -20319,6 +20478,30 @@
           "field"
         ],
         "title": "LineageReferenceOut",
+        "type": "object"
+      },
+      "LinesOut": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RequestLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "refs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefOut"
+            },
+            "title": "Refs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "lines",
+          "refs"
+        ],
+        "title": "LinesOut",
         "type": "object"
       },
       "LinkedRecordOut": {
@@ -25292,6 +25475,36 @@
         "title": "NotebookStartOut",
         "type": "object"
       },
+      "NotebookStepIn": {
+        "description": "The step of a notebook entry this work is done from (ADR 0335). Iki records the work\nagainst the step once per key: send the same key to retry the same work after a\ntimeout, and it's found rather than done again. A new piece of work needs a new key.",
+        "properties": {
+          "block_id": {
+            "description": "The step block's ID in the entry's document.",
+            "format": "uuid",
+            "title": "Block Id",
+            "type": "string"
+          },
+          "entry": {
+            "description": "The notebook entry, by ID or HRID.",
+            "maxLength": 64,
+            "title": "Entry",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "description": "Chosen by the client for this piece of work, such as a random UUID.",
+            "format": "uuid",
+            "title": "Idempotency Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "block_id",
+          "idempotency_key"
+        ],
+        "title": "NotebookStepIn",
+        "type": "object"
+      },
       "NotebookTemplateChanges": {
         "additionalProperties": false,
         "properties": {
@@ -28570,6 +28783,39 @@
           "unless_same"
         ],
         "title": "OverlapOut",
+        "type": "object"
+      },
+      "OverlayOut": {
+        "properties": {
+          "field": {
+            "description": "The json field holding regions along the sequence.",
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the overlay is called.",
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field naming the source of the regions, if any.",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "field",
+          "label",
+          "source"
+        ],
+        "title": "OverlayOut",
         "type": "object"
       },
       "OverviewOut": {
@@ -40100,6 +40346,10 @@
             "title": "Provenance",
             "type": "object"
           },
+          "sent_in": {
+            "$ref": "#/components/schemas/SentInPage",
+            "description": "The first requests it went on that you can read, newest first: as `GET /entities/{ref}/request-lines`."
+          },
           "used_by": {
             "anyOf": [
               {
@@ -40119,7 +40369,8 @@
           "makings",
           "bundles",
           "entry_records",
-          "mentioned_in"
+          "mentioned_in",
+          "sent_in"
         ],
         "title": "RecordOverviewOut",
         "type": "object"
@@ -41409,6 +41660,213 @@
         "title": "ReproductionOut",
         "type": "object"
       },
+      "RequestLineOut": {
+        "properties": {
+          "by_receipt": {
+            "description": "Whether its service receives it with a receipt, rather than marking it received by hand.",
+            "title": "By Receipt",
+            "type": "boolean"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The container that held it, if any.",
+            "title": "Container"
+          },
+          "container_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The container's revision sent, whose contents the lines were filled from.",
+            "title": "Container Revision"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              }
+            ],
+            "description": "What the request names that it went in: the sample, or its plate, rack or box.",
+            "title": "Item"
+          },
+          "number": {
+            "description": "Its place in the request, from 1.",
+            "title": "Number",
+            "type": "integer"
+          },
+          "position": {
+            "description": "Where in its container, as the container names it: A1.",
+            "title": "Position",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it's rejected, failed or withdrawn.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "results": {
+            "description": "Its released results, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/LineResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "revision": {
+            "description": "The line's revision: send it back to change its state.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              }
+            ],
+            "description": "The sample's record, or `unreadable`.",
+            "title": "Sample"
+          },
+          "state": {
+            "description": "`expected` as it's sent; `received` or `rejected` by its service, with a receipt or by hand; `in_progress`; `failed`; `released` once a result covering it is released; `withdrawn` once its project takes it off the request.",
+            "enum": [
+              "expected",
+              "received",
+              "rejected",
+              "in_progress",
+              "failed",
+              "released",
+              "withdrawn"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "sample",
+          "item",
+          "container",
+          "container_revision",
+          "position",
+          "by_receipt",
+          "state",
+          "reason",
+          "revision",
+          "updated_at",
+          "results"
+        ],
+        "title": "RequestLineOut",
+        "type": "object"
+      },
+      "RequestLinePage": {
+        "properties": {
+          "can_set": {
+            "description": "The states you may set its lines to: its service's Editors' until it's delivered. Empty for anyone else.",
+            "items": {
+              "enum": [
+                "received",
+                "rejected",
+                "in_progress",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "title": "Can Set",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many of its lines are in each state.",
+            "title": "Counts",
+            "type": "object"
+          },
+          "from_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentFromStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The notebook entry's step it was sent from (ADR 0335), if it was and you can read the entry."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RequestLineOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "refs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefOut"
+            },
+            "description": "The samples, containers and results you can read.",
+            "title": "Refs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "can_set",
+          "counts"
+        ],
+        "title": "RequestLinePage",
+        "type": "object"
+      },
       "RequestOut": {
         "description": "A request's two sides (ADR 0132).",
         "properties": {
@@ -41597,6 +42055,14 @@
       "RequestTypeOut": {
         "description": "What makes a type's records requests between projects (ADR 0132).",
         "properties": {
+          "materials": {
+            "description": "Its references to the physical material it sends: each sample they name, or a box or rack they name holds, is a line of its own once it's sent (ADR 0335).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Materials",
+            "type": "array"
+          },
           "received_by": {
             "description": "The lab roles in the service that receive it: any of its Editors, if none.",
             "items": {
@@ -43990,6 +44456,17 @@
             "description": "For a deterministic action: for each run, reuse the results of an identical one that succeeded, which you can read, instead of running again (ADR 0057). Those end at once, with `reused_from`. Set false to run them all.",
             "title": "Reuse",
             "type": "boolean"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookStepIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The notebook entry's step it's launched from (ADR 0335), in the entry's project. It's recorded against the step once per idempotency key: a retry with the same key answers with the batch already launched, and launches nothing more."
           }
         },
         "required": [
@@ -44032,7 +44509,7 @@
             "type": "boolean"
           },
           "run_again": {
-            "description": "It reused another run's results, and you may launch its action in its project: launching it with `reuse: false` runs it after all.",
+            "description": "It reused another run's results, or failed with a `retryable` error, and you may launch its action in its project: launching it again on its inputs with `reuse: false` runs it after all.",
             "title": "Run Again",
             "type": "boolean"
           }
@@ -44043,6 +44520,73 @@
           "run_again"
         ],
         "title": "RunCan",
+        "type": "object"
+      },
+      "RunCheckIn": {
+        "properties": {
+          "add_to_project": {
+            "default": false,
+            "description": "A run reads only what's in its project (ADR 0066). Set true to share inputs from other projects with its members. Launching adds the links and audits each as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.",
+            "title": "Add To Project",
+            "type": "boolean"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "Entity IDs for each input: one, or a list for inputs that take many.",
+            "title": "Inputs",
+            "type": "object"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "project": {
+            "description": "Where it runs. Entities it creates belong to it.",
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "description": "The operator's reason. Required when changing an input whose lock was lifted.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "RunCheckIn",
+        "type": "object"
+      },
+      "RunCheckOut": {
+        "properties": {
+          "ok": {
+            "const": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "RunCheckOut",
         "type": "object"
       },
       "RunCostOut": {
@@ -44313,7 +44857,7 @@
         "properties": {
           "add_to_project": {
             "default": false,
-            "description": "A run reads only what's in its project (ADR 0066). Set true to add inputs from other projects to it first, which its members can then read; each is audited as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.",
+            "description": "A run reads only what's in its project (ADR 0066). Set true to share inputs from other projects with its members. Launching adds the links and audits each as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.",
             "title": "Add To Project",
             "type": "boolean"
           },
@@ -44378,6 +44922,17 @@
             "description": "For a deterministic action: reuse the results of an identical run that succeeded, which you can read, instead of running again (ADR 0057). The run ends at once, with `reused_from`. Set false to run it anyway.",
             "title": "Reuse",
             "type": "boolean"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookStepIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The notebook entry's step it's launched from (ADR 0335), in the entry's project. It's recorded against the step once per idempotency key: a retry with the same key answers with the run already launched, and launches nothing more."
           }
         },
         "required": [
@@ -46884,6 +47439,218 @@
         "title": "SectionBlock",
         "type": "object"
       },
+      "SentFromStepOut": {
+        "properties": {
+          "block_id": {
+            "description": "Its step's block.",
+            "format": "uuid",
+            "title": "Block Id",
+            "type": "string"
+          },
+          "entry": {
+            "description": "The notebook entry, in `refs`.",
+            "format": "uuid",
+            "title": "Entry",
+            "type": "string"
+          },
+          "instruction": {
+            "description": "What the step says, in the entry as it is now.",
+            "title": "Instruction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "block_id",
+          "instruction"
+        ],
+        "title": "SentFromStepOut",
+        "type": "object"
+      },
+      "SentInOut": {
+        "properties": {
+          "by_receipt": {
+            "description": "Whether its service receives it with a receipt, rather than marking it received by hand.",
+            "title": "By Receipt",
+            "type": "boolean"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The container that held it, if any.",
+            "title": "Container"
+          },
+          "container_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The container's revision sent, whose contents the lines were filled from.",
+            "title": "Container Revision"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              }
+            ],
+            "description": "What the request names that it went in: the sample, or its plate, rack or box.",
+            "title": "Item"
+          },
+          "number": {
+            "description": "Its place in the request, from 1.",
+            "title": "Number",
+            "type": "integer"
+          },
+          "position": {
+            "description": "Where in its container, as the container names it: A1.",
+            "title": "Position",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it's rejected, failed or withdrawn.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request": {
+            "description": "The request it went on.",
+            "format": "uuid",
+            "title": "Request",
+            "type": "string"
+          },
+          "results": {
+            "description": "Its released results, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/LineResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "revision": {
+            "description": "The line's revision: send it back to change its state.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              }
+            ],
+            "description": "The sample's record, or `unreadable`.",
+            "title": "Sample"
+          },
+          "service": {
+            "$ref": "#/components/schemas/ProjectRef",
+            "description": "The service it was sent to."
+          },
+          "state": {
+            "description": "`expected` as it's sent; `received` or `rejected` by its service, with a receipt or by hand; `in_progress`; `failed`; `released` once a result covering it is released; `withdrawn` once its project takes it off the request.",
+            "enum": [
+              "expected",
+              "received",
+              "rejected",
+              "in_progress",
+              "failed",
+              "released",
+              "withdrawn"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "sample",
+          "item",
+          "container",
+          "container_revision",
+          "position",
+          "by_receipt",
+          "state",
+          "reason",
+          "revision",
+          "updated_at",
+          "results",
+          "request",
+          "service"
+        ],
+        "title": "SentInOut",
+        "type": "object"
+      },
+      "SentInPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SentInOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "refs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefOut"
+            },
+            "description": "The requests, containers and results you can read, by ID.",
+            "title": "Refs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "SentInPage",
+        "type": "object"
+      },
       "SequenceViewerOut": {
         "properties": {
           "alphabet": {
@@ -46912,6 +47679,14 @@
             "description": "What its tab is called.",
             "title": "Label",
             "type": "string"
+          },
+          "overlays": {
+            "description": "Read-only overlays along the same sequence.",
+            "items": {
+              "$ref": "#/components/schemas/OverlayOut"
+            },
+            "title": "Overlays",
+            "type": "array"
           },
           "sequence": {
             "description": "The field holding the sequence.",
@@ -52336,6 +53111,311 @@
         ],
         "title": "StepState",
         "type": "string"
+      },
+      "StepWorkBatchOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "hrid": {
+            "description": "Such as BAT-000123.",
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "size": {
+            "description": "How many runs it launched.",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "action",
+          "size"
+        ],
+        "title": "StepWorkBatchOut",
+        "type": "object"
+      },
+      "StepWorkDrawOut": {
+        "properties": {
+          "amount": {
+            "description": "How much, in `unit`.",
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "movement": {
+            "description": "The draw in the record's ledger.",
+            "format": "uuid",
+            "title": "Movement",
+            "type": "string"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              }
+            ],
+            "description": "What it was drawn from, or `unreadable` if you can't read it.",
+            "title": "Record"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_symbol": {
+            "description": "`unit` as people write it, such as μL.",
+            "title": "Unit Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "movement",
+          "record",
+          "amount",
+          "unit",
+          "unit_symbol",
+          "purpose"
+        ],
+        "title": "StepWorkDrawOut",
+        "type": "object"
+      },
+      "StepWorkOut": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent that did it for them, if one did."
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepWorkBatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a batch, if you can read its project."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "draw": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepWorkDrawOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a draw."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`draw`: stock drawn for the step; `run`: an analysis launched from it; `batch`: an analysis launched on each of several records; `request`: its samples sent to a service.",
+            "enum": [
+              "draw",
+              "run",
+              "batch",
+              "request"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepWorkRequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a request, if you can read it."
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepWorkRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a run, if you can read its project."
+          },
+          "step": {
+            "description": "The step block's ID in the entry's document.",
+            "format": "uuid",
+            "title": "Step",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "Who did it."
+          },
+          "via": {
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "step",
+          "kind",
+          "user",
+          "agent",
+          "via",
+          "created_at",
+          "draw",
+          "run",
+          "batch",
+          "request"
+        ],
+        "title": "StepWorkOut",
+        "type": "object"
+      },
+      "StepWorkPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StepWorkOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "refs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefOut"
+            },
+            "description": "The records drawn from that you can read, by ID.",
+            "title": "Refs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StepWorkPage",
+        "type": "object"
+      },
+      "StepWorkRequestOut": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many of its samples' lines are in each state (ADR 0335): `GET /entities/{ref}/request/lines` lists them.",
+            "title": "Counts",
+            "type": "object"
+          },
+          "hrid": {
+            "description": "Such as REQ-000123.",
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "service": {
+            "$ref": "#/components/schemas/ProjectRef",
+            "description": "The service it was sent to."
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "service",
+          "counts"
+        ],
+        "title": "StepWorkRequestOut",
+        "type": "object"
+      },
+      "StepWorkRunOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "hrid": {
+            "description": "Such as RUN-000123.",
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "action",
+          "status"
+        ],
+        "title": "StepWorkRunOut",
+        "type": "object"
       },
       "StockActions": {
         "description": "Qualified action names for a catalogue's stock page shortcuts.",
@@ -59426,6 +60506,145 @@
           }
         ],
         "summary": "Run an action on each of several entities",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/actions/{name}/runs/check": {
+      "post": {
+        "description": "Preview the launch checks on the current input revisions and params. This read-only\noperation requires the same project role as launching the action. The launch checks\nthe actual inputs again when it queues the run.",
+        "operationId": "iki_server_api_runs_check_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCheckOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Check an action's inputs and launch rules",
         "tags": [
           "runs"
         ]
@@ -75475,6 +76694,454 @@
         ]
       }
     },
+    "/api/v1/entities/{ref}/request-lines": {
+      "get": {
+        "description": "Newest first: each line the record went on, in the requests you can read, with its\nstate and released results (ADR 0335).",
+        "operationId": "iki_server_api_request_lines_list_sent_in",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentInPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The requests a sample went on",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/entities/{ref}/request/lines": {
+      "get": {
+        "description": "In the order sent: each sample, what it went in and where, its state, and the results\nreleased for it (ADR 0335). Both the project that asked and its service read them.\n`state` lists only the lines in it.",
+        "operationId": "iki_server_api_request_lines_list_lines",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "expected",
+                    "received",
+                    "rejected",
+                    "in_progress",
+                    "failed",
+                    "released",
+                    "withdrawn"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestLinePage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Each sample a request sent",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/entities/{ref}/request/lines/state": {
+      "post": {
+        "description": "For its service's Editors: marks lines received by hand (for material it doesn't receive\nwith a receipt), rejected, in progress or failed, each from the state before it, giving a\nreason to reject or fail. Every line changes, or none does: a line at another revision\nthan the one sent answers 422, as one that can't go to `state` does. Released is set by\nreleasing a result that covers the line; a delivered request's lines are final (409).",
+        "operationId": "iki_server_api_request_lines_set_line_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineStateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set where a request's samples are",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/v1/entities/{ref}/review-assignments": {
       "get": {
         "operationId": "iki_server_api_reviews_get_review_assignments",
@@ -90176,6 +91843,148 @@
         ]
       }
     },
+    "/api/v1/notebook-entries/{ref}/step-work": {
+      "get": {
+        "description": "Oldest first: the stock drawn for each step and the analyses launched from it, each\nonce, with who did it and when (ADR 0335). Readers of the entry read it.",
+        "operationId": "iki_server_api_notebook_steps_list_step_work",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepWorkPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "What an entry's steps did",
+        "tags": [
+          "notebook entries"
+        ]
+      }
+    },
     "/api/v1/notebook-entries/{ref}/used-by": {
       "get": {
         "description": "The entries you can read that used a record this entry's result tables or file\nblocks made, or a record made from one: by mentioning it, showing it as a record block,\nnaming it in a working table, drawing on it in their lineage or making a record from\nit in a result table. Each lists the entry's records it used.",
@@ -92874,7 +94683,7 @@
         ]
       },
       "post": {
-        "description": "Copy the latest publication or a legacy template into a separately reviewed draft.",
+        "description": "Copy the latest publication into a separately reviewed draft.",
         "operationId": "iki_server_api_notebook_templates_create_notebook_template_edition",
         "parameters": [
           {

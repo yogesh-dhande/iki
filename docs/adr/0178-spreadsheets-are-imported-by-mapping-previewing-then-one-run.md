@@ -207,8 +207,9 @@ the source sheet and column choices the person reviewed. The saved mapping's
 revision identifies the template they agreed to replace. The save checks
 both while holding their locks. If either changed, the person can review the
 current pair before saving again. The import remembers the template it used
-when its mapping was chosen. Renaming or deleting a project template leaves
-that provenance intact throughout review and after commit.
+when its mapping was chosen. Accepting a commit pins the reviewed mapping
+before queueing the import. The task and import history use that snapshot.
+Renaming or deleting a project template leaves its provenance intact.
 
 ### 7. Keeping and clearing
 

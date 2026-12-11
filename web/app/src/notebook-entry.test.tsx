@@ -952,11 +952,19 @@ describe("a notebook entry's page", () => {
       within(nth(steps, 0))
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Change the outcome: Thaw one vial of HEK293 on ice"]);
-    // An optional step reads as part of the method, with nothing to record.
+    ).toEqual([
+      "Change the outcome: Thaw one vial of HEK293 on ice",
+      "Bench work: Thaw one vial of HEK293 on ice",
+    ]);
+    // An optional step reads as part of the method, with no outcome to record: only the
+    // bench work done from it, as from any step (ADR 0335).
     const optional = within(doc).getByRole("group", { name: "Protocol step, optional" });
-    expect(optional).toHaveTextContent(/^Protocol stepOptionalImage at 48 h$/);
-    expect(within(optional).queryByRole("button")).not.toBeInTheDocument();
+    expect(optional).toHaveTextContent(/^Protocol stepOptionalImage at 48 hBench work$/);
+    expect(
+      within(optional)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Bench work: Image at 48 h"]);
     // The run as a whole: every required step has an outcome, and the skip is a difference.
     const run = screen.getByRole("region", { name: "Protocol run" });
     expect(run).toHaveTextContent("2 of 2 required steps have an outcome.");

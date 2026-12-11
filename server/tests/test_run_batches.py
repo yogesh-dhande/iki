@@ -473,6 +473,8 @@ def test_an_error_about_an_entity_fails_only_its_run(world: World) -> None:
     assert failed["error"] == {
         "code": "failed",
         "message": "Residue 4 is unknown (B).",
+        "service": None,
+        "retryable": None,
         "errors": [],
     }
     assert failed["effects"] == []

@@ -1,13 +1,17 @@
 # Iki's production deployment on Google Cloud
 
-Every module in [`../modules`](../modules) put together, with the chart's
-production values beside it ([ADR 0107](../../../docs/adr/0107-reference-gcp-infrastructure-in-opentofu.md)).
-Copy this directory and `../modules` into your own repository and change
-what you need: it's a starting point, not a module to call.
+Every module in [`../modules`](../modules) put together ([ADR 0107](../../../docs/adr/0107-reference-gcp-infrastructure-in-opentofu.md)).
+The chart uses the [shared production values](../../helm/values-production.yaml)
+and the infrastructure values this deployment generates. Copy the production
+directory, `../modules` and the shared values into your repository as starting
+points for the deployment.
 
 You need OpenTofu 1.11 or later, the gcloud CLI, kubectl, Helm, jq, curl
 and openssl; a project of its own for the deployment, with billing; and
 the project's Owner role, or roles covering what it makes, to apply it.
+
+[Deployment cost floors](../../../docs/deployment-costs.md) gives a monthly
+base estimate for this deployment.
 
 ## 1. The APIs, and the state's bucket and key, once
 
@@ -79,6 +83,9 @@ to private GHCR packages through the chart's `imagePullSecrets`.
 
 ## 4. Secrets and the database's roles, once
 
+Keep the [shared role setup SQL](../../sql/create-database-roles.sql) in
+`deploy/sql` if you copy the deployment scripts.
+
 ```console
 eval "$(out put_secrets)"
 eval "$(out create_database_roles)"
@@ -96,7 +103,7 @@ refreshing hourly.
 ```console
 out helm_values > deploy/gcp/production/values-gcp.yaml
 helm upgrade --install iki deploy/helm/iki --namespace iki \
-  -f deploy/gcp/production/values-production.yaml -f deploy/gcp/production/values-gcp.yaml
+  -f deploy/helm/values-production.yaml -f deploy/gcp/production/values-gcp.yaml
 out gateway | kubectl apply -f -
 ```
 

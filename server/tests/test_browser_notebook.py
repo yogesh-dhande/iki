@@ -344,16 +344,19 @@ def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
     expect(steps.nth(0)).to_contain_text("RequiredThaw one vial on ice")
     expect(steps.nth(0)).to_contain_text(re.compile(r"Done by you, "))
     expect(steps.nth(1)).to_contain_text(re.compile(r"Skipped by .+: Counter out of service"))
-    # An optional step reads as part of the method, with nothing to record.
+    # An optional step reads as part of the method, with no outcome to record: only the
+    # bench work done from it, as from any step (ADR 0335).
     optional = doc.get_by_role("group", name="Protocol step, optional")
-    expect(optional).to_have_text("Protocol stepOptionalImage at 48 h")
+    expect(optional).to_have_text("Protocol stepOptionalImage at 48 hBench work")
     # They're the approved version's: nothing in them is written in, moved or removed; a
     # recorded outcome can be changed.
     expect(steps.get_by_role("textbox")).to_have_count(0)
-    # Its only buttons, besides each step's comment button (ADR 0362), change an outcome.
+    # Its buttons, besides each step's comment button (ADR 0362), change an outcome or
+    # open the step's bench work.
     outcomes = steps.get_by_role("button").and_(page.locator(":not(.nb-discuss)"))
-    expect(outcomes).to_have_count(2)
+    expect(outcomes).to_have_count(5)
     expect(outcomes.first).to_have_accessible_name("Change the outcome: Thaw one vial on ice")
+    expect(steps.get_by_role("button", name=re.compile("^Bench work: "))).to_have_count(3)
     run = page.get_by_role("region", name="Protocol run")
     expect(run).to_contain_text("2 of 2 required steps have an outcome.")
     expect(run.get_by_role("region", name="Differences from the protocol")).to_contain_text(

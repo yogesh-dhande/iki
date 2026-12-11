@@ -1,13 +1,14 @@
 """The workers' bundle on its own: what ``iki deploy build --workers`` writes."""
 
+import gzip
 import hashlib
 import io
 import json
+import os
 import platform
 import shutil
 import subprocess
 import tarfile
-from importlib.resources import files
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,54 @@ from iki_spec.validate import load_plugin
 
 PLUGINS = Path(__file__).parents[2] / "spec" / "tests" / "plugins"
 HASH = "sha256:" + "0" * 64
+
+
+def test_streamed_bundle_matches_the_buffered_archive(tmp_path: Path) -> None:
+    directory = tmp_path / "plugin"
+    directory.mkdir()
+    long_name = "a" * 110 + ".txt"
+    (directory / long_name).write_bytes(bytes(range(256)) * 300)
+    script = directory / "run.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+
+    # The previous archive format uses ordinary tar output and a single gzip write.
+    buffered = io.BytesIO()
+    with tarfile.open(fileobj=buffered, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for file in sorted(directory.iterdir()):
+            data = file.read_bytes()
+            info = tarfile.TarInfo(file.name)
+            info.size = len(data)
+            info.mode = 0o755 if os.access(file, os.X_OK) else 0o644
+            tar.addfile(info, io.BytesIO(data))
+    expected = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=expected, mtime=0) as zipped:
+        zipped.write(buffered.getvalue())
+
+    archive = tmp_path / "plugin.tar.gz"
+    recorded = workers.bundle("acme/lab", directory, archive)
+    data = expected.getvalue()
+    assert archive.read_bytes() == data
+    assert recorded == {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+
+
+def test_a_failed_stream_leaves_the_previous_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "plugin"
+    directory.mkdir()
+    (directory / "run.sh").write_text("#!/bin/sh\n")
+    archive = tmp_path / "plugin.tar.gz"
+    archive.write_bytes(b"previous archive")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise OSError("archive write failed")
+
+    monkeypatch.setattr(tarfile.TarFile, "addfile", fail)
+    with pytest.raises(OSError, match="archive write failed"):
+        workers.bundle("acme/lab", directory, archive)
+    assert archive.read_bytes() == b"previous archive"
+    assert set(tmp_path.iterdir()) == {directory, archive}
 
 
 def _protein(
@@ -459,7 +508,12 @@ def test_an_empty_digest_is_refused(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("plugin", "name"),
-    [("plasmid", "plasmid-tools.wasm"), ("dna", "oligo-checks.wasm")],
+    [
+        ("plasmid", "plasmid-tools.wasm"),
+        ("plasmid", "dna-annotation.wasm"),
+        ("dna", "oligo-checks.wasm"),
+        ("dna", "oligo-measurement.wasm"),
+    ],
 )
 def test_a_first_party_plugins_module_travels_from_iki_spec_into_its_bundle(
     tmp_path: Path, plugin: str, name: str
@@ -487,22 +541,14 @@ def test_a_first_party_plugins_module_travels_from_iki_spec_into_its_bundle(
     assert not (exported / "data" / name).exists()
     want = (exported / "data" / f"{name}.sha256").read_text().split()[0]
 
-    # As `iki deploy build` does: the plugin's other first-party resources -- the plasmid
-    # plugin's annotation module, the DNA plugin's measurement -- are staged first, and
-    # then the bundle places this one.
-    auxiliary = "oligo-measurement" if plugin == "dna" else "dna-annotation.wasm"
-    aux_name = "oligo-measurement.wasm" if plugin == "dna" else auxiliary
-    aux_pin = (exported / "data" / f"{auxiliary}.sha256").read_text().strip()
-    native_matches = (
-        hashlib.sha256(carried.read_bytes()).hexdigest() == want
-        and hashlib.sha256(files("iki_spec").joinpath(aux_name).read_bytes()).hexdigest() == aux_pin
-    )
-    if workers._digests_hold_here():
-        assert native_matches, "Rebuild the canonical release modules."
-    if not native_matches:
-        with pytest.raises(ValueError, match="digest"):
-            workers.prepared_source(f"iki/{plugin}", exported, tmp_path / "staged", pinned=True)
-        return
+    for pin in (exported / "data").glob("*.wasm.sha256"):
+        packaged = modules.module(pin.stem)
+        assert packaged is not None, pin
+        if hashlib.sha256(packaged.read_bytes()).hexdigest() != pin.read_text().split()[0]:
+            assert not workers._digests_hold_here(), "Rebuild the canonical release modules."
+            with pytest.raises(ValueError, match="digest"):
+                workers.prepared_source(f"iki/{plugin}", exported, tmp_path / "staged", pinned=True)
+            return
     staged = workers.prepared_source(f"iki/{plugin}", exported, tmp_path / "staged", pinned=True)
     workers.bundle(f"iki/{plugin}", staged, tmp_path / "bundle.tar.gz", pinned=True)
 
@@ -510,137 +556,11 @@ def test_a_first_party_plugins_module_travels_from_iki_spec_into_its_bundle(
     assert placed.read_bytes() == carried.read_bytes()
     with tarfile.open(tmp_path / "bundle.tar.gz") as tar:
         assert f"data/{name}" in tar.getnames()
+        notice = modules.notice(name)
+        assert notice is not None
+        packed_notice = tar.extractfile(f"data/{name}{modules.NOTICE_SUFFIX}")
+        assert packed_notice is not None and packed_notice.read() == notice.read_bytes()
     assert hashlib.sha256(placed.read_bytes()).hexdigest() == want
-
-
-def test_only_the_pinned_dna_plugin_receives_the_installed_measurement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(platform, "system", lambda: "Linux")
-    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    directory = tmp_path / "checkout"
-    relative = Path("data/oligo-measurement.wasm")
-    generated = directory / relative
-    marker = generated.with_suffix(".sha256")
-    marker.parent.mkdir(parents=True)
-    (directory / "plugin.yaml").write_text(
-        "apiVersion: iki/v1\nkind: Plugin\nname: iki/dna\nversion: 1.0.0\n"
-        "title: DNA\nlicense: Apache-2.0\niki: '>=0.1'\n"
-    )
-    module = files("iki_spec").joinpath(relative.name).read_bytes()
-    notice_name = "rust-standard-library.html"
-    notice = files("iki_spec").joinpath(notice_name).read_bytes()
-    assert b"Rust" in notice
-    assert module.startswith(b"\0asm")
-    assert workers.prepared_source("iki/dna", directory, tmp_path / "older") == directory
-    marker.write_text(hashlib.sha256(module).hexdigest() + "\n")
-    assert workers.prepared_source("other/dna", directory, tmp_path / "other") == directory
-    assert not generated.exists()
-
-    clean = workers.prepared_source("iki/dna", directory, tmp_path / "prepared")
-    archive = tmp_path / "served.tar.gz"
-    digest = workers.bundle("iki/dna", clean, archive)
-    with tarfile.open(archive, "r:gz") as tar:
-        payload = tar.extractfile(relative.as_posix())
-        assert payload and payload.read() == module
-        copyright_file = tar.extractfile(f"data/{notice_name}")
-        assert copyright_file and copyright_file.read() == notice
-    plugin = load_plugin(clean)
-    assert plugin.plugin is not None, plugin.problems
-    image = tmp_path / "image"
-    workers.write([workers.WorkerPlugin(plugin.plugin, clean, None)], image)
-    preinstalled = image / "plugins" / "iki__dna" / relative
-    assert preinstalled.read_bytes() == module
-    assert preinstalled.with_name(notice_name).read_bytes() == notice
-    assert not generated.exists()
-
-    generated.write_bytes(b"stale checkout artifact")
-    generated.chmod(0o444)
-    stale_notice = generated.with_name(notice_name)
-    stale_notice.write_bytes(b"stale notice")
-    stale_notice.chmod(0o444)
-    stale = workers.prepared_source("iki/dna", directory, tmp_path / "stale")
-    assert workers.bundle("iki/dna", stale, tmp_path / "rebuilt.tar.gz") == digest
-    assert generated.read_bytes() == b"stale checkout artifact"
-    assert stale_notice.read_bytes() == b"stale notice"
-    assert generated.stat().st_mode & 0o777 == stale_notice.stat().st_mode & 0o777 == 0o444
-    assert (stale / relative).stat().st_mode & 0o777 == 0o644
-
-    marker.write_text("0" * 64)
-    with pytest.raises(ValueError, match="pinned digest"):
-        workers.prepared_source("iki/dna", directory, tmp_path / "mismatch")
-    marker.unlink()
-    historical = workers.prepared_source("iki/dna", directory, tmp_path / "pinned", pinned=True)
-    assert (
-        historical == directory and (historical / relative).read_bytes() == generated.read_bytes()
-    )
-    # A versioned module in a local checkout remains part of its plugin. An ignored
-    # leftover after switching back to an older checkout is excluded.
-    subprocess.run(["git", "init", "-q", directory], check=True)  # noqa: S603, S607
-    subprocess.run(["git", "-C", directory, "add", str(relative)], check=True)  # noqa: S603, S607
-    (directory / ".gitignore").write_text("*.wasm\n")
-    assert workers.prepared_source("iki/dna", directory, tmp_path / "tracked") == directory
-    subprocess.run(  # noqa: S603
-        ["git", "-C", directory, "rm", "-q", "--cached", str(relative)],  # noqa: S607
-        check=True,
-    )
-    old = workers.prepared_source("iki/dna", directory, tmp_path / "pre-measurement")
-    assert not (old / relative).exists()
-
-
-@pytest.mark.parametrize(
-    ("system", "machine", "compares"),
-    [
-        ("Linux", "x86_64", True),
-        ("Linux", "amd64", True),
-        ("Darwin", "arm64", False),
-        ("Linux", "aarch64", False),
-    ],
-)
-def test_measurement_uses_a_platform_specific_digest(
-    system: str,
-    machine: str,
-    compares: bool,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setattr(platform, "system", lambda: system)
-    monkeypatch.setattr(platform, "machine", lambda: machine)
-    checkout = tmp_path / "checkout"
-    data = checkout / "data"
-    data.mkdir(parents=True)
-    marker = data / "oligo-measurement.sha256"
-    package = tmp_path / "installed"
-    package.mkdir()
-    monkeypatch.setattr(workers, "files", lambda _name: package)
-    module = package / "oligo-measurement.wasm"
-    notice = package / "rust-standard-library.html"
-    notice.write_text("Rust standard library notices")
-    marker.write_text("0" * 64)
-    with pytest.raises(ValueError, match="lacks oligo-measurement"):
-        workers.prepared_source("iki/dna", checkout, tmp_path / "missing")
-    module.write_bytes(b"")
-    with pytest.raises(ValueError, match="is empty"):
-        workers.prepared_source("iki/dna", checkout, tmp_path / "empty")
-    module.write_bytes(b"locally built bytes")
-    notice.write_bytes(b"")
-    with pytest.raises(ValueError, match="is empty"):
-        workers.prepared_source("iki/dna", checkout, tmp_path / "empty-notice")
-    notice.write_text("Rust standard library notices")
-    marker.write_text("missing")
-    with pytest.raises(ValueError, match="SHA-256"):
-        workers.prepared_source("iki/dna", checkout, tmp_path / "invalid-marker")
-    marker.write_text("0" * 64)
-    with pytest.raises(ValueError, match="pinned digest"):
-        workers.prepared_source("iki/dna", checkout, tmp_path / "pinned", pinned=True)
-    if compares:
-        with pytest.raises(ValueError, match="pinned digest"):
-            workers.prepared_source("iki/dna", checkout, tmp_path / "different")
-    else:
-        staged = workers.prepared_source("iki/dna", checkout, tmp_path / "different")
-        assert (staged / "data" / module.name).read_bytes() == module.read_bytes()
-        assert "Linux x86-64" in capsys.readouterr().err
 
 
 @pytest.mark.server_tools
@@ -652,8 +572,8 @@ def test_deploy_puts_verified_annotation_assets_in_both_worker_distributions(
     installed = tmp_path / "iki-spec"
     installed.mkdir()
     (installed / "dna-annotation.wasm").write_bytes(module)
-    (installed / "rust-standard-library.html").write_bytes(notice)
-    monkeypatch.setattr(workers, "files", lambda _package: installed)
+    (installed / "dna-annotation.wasm.notices.html").write_bytes(notice)
+    monkeypatch.setattr(modules, "BUILT", installed)
 
     source = tmp_path / "plasmid"
     data = source / "data"
@@ -666,6 +586,8 @@ def test_deploy_puts_verified_annotation_assets_in_both_worker_distributions(
     stale = data / "dna-annotation.wasm"
     stale.write_bytes(b"stale build product")
     stale.chmod(0o444)
+    (source / ".gitignore").write_text("*.wasm\n")
+    subprocess.run(["git", "init", "-q"], cwd=source, check=True)  # noqa: S607
     (tmp_path / "plugins.lock.yaml").write_text(
         "apiVersion: iki/v1\nkind: PluginLock\nplugins:\n"
         "  - { name: iki/plasmid, local: ./plasmid, state: active }\n"
@@ -698,14 +620,14 @@ def test_deploy_puts_verified_annotation_assets_in_both_worker_distributions(
     with tarfile.open(archive) as packed:
         for name, contents in (
             ("dna-annotation.wasm", module),
-            ("rust-standard-library.html", notice),
+            ("dna-annotation.wasm.notices.html", notice),
         ):
             member = packed.getmember(f"data/{name}")
             stream = packed.extractfile(member)
             assert stream is not None and stream.read() == contents and member.mode == 0o644
             assert (image / "plugins" / "iki__plasmid" / "data" / name).read_bytes() == contents
     assert stale.read_bytes() == b"stale build product"
-    assert not (data / "rust-standard-library.html").exists()
+    assert not (data / "dna-annotation.wasm.notices.html").exists()
 
 
 @pytest.mark.parametrize(
@@ -822,29 +744,23 @@ def test_an_older_plugin_excludes_an_unpinned_ignored_module(tmp_path: Path) -> 
     assert workers.prepared_source("iki/dna", directory, tmp_path / "tracked") == directory
 
 
-@pytest.mark.parametrize("marker_name", ["dna-annotation.wasm.sha256", "dna-annotation.sha256"])
-def test_preparing_an_annotation_requires_a_matching_digest_and_regular_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker_name: str
+def test_preparing_a_bare_pin_checks_the_release_digest_on_any_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
     source = tmp_path / "source"
     data = source / "data"
     data.mkdir(parents=True)
     installed = tmp_path / "iki-spec"
     installed.mkdir()
-    (installed / "dna-annotation.wasm").write_bytes(b"\0asm")
-    (installed / "rust-standard-library.html").write_text("Rust standard library")
-    monkeypatch.setattr(workers, "files", lambda _package: installed)
-    output = tmp_path / "prepared"
-    assert workers.prepared_source("iki/plasmid", source, output) == source
-
-    marker = data / marker_name
+    (installed / "calculator.wasm").write_bytes(b"\0asm")
+    monkeypatch.setattr(modules, "BUILT", installed)
+    marker = data / "calculator.wasm.sha256"
     marker.write_text("0" * 64)
-    assert workers.prepared_source("acme/plasmid", source, output) == source
-    actual = hashlib.sha256(b"\0asm").hexdigest()
-    with pytest.raises(ValueError, match=rf"pinned digest.*Expected {'0' * 64}, actual {actual}"):
-        workers.prepared_source("iki/plasmid", source, output)
+    with pytest.raises(ValueError, match="isn't the module its digest names"):
+        workers.prepared_source("acme/calculator", source, tmp_path / "prepared")
     marker.unlink()
     marker.symlink_to(tmp_path / "missing")
-    with pytest.raises(ValueError, match="regular plugin files"):
-        workers.prepared_source("iki/plasmid", source, output)
-    assert not output.exists()
+    with pytest.raises(ValueError, match="symbolic link"):
+        workers.prepared_source("acme/calculator", source, tmp_path / "linked")

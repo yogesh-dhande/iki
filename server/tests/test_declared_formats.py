@@ -142,6 +142,21 @@ def sample(format: FileFormat) -> bytes:
     return example() if callable(example) else example
 
 
+def test_the_catalog_exposes_desktop_software_from_core_and_plugins(world: World) -> None:
+    answer = Api(world.browser("editor")).get("/formats?limit=100")
+    assert answer.status_code == 200, answer.content
+    catalogue = {fmt["id"]: fmt["opens_in"] for fmt in answer.json()["items"]}
+    assert catalogue["iki/core.nd2"] == {
+        "software": "NIS-Elements or Fiji",
+        "noun": "Nikon ND2 image",
+    }
+    assert catalogue["acme/protein.model_pdb"] == {
+        "software": "Example structure viewer",
+        "noun": None,
+    }
+    assert catalogue["iki/core.csv"] is None
+
+
 def test_samples_cover_the_format_catalog() -> None:
     catalog = registry.file_formats()
     assert catalog.formats.keys() == EXAMPLES.keys()

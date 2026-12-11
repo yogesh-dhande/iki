@@ -5,6 +5,7 @@ files it writes, what a recovery point holds, retention, and what Iki is told. T
 from __future__ import annotations
 
 import argparse
+import base64
 import bz2
 import fcntl
 import io
@@ -140,18 +141,15 @@ def test_install_and_configure_need_a_recovery_kit_and_the_targets_credentials(
     assert configuration.retention == {"hourly": 48, "daily": 35, "weekly": 26, "monthly": 24}
 
 
-def test_an_external_database_is_backed_up_by_its_operator(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_an_installation_on_an_external_database_takes_backups_too(tmp_path: Path) -> None:
     options = install_options(
         tmp_path, "--backup-target", "/srv/b", "--recovery-kit-out", "/r/k",
         "--database-app-uri-file", "/r/app", "--database-migrator-uri-file", "/r/migrator",
-        "--database-ca-file", "/r/ca.pem", "--database-network", "10.20.0.0/24",
+        "--database-preflight-uri-file", "/r/preflight", "--database-ca-file", "/r/ca.pem",
+        "--database-network", "10.20.0.0/24",
     )  # fmt: skip
     options[options.index("--database") + 1] = "external"
-    with pytest.raises(SystemExit):
-        install.parse_args(options)
-    assert "an external one's backups are its operator's" in capsys.readouterr().err
+    assert install.parse_args(options).backup_target == "/srv/b"
 
 
 def test_preflight_looks_at_a_target_without_writing_to_it(tmp_path: Path) -> None:
@@ -572,7 +570,7 @@ class Cluster(Host):
             '{"event": "recovery.point_prepared"}\n' + f"{MARKER} 2026-12-06T09:00:00.120000+00:00"
         )
         self.on("get", "pods", "-l")("iki-db-1")
-        self.on("SELECT pg_database_size('iki')")("73400320")
+        self.on("SELECT pg_database_size(current_database())")("73400320")
         self.on("get", "deployment")(json.dumps(web_deployment(*backup.KEYS, "iki-db-runtime")))
         for name, data in KEYS.items():
             self.on("get", "secret", name)(json.dumps({"data": data}))
@@ -698,6 +696,94 @@ def test_a_point_holds_the_database_new_file_versions_and_the_keys(tmp_path: Pat
     assert cluster.tarred[-1] == [{k: plate2[k] for k in "kvm"}]
     assert second["files"]["new_versions"] == 1 and second["files"]["versions"] == 3
     assert second["files"]["snapshots"] == ["files2", "files5"]
+
+
+OWNER_URI = "postgresql://iki_owner:s3cret@pg.kinase-lab.example.org:5432/iki_kinase"
+APP_URI = "postgresql://iki_runtime:s3cret@pg.kinase-lab.example.org:5432/iki_kinase"
+
+
+def external(tmp_path: Path, cluster: Cluster, major: str) -> backup.Backups:
+    """An installation on the institute's PostgreSQL, of this major."""
+    options = install_options(
+        tmp_path, "--database-app-uri-file", "/r/app", "--database-migrator-uri-file", "/r/o",
+        "--database-preflight-uri-file", "/r/p", "--database-ca-file", "/r/ca.pem",
+        "--database-network", "10.20.0.5/32",
+    )  # fmt: skip
+    options[options.index("--database") + 1] = "external"
+    settings = install.Settings.from_args(install.parse_args(options))
+    found = install.State("2f9e6c1a-iki", "2026-12-01T09:00:00Z", "f", asdict(settings), {},
+                          completed_at="2026-12-01T09:30:00Z")  # fmt: skip
+    for name, uri in (("iki-db-migrator", OWNER_URI), ("iki-db-runtime", APP_URI)):
+        cluster.on("get", "secret", name)(json.dumps({"data": {"uri": b64(uri)}}))
+    cluster.on("shell")(f"{major}\n")
+    subject = manager(tmp_path, cluster, found)
+    configured(subject)
+    return subject
+
+
+def b64(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+@pytest.mark.parametrize("major", ["17", "18"])
+def test_an_external_databases_point_is_dumped_by_its_own_major_as_iki_schema_owner(
+    tmp_path: Path, major: str
+) -> None:
+    cluster = Cluster([])
+    created: list[dict[str, Any]] = []
+    cluster.on("create", "-f", "-")(collect(created))
+    subject = external(tmp_path, cluster, major)
+    point = subject.run_backup()
+    assert point["database"]["major"] == major
+    assert point["database"]["roles"] == {"owner": "iki_owner", "app": "iki_runtime"}
+    secret, pod = (c for c in created if c["metadata"]["name"].startswith("iki-db-client-"))
+    pins = json.loads((INSTALLER / "dependencies.json").read_bytes())["cloudnative_pg"]
+    [container] = pod["spec"]["containers"]
+    assert container["image"] == install.postgresql_image(pins, major)
+    assert f":{major}." in container["image"]
+    # Labelled for the chart's egress to the database; no token, no root, no writable root.
+    labels = pod["metadata"]["labels"]
+    assert labels["app.kubernetes.io/component"] == "maintenance"
+    assert pod["spec"]["automountServiceAccountToken"] is False
+    assert container["securityContext"]["readOnlyRootFilesystem"] is True
+    # The owner's URI reaches the pod through its Secret, verifying the server.
+    source = base64.b64decode(secret["data"]["source"]).decode()
+    assert source.startswith(OWNER_URI) and "sslmode=verify-full" in source
+    assert "target" not in secret["data"]
+    dump = cluster.ran("--stdin-from-command", "iki-part=database")[0]
+    assert "s3cret" not in " ".join(dump)
+    assert dump[-7:] == ("sh", "-c", 'exec "$@" --dbname="$IKI_DB_SOURCE"', "sh", "pg_dump",
+                         "--format=custom", "--compress=0")  # fmt: skip
+    name = pod["metadata"]["name"]
+    assert cluster.ran("delete", "pod", name) and cluster.ran("delete", "secret", name)
+
+
+def test_waiting_for_iki_doesnt_wait_for_a_bundled_database_it_hasnt(tmp_path: Path) -> None:
+    cluster = Cluster([])
+    external(tmp_path, cluster, "17").wait_for_iki()
+    assert cluster.ran("wait", "deploy/iki-web")
+    assert not [c for c in cluster.ran("wait") if any("cnpg.io/cluster" in w for w in c)]
+
+
+def test_an_external_databases_point_restores_with_its_major_and_roles(tmp_path: Path) -> None:
+    cluster = Cluster([])
+    subject = external(tmp_path, cluster, "17")
+    point = {"database": {"snapshot": "db1", "major": "17",
+                          "roles": {"owner": "iki_owner", "app": "iki_runtime"}}}  # fmt: skip
+    cluster.on("psql", "role=iki_runtime")("1\n")
+    piped: list[list[str]] = []
+
+    def pipe(producer: list[str], consumer: list[str], **_: Any) -> bytes:
+        piped.append(consumer)
+        return b""
+
+    subject.pipe = pipe
+    subject.restore_database(subject.configuration, point)
+    assert piped[0][-3:] == ["--exit-on-error", "--role=iki_owner", "--dbname=iki"]
+    # A point from before points recorded these restores as the bundled database's.
+    assert subject.point_database({"database": {}}) == (
+        "18", {"owner": "iki", "app": "iki_app"}
+    )  # fmt: skip
 
 
 def test_a_failed_run_is_recorded_with_its_stage_and_no_archive_is_relied_on(
@@ -1215,7 +1301,7 @@ def test_a_backup_a_shutdown_cuts_off_is_reported_once_iki_is_back(
         time.sleep(1)
         return "73400320"
 
-    cluster.on("SELECT pg_database_size('iki')")(shutdown)
+    cluster.on("SELECT pg_database_size(current_database())")(shutdown)
     cluster.on("record_backup")((1, ""))  # Iki is going down too.
     with pytest.raises(install.InstallError, match="stopped before it finished"):
         subject.take()
@@ -1223,7 +1309,7 @@ def test_a_backup_a_shutdown_cuts_off_is_reported_once_iki_is_back(
     assert "Could not record the backup in Iki yet, so the next run will" in output(subject)
     assert (subject.work / "unsent.json").exists()
 
-    cluster.on("SELECT pg_database_size('iki')")("73400320")
+    cluster.on("SELECT pg_database_size(current_database())")("73400320")
     cluster.on("record_backup")(cluster.record)
     assert subject.take() == 0
     assert [(r["result"], r.get("stage")) for r in cluster.reports] == [

@@ -38,14 +38,15 @@ def oligo_module(package: Path, builder: Path, pin: Path) -> None:
     """build-wasm.sh already installed both copies using this output-taking builder."""
     filename = "oligo-measurement.wasm"
     factory = Path("scripts/build-wasm.sh")
-    digest = pin.read_text().rstrip("\n") if pin.is_file() else ""
-    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+    record = pin.read_text().split() if pin.is_file() else []
+    if len(record) != 2 or record[1] != filename or not re.fullmatch(r"[0-9a-f]{64}", record[0]):
         raise SystemExit(f"Restore the release SHA-256 pin in {pin}.")
+    digest = record[0]
     if not builder.is_file():
         raise SystemExit(f"Restore {builder}, which builds {filename}.")
-    module = package / filename
+    module = package / "modules" / filename
     binary = wasm_copies(module, pin.parent / filename, factory)
-    populated(package / "rust-standard-library.html", str(factory))
+    populated(module.with_name(f"{filename}.notices.html"), str(factory))
     if linux_x86_64():
         if hashlib.sha256(binary).hexdigest() != digest:
             raise SystemExit(f"{module} does not match {pin}. Run {factory}.")
@@ -74,18 +75,16 @@ def wasm() -> None:
     # This standalone is an individual Rust source. Its installed filename and pin
     # differ from its builder's stem, and the shared factory supplies its output path.
     oligo_builder = Path("scripts/build-oligo-wasm.sh")
-    oligo_pin = Path("plugins/dna/data/oligo-measurement.sha256")
+    oligo_pin = Path("plugins/dna/data/oligo-measurement.wasm.sha256")
     oligo_source = Path("worker/crates/iki-wasm/standalone/oligo.rs")
     if any(path.exists() for path in (oligo_builder, oligo_pin, oligo_source)):
         oligo_module(package, oligo_builder, oligo_pin)
     # A standalone crate or builder declares a module even if its lock was removed.
     # Other data files can have checksums too.
-    locks = sorted(Path("plugins").glob("*/data/*.sha256"))
-    modules = {
-        lock.name.removesuffix(".wasm.sha256")
-        for lock in locks
-        if lock.name.endswith(".wasm.sha256")
-    }
+    locks = sorted(
+        lock for lock in Path("plugins").glob("*/data/*.wasm.sha256") if lock != oligo_pin
+    )
+    modules = {lock.name.removesuffix(".wasm.sha256") for lock in locks}
     modules.update(
         p.parent.name for p in Path("worker/crates/iki-wasm/standalone").glob("*/Cargo.toml")
     )
@@ -96,12 +95,10 @@ def wasm() -> None:
     )
     for name in sorted(modules):
         builder = Path("scripts") / f"build-{name}-wasm.sh"
-        matching = [
-            lock for lock in locks if lock.name in (f"{name}.wasm.sha256", f"{name}.sha256")
-        ]
+        matching = [lock for lock in locks if lock.name == f"{name}.wasm.sha256"]
         if len(matching) != 1:
             raise SystemExit(
-                f"Module {name} needs exactly one {name}.sha256 or {name}.wasm.sha256 "
+                f"Module {name} needs exactly one {name}.wasm.sha256 "
                 f"under plugins/*/data. Found {matching}."
             )
         lock = matching[0]
@@ -127,13 +124,13 @@ def wasm() -> None:
             if linux_x86_64() and hashlib.sha256(binary).hexdigest() != pin[0]:
                 raise SystemExit(f"{module} does not match {lock}. Run {builder}.")
         else:
-            # Package-only builders install their canonical bytes alongside iki_wasm.
-            module = package / filename
+            # Package-only builders install their canonical bytes in iki_spec.modules.
+            module = package / "modules" / filename
             populated(module, str(builder))
             binary = module.read_bytes()
             if not binary.startswith(WASM_HEADER) or hashlib.sha256(binary).hexdigest() != pin[0]:
                 raise SystemExit(f"{module} does not match {lock}. Run {builder} --check.")
-            populated(package / "rust-standard-library.html", str(builder))
+            populated(module.with_name(f"{filename}.notices.html"), str(builder))
     # The plugin runtime's wheel (ADR 0288), which build-wasm.sh builds into iki-spec.
     wheels = list((package / "plugin_runtime").glob("iki_plugin_runtime-*-py3-none-any.whl"))
     if len(wheels) != 1:

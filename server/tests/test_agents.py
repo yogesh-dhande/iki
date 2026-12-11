@@ -13,8 +13,6 @@ from test_oauth import bearer, signed_in_token
 from test_webhooks import make
 
 from iki_server.accounts import service_accounts
-from iki_server.api.schemas import agent_out
-from iki_server.audit import log as audit
 from iki_server.audit.models import Agent, AuditEvent
 from iki_server.entities.models import Revision
 from iki_server.oauth import services
@@ -181,24 +179,6 @@ def test_agents_cant_be_changed_or_deleted(world: World) -> None:
     assert agent.model == ""
 
 
-def test_older_records_give_the_client_their_label_names() -> None:
-    assert agent_out(None, "Claude Code (c-81f3)") == {
-        "client_id": "c-81f3",
-        "name": "Claude Code",
-        "grant": None,
-        "mcp_session": None,
-        "reported": {"software": None, "model": None},
-    }
-    assert agent_out(None, "An app") == {
-        "client_id": None,
-        "name": "An app",
-        "grant": None,
-        "mcp_session": None,
-        "reported": {"software": None, "model": None},
-    }
-    assert agent_out(None, "") is None
-
-
 def test_webhooks_say_which_agent_made_a_change(world: World) -> None:
     make(world, "https://siem.example.com/iki", ["entity.created"])
     client, tokens = signed_in_token(world, "editor")
@@ -254,9 +234,6 @@ def test_the_audit_log_finds_what_an_agent_or_a_grant_did(world: World) -> None:
     _, others = signed_in_token(world, "admin")  # another app
     describe(world, tokens["access_token"], "Kinases", **{"Iki-Agent-Model": "claude-opus-5-5"})
     describe(world, others["access_token"], "Not this one")
-    # Before agents were stored, an event named its client only in its label.
-    with audit.using(audit.Context(via="api", oauth_client=f"Old name ({client.client_id})")):
-        audit.record("project.archived", actor=admin)
     grant = Consent.objects.get(user=admin, client=client).grant
 
     auditor = world.browser("auditor")
@@ -264,7 +241,7 @@ def test_the_audit_log_finds_what_an_agent_or_a_grant_did(world: World) -> None:
     assert page.status_code == 200, page.content
     shown = sorted((e.action, a and a["name"]) for e, _, a, _ in page.context["events"])
     # Not the other app's, nor the consent given in the web app.
-    assert shown == [("project.archived", "Old name"), ("project.updated", client.display_name())]
+    assert shown == [("project.updated", client.display_name())]
 
     by_grant = auditor.get("/admin/audit/", {"grant": str(grant)})
     assert [e.action for e, *_ in by_grant.context["events"]] == ["project.updated"]

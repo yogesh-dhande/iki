@@ -9,7 +9,7 @@ import pytest
 from iki_spec.first_party_dependencies import dependency_closures
 from iki_spec.model import Approval, plugin_from_dict, plugin_to_dict
 from iki_spec.validate import Result, load_plugin
-from iki_spec.workflows import literal
+from iki_spec.values import literal
 
 PLUGIN = """\
 apiVersion: iki/v1

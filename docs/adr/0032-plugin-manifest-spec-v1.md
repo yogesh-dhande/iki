@@ -65,6 +65,12 @@ what Iki reads, and a manifest can't expand into something huge.
   - dependency constraints, against schema versions
   - settings
 
+Manifest checks, record writes, action launches and upgrade preflight use
+`iki_spec.values` for the same field value and pattern rules. This module
+works with field definitions without loading the manifest validator. The
+base record type is defined in `iki_spec.model`, where both component and
+calculation checks can read it directly.
+
 Every problem has a stable code, a file, a line and column, and a hint where
 one helps. `iki plugin validate` prints problems the way compilers do. It can
 also emit JSON, or GitHub annotations that show on a pull request's diff.

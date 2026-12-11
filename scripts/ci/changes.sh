@@ -10,11 +10,12 @@
 set -euo pipefail
 
 # Documentation: Markdown, and anything under docs/. Not a plugin's or the template's
-# files (their trees are checked, README included), and not a package's own source
-# (the units' licence ships inside iki_spec).
+# files (their trees are checked, README included), not a package's own source (the
+# units' licence ships inside iki_spec), and not an agent skill, whose commands the code's
+# own tests check (iki-personal's for the iki-install skill).
 is_docs() {
   case "$1" in
-    plugins/* | examples/plugins/* | plugin-template/* | */src/*) return 1 ;;
+    plugins/* | examples/plugins/* | plugin-template/* | */src/* | .agents/*) return 1 ;;
     docs/* | *.md) return 0 ;;
     *) return 1 ;;
   esac
@@ -36,7 +37,7 @@ needs_migrations() {
   # independent paths; new dependencies and CI changes run the suites.
   case "$1" in
     .github/* | scripts/ci/*) return 0 ;;
-    web/*) return 1 ;;
+    web/* | .agents/*) return 1 ;;
     *) ! is_docs "$1" ;;
   esac
 }

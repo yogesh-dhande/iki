@@ -16,23 +16,31 @@
 # to no team, and it archives; loading the samples again changes nothing; and owner-reset
 # gives a link that replaces the passkey.
 #
+# Two more guests install Iki on an institution's PostgreSQL, one per supported major (17
+# and 18), which runs here in a container with its own CA and the roles a DBA would make:
+# the restore test restores each point on the same major with the same roles; an upgrade
+# without a rollback database is refused; one made to fail after its migration restores its
+# point into the operator's empty database and moves Iki to it, leaving the failed one; and,
+# once the operator has emptied that one, the upgrade to the next release passes.
+#
 # The server images are built here from this commit: the installed release, under a
 # revision of its own, and the next one. The guest's k3s pulls them by digest
 # through a local HTTPS registry mirror, as an institution's mirror would serve it; every
 # other pinned input comes from its upstream. Uses KVM when this host grants it, and
 # QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
 #   IKI_INSTALLER_DRILL_MINUTES    each guest's time limit (default 240)
-#   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot: server, personal or both (the default)
+#   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot, of server, personal, external-17 and
+#                                  external-18 (the default: all four)
 #   --native                       one scenario directly on a disposable ARM64 Actions runner
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 native=0
-scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal}
+scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18}
 if [[ ${1:-} == --native && $# == 1 ]]; then
   if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
         ${RUNNER_ARCH:-} != ARM64 || $(uname -m) != aarch64 ||
-        ( "$scenarios" != server && "$scenarios" != personal ) ]]; then
+        ! "$scenarios" =~ ^(server|personal|external-1[78])$ ]]; then
     echo "Native installation requires a disposable hosted ARM64 runner and one scenario." >&2
     exit 2
   fi
@@ -43,8 +51,10 @@ elif [[ $# != 0 ]]; then
 fi
 work=$(mktemp -d)
 mirror_pid=""
+database=""
 cleanup() {
   if [[ -n "$mirror_pid" ]]; then kill "$mirror_pid" 2>/dev/null || true; fi
+  if [[ -n "$database" ]]; then docker rm --force "$database" >/dev/null 2>&1 || true; fi
   if (( native )); then
     sudo rm -rf -- "$work"
   else
@@ -104,6 +114,65 @@ for name in wanted:
     print(f"{name}=={package['version']} {hashes}")
 PY
 
+# The institution's PostgreSQL for an external scenario: the official image of the major, with
+# TLS from a CA of its own and the roles its DBA makes for Iki (docs/installer.md). QEMU's user
+# network forwards the guest's 10.0.2.2 to this host's loopback; a native run reaches this
+# host's own address.
+declare -A postgres_images=(
+  [17]=docker.io/library/postgres:17.11-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+  [18]=docker.io/library/postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+)
+start_database() {
+  local major=$1 host bind db_port admin owner app check
+  if (( native )); then
+    host=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+    bind=$host
+  else
+    host=10.0.2.2
+    bind=127.0.0.1
+  fi
+  db_port=$(python3 -IB -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  rm -rf -- "$work/db" && mkdir -m 755 "$work/db"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Iki drill database CA' \
+    -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign' \
+    -keyout "$work/db/ca.key" -out "$work/db-ca.crt" >/dev/null 2>&1
+  openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$host" \
+    -keyout "$work/db/server.key" -out "$work/db/server.csr" >/dev/null 2>&1
+  printf '%s\n' "subjectAltName=IP:$host" 'extendedKeyUsage=serverAuth' > "$work/db/server.ext"
+  openssl x509 -req -in "$work/db/server.csr" -CA "$work/db-ca.crt" -CAkey "$work/db/ca.key" \
+    -CAcreateserial -days 2 -extfile "$work/db/server.ext" -out "$work/db/server.crt" >/dev/null 2>&1
+  chmod 644 "$work/db/server.key"
+  admin=$(openssl rand -hex 16) owner=$(openssl rand -hex 16)
+  app=$(openssl rand -hex 16) check=$(openssl rand -hex 16)
+  # The DBA's part: Iki's schema owner, its app role, a read-only role for upgrade checks,
+  # Iki's database, and an empty one for an upgrade's rollback.
+  cat > "$work/db/roles.sql" <<SQL
+CREATE ROLE iki_owner LOGIN PASSWORD '$owner';
+CREATE ROLE iki_runtime LOGIN PASSWORD '$app';
+CREATE ROLE iki_check LOGIN PASSWORD '$check' IN ROLE pg_read_all_data;
+ALTER ROLE iki_check SET default_transaction_read_only = on;
+CREATE DATABASE iki_lab OWNER iki_owner;
+CREATE DATABASE iki_rollback OWNER iki_owner;
+SQL
+  database=iki-installer-drill-postgres-$major-$$
+  docker run --detach --name "$database" --publish "$bind:$db_port:5432" \
+    --env POSTGRES_PASSWORD="$admin" --volume "$work/db:/drill:ro" \
+    "${postgres_images[$major]}" bash -c 'install -d -o postgres /etc/drill-tls &&
+      install -o postgres -m 600 /drill/server.key /drill/server.crt /etc/drill-tls/ &&
+      cp /drill/roles.sql /docker-entrypoint-initdb.d/ &&
+      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/etc/drill-tls/server.crt \
+        -c ssl_key_file=/etc/drill-tls/server.key' >/dev/null
+  for _ in {1..60}; do
+    docker exec "$database" pg_isready -q -h 127.0.0.1 -d iki_lab 2>/dev/null && break
+    sleep 1
+  done
+  docker exec "$database" psql -qtAX -U postgres -c 'SHOW server_version' |
+    grep -E "^$major\." >/dev/null
+  printf '%s\n' "db_host=$host" "db_port=$db_port" "db_major=$major" "admin_password=$admin" \
+    "owner_password=$owner" "app_password=$app" "check_password=$check" > "$work/db.env"
+  echo "PostgreSQL $major for the drill answers at $host:$db_port"
+}
+
 # Stage the scenario's fixtures on the runner or encode them in the guest's cloud-init.
 user_data() {
   python3 -IB - "$1" "$name" "$port" "$root" "$next_name" "$native" <<'PY'
@@ -121,7 +190,17 @@ files = {
     "installer_vm_check.py": root_path / "scripts/ci/installer_vm_check.py",
     "deploy/dev/virtual_passkey.py": root_path / "deploy/dev/virtual_passkey.py",
 }
-if scenario == "server":
+if scenario.startswith("external-"):
+    files |= {
+        "next.tar.gz": Path(f"{next_name}.tar.gz"),
+        "next.tar.gz.sha256": Path(f"{next_name}.tar.gz.sha256"),
+        "drill_faults.py": root_path / "deploy/installer/drill_faults.py",
+        "guest.sh": root_path / "scripts/ci/installer-vm-external.sh",
+        "db-ca.crt": Path("db-ca.crt"),
+        "db.env": Path("db.env"),
+    }
+    command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}', {next_name}]"
+elif scenario == "server":
     files |= {
         "next.tar.gz": Path(f"{next_name}.tar.gz"),
         "next.tar.gz.sha256": Path(f"{next_name}.tar.gz.sha256"),
@@ -160,6 +239,7 @@ PY
 }
 
 if (( native )); then
+  if [[ "$scenarios" == external-* ]]; then start_database "${scenarios#external-}"; fi
   user_data "$scenarios"
   # The runner account owns the fixtures; ubuntu runs the read-only preflight.
   chmod 0711 "$work"
@@ -241,6 +321,7 @@ status=0
 for scenario in $scenarios; do
   case "$scenario" in
     server | personal) ;;
+    external-17 | external-18) start_database "${scenario#external-}" ;;
     *) echo "Unknown drill scenario: $scenario" >&2; exit 2 ;;
   esac
   if boot "$scenario"; then
@@ -248,6 +329,10 @@ for scenario in $scenarios; do
   else
     echo "IKI_INSTALLER_DRILL_SCENARIO $scenario FAILED"
     status=1
+  fi
+  if [[ -n "$database" ]]; then
+    docker rm --force "$database" >/dev/null
+    database=""
   fi
 done
 exit "$status"

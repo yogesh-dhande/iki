@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: AssayRequest
 label: Assay request
-schema_version: 1
+schema_version: 2
 description: Samples a project sends a core facility to measure (ADR 0132).
 hrid: { prefix: ARQ }
 service:
@@ -11,12 +11,14 @@ service:
   request:
     service_fields: [status, priority, scheduled_on, technician, core_notes]
     sends: [samples, protein, tubes]
+    # Each sample, and each tube a box holds, is a line of its own once it's sent (ADR 0335).
+    materials: [samples, tubes]
     # The core's analysts receive the tubes against what was sent (ADR 0180).
     receives: { field: tubes, received_by: [analyst] }
 fields:
   title: { type: string, required: true, max_length: 200 }
   samples: { type: list, items: { type: ref, to: Sample }, max_items: 20 }
-  tubes: { type: list, items: { type: ref, to: Tube }, max_items: 96 }
+  tubes: { type: list, items: { type: ref, to: [Tube, Box] }, max_items: 96 }
   protein: { type: ref, to: Protein }
   private_sample: { type: ref, to: Sample }
   comparison_samples: { type: list, items: { type: ref, to: Sample }, max_items: 20 }

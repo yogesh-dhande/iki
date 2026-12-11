@@ -61,7 +61,7 @@ from iki_server.api.protocols import (
     ProtocolVersionPatch,
 )
 from iki_server.api.runs import MAX_BATCH
-from iki_server.api.schemas import TeamRoleName
+from iki_server.api.schemas import NotebookStepIn, TeamRoleName
 from iki_server.bundles.inspection import MAX_RECORDS as MAX_INSPECTION_RECORDS
 from iki_server.entities.folders import DeleteMode
 from iki_server.entities.record_exports import MAX_RECORDS
@@ -356,7 +356,7 @@ class ViewTargetIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entity: Ref
-    viewer: Literal["sequence", "structure", "alignment"] = Field(
+    viewer: Literal["sequence", "structure", "alignment", "gel"] = Field(
         description="Which of Iki's viewers shows it: one its type has."
     )
     revision: int | None = Field(
@@ -2346,7 +2346,7 @@ def build() -> MCPServer:
     async def create_notebook_template_edition(
         ref: Ref, revision: Revision, changes: NotebookTemplateChanges | None = None
     ) -> CallToolResult:
-        """Copy a published edition or legacy template into a separately reviewed draft."""
+        """Copy a published edition into a separately reviewed draft."""
         return answer(
             await call(
                 "POST",
@@ -2490,13 +2490,21 @@ def build() -> MCPServer:
                 "how much there is to start with."
             ),
         ] = None,
+        step: NotebookStepIn | None = None,
+        send_to: Annotated[
+            UUID | None,
+            Field(description="The service's project, from list_services. Requires step."),
+        ] = None,
     ) -> CallToolResult:
         """A new entity in the project. For a type with an identity, it registers it: a
         new identity gets a registry ID (`registered`); one registered already gets the
         project a record of that entry; and one the project has a record of already comes
         back as it is (`reused`). Only the entry's existence and ID are told, never who
         else has it. Values that break its type's rules (describe_entity_type's `rules`)
-        are refused, each error naming its rule; see hold_reason for rules that hold."""
+        are refused, each error naming its rule; see hold_reason for rules that hold. To
+        create and send a request from a notebook step in the same operation, give step
+        and send_to together. Confirm the service and the samples it will receive with
+        the person first. Use the same step key to recover the request after a timeout."""
         body: dict[str, Any] = {
             "type": type,
             "project": str(project),
@@ -2506,6 +2514,10 @@ def build() -> MCPServer:
         }
         if amount is not None:
             body["amount"] = amount.model_dump(mode="json")
+        if step is not None:
+            body["step"] = step.model_dump(mode="json")
+        if send_to is not None:
+            body["send_to"] = str(send_to)
         return answer(await call("POST", "/entities", body=body))
 
     @server.tool(annotations=CHANGE, title="Change an entity")
@@ -2732,9 +2744,10 @@ def build() -> MCPServer:
         """The other projects that take requests from this one (ADR 0132): core facilities
         and other services, each with the request types it takes. A request type's records
         (describe_entity_type's `request`) are made in the asking project with
-        create_entity, then sent to one of these with submit_request. One whose `available`
-        is false can't take one yet: `unavailable_reason` says what's missing, and who sets
-        it up."""
+        create_entity, then sent to one of these with submit_request. To create and send
+        a request from an entry's step in one operation, give create_entity both step and
+        send_to. If `available` is false, `unavailable_reason` says what the service needs
+        and who can set it up."""
         query: Query = {"type": type or [], "limit": limit, "cursor": cursor}
         return answer(
             await call("GET", path("/projects/{id}/services", id=str(project)), query=query)
@@ -2751,7 +2764,8 @@ def build() -> MCPServer:
         people can then read it and the records its `sends` fields name, such as its
         samples, and they work it in their own fields and states. It can't be taken back,
         so confirm the service and what the request sends with the person first. It needs
-        them as an Editor in the request's project."""
+        them as an Editor in the request's project. For samples sent from a notebook
+        step, use create_entity with step and send_to."""
         return answer(
             await call(
                 "POST",
@@ -2801,11 +2815,15 @@ def build() -> MCPServer:
                 "the type designates in the source record's project."
             ),
         ] = DrawPurpose.ROUTINE,
+        step: NotebookStepIn | None = None,
     ) -> CallToolResult:
         """Records that some of a sample, aliquot or other record with an amount was used
         up. Refused if it hasn't that much or is ineligible for that purpose. Only
-        when the person says it was drawn: this is what the lab has."""
+        when the person says it was drawn: this is what the lab has. Give step to record
+        the draw in that notebook entry, using the same key if retrying the same draw."""
         body = {"amount": amount.model_dump(mode="json"), "reason": reason, "purpose": purpose}
+        if step is not None:
+            body["step"] = step.model_dump(mode="json")
         return answer(await call("POST", path("/entities/{ref}/amount/draw", ref=ref), body=body))
 
     @server.tool(annotations=CHANGE, title="Transfer some of an amount")
@@ -3126,6 +3144,34 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="Check an action's inputs and launch rules")
+    async def check_action_run(
+        name: Annotated[str, Field(description="The action, such as dna.gc_content.")],
+        project: Annotated[UUID, Field(description="The project the action would run in.")],
+        reason: LaunchReason = "",
+        inputs: Inputs | None = None,
+        params: Params | None = None,
+        add_to_project: Annotated[
+            bool, Field(description="Check with the inputs the caller may add to the project.")
+        ] = False,
+    ) -> CallToolResult:
+        """Read the action's launch verdict with the current input revisions and these
+        params. Field errors appear where the launch would report them. This read-only
+        check uses the same project role as running the action."""
+        return answer(
+            await call(
+                "POST",
+                path("/actions/{name}/runs/check", name=name),
+                body={
+                    "project": str(project),
+                    "inputs": _ids(inputs),
+                    "params": params or {},
+                    "reason": reason,
+                    "add_to_project": add_to_project,
+                },
+            )
+        )
+
     @server.tool(annotations=ADD, title="Run an action")
     async def run_action(
         name: Annotated[str, Field(description="The action, such as dna.gc_content.")],
@@ -3136,6 +3182,7 @@ def build() -> MCPServer:
         inputs: Inputs | None = None,
         params: Params | None = None,
         reuse: Reuse = True,
+        step: NotebookStepIn | None = None,
     ) -> CallToolResult:
         """Queues one run of an action. Its inputs, params and the person's role are
         checked first. For changes to reopened records, ask the operator for their reason and
@@ -3144,7 +3191,9 @@ def build() -> MCPServer:
         tiers wait for the person to approve them in Iki; the answer says so. So do runs
         of actions that send data to outside APIs (their `apis` in get_action): the person
         agrees to what's sent by approving, as an agent can't for them. A run that reuses an
-        identical run's results ends at once (`reused_from`). Follow it with get_run."""
+        identical run's results ends at once (`reused_from`). Follow it with get_run.
+        To record this launch against a notebook step, give step. Run in the entry's
+        project and keep the same step key when retrying the launch."""
         body = {
             "project": str(project),
             "inputs": _ids(inputs),
@@ -3152,6 +3201,8 @@ def build() -> MCPServer:
             "reason": reason,
             "reuse": reuse,
         }
+        if step is not None:
+            body["step"] = step.model_dump(mode="json")
         run = await call("POST", path("/actions/{name}/runs", name=name), body=body)
         return answer(run, note=waiting([run]))
 
@@ -3177,10 +3228,13 @@ def build() -> MCPServer:
         ] = None,
         params: Params | None = None,
         reuse: Reuse = True,
+        step: NotebookStepIn | None = None,
     ) -> CallToolResult:
         """Queues one run for each entity, all or none: if any can't run, none is queued
         and the error says which. Inputs must be in the project, as for run_action. Runs
-        that need approval are approved together."""
+        that need approval are approved together.
+        To record this launch against a notebook step, give step. Run in the entry's
+        project and keep the same step key when retrying the launch."""
         body = {
             "project": str(project),
             "each": each,
@@ -3190,6 +3244,8 @@ def build() -> MCPServer:
             "reason": reason,
             "reuse": reuse,
         }
+        if step is not None:
+            body["step"] = step.model_dump(mode="json")
         made = await call("POST", path("/actions/{name}/runs/batch", name=name), body=body)
         batch = made["batch"]
         return answer(

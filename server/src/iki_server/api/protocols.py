@@ -14,7 +14,7 @@ from pydantic import field_serializer
 from iki_plugin_iki__core.models import NotebookProtocol
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import CreatedOut, _created, _find, _invalid
+from iki_server.api.entities import CreatedOut, _created, _invalid
 from iki_server.api.notebook_library import NotebookSharing
 from iki_server.api.notebooks import (
     NotebookBlock,
@@ -38,6 +38,7 @@ from iki_server.entities import (
     notebooks,
     protocols,
     registry,
+    resolve,
     services,
     states,
 )
@@ -215,7 +216,7 @@ def _change_errors() -> Iterator[None]:
 
 
 def _typed(request: HttpRequest, ref: str, kind: str) -> Entity:
-    entity = _find(caller(request), ref)
+    entity = resolve.find(caller(request), ref)
     if not registry.is_a(entity.type, kind):
         raise Problem(404, "No such notebook protocol or version.")
     return entity

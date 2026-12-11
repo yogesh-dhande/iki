@@ -439,21 +439,13 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
   const editions = useQuery({ ...templateEditionsQuery(template.id), enabled: own });
   const list = editions.data ?? [];
   const current = list.find((e) => e.current);
-  // A new edition is drafted from the latest published one, or from a form written before
-  // templates were approved; one already being drafted is continued instead.
+  // A new edition is drafted from the latest published one; an open draft is continued.
   const latest = list.find((e) => e.approved_revision !== null);
   const drafting = list.find(
     (e) =>
-      e.approved_revision === null &&
-      !e.archived_at &&
-      e.review !== "legacy" &&
-      (!latest || e.edition > latest.edition),
+      e.approved_revision === null && !e.archived_at && (!latest || e.edition > latest.edition),
   );
-  const seeds =
-    manages &&
-    !archived &&
-    editions.isSuccess &&
-    (latest ? latest.id === template.id : template.review === "legacy");
+  const seeds = manages && !archived && editions.isSuccess && latest?.id === template.id;
   const retires =
     manages && current?.id === template.id && template.availability === "active" && !archived;
   const navigate = useNavigate();
@@ -649,8 +641,7 @@ function Publishing({
   /** The edition before this one, to compare it with. */
   previous: TemplateEditionRow | undefined;
 }) {
-  const unsigned =
-    template.approved_revision === null && !template.archived_at && template.review !== "legacy";
+  const unsigned = template.approved_revision === null && !template.archived_at;
   const sign =
     template.review === "submitted"
       ? "Review it and sign its approval"

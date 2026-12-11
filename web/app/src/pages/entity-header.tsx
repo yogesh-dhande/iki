@@ -126,11 +126,6 @@ export function viaLabel(types: readonly EntityType[], type: string, path: strin
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** How many revisions its audit trail has: its own, and its registry entry's. */
-export function trailCount(entity: Entity): number {
-  return entity.revision + (entity.entry?.revision ?? 0);
-}
-
 /** The address of its audit trail as CSV, for inspection. */
 export function trailCsvUrl(entity: Entity): string {
   return `/api/v1/entities/${encodeURIComponent(entity.id)}/revisions.csv`;

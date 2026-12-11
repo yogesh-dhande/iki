@@ -10,7 +10,6 @@ import { everyPage, iki } from "./api";
 
 export type CostSummary = Schemas["CostSummaryOut"];
 export type OrgCostsBy = "project" | "team" | "template" | "action" | "tier";
-export type ProjectCostsBy = "action" | "template";
 
 /** An amount in its currency: to the cent, and "less than $0.01" for less but not none. */
 export function money(amount: number, currency: string): string {
@@ -48,19 +47,6 @@ export function orgCostsQuery(by: OrgCostsBy, period: Period) {
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/compute/costs", { params: { query: { by, ...period } }, signal }),
-      ),
-  });
-}
-
-export function projectCostsQuery(projectId: string, by: ProjectCostsBy = "action") {
-  return queryOptions({
-    queryKey: ["costs", "project", projectId, by],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/projects/{project_id}/costs", {
-          params: { path: { project_id: projectId }, query: { by } },
-          signal,
-        }),
       ),
   });
 }

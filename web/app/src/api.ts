@@ -62,7 +62,7 @@ export const iki: IkiClient = createIkiClient({
 });
 
 /** What each write refreshes (refreshes.ts): loaded with the first write, not with the app,
- * as its keys come from modules only pages load. */
+ * using keys shared with the pages' domain modules. */
 let declared: Promise<typeof import("./refreshes").refreshesOf> | undefined;
 function refreshesOf(): NonNullable<typeof declared> {
   declared ??= import("./refreshes").then(
@@ -496,21 +496,6 @@ export type Watching = Schemas["WatchOut"];
 export type WatchMode = Watching["mode"];
 export type NotificationSettings = Schemas["SettingsOut"];
 export type NotifyBy = Schemas["KindOut"]["delivery"];
-
-/** Whether you watch a record, or muted it (ADR 0129). */
-export function watchQuery(ref: string) {
-  return queryOptions({
-    queryKey: [...NOTIFICATIONS, "watch", ref],
-    meta: { background: true },
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/entities/{ref}/watch", {
-          params: { path: { ref } },
-          signal: signal,
-        }),
-      ),
-  });
-}
 
 export async function chooseWatch(ref: string, mode: WatchMode): Promise<Watching> {
   return unwrap(

@@ -16,7 +16,12 @@ checkout also includes the files used to teach, build and test it.
 
 Both distributions select files from the same prepared plugin tree. The
 build first resolves the plugin's pinned WebAssembly modules and their
-notices. It keeps manifests, migrations, executable code, environment
+notices. A plugin requests a module with `<name>.wasm.sha256`. If the
+plugin has only the pin, the build gets the module from `iki_spec.modules`.
+It places the module's `<name>.wasm.notices.html` beside it when the package
+provides that notice. Local action tests use the same preparation.
+
+The build keeps manifests, migrations, executable code, environment
 requirements and setup scripts, bundled components and runtime resources
 at their plugin-relative paths. A lab can choose the names of its own
 helper modules and reference dictionaries.

@@ -227,7 +227,7 @@ jobs:
     name: Sign and attest worker binaries
     needs: [version, worker, worker-windows-msi]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 23
     permissions:
       contents: read
       id-token: write # keyless signing: GitHub OIDC token for Sigstore
@@ -251,18 +251,70 @@ jobs:
           syft scan dir:worker --source-name iki-worker --source-version "$VERSION" \
             -o "cyclonedx-json=dist/iki-worker-$VERSION.cdx.json"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
       - name: Sign (keyless)
         run: |
           for f in dist/*.tar.gz dist/*.msi dist/SHA256SUMS; do
             cosign sign-blob --yes --bundle "$f.sigstore.json" "$f" > /dev/null
           done
       - name: Attest build provenance (SLSA)
+        id: attest-provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.msi
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-provenance.outcome == 'failure'
+        run: sleep 60
+      - name: Attest build provenance (SLSA) (attempt 2)
+        if: steps.attest-provenance.outcome == 'failure'
+        id: attest-provenance-retry
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.msi
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-provenance-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Attest build provenance (SLSA) (attempt 3)
+        if: steps.attest-provenance-retry.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.tar.gz
             dist/*.msi
       - name: Attest SBOM
+        id: attest-sbom
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.msi
+          sbom-path: dist/iki-worker-${{ needs.version.outputs.version }}.cdx.json
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-sbom.outcome == 'failure'
+        run: sleep 60
+      - name: Attest SBOM (attempt 2)
+        if: steps.attest-sbom.outcome == 'failure'
+        id: attest-sbom-retry
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.msi
+          sbom-path: dist/iki-worker-${{ needs.version.outputs.version }}.cdx.json
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-sbom-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Attest SBOM (attempt 3)
+        if: steps.attest-sbom-retry.outcome == 'failure'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -383,7 +435,7 @@ jobs:
     name: Sign and attest iki-personal
     needs: [version, personal]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 19
     permissions:
       contents: read
       id-token: write # keyless signing: GitHub OIDC token for Sigstore
@@ -396,13 +448,39 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: (cd dist && sha256sum ./*.tar.gz ./*.zip | sed 's| \./| |' > SHA256SUMS-iki-personal && cat SHA256SUMS-iki-personal)
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
       - name: Sign (keyless)
         run: |
           for f in dist/*.tar.gz dist/*.zip dist/SHA256SUMS-iki-personal; do
             cosign sign-blob --yes --bundle "$f.sigstore.json" "$f" > /dev/null
           done
       - name: Attest build provenance (SLSA)
+        id: attest-provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-provenance.outcome == 'failure'
+        run: sleep 60
+      - name: Attest build provenance (SLSA) (attempt 2)
+        if: steps.attest-provenance.outcome == 'failure'
+        id: attest-provenance-retry
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-provenance-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Attest build provenance (SLSA) (attempt 3)
+        if: steps.attest-provenance-retry.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -433,7 +511,7 @@ jobs:
     name: Package Helm chart
     needs: version
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 14
     permissions:
       contents: read
       id-token: write # sign the packaged chart's SBOM attestation
@@ -465,6 +543,28 @@ jobs:
             select(.alg == "SHA-256") | "\(.content)  \($f.name | ltrimstr("/"))"' \
             "dist/iki-chart-$VERSION.cdx.json" | sort | diff -u "$RUNNER_TEMP/chart-files" -
       - name: Attest the packaged chart's SBOM
+        id: attest-sbom
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/iki-${{ needs.version.outputs.version }}.tgz
+          sbom-path: dist/iki-chart-${{ needs.version.outputs.version }}.cdx.json
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-sbom.outcome == 'failure'
+        run: sleep 60
+      - name: Attest the packaged chart's SBOM (attempt 2)
+        if: steps.attest-sbom.outcome == 'failure'
+        id: attest-sbom-retry
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/iki-${{ needs.version.outputs.version }}.tgz
+          sbom-path: dist/iki-chart-${{ needs.version.outputs.version }}.cdx.json
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-sbom-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Attest the packaged chart's SBOM (attempt 3)
+        if: steps.attest-sbom-retry.outcome == 'failure'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/iki-${{ needs.version.outputs.version }}.tgz
@@ -488,7 +588,7 @@ jobs:
     needs: [version, chart]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     permissions:
       contents: read
       packages: write # push the chart to ghcr.io
@@ -523,17 +623,69 @@ jobs:
           echo "ref=$repo/iki" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
       - name: Sign (keyless)
         env:
           REF: ${{ steps.push.outputs.ref }}@${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$REF"
       - name: Attest build provenance (SLSA)
+        id: attest-provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.ref }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-provenance.outcome == 'failure'
+        run: sleep 60
+      - name: Attest build provenance (SLSA) (attempt 2)
+        if: steps.attest-provenance.outcome == 'failure'
+        id: attest-provenance-retry
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.ref }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-provenance-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Attest build provenance (SLSA) (attempt 3)
+        if: steps.attest-provenance-retry.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.push.outputs.ref }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
       - name: Attest the OCI chart's SBOM
+        id: attest-sbom
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.ref }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: dist/iki-chart-${{ needs.version.outputs.version }}.cdx.json
+          push-to-registry: true
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-sbom.outcome == 'failure'
+        run: sleep 60
+      - name: Attest the OCI chart's SBOM (attempt 2)
+        if: steps.attest-sbom.outcome == 'failure'
+        id: attest-sbom-retry
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.ref }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: dist/iki-chart-${{ needs.version.outputs.version }}.cdx.json
+          push-to-registry: true
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-sbom-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Attest the OCI chart's SBOM (attempt 3)
+        if: steps.attest-sbom-retry.outcome == 'failure'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ steps.push.outputs.ref }}
@@ -669,7 +821,7 @@ jobs:
     needs: [version, iki-wasm]
     if: ${{ !inputs.installer_dry_run }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 19
     permissions:
       contents: read
       id-token: write # keyless signing: GitHub OIDC token for Sigstore
@@ -698,9 +850,31 @@ jobs:
           (cd dist && sha256sum iki_wasm.wasm > iki_wasm.wasm.sha256 && cat iki_wasm.wasm.sha256)
           echo "$(cat server/iki_wasm.wasm.sha256)  iki_wasm.wasm" | diff -u - dist/iki_wasm.wasm.sha256
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
       - name: Sign (keyless)
         run: cosign sign-blob --yes --bundle dist/iki_wasm.wasm.sigstore.json dist/iki_wasm.wasm > /dev/null
       - name: Attest build provenance (SLSA)
+        id: attest-provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/iki_wasm.wasm
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-provenance.outcome == 'failure'
+        run: sleep 60
+      - name: Attest build provenance (SLSA) (attempt 2)
+        if: steps.attest-provenance.outcome == 'failure'
+        id: attest-provenance-retry
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/iki_wasm.wasm
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-provenance-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Attest build provenance (SLSA) (attempt 3)
+        if: steps.attest-provenance-retry.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/iki_wasm.wasm
@@ -777,7 +951,7 @@ jobs:
     needs: [version, iki-wasm]
     if: needs.version.outputs.publish == 'true' || inputs.installer_dry_run
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 59
     permissions:
       contents: read
       actions: read # fetch the verified server index and graph from publish.yml
@@ -793,6 +967,8 @@ jobs:
           version: "0.13.7"
           enable-cache: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: needs.version.outputs.publish == 'true'
         with:
@@ -854,6 +1030,26 @@ jobs:
           file=dist/iki-release-manifest.json
           cosign sign-blob --yes --bundle "$file.sigstore.json" "$file" > /dev/null
       - name: Attest build provenance (SLSA)
+        id: attest-provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/iki-release-manifest.json
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-provenance.outcome == 'failure'
+        run: sleep 60
+      - name: Attest build provenance (SLSA) (attempt 2)
+        if: steps.attest-provenance.outcome == 'failure'
+        id: attest-provenance-retry
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/iki-release-manifest.json
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-provenance-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Attest build provenance (SLSA) (attempt 3)
+        if: steps.attest-provenance-retry.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/iki-release-manifest.json
@@ -886,7 +1082,7 @@ jobs:
     needs: [version, chart, sign-release-manifest]
     if: needs.version.outputs.publish == 'true' || inputs.installer_dry_run
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 14
     permissions:
       contents: read
       id-token: write # sign the installer archive provenance
@@ -913,7 +1109,9 @@ jobs:
             --chart "inputs/chart/iki-$VERSION.tgz" \
             --manifest inputs/manifest/iki-release-manifest.json \
             --tag "$TAG" --commit "$(git rev-parse HEAD)" --repo "$REPO" --output dist
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
       - name: Sign the installer archive (keyless), for iki-personal to check offline
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -921,6 +1119,26 @@ jobs:
           f="dist/iki-installer-$VERSION.tar.gz"
           cosign sign-blob --yes --bundle "$f.sigstore.json" "$f" > /dev/null
       - name: Sign and attest the installer archive
+        id: attest-provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/iki-installer-${{ needs.version.outputs.version }}.tar.gz
+      - name: Wait 60 seconds before retrying attestation
+        if: steps.attest-provenance.outcome == 'failure'
+        run: sleep 60
+      - name: Sign and attest the installer archive (attempt 2)
+        if: steps.attest-provenance.outcome == 'failure'
+        id: attest-provenance-retry
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/iki-installer-${{ needs.version.outputs.version }}.tar.gz
+      - name: Wait 180 seconds before the final attestation attempt
+        if: steps.attest-provenance-retry.outcome == 'failure'
+        run: sleep 180
+      - name: Sign and attest the installer archive (attempt 3)
+        if: steps.attest-provenance-retry.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/iki-installer-${{ needs.version.outputs.version }}.tar.gz

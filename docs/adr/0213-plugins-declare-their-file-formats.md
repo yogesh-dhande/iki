@@ -16,7 +16,10 @@ A plugin declares the formats it owns under `formats` in its manifest. Core is
 a plugin present in every deployment. A local format name such as `fastq` in
 `iki/core` gives the stable ID `iki/core.fastq`. Each declaration gives a label,
 canonical media type, any aliases and the filename extensions. It can also
-give byte signatures, a metadata reader and a viewer. Reader and viewer names
+give byte signatures, a metadata reader, a viewer, and `opens_in`. This last
+field names the desktop software to open the file with and can supply a noun
+phrase such as “Nikon ND2 image” for the download guidance. The same strings
+come from `GET /formats` and are rendered as plain text. Reader and viewer names
 refer to implementations supplied by Iki. A manifest cannot supply executable
 code to the upload service or the browser this way.
 

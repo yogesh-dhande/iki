@@ -28,9 +28,9 @@ from iki_spec.validate import (
     load_plugin,
     looks_secret,
     needs_own_plural,
-    pattern_problems,
     satisfies,
 )
+from iki_spec.values import pattern_problems
 from iki_spec.yamlsource import read_documents
 
 PLUGINS = Path(__file__).parent / "plugins"

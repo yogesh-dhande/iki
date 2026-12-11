@@ -67,7 +67,7 @@ from iki_spec.model import (
     plugin_to_dict,
     workflow_from_dict,
 )
-from iki_spec.workflows import literal
+from iki_spec.values import literal
 
 __all__ = [
     "actions",

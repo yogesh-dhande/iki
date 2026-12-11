@@ -44,6 +44,9 @@ that can't be committed:
 - the caller can edit every entity the action updates. A run in your
   project can't change entities you can only read.
 - each param fits its type and limits, and required params are given
+- an action's named CEL `checks` hold over the inputs at their launch revisions and over
+  the validated params, including defaults. Each check can have a `when` condition and
+  connects its message to a param. The server returns that message as a field error.
 - every declared output type that takes its review procedure from project setup
   can use the project's choice, an ancestor type's choice, or a deployment
   default (ADR 0302). A refusal names each output type that needs a choice
@@ -51,6 +54,19 @@ that can't be committed:
   blockers from `GET /actions/{name}/output-review?project={id}`, shows them
   above Start and keeps Start unavailable until the project has a choice. A
   refusal at launch, after setup changed, shows in the same place.
+
+`POST /actions/{name}/runs/check` and the MCP `check_action_run` tool preview the
+declared checks before Start. These read-only calls use the launch role and
+input visibility, current input revisions, and validated params. They return
+the same param field errors as launch. When asked to consider adding an input
+to the project, the preview checks sharing and reads the input as it would be
+seen from that project. Start validates the revisions it pins when it launches.
+
+The launch form asks for this preview once the person pauses typing, for one run
+it could send. Each message shows on its field and is announced politely. Focus
+stays where it is, and the form shows no summary. After Start refuses, its
+messages stay until the preview answers for a changed launch. A batch has no
+preview: Start checks its runs together.
 
 This also applies to triggered runs and workflow steps. A workflow checks the
 outputs of all steps it may launch before starting. Launch, approval of held runs,

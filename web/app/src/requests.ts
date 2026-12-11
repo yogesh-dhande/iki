@@ -10,7 +10,7 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
-import { searchEntities, ENTITIES, type Entity, type EntityType, type FieldDef } from "./entities";
+import { ENTITIES, type Entity, type EntityType, type FieldDef } from "./entities";
 import { formFields } from "./entity-values";
 import type { Filter } from "./filters";
 
@@ -49,6 +49,11 @@ export function servicesQuery(projectId: string, type: string) {
         ),
       ),
   });
+}
+
+/** Why a service can't take a request yet, in its words: "It hasn't chosen …". */
+export function notReady(service: Service): string {
+  return service.unavailable_reason ?? "It can’t take requests yet.";
 }
 
 /** A request's two sides: what it sent the service, and its results. */
@@ -107,32 +112,6 @@ export function sentFromQuery(projectId: string) {
   });
 }
 
-/** Whether the project owns any record of a request type, sent or not: one per type. */
-export function ownsRequestsQuery(projectId: string, types: readonly string[]) {
-  return queryOptions({
-    queryKey: [...ENTITIES, "owns-requests", projectId, types],
-    queryFn: async ({ signal }) => {
-      const found = await Promise.all(
-        types.map(async (type) =>
-          unwrap(
-            await searchEntities(
-              {
-                project: projectId,
-                type,
-                exact_type: false,
-                limit: 1,
-                where: { field: "owner_project", op: "eq", value: projectId },
-              },
-              signal,
-            ),
-          ),
-        ),
-      );
-      return found.some((page) => page.items.length > 0);
-    },
-  });
-}
-
 /**
  * A project's two sides as to requests (ADR 0132): `received`, as a service that takes
  * them or was sent some; `sent`, as one that asks, with requests of its own. Its Requests
@@ -146,25 +125,6 @@ export function useRequestSides() {
     ready: true,
     intake: page.intake ?? undefined,
   };
-}
-
-/** Whether any request was sent to the project, as far as its reader can read. */
-export function queuedQuery(projectId: string) {
-  return queryOptions({
-    queryKey: [...ENTITIES, "queued", projectId],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await searchEntities(
-          {
-            project: projectId,
-            exact_type: false,
-            limit: 1,
-            where: sentTo(projectId) as Schemas["Condition"],
-          },
-          signal,
-        ),
-      ).items.length > 0,
-  });
 }
 
 /** The installed request types, by label: the ones a service can take. */

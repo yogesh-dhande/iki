@@ -763,9 +763,60 @@ def test_a_failed_attempt_ends_the_run(world: World) -> None:
     assert failed.json() == {"run_status": "failed"}
     body = api_as(world).get(f"/runs/{run['id']}").json()
     assert body["status"] == "failed"
-    assert body["error"] == {"code": "failed", "message": "ValueError: bad sequence", "errors": []}
+    assert body["error"] == {
+        "code": "failed",
+        "message": "ValueError: bad sequence",
+        "service": None,
+        "retryable": None,
+        "errors": [],
+    }
     assert body["attempts"] == 1
     problem(pod.report(job, "heartbeat"), 409, "stale_lease")
+
+
+@pytest.mark.parametrize(
+    ("code", "detail", "retryable"),
+    [
+        (
+            "outside_service_unavailable",
+            "PubChem isn't answering right now. Try again in a few minutes.",
+            True,
+        ),
+        ("outside_record_not_found", "PubChem has no compound with the name caffeine.", False),
+    ],
+)
+def test_a_fetch_failure_exposes_its_code_on_the_run_and_attempt(
+    world: World, code: str, detail: str, retryable: bool
+) -> None:
+    pod = worker(world)
+    run = queued(world)
+    job = pod.lease().json()
+    report = pod.report(
+        job,
+        "fail",
+        reason="failed",
+        message=f"{detail} [iki-service:{code}:PubChem] (exit status 1)",
+    )
+    assert report.json() == {"run_status": "failed"}
+    api = api_as(world)
+    rest = api.get(f"/runs/{run['id']}")
+    assert rest.status_code == 200
+    result = rest.json()
+    attempts = api.get(f"/runs/{run['id']}/attempts").json()["items"]
+    expected = {
+        "code": code,
+        "service": "PubChem",
+        "retryable": retryable,
+        "message": detail,
+        "errors": [],
+    }
+    assert result["error"] == attempts[0]["error"] == expected
+    # Tried again only when it may succeed, by whoever may start the run.
+    assert result["can"]["run_again"] is retryable
+    assert api_as(world, "viewer").get(f"/runs/{run['id']}").json()["can"]["run_again"] is False
+    again = launch(api, world.project, {"protein": run["inputs"][0]["entity"]}, reuse=False)
+    assert again.status_code == 201, again.content
+    assert again.json()["status"] == "queued"
 
 
 def test_interrupted_attempts_are_retried_then_give_up(world: World) -> None:

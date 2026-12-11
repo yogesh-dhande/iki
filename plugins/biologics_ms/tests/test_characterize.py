@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).parents[1] / "scripts"
-# As the worker runs it: from its own directory, so it finds weights.py beside it.
+# As the worker runs it: from its own directory, with the shared runtime installed.
 sys.path.insert(0, str(SCRIPTS))
 SCRIPT = runpy.run_path(str(SCRIPTS / "characterize.py"))
 

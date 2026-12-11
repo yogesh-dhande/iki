@@ -16,7 +16,6 @@ import contextlib
 import fcntl
 import hashlib
 import http.client
-import importlib.util
 import ipaddress
 import json
 import os
@@ -30,26 +29,28 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from base64 import b64encode, urlsafe_b64encode
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
+from importlib.machinery import ModuleSpec
+from importlib.util import module_from_spec
 from pathlib import Path
 from typing import IO, Any, Never
 
-try:
-    from . import preflight
-except ImportError:  # Run as a script from the extracted package.
-    _spec = importlib.util.spec_from_file_location(
-        "iki_installer_preflight", Path(__file__).resolve().with_name("preflight.py")
-    )
-    if _spec is None or _spec.loader is None:
-        raise
-    preflight = importlib.util.module_from_spec(_spec)
-    sys.modules[_spec.name] = preflight  # dataclasses look their module up there.
-    _spec.loader.exec_module(preflight)
+if __name__ == "__main__" and not getattr(__spec__, "parent", None):
+    # An isolated script has no package or script directory on sys.path. Register
+    # the extracted directory and give sibling modules the same install module.
+    _package = ModuleSpec("iki_installer", loader=None, is_package=True)
+    _package.submodule_search_locations = [str(Path(__file__).resolve().parent)]
+    sys.modules[_package.name] = module_from_spec(_package)
+    __spec__ = ModuleSpec(f"{_package.name}.install", loader=None, origin=__file__)
+    sys.modules[__spec__.name] = sys.modules[__name__]
+
+from . import preflight
 
 SCHEMA_VERSION = 1
 NAMESPACE = "iki"
@@ -278,6 +279,8 @@ def mirror(value: str) -> tuple[str, str]:
 
 
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    from . import backup as backups
+
     parser = InstallParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     install = commands.add_parser("install", help="install Iki, or resume an interrupted install")
@@ -304,6 +307,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     database = install.add_argument_group("external PostgreSQL")
     database.add_argument("--database-app-uri-file", type=Path, help="the app role's URI")
     database.add_argument("--database-migrator-uri-file", type=Path, help="the schema owner's URI")
+    database.add_argument(
+        "--database-preflight-uri-file",
+        type=Path,
+        help="URI of a role that reads every table and writes none, for upgrade checks",
+    )
     database.add_argument("--database-ca-file", type=Path, help="CA that signs the database")
     database.add_argument(
         "--database-network",
@@ -341,7 +349,6 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="pull REGISTRY's images through an HTTPS mirror first: REGISTRY=URL",
     )
     registries.add_argument("--registry-ca", type=Path, help="CA that signs the mirrors")
-    backups = backup_module()
     backups.add_options(install, install_command=True)
     status = commands.add_parser("status", help="report this machine's installation")
     status.add_argument("--json", action="store_true", help="report as JSON")
@@ -402,6 +409,17 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         type=Path,
         help="CA that signs Iki's HTTPS certificate, if the install's isn't kept in /etc/iki",
     )
+    external = upgrade.add_argument_group("external PostgreSQL")
+    external.add_argument(
+        "--rollback-database",
+        help="an empty database on the same server, owned by Iki's schema owner, that a "
+        "failed upgrade restores its recovery point into",
+    )
+    external.add_argument(
+        "--database-free-gib",
+        type=int,
+        help="free space on the database server, in GiB, as its operator measured it",
+    )
     args = parser.parse_args(argv)
     if args.command == "install":
         install.validating = True
@@ -418,50 +436,6 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return args
 
 
-def backup_module() -> Any:  # noqa: ANN401 - the sibling module, loaded as the package allows
-    """deploy/installer/backup.py: imported in the package, or loaded beside this script."""
-    try:
-        from . import backup
-
-        return backup
-    except ImportError:
-        sys.modules.setdefault("iki_installer_install", sys.modules[__name__])
-        found = sys.modules.get("iki_installer_backup")
-        if found is not None:
-            return found
-        spec = importlib.util.spec_from_file_location(
-            "iki_installer_backup", Path(__file__).resolve().with_name("backup.py")
-        )
-        if spec is None or spec.loader is None:
-            raise
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        return module
-
-
-def upgrade_module() -> Any:  # noqa: ANN401 - the sibling module, loaded as the package allows
-    """deploy/installer/upgrade.py, which uses backup.py: imported or loaded as it is."""
-    backup_module()
-    try:
-        from . import upgrade
-
-        return upgrade
-    except ImportError:
-        found = sys.modules.get("iki_installer_upgrade")
-        if found is not None:
-            return found
-        spec = importlib.util.spec_from_file_location(
-            "iki_installer_upgrade", Path(__file__).resolve().with_name("upgrade.py")
-        )
-        if spec is None or spec.loader is None:
-            raise
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        return module
-
-
 def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.access == "organization" and args.invitation_out:
         parser.error("Use --invitation-out only with personal access.")
@@ -474,13 +448,15 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
     external_db = (
         args.database_app_uri_file,
         args.database_migrator_uri_file,
+        args.database_preflight_uri_file,
         args.database_ca_file,
     )
     if args.database == "external":
         if not all(external_db) or not args.database_network:
             parser.error(
                 "Set --database-app-uri-file, --database-migrator-uri-file, "
-                "--database-ca-file and --database-network for external PostgreSQL."
+                "--database-preflight-uri-file, --database-ca-file and --database-network "
+                "for external PostgreSQL."
             )
     elif any(external_db) or args.database_network:
         parser.error("Set database files only with --database external.")
@@ -505,11 +481,6 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
         parser.error("Provide the ACME directory as an https:// URL.")
     if args.acme_email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", args.acme_email):
         parser.error("Provide an ACME contact email address.")
-    if args.backup_target and args.database != "bundled":
-        parser.error(
-            "The installer backs up the bundled database: an external one's backups are its "
-            "operator's."
-        )
     if args.registry_ca and not args.registry_mirror:
         parser.error("Use --registry-ca only with --registry-mirror.")
     if len({registry for registry, _ in args.registry_mirror}) != len(args.registry_mirror):
@@ -1180,6 +1151,87 @@ def local_volume(
     }
 
 
+#: The role and database names the installer puts in SQL and in CloudNativePG's specs.
+DATABASE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+
+
+@dataclass(frozen=True)
+class DatabaseURI:
+    """A postgres:// URI, read for what the installer needs from it."""
+
+    uri: str
+    role: str
+    host: str
+    database: str
+    port: int = 5432
+
+    def to(self, database: str) -> str:
+        """The same role and server, another database."""
+        parts = urllib.parse.urlsplit(self.uri)
+        return urllib.parse.urlunsplit(parts._replace(path="/" + database))
+
+    def checked(self, database: str | None = None) -> str:
+        """For the installer's own clients: verify-full TLS against Iki's database CA,
+        whatever the URI asks for."""
+        parts = urllib.parse.urlsplit(self.to(database or self.database))
+        query = [
+            (k, v)
+            for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+            if k not in {"sslmode", "sslrootcert"}
+        ]
+        query += [("sslmode", "verify-full"), ("sslrootcert", DATABASE_CA_PATH)]
+        return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
+
+
+#: Where the installer's database clients find Iki's database CA.
+DATABASE_CA_PATH = "/etc/iki-db-ca/ca.crt"
+
+
+def database_uri(uri: str, what: str) -> DatabaseURI:
+    try:
+        parts = urllib.parse.urlsplit(uri)
+        port = parts.port
+    except ValueError:
+        raise InstallError(f"The {what} must be a postgres:// URI.") from None
+    database = urllib.parse.unquote(parts.path.removeprefix("/"))
+    role = urllib.parse.unquote(parts.username or "")
+    if (
+        parts.scheme not in {"postgres", "postgresql"}
+        or not parts.hostname
+        or "," in (parts.netloc)
+    ):
+        raise InstallError(f"The {what} must be a postgres:// URI naming one server.")
+    for name, kind in ((role, "role"), (database, "database")):
+        if not DATABASE_NAME.fullmatch(name):
+            raise InstallError(
+                f"The {what} must name its {kind} in lowercase letters, digits and "
+                f"underscores: {name or 'none'} isn't."
+            )
+    return DatabaseURI(uri, role, f"{parts.hostname}:{port or 5432}", database, port or 5432)
+
+
+def database_ports(state: State | None) -> list[int]:
+    """The external database's ports, as the install recorded them from its URIs."""
+    step = (state.steps if state else {}).get("database") or {}
+    return [int(port) for port in step.get("ports", [])]
+
+
+def postgresql_image(pins: dict[str, Any], major: str) -> str:
+    """The pinned PostgreSQL image of a supported major: the bundled database's, or the
+    previous major's, for an external server still on it (ADR 0359)."""
+    images = {pins["postgresql_version"].split(".")[0]: pins["postgresql_image"]}
+    previous = pins.get("previous_postgresql")
+    if previous:
+        images[previous["version"].split(".")[0]] = previous["image"]
+    if major not in images:
+        raise InstallError(
+            f"The database runs PostgreSQL {major}, and Iki supports PostgreSQL "
+            f"{' and '.join(sorted(images))}. Upgrade the database first "
+            "(docs/postgresql-versions.md)."
+        )
+    return str(images[major])
+
+
 def database_cluster(
     image: str,
     capacity: str,
@@ -1187,10 +1239,14 @@ def database_cluster(
     name: str = DATABASE_CLUSTER,
     namespace: str = NAMESPACE,
     preflight_role: bool = False,
+    owner: str = "iki",
+    app_role: str = "iki_app",
 ) -> dict[str, Any]:
+    """``owner`` and ``app_role`` name the roles: a restore test of an external database's
+    point recreates its roles, so the dump's ownership and grants restore as they were."""
     roles: list[dict[str, Any]] = [
         {
-            "name": "iki_app",
+            "name": app_role,
             "ensure": "present",
             "login": True,
             "inherit": True,
@@ -1216,7 +1272,7 @@ def database_cluster(
         "spec": {
             "instances": 1,
             "imageName": image,
-            "bootstrap": {"initdb": {"database": "iki", "owner": "iki", "dataChecksums": True}},
+            "bootstrap": {"initdb": {"database": "iki", "owner": owner, "dataChecksums": True}},
             "managed": {"roles": roles},
             "storage": {"storageClass": STORAGE_CLASS, "size": capacity},
             "resources": {
@@ -1509,7 +1565,10 @@ def iki_values(
     stock_lock: str,
     file_ca: bool,
     key_versions: dict[str, str] | None = None,
+    database_ports: Sequence[int] = (),
 ) -> dict[str, Any]:
+    """``database_ports`` are an external database's, as its URIs name them: Iki's pods
+    reach it on those ports alone."""
     repository, digest = image_parts(release["server_image"])
     bundled_db = settings.database == "bundled"
     bundled_objects = settings.object_store == "bundled"
@@ -1554,6 +1613,8 @@ def iki_values(
     else:
         database_to = [{"ipBlock": {"cidr": cidr}} for cidr in settings.database_networks]
     egress: dict[str, Any] = {"database": {"to": database_to}}
+    if not bundled_db and database_ports:
+        egress["database"]["ports"] = sorted(set(database_ports))
     if bundled_objects and settings.loopback:
         egress["objectStorage"] = {
             "ports": [8333],
@@ -1835,7 +1896,9 @@ class Installer(ClusterTools):
             )
         if state is not None and state.completed_at:
             if self.args.backup_target:
-                chosen = asdict(backup_module().Configuration.from_args(self.args))
+                from . import backup
+
+                chosen = asdict(backup.Configuration.from_args(self.args))
                 if (state.backup or {}).get("configuration") != chosen:
                     raise InstallError(
                         "Iki is installed. Configure or change its backups with "
@@ -1913,13 +1976,7 @@ class Installer(ClusterTools):
             read_public_file(self.args.certificate, "certificate")
             read_secret_file(self.args.private_key, "private key")
         if self.settings.database == "external":
-            for path, what in (
-                (self.args.database_app_uri_file, "database app URI"),
-                (self.args.database_migrator_uri_file, "database migrator URI"),
-            ):
-                uri = read_secret_file(path, what).decode(errors="replace").strip()
-                if not re.fullmatch(r"postgres(ql)?://\S+", uri):
-                    raise InstallError(f"The {what} must be a postgres:// URI.")
+            self.external_uris()
             read_public_file(self.args.database_ca_file, "database CA")
         if self.settings.object_store == "external":
             self.object_credentials()
@@ -2257,12 +2314,7 @@ class Installer(ClusterTools):
 
     def install_database(self) -> dict[str, Any]:
         pins = self.dependencies["cloudnative_pg"]
-        chart, chart_digest = pins["chart"].split("@", 1)
-        reference, version = chart.rsplit(":", 1)
-        repository, digest = image_parts(pins["image"])
-        tag = pins["image"].split("@", 1)[0].rsplit(":", 1)[1]
-        values = {"image": {"repository": repository, "tag": f"{tag}@{digest}"}}
-        self.helm_install("cnpg", "cnpg-system", reference, version, chart_digest, values)
+        self.install_database_operator()
         if self.get("secret", "-n", NAMESPACE, "iki-db-runtime") is None:
             password = token(32).decode()
             role = secret(
@@ -2305,19 +2357,62 @@ class Installer(ClusterTools):
             "volume": str(self.data / "postgresql"),
         }
 
+    def external_uris(self) -> dict[str, str]:
+        """The three roles' URIs: one database on one server, each its own role."""
+        found = {
+            what: read_secret_file(path, f"database {what} URI").decode(errors="replace").strip()
+            for what, path in (
+                ("app", self.args.database_app_uri_file),
+                ("migrator", self.args.database_migrator_uri_file),
+                ("preflight", self.args.database_preflight_uri_file),
+            )
+        }
+        parts = {what: database_uri(uri, f"database {what} URI") for what, uri in found.items()}
+        roles = [part.role for part in parts.values()]
+        if len(set(roles)) != len(roles):
+            raise InstallError(
+                "The database app, migrator and preflight URIs must each name a role of its own."
+            )
+        if len({(part.host, part.database) for part in parts.values()}) != 1:
+            raise InstallError(
+                "The database app, migrator and preflight URIs must name the same server and "
+                "database."
+            )
+        return found
+
+    def install_database_operator(self) -> dict[str, Any]:
+        """CloudNativePG: the bundled database's operator, and the restore test's for both."""
+        pins = self.dependencies["cloudnative_pg"]
+        chart, chart_digest = pins["chart"].split("@", 1)
+        reference, version = chart.rsplit(":", 1)
+        repository, digest = image_parts(pins["image"])
+        tag = pins["image"].split("@", 1)[0].rsplit(":", 1)[1]
+        values = {"image": {"repository": repository, "tag": f"{tag}@{digest}"}}
+        self.helm_install("cnpg", "cnpg-system", reference, version, chart_digest, values)
+        return {"operator": pins["version"]}
+
     def external_database(self) -> dict[str, Any]:
-        app = read_secret_file(self.args.database_app_uri_file, "database app URI").strip()
-        migrator = read_secret_file(
-            self.args.database_migrator_uri_file, "database migrator URI"
-        ).strip()
+        """The institution's database, through Secrets; and the operator its restore tests
+        need. The preflight role's URI is the upgrade check's connection, as the bundled
+        database's read-only role is."""
+        uris = self.external_uris()
         ca = read_public_file(self.args.database_ca_file, "database CA")
         for name, data in (
-            ("iki-db-runtime", {"uri": app}),
-            ("iki-db-migrator", {"uri": migrator}),
+            ("iki-db-runtime", {"uri": uris["app"].encode()}),
+            ("iki-db-migrator", {"uri": uris["migrator"].encode()}),
+            (PREFLIGHT_SECRET, {"uri": uris["preflight"].encode()}),
             ("iki-db-ca", {"ca.crt": ca}),
         ):
             self.kubectl("apply", "-f", "-", stdin=json.dumps(secret(name, data)).encode())
-        return {"ca_sha256": sha256_bytes(ca), "networks": list(self.settings.database_networks)}
+        operator = self.install_database_operator()
+        ports = sorted({database_uri(uri, what).port for what, uri in uris.items()})
+        return {
+            "ca_sha256": sha256_bytes(ca),
+            "networks": list(self.settings.database_networks),
+            # Iki's egress to the database allows these ports alone (iki_values).
+            "ports": ports,
+            **operator,
+        }
 
     def preflight_role_secrets(self) -> None:
         """The read-only role's password, for CloudNativePG, and its connection, for the
@@ -2441,6 +2536,7 @@ class Installer(ClusterTools):
             lock["metadata"]["name"],
             self.trusted_ca() is not None,
             self.key_versions(),
+            database_ports(self.state),
         )
 
     def key_versions(self) -> dict[str, str]:
@@ -2757,7 +2853,9 @@ class Installer(ClusterTools):
         return detail
 
     def configure_backups(self) -> dict[str, Any]:
-        backups = backup_module().Backups(
+        from . import backup
+
+        backups = backup.Backups(
             package=self.package,
             paths=self.paths,
             runner=self.run,
@@ -2770,11 +2868,11 @@ class Installer(ClusterTools):
                 "The first restore test failed (see above). Correct the cause and run the "
                 "same command again."
             )
-        backup = self.state.backup or {}
+        recorded = self.state.backup or {}
         return {
-            "target": backup["configuration"]["target"]["location"],
-            "repository_id": backup["repository_id"],
-            "kit_issued_at": backup["kit_issued_at"],
+            "target": recorded["configuration"]["target"]["location"],
+            "repository_id": recorded["repository_id"],
+            "kit_issued_at": recorded["kit_issued_at"],
         }
 
     def write_receipt(self, checks: list[dict[str, Any]]) -> dict[str, str]:
@@ -3044,10 +3142,12 @@ class Restart(ClusterTools):
                 return any(c["type"] == "Ready" and c["status"] == "True" for c in conditions)
 
             self.wait_until("the k3s node", node_ready, timeout=1200)
-            self.kubectl(
-                "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
-                "-l", f"cnpg.io/cluster={DATABASE_CLUSTER}", "--timeout=1200s", timeout=1260,
-            )  # fmt: skip
+            if Settings(**state.settings).database == "bundled":
+                self.kubectl(
+                    "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
+                    "-l", f"cnpg.io/cluster={DATABASE_CLUSTER}", "--timeout=1200s",
+                    timeout=1260,
+                )  # fmt: skip
             self.kubectl(
                 "-n", NAMESPACE, "rollout", "status", f"deploy/{RELEASE}-web",
                 "--timeout=1200s", timeout=1260,
@@ -3146,9 +3246,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "stop":
             return stop(Paths())
         if args.command in {"backup", "restore-test"}:
-            return int(backup_module().main(args, package))
+            from . import backup
+
+            return backup.main(args, package)
         if args.command == "upgrade":
-            return int(upgrade_module().main(args, package))
+            from . import upgrade
+
+            return upgrade.main(args, package)
         if args.command in {"owner-reset", "samples", "switch-to-sso"}:
             return Personal(Paths(), package).run(args)
         installer = Installer(args, package=package)

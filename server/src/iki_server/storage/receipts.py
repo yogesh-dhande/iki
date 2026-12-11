@@ -23,7 +23,7 @@ from django.utils import timezone
 from iki_server.accounts.models import User
 from iki_server.audit import log
 from iki_server.core.ids import uuid7
-from iki_server.entities import access, requests
+from iki_server.entities import access, request_lines, requests
 from iki_server.entities.models import Entity
 from iki_server.notifications import kinds
 from iki_server.org import lab_roles, permissions
@@ -734,6 +734,8 @@ def complete(
             operation=receipt.operation,
         )
         _recorded(user, receipt, lines)
+        # Each sample's line on the request, received or rejected with what carried it.
+        request_lines.received(user, receipt, lines)
         _tell(user, receipt, [line for line in lines if line.outcome in DISCREPANCIES])
         return receipt
 

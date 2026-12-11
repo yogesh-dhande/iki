@@ -176,7 +176,11 @@ def test_lab_defined_material_and_aliquot_fields(plugins: Path, database: str) -
         request.read_text()
         .replace(
             "    sends: [samples, protein, tubes]",
-            "    sends: [samples, protein, tubes, specimens]\n    materials: [specimens]",
+            "    sends: [samples, protein, tubes, specimens]",
+        )
+        .replace(
+            "    materials: [samples, tubes]",
+            "    materials: [samples, tubes, specimens]",
         )
         .replace(
             "fields:\n",

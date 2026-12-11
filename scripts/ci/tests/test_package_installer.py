@@ -1,6 +1,9 @@
 """Check that release packaging binds the chart, manifest and installer together."""
 
+import ast
 import json
+import subprocess
+import sys
 import tarfile
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -96,6 +99,30 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
     )
     assert archive.read_bytes() == original
 
+    with tarfile.open(archive) as tar:
+        tar.extractall(tmp_path, filter="data")
+    shown = subprocess.run(
+        [sys.executable, "-IB", "-W", "error", "install.py", "backup", "configure", "--help"],
+        cwd=tmp_path / "iki-installer-0.1.0",
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert "--recovery-kit-out" in shown.stdout
+
+
+def test_installer_modules_leave_package_metadata_to_the_import_system() -> None:
+    for module in INSTALLER.rglob("*.py"):
+        assigned = [
+            node.lineno
+            for node in ast.walk(ast.parse(module.read_text(), filename=str(module)))
+            if isinstance(node, ast.Name)
+            and node.id == "__package__"
+            and isinstance(node.ctx, ast.Store)
+        ]
+        assert not assigned, f"{module} assigns __package__ on lines {assigned}"
+
 
 def test_package_refuses_a_manifest_for_another_commit(tmp_path: Path) -> None:
     chart, manifest = inputs(tmp_path)
@@ -159,8 +186,27 @@ def test_lock_requires_qualified_restic_pins() -> None:
 
 def test_lock_refuses_an_image_tag_without_a_digest() -> None:
     lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
-    lock["seaweedfs"]["image"] = "docker.io/chrislusf/seaweedfs:4.54"
+    lock["seaweedfs"]["image"] = "docker.io/chrislusf/seaweedfs:4.57"
     with pytest.raises(ValueError, match="Pin installer images by OCI digest"):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+
+
+@pytest.mark.parametrize(
+    ("previous", "message"),
+    [
+        ({"version": "16.10"}, "major before the bundled one"),
+        ({"image": "ghcr.io/cloudnative-pg/postgresql:17.10-standard-trixie@sha256:" + "0" * 64},
+         "previous PostgreSQL image at its version"),
+        ({"image": "ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie"},
+         "Pin installer images by OCI digest"),
+    ],
+)  # fmt: skip
+def test_lock_pins_the_previous_postgresql_major_for_external_databases(
+    previous: dict[str, str], message: str
+) -> None:
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["cloudnative_pg"]["previous_postgresql"] |= previous
+    with pytest.raises(ValueError, match=message):
         validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
 
 
