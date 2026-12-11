@@ -571,7 +571,7 @@ def _project_for(
 
 
 def _mapping_of(by: User, given: Mapping[str, str] | None) -> dict[str, Any]:
-    """The move's reviewed email mapping (ADR 0379), as each of its imports keeps it."""
+    """The move's reviewed email mapping (ADR 0382), as each of its imports keeps it."""
     if not given:
         return {}
     try:
@@ -649,7 +649,7 @@ def _parsed(text: bytes) -> dict[str, Any]:
 
 
 def set_mapping(by: User, move: Move, text: str | None, *, name: str = "") -> Move:
-    """Gives the move a reviewed email mapping (ADR 0379), replacing any it had, or takes it
+    """Gives the move a reviewed email mapping (ADR 0382), replacing any it had, or takes it
     away (``text`` None): the mapping of every project's import not applied yet, each planned
     again with it. So a review of the move's plans before it can't be applied: their token
     changes."""

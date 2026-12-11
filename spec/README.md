@@ -4548,7 +4548,7 @@ Its selection may be the whole project
 It's a `.tar.gz`:
 
 ```text
-people.ndjson      # each person a record names, and what their identity provider vouched for (ADR 0379)
+people.ndjson      # each person a record names, and what their identity provider vouched for (ADR 0382)
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
 entries.ndjson     # the registry entries its records are of, with their values and history (ADR 0115, ADR 0378)
@@ -4594,7 +4594,7 @@ collections.ndjson # a whole project's instrument collection rules: each with it
 schema, and its `$defs` are the NDJSON members' lines.
 
 A person's line says how the source knew them
-([ADR 0379](../docs/adr/0379-people-move-by-what-their-identity-provider-vouched-for.md)):
+([ADR 0382](../docs/adr/0382-people-move-by-what-their-identity-provider-vouched-for.md)):
 the provider that verified their address (`email_verified_by`), whether a
 personal install's owner typed it (`email_typed`), and the IDs providers gave
 them (`identities`). The importing deployment matches them by an ID the same

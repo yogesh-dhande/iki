@@ -68,7 +68,7 @@ VALUES: dict[str, dict[Any, str]] = {
     # A registry role's (ADR 0292); a project role's are named already.
     "role": {"registrar": "Registrar", "list_curator": "List curator"},
     "list": {None: "The whole registry"},
-    # The rule that linked someone to a placeholder (ADR 0379).
+    # The rule that linked someone to a placeholder (ADR 0382).
     "matched_by": {
         "external_id": "Their ID at their identity provider",
         "email": "A verified email address",

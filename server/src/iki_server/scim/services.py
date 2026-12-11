@@ -125,7 +125,7 @@ def provision(profile: Profile) -> User:
     provider = IdentityProvider.objects.filter(is_enabled=True).first()
     with transaction.atomic():
         # Someone a bundle's records named (ADR 0096), by what the identity provider says:
-        # the ID it gave them where they came from, or an address one claims (ADR 0379).
+        # the ID it gave them where they came from, or an address one claims (ADR 0382).
         # The address SCIM provisions is one the provider vouches for.
         claim = linking.placeholder_for(
             provider, [profile.external_id] if profile.external_id else [], email, True
@@ -190,7 +190,7 @@ def update(user: User, profile: Profile) -> User:
         if profile.email is not None:
             user.email = _email(profile, fallback=user.email)
             if user.email != before["email"]:
-                # The provider vouches for the address it provisions (ADR 0379).
+                # The provider vouches for the address it provisions (ADR 0382).
                 user.email_verified_by = IdentityProvider.objects.filter(is_enabled=True).first()
         names = _names(profile)
         if names:

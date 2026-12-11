@@ -4,14 +4,17 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { screen } from "@testing-library/react";
+import { act, renderHook, screen } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { field, KINASE, PROTEIN, renderApp } from "./entity-fixtures";
-import { describeHelm, readHelm } from "./helm";
+import { describeHelm, readHelm, useHelmReading } from "./helm";
+import { SETTLE_MS } from "./rules";
 import { answer, page, signedIn } from "./test-server";
+
+const parseHelm = vi.hoisted(() => vi.fn());
 
 vi.mock("./apps", async (original) => {
   const real = await original<typeof import("./apps")>();
@@ -33,6 +36,7 @@ vi.mock("./apps", async (original) => {
         const sent = new TextEncoder().encode(request);
         const at = wasm.iki_input(sent.length);
         new Uint8Array(wasm.memory.buffer, at, sent.length).set(sent);
+        parseHelm();
         wasm.iki_helm();
         const out = new Uint8Array(wasm.memory.buffer, wasm.iki_output(), wasm.iki_output_len());
         const found = JSON.parse(new TextDecoder().decode(out)) as { readings: unknown };
@@ -79,6 +83,47 @@ describe("HELM in forms", () => {
       await screen.findByText("HELM: a strand of 2 nucleotides and 5Bio, with 1 connection."),
     ).toBeInTheDocument();
     expect(input).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("reads an unchanged HELM value once across repeated renders", async () => {
+    vi.useFakeTimers();
+    const baseline = parseHelm.mock.calls.length;
+    try {
+      const first = "RNA1{[dR](A)[sP].[dR](C)}$$$$V2.0";
+      const next = "RNA1{[dR](A)[sP].[dR](G)}$$$$V2.0";
+      const { result, rerender } = renderHook(({ text }) => useHelmReading(text), {
+        initialProps: { text: first },
+      });
+      const settle = () =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(SETTLE_MS);
+        });
+      function calls(budget: number) {
+        const measured = parseHelm.mock.calls.length - baseline;
+        expect(
+          measured,
+          `HELM parsing budget ${String(budget)} calls; measured ${String(measured)}`,
+        ).toBe(budget);
+      }
+
+      await settle();
+      expect(result.current && describeHelm(result.current)).toContain("2 nucleotides");
+      calls(1);
+      for (let repeat = 0; repeat < 3; repeat++) {
+        rerender({ text: first });
+        await settle();
+      }
+      calls(1);
+
+      const saved = result.current;
+      rerender({ text: next });
+      await settle();
+      expect(result.current && describeHelm(result.current)).toContain("2 nucleotides");
+      expect(result.current).not.toEqual(saved);
+      calls(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("describes duplexes and peptides", () => {

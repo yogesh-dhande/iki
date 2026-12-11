@@ -74,7 +74,7 @@ def discussed(world: World, prep: Entity) -> tuple[CommentThread, CommentMessage
 
 def same_editor(world: World) -> None:
     """The prep's author is the same person at Lab A and here: the identity provider both
-    sign in with verified her address, so the import matches her by it (ADR 0379)."""
+    sign in with verified her address, so the import matches her by it (ADR 0382)."""
     User.objects.filter(pk=world.users["editor"].pk).update(email_verified_by=provider())
 
 

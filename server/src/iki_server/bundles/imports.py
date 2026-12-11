@@ -13,7 +13,7 @@ trusting nothing until it checks out (:mod:`.reading`), and works out the plan (
   here and there since, or sharing a unique value or an identity with an entity here;
 - each HRID another entity has here is renumbered from this deployment's own sequence;
 - each person is matched by what their identity provider vouched for, or by the reviewed
-  email mapping, or becomes a placeholder who can't sign in (:mod:`.people`, ADR 0379).
+  email mapping, or becomes a placeholder who can't sign in (:mod:`.people`, ADR 0382).
 
 Nothing changes until the plan is applied, whole.
 """
@@ -594,7 +594,7 @@ class _Planner:
     # People -------------------------------------------------------------------------------
 
     def _people(self) -> dict[str, int]:
-        """Who each person is here (ADR 0379), by :mod:`.people`'s ladder and the mapping."""
+        """Who each person is here (ADR 0382), by :mod:`.people`'s ladder and the mapping."""
         planned = bundle_people.People(
             self.made,
             list(self.bundle.lines("people.ndjson")),

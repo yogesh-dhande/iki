@@ -159,9 +159,9 @@ The operator reviews the plans together. The move's `plan` token is a hash
 of each import's ID and plan revision. Applying sends it back. If any plan
 changed since the review, nothing is applied (`stale_plan`).
 
-**People.** Who the source's people are here is ADR 0379's ladder, the
+**People.** Who the source's people are here is ADR 0382's ladder, the
 same for every project. A move has one reviewed email mapping
-(`--people-mapping`, ADR 0379's CSV) for all its projects. Each import
+(`--people-mapping`, ADR 0382's CSV) for all its projects. Each import
 gets the move's mapping, and a line naming someone one project's bundle
 doesn't name isn't a problem for that project. Changing the mapping
 (`PUT /move-imports/{id}/people-mapping`, `iki move people`) plans every
@@ -169,7 +169,7 @@ import not yet applied again. That changes the move's plan token, so a
 review from before can't be applied. An import of a move's project
 refuses a mapping of its own.
 
-ADR 0379's matching and ADR 0378's waiting rows tell the source by its
+ADR 0382's matching and ADR 0378's waiting rows tell the source by its
 deployment ID. A person is matched by their ID only when the bundle is
 from this deployment: signed with its own key, with its ID. A person
 earlier imports made is matched only when those imports came from the

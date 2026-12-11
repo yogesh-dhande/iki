@@ -162,7 +162,7 @@ class BundleImport(models.Model):
     )
     reason = models.TextField(blank=True, default="")
     applied_at = models.DateTimeField(null=True, blank=True)
-    #: The reviewed email mapping an admin gave it (ADR 0379): who some of the bundle's people
+    #: The reviewed email mapping an admin gave it (ADR 0382): who some of the bundle's people
     #: are here. ``entries``, each a CSV line's ``line`` number, ``source`` (an email address
     #: or a person's ID in the bundle) and ``target`` (an address here); who gave it
     #: (``by``), when (``at``), and the file's ``name``. Empty: none.
@@ -234,7 +234,7 @@ class ImportEntity(models.Model):
 
 
 class ImportPerson(models.Model):
-    """Someone a bundle's records name, and who they are here (ADR 0379): matched by what
+    """Someone a bundle's records name, and who they are here (ADR 0382): matched by what
     their identity provider vouched for, by the reviewed email mapping, or else a
     placeholder made as the import is applied."""
 
@@ -248,7 +248,7 @@ class ImportPerson(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
-    #: How the source knew them, as the bundle says (ADR 0379): the provider that verified
+    #: How the source knew them, as the bundle says (ADR 0382): the provider that verified
     #: their address (``email_verified_by``), whether it was typed on a personal install
     #: (``email_typed``), and their IDs at providers (``identities``).
     identity = models.JSONField(default=dict, blank=True)

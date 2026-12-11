@@ -815,7 +815,7 @@ def _json(value: Any) -> Any:  # noqa: ANN401 - a column's value
 
 
 def _people(people: Iterable[uuid.UUID]) -> Iterator[dict[str, Any]]:
-    """Each person, and how this deployment knows them (ADR 0379): what its identity
+    """Each person, and how this deployment knows them (ADR 0382): what its identity
     provider vouched for, so where they're imported can tell who they are there."""
     from allauth.socialaccount.models import SocialAccount
 
@@ -854,7 +854,7 @@ def _identified(
     enabled: Any,  # noqa: ANN401 - the enabled IdentityProvider, or None
     passkey_owner: bool,
 ) -> dict[str, Any]:
-    """A person's line, with what vouches for who they are (ADR 0379)."""
+    """A person's line, with what vouches for who they are (ADR 0382)."""
     line = _person(user)
     if user.kind == Kind.SERVICE:
         return line

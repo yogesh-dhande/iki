@@ -210,7 +210,7 @@ class MoveImportIn(Schema):
     )
     people_mapping: PeopleMappingIn | None = Field(
         None,
-        description="The reviewed email mapping (ADR 0379) of the source's people to people "
+        description="The reviewed email mapping (ADR 0382) of the source's people to people "
         "here: one for all its projects, which each project's import has.",
     )
 
@@ -430,7 +430,7 @@ def apply_move_import(request: HttpRequest, move_id: UUID, payload: MoveApplyIn)
 def set_move_people_mapping(
     request: HttpRequest, move_id: UUID, payload: PeopleMappingIn
 ) -> Status[Move]:
-    """Gives the move a reviewed email mapping (ADR 0379), replacing any it had: one for all
+    """Gives the move a reviewed email mapping (ADR 0382), replacing any it had: one for all
     its projects. Each project's import not applied yet is planned again with it (202), so
     the move's ``plan`` changes: review the plans again before applying them."""
     move = _incoming(request, move_id)

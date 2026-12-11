@@ -297,6 +297,19 @@ def test_post_merge_runs_all_suites() -> None:
     assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
 
 
+def test_science_timings_run_only_in_the_nightly_performance_job() -> None:
+    nightly = workflow("nightly.yml")["jobs"]
+    steps = [step.get("run") for step in nightly["science-performance"]["steps"]]
+    assert steps.count("make check-science-timing") == 1
+    assert "make check-performance" in steps
+    pr = workflow("ci.yml")["jobs"]
+    [query_check] = [
+        step for step in pr["contracts"]["steps"] if step.get("run") == "make check-performance"
+    ]
+    assert query_check["if"] == "matrix.shard == 1"
+    assert "check-science-timing" not in str(pr)
+
+
 def test_nightly_postgres_17_shards_cover_the_full_server_suite() -> None:
     jobs = workflow("nightly.yml")["jobs"]
     postgres = jobs["postgres-17"]

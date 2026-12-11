@@ -220,7 +220,7 @@ class ImportCounts(Schema):
     revisions: int = Field(description="The revisions importing adds.")
     people: int
     placeholders: int = Field(
-        description="People nobody here is: a placeholder is made for each (ADR 0379)."
+        description="People nobody here is: a placeholder is made for each (ADR 0382)."
     )
     mapped: int = Field(0, description="People the reviewed email mapping says who they are.")
     suggested: int = Field(
@@ -446,7 +446,7 @@ class ImportOut(Schema):
     applied_at: datetime | None
     people_mapping: PeopleMappingOut | None = Field(
         description="The reviewed email mapping that says who some of its people are here "
-        "(ADR 0379), if it has one."
+        "(ADR 0382), if it has one."
     )
 
     move: UUID | None = Field(
@@ -536,7 +536,7 @@ class ImportPersonOut(Schema):
     )
     placeholder: bool = Field(
         description="Nobody here is them: a placeholder who can't sign in stands for them, "
-        "until the person it stands for does (ADR 0379)."
+        "until the person it stands for does (ADR 0382)."
     )
     matched_by: (
         Literal["here", "imported", "external_id", "user_name", "email", "address", "mapping"]
@@ -741,7 +741,7 @@ def import_people(
     request: HttpRequest, import_id: UUID, params: Query[ImportMemberParams]
 ) -> dict[str, Any]:
     """Each matched to someone here by what their identity provider vouched for, or by the
-    reviewed email mapping, or else a placeholder who can't sign in (ADR 0379)."""
+    reviewed email mapping, or else a placeholder who can't sign in (ADR 0382)."""
     made = _import(request, import_id)
     return _member_page(
         made,
@@ -758,7 +758,7 @@ def import_people(
 def set_people_mapping(
     request: HttpRequest, import_id: UUID, payload: PeopleMappingIn
 ) -> Status[BundleImport]:
-    """Gives a planned import a reviewed email mapping (ADR 0379), replacing any it had, and
+    """Gives a planned import a reviewed email mapping (ADR 0382), replacing any it had, and
     plans it again (202): the new plan has a new ``planned_at``. Each line maps one of the
     bundle's people to an account here, or names the address that takes over their
     placeholder; the plan says what each line does, and what keeps it from being applied."""

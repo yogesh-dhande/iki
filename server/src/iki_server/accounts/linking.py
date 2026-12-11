@@ -30,7 +30,7 @@ be a colleague's. When two accounts answer to the same rule, the provider's
 data is ambiguous, and nobody is linked.
 
 A placeholder (ADR 0096) is claimed by the same ladder, read against what the
-deployment its records came from knew of the person (ADR 0379): an ID the same
+deployment its records came from knew of the person (ADR 0382): an ID the same
 provider (the same issuer) gave them there, then an address both providers
 verified, or one an admin named for them when reviewing the import. An address
 nobody verified, such as the one a personal install's owner typed, claims
@@ -182,7 +182,7 @@ def placeholder_for(
     provider: IdentityProvider | None, ids: Iterable[str], email: str, email_verified: bool
 ) -> Link | None:
     """The placeholder (ADR 0096) a person signing in or being provisioned is, by the
-    strongest rule that names exactly one (ADR 0379): an ID ``provider`` gave them where the
+    strongest rule that names exactly one (ADR 0382): an ID ``provider`` gave them where the
     placeholder's records came from, then an address ``provider`` verified that the source's
     provider verified too, or that an admin named for them. Never an unverified address."""
     placeholders = User.objects.filter(kind=Kind.PERSON, is_active=False).exclude(imported_from="")
