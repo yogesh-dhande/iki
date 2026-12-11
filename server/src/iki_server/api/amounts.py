@@ -37,12 +37,13 @@ from iki_server.api.entities import (
     _lookup,
     _plain,
 )
+from iki_server.api.notebook_steps import NotebookStepIn, step_of
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch, IfNoneMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, CalendarDateOut, DateRuleOut, Page, UserOut, agent_out
 from iki_server.api.storage import ConfirmationIn
-from iki_server.entities import access
+from iki_server.entities import access, notebook_steps
 from iki_server.entities.models import Entity
 from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
 from iki_server.storage import services as storage
@@ -131,6 +132,13 @@ class DrawIn(AmountTakeIn):
         "",
         description="For a type that requires a scan: its unique label or printed Iki code, "
         "a link to the record, or its HRID explicitly entered from the tube.",
+    )
+    step: NotebookStepIn | None = Field(
+        None,
+        description="The notebook entry's step it's drawn for (ADR 0335): the entry is what "
+        "it's used in, so `used_in` is left out or names the entry. The draw is recorded "
+        "against the step once per idempotency key: a retry with the same key answers with "
+        "the draw already made, and draws nothing more.",
     )
 
 
@@ -309,6 +317,8 @@ def draw(request: HttpRequest, ref: str, payload: DrawIn) -> dict[str, Any]:
     Two people drawing at once take turns."""
     me = caller(request)
     entity = _record(me, ref, keeper=True)
+    if payload.step is not None:
+        return _draw_for_step(me, entity, payload)
     used_in = None
     if payload.used_in:
         try:
@@ -333,6 +343,44 @@ def draw(request: HttpRequest, ref: str, payload: DrawIn) -> dict[str, Any]:
         raise Problem(403, str(denied)) from None
     except Invalid as error:
         raise _invalid(error) from None
+    return _moved(me, entity, movement)
+
+
+def _draw_for_step(me: User, entity: Entity, payload: DrawIn) -> dict[str, Any]:
+    """A draw for a notebook entry's step, made once per idempotency key (ADR 0335)."""
+    assert payload.step is not None  # noqa: S101 - asked for
+    try:
+        step = step_of(me, payload.step)
+        if payload.used_in:
+            named = _find(me, payload.used_in)
+            if named.pk != step.entry.pk:
+                raise services.Wrong(
+                    {"used_in": [f"isn't {step.entry.hrid}: a step's draw goes into its entry."]}
+                )
+        movement, _ = notebook_steps.draw(
+            me,
+            step,
+            entity,
+            lambda entry: services.draw(
+                me,
+                entity,
+                _given(payload.amount),
+                purpose=payload.purpose,
+                reason=payload.reason,
+                used_in=entry,
+                confirm=payload.confirm
+                if isinstance(payload.confirm, str)
+                else storage.Confirmation(payload.confirm.code, payload.confirm.mode),
+                step=step.block_id,
+            ),
+        )
+    except PermissionDenied as denied:
+        raise Problem(403, str(denied)) from None
+    except services.Wrong as error:
+        raise _invalid(error) from None
+    except Invalid as error:
+        # Where in the request, as a draw's own problems are: the step's.
+        raise _invalid(services.Wrong(error.errors)) from None
     return _moved(me, entity, movement)
 
 

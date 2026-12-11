@@ -15,6 +15,7 @@ import { useEffect, useId, useRef, useState, type RefObject, type SubmitEvent } 
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
 import {
+  entityQuery,
   inSentence,
   recordQuery,
   typeLabel,
@@ -162,6 +163,11 @@ export function NewRun() {
       chosen={search.action}
       fileId={search.file}
       fileParam={search.fileParam}
+      step={
+        search.entry && search.step && search.stepKey
+          ? { entry: search.entry, blockId: search.step, key: search.stepKey }
+          : undefined
+      }
     />
   );
 }
@@ -173,10 +179,12 @@ function Chooser({
   chosen,
   fileId,
   fileParam,
+  step,
 }: {
   project: Project;
   fileId: string | undefined;
   fileParam: string | undefined;
+  step: FromStep | undefined;
   hrids: string[];
   types: EntityType[];
   chosen: string | undefined;
@@ -226,6 +234,7 @@ function Chooser({
         In {project.name}: entities it makes belong to {project.name}, and the run is recorded with
         who started it, and why.
       </p>
+      {step ? <StepNote step={step} /> : null}
       {missing.length ? (
         <div className="alert alert-warning" role="alert">
           <p>
@@ -310,6 +319,7 @@ function Chooser({
           entities={entities}
           each={entities.length ? inputTaking(action, kinds, types) : undefined}
           types={types}
+          step={step}
         />
       ) : (
         <div className="actions">
@@ -323,6 +333,38 @@ function Chooser({
         </div>
       )}
     </section>
+  );
+}
+
+/** A notebook entry's step a run is launched from (ADR 0335), from the run form's address. */
+interface FromStep {
+  entry: string;
+  blockId: string;
+  key: string;
+}
+
+/** Which step of which entry the run is for: it's recorded against that step, once. */
+function StepNote({ step }: { step: FromStep }) {
+  const entry = useQuery(entityQuery(step.entry)).data;
+  const body = (entry?.values["body"] ?? []) as {
+    kind: string;
+    block_id?: string;
+    instruction?: string;
+  }[];
+  const instruction = body.find(
+    (b) => b.kind === "step" && b.block_id === step.blockId,
+  )?.instruction;
+  return (
+    <div className="alert alert-info" role="note">
+      <p>
+        For {instruction ? <>the step “{instruction}” in </> : "a step of "}
+        <Link to="/entities/$ref/" params={{ ref: step.entry }}>
+          {step.entry}
+        </Link>
+        . The run is recorded against that step once, even if you press Start again after a timeout.
+        It runs in the entry’s project.
+      </p>
+    </div>
   );
 }
 
@@ -416,8 +458,10 @@ function RunForm({
   each,
   types,
   file,
+  step,
 }: {
   project: Project;
+  step?: FromStep | undefined;
   action: Action;
   file?: { id: string; name: string; size: number; param: string } | undefined;
   entities: Entity[];
@@ -514,6 +558,9 @@ function RunForm({
       add_to_project: body.addToProject,
       labels: selfHosted ? parseLabels(labels) : [],
       consent: agreed ? consentFor(action.apis) : [],
+      ...(step
+        ? { step: { entry: step.entry, block_id: step.blockId, idempotency_key: step.key } }
+        : {}),
     };
     if (batch) {
       const made = unwrap(

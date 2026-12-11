@@ -470,6 +470,34 @@ Only a current, approved edition can supply its working table layout and named v
 a new entry. Rows and evidence are supplied in the entry. Notebook search includes literal
 prose, captions and attachment names, with file names filtered by the caller's current access.
 
+## Implementation of 62w
+
+### Work done from a step
+
+A step block in an entry is where its bench work starts. An Editor of the entry draws stock for
+the step and launches its analysis from the step's own menu, whether the step is required or
+optional. Each is the ordinary operation, a draw from a record's amount (ADR 0139) or an action
+run or batch (ADR 0042), sent with a `step`: the entry, the step's block ID, and an idempotency
+key the client chooses for that piece of work. A draw goes into the entry, so the entry's
+receipt of it in `material_draws` names the step too, and the entry's signature covers it. A
+run from a step runs in the entry's project.
+
+Iki records the work against the step in `iki_notebook_step_work`, in the same transaction as
+the work, once per key in the entry. A retried submission, after a timeout or a lost answer,
+sends the same key and gets back the draw or run already made, with nothing drawn or launched
+again. Two submissions of one key at once serialize on the key's unique index: the one that
+loses rolls its work back and answers with the first's. A key names one piece of work: sent
+again for another step, another record or another kind of work, or by someone else, it's
+refused. The web keeps a draw's key for the life of its dialog, and a run's in the run form's
+address, so a reload resends the same one.
+
+Work is recorded only while the entry can change. A locked or released entry refuses it, as it
+refuses any change: a later draw for its work goes through an amendment (ADR 0361). The table
+is append-only. Each row names who did the work, through which agent and client, and when, and
+`notebook.step_work_recorded` records it in the entry's project's audit trail. The step lists
+what it did beneath it, from `GET /notebook-entries/{ref}/step-work`, for everyone who can read
+the entry. A drawn record or a run a reader can't open is named as such.
+
 ## Amendment of 2026-12-06 — working tables have text columns, and result tables say their decimal mark
 
 Browser QC found that a working table couldn't hold a label. A purification's

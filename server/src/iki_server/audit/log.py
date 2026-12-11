@@ -330,6 +330,7 @@ ACTIONS: dict[str, str] = {
     "folder.path_changed": "Changed the path of a folder holding a record",
     "notebook.protocol_step_recorded": "Recorded a notebook protocol step",
     "notebook.results_submitted": "Submitted a notebook result table",
+    "notebook.step_work_recorded": "Recorded work done from a notebook step",
     "notebook.autosaved": "Autosaved a notebook draft",
     "notebook.amendment_started": "Started an amendment to a signed notebook entry",
     "notebook.amendment_released": "Released a signed notebook amendment",
