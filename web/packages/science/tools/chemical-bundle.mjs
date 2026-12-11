@@ -8,12 +8,17 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import ts from "typescript";
-import { withoutEval } from "./rdkit-no-eval.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 const pkg = dirname(dirname(createRequire(import.meta.url).resolve("@rdkit/rdkit")));
 const { version, license } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
 const loader = readFileSync(join(pkg, "dist", "RDKit_minimal.js"), "utf8");
+// The component frame permits WebAssembly compilation and blocks JS string evaluation.
+for (const dynamic of [/\bnew Function\b/, /[^\w.$]Function\(/, /\beval\(/]) {
+  if (dynamic.test(loader)) {
+    throw new Error(`RDKit.js's loader evaluates code (${dynamic}).`);
+  }
+}
 const wasm = readFileSync(join(pkg, "dist", "RDKit_minimal.wasm"));
 const source = readFileSync(new URL("../src/chemical-depiction.ts", import.meta.url), "utf8");
 const component = ts.transpileModule(source, {
@@ -34,9 +39,9 @@ export function chemicalBundle(
     "// (BSD-3-Clause), Boost (BSL-1.0), FreeType 2.13.3 (the FreeType License: portions of",
     "// this software are copyright The FreeType Project, https://freetype.org, all rights",
     "// reserved), zlib, and the Telex font (SIL OFL 1.1).",
-    `// RDKit_minimal.js sha256 ${sha256(loader)}, with embind's and emval's invokers as`,
-    `// closures (tools/rdkit-no-eval.mjs); RDKit_minimal.wasm sha256 ${sha256(wasm)}, unchanged.`,
-    withoutEval(loader).trimEnd(),
+    `// RDKit_minimal.js sha256 ${sha256(loader)}.`,
+    `// RDKit_minimal.wasm sha256 ${sha256(wasm)}.`,
+    loader.trimEnd(),
     `const RDKIT_WASM_GZIP_BASE64 = "${packed}";`,
     component,
     adapter,

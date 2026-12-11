@@ -1,6 +1,8 @@
 """The opt-in shared performance seed, in a deployment of first-party plugins."""
 
+import sys
 from pathlib import Path
+from time import perf_counter
 
 import pytest
 from first_party_dependencies import PLUGINS, build_order
@@ -28,9 +30,12 @@ def test_load_the_shared_performance_seed(database: str, tmp_path: Path) -> None
         installed,
         database,
         "-c",
-        "import django; django.setup(); from test_performance_seed import check_seed; check_seed()",
+        "import django; django.setup(); "
+        "from test_performance_seed import check_seed; check_seed(); "
+        "from performance_queries import check_queries; check_queries()",
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    sys.stdout.write(result.stdout)
 
 
 def check_seed() -> None:
@@ -43,7 +48,9 @@ def check_seed() -> None:
     from iki_server.samples import performance
 
     person = User.objects.create_user("performance@example.invalid", "Performance test")
+    began = perf_counter()
     call_command("load_performance_seed", "--for", person.email)
+    sys.stdout.write(f"Loaded the shared performance seed in {perf_counter() - began:.1f}s.\n")
     seed = performance.load(person)
     assert not seed.created
     for project, cohort in zip(
@@ -53,11 +60,12 @@ def check_seed() -> None:
     ):
         records = Entity.objects.filter(owner_project=project)
         assert records.filter(type=performance.TUBE).count() == cohort.rows
-        assert records.filter(type=performance.REQUEST).count() == min(cohort.rows, 4_000)
+        request_count = min(cohort.rows, 4_000)
+        assert records.filter(type=performance.REQUEST).count() == request_count
         assert ActionRun.objects.filter(project=project).count() == cohort.rows
         assert RequestLine.objects.filter(request__entity__owner_project=project).count() == min(
             cohort.rows, 1_000
-        )
+        ) + 3 * (request_count - 1)
     archive = Entity.objects.filter(owner_project=seed.archive, type=notebooks.ENTRY)
     deep = archive.order_by("-revision").first()
     assert deep is not None

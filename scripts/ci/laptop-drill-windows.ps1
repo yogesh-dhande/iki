@@ -16,10 +16,10 @@ $PSNativeCommandUseErrorActionPreference = $false
 if ($env:CI -ne 'true') { throw 'This drill changes WSL global settings: run it on a CI runner only.' }
 $env:WSL_UTF8 = '1'
 
-Write-Output "== WSL, with $Mode networking and room for Iki"
+Write-Output "== WSL, with $Mode networking and Iki's 10 GiB memory floor"
 @"
 [wsl2]
-memory=12GB
+memory=10GB
 processors=4
 networkingMode=$Mode
 "@ | Set-Content -Encoding ascii (Join-Path $env:USERPROFILE '.wslconfig')

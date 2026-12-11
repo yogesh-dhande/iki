@@ -325,9 +325,10 @@ class Reach:
             )
         return bool(
             self._rows(
-                "SELECT EXISTS (SELECT 1 FROM iki_reach f JOIN iki_graph_edge e ON "
-                f"{edge} AND e.kind = ANY({_texts(q.kinds)}) WHERE f.open AND "
-                f"f.depth = {int(q.depth)})"
+                "SELECT EXISTS (SELECT 1 FROM iki_reach f JOIN LATERAL ("
+                "SELECT 1 FROM iki_graph_edge e WHERE "
+                f"{edge} AND e.kind = ANY({_texts(q.kinds)}) LIMIT 1"
+                f") step ON true WHERE f.open AND f.depth = {int(q.depth)})"
             )[0][0]
         )
 
