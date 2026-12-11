@@ -26,7 +26,7 @@ from iki_server.entities import registry
 from iki_server.reviews.models import Flow, FlowState, Procedure
 from iki_spec.model import EntityType, ReviewProcedure, procedure_from_dict, procedure_to_dict
 
-__all__ = ["Changed", "Table", "install", "install_procedures", "tables"]
+__all__ = ["Changed", "Table", "install", "install_procedures", "keep", "tables"]
 
 #: The constraints' names start with this; those no table needs are dropped.
 PREFIX = "iki_review__"
@@ -72,6 +72,34 @@ def declared() -> dict[str, ReviewProcedure]:
     return {q: p for plugin in registry.plugins().values() for q, p in plugin.procedures.items()}
 
 
+def keep(procedure: ReviewProcedure, data: dict[str, Any], found: str) -> Procedure:
+    """Installs a procedure version, as :func:`definition` keeps it with its digest, with
+    each of its flows and their states: how a plugin's version is installed on deploy, an
+    app-composed one as it's saved (ADR 0370), and one a bundle brings (ADR 0378). A
+    version is installed once and never changed."""
+    from iki_server.reviews import pins
+
+    row = Procedure.objects.create(
+        qualified=procedure.qualified_name,
+        plugin=procedure.plugin,
+        name=procedure.name,
+        version=procedure.version,
+        label=procedure.label,
+        definition=data,
+        digest=found,
+    )
+    for name, flow in procedure.flows.items():
+        Flow.objects.create(procedure=row, name=name, label=flow.label)
+        FlowState.objects.bulk_create(
+            FlowState(procedure=row, flow=name, state=state, locks=procedure.states[state].locks)
+            for state in flow.states
+        )
+    # What was read of a version by this name before, in a transaction that was rolled
+    # back, isn't this one.
+    pins.forget()
+    return row
+
+
 @transaction.atomic
 def install_procedures() -> list[str]:
     """Keeps each declared version, refusing one declared otherwise than it was installed.
@@ -90,26 +118,7 @@ def install_procedures() -> list[str]:
                     "as it is."
                 )
             continue
-        row = Procedure.objects.create(
-            qualified=qualified,
-            plugin=procedure.plugin,
-            name=procedure.name,
-            version=procedure.version,
-            label=procedure.label,
-            definition=data,
-            digest=found,
-        )
-        for name, flow in procedure.flows.items():
-            Flow.objects.create(procedure=row, name=name, label=flow.label)
-            FlowState.objects.bulk_create(
-                FlowState(
-                    procedure=row,
-                    flow=name,
-                    state=state,
-                    locks=procedure.states[state].locks,
-                )
-                for state in flow.states
-            )
+        keep(procedure, data, found)
         added.append(qualified)
     return added
 
