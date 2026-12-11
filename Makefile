@@ -131,6 +131,7 @@ test-contracts: ## Run the light CI contract tests (run make test-wasm first)
 	  server/tests/test_api.py::test_every_collection_is_a_page \
 	  server/tests/test_api.py::test_role_names_cover_every_project_role \
 	  server/tests/test_api_preflight.py \
+	  server/tests/test_calculations.py::test_calculated_protein_properties_are_read_from_each_saved_revision \
 	  server/tests/test_preflight_candidate.py \
 	  server/tests/test_problems.py \
 	  server/tests/test_web_app.py::test_the_published_openapi_document_is_current \
@@ -211,6 +212,10 @@ web-dev: ## Serve the web app with instant reloads at http://localhost:5173 (nee
 .PHONY: check-performance
 check-performance: ## Check endpoint SQL budgets on the shared large dataset (run test-wasm first)
 	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 --performance server/tests/test_performance_seed.py
+
+.PHONY: check-science-timing
+check-science-timing: ## Check the nightly science budgets (run make test-wasm first)
+	uv run --locked python scripts/ci/check_science_performance.py
 
 .PHONY: check-ui-performance
 check-ui-performance: ## Check the web app's main thread and list bounds on the large seed (run make test-wasm and make web first)
