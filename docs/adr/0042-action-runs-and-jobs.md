@@ -62,6 +62,12 @@ the same param field errors as launch. When asked to consider adding an input
 to the project, the preview checks sharing and reads the input as it would be
 seen from that project. Start validates the revisions it pins when it launches.
 
+The launch form asks for this preview once the person pauses typing, for one run
+it could send. Each message shows on its field and is announced politely. Focus
+stays where it is, and the form shows no summary. After Start refuses, its
+messages stay until the preview answers for a changed launch. A batch has no
+preview: Start checks its runs together.
+
 This also applies to triggered runs and workflow steps. A workflow checks the
 outputs of all steps it may launch before starting. Launch, approval of held runs,
 and result import check the review choices as they stand at each stage. Output
