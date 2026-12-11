@@ -2045,6 +2045,7 @@ def test_machines_reach_the_server_over_https_and_are_tagged_as_this_deployments
     assert message in error
 
 
+PRODUCTION = CHART.parent / "values-production.yaml"
 AWS = CHART.parents[1] / "aws" / "production"
 
 
@@ -2071,7 +2072,7 @@ def _secrets_read(node: Any) -> Iterator[str]:
 def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
     # The values deploy/aws/production writes for its test inputs (its own test checks
     # they're what it writes), with values-production.yaml, as the runbook installs them.
-    values = _merged(AWS / "values-production.yaml", AWS / "tests" / "helm-values.yaml")
+    values = _merged(PRODUCTION, AWS / "tests" / "helm-values.yaml")
     docs = manifests(values)
     # EKS clusters here are IPv4, and AWS's network policy agent fails on IPv6 blocks.
     assert [block for block in address_blocks(docs) if ":" in block] == []
@@ -2145,7 +2146,7 @@ GCP = CHART.parents[1] / "gcp" / "production"
 def test_the_gcp_production_values_render_a_locked_down_deployment() -> None:
     # The values deploy/gcp/production writes for its test inputs (its own test checks
     # they're what it writes), with values-production.yaml, as the runbook installs them.
-    values = _merged(GCP / "values-production.yaml", GCP / "tests" / "helm-values.yaml")
+    values = _merged(PRODUCTION, GCP / "tests" / "helm-values.yaml")
     docs = manifests(values)
 
     # Served through the Gateway deploy/gcp/production's gateway output holds.
@@ -2269,12 +2270,12 @@ def test_the_dev_cluster_lets_its_people_work_faster_than_a_lab_does() -> None:
     [
         pytest.param(lambda: _merged(DEV), id="dev"),
         pytest.param(
-            lambda: _merged(GCP / "values-production.yaml", GCP / "tests" / "helm-values.yaml"),
+            lambda: _merged(PRODUCTION, GCP / "tests" / "helm-values.yaml"),
             id="gcp",
         ),
         pytest.param(
             lambda: merged(
-                _merged(AWS / "values-production.yaml", AWS / "tests" / "helm-values.yaml"),
+                _merged(PRODUCTION, AWS / "tests" / "helm-values.yaml"),
                 AWS_SERVER,
             ),
             id="aws",
@@ -2298,7 +2299,7 @@ def test_the_reference_values_keep_workers_and_runs_to_narrow_blocks(
 
 
 def test_workers_on_a_public_alb_need_the_operator_to_say_where_it_is() -> None:
-    values = _merged(AWS / "values-production.yaml", AWS / "tests" / "helm-values.yaml")
+    values = _merged(PRODUCTION, AWS / "tests" / "helm-values.yaml")
     error = render(merged(values, {"backendWorkers": WORKERS["backendWorkers"]}), ok=False)
     assert "networkPolicy.egress.server.to: workers and run pods reach" in str(error)
 
@@ -2331,7 +2332,7 @@ def test_binary_authorization_allows_every_image_the_gcp_deployment_runs() -> No
     # The patterns deploy/gcp/production's policy allows for its test inputs (its own test
     # checks they're what it makes); anything else GKE refuses to start.
     patterns = json.loads((GCP / "tests" / "allowed-images.json").read_text())
-    values = _merged(GCP / "values-production.yaml", GCP / "tests" / "helm-values.yaml")
+    values = _merged(PRODUCTION, GCP / "tests" / "helm-values.yaml")
     chart = yaml.safe_load((CHART / "values.yaml").read_text())
     tag = ":1.2.3@sha256:" + "0" * 64
     images = {
@@ -2805,11 +2806,11 @@ def test_the_sandbox_reaches_nothing_and_only_web_and_tasks_reach_it() -> None:
     [
         pytest.param(lambda: _merged(DEV, DEV.parent / "fixtures" / "values.yaml"), id="dev"),
         pytest.param(
-            lambda: _merged(AWS / "values-production.yaml", AWS / "tests" / "helm-values.yaml"),
+            lambda: _merged(PRODUCTION, AWS / "tests" / "helm-values.yaml"),
             id="aws",
         ),
         pytest.param(
-            lambda: _merged(GCP / "values-production.yaml", GCP / "tests" / "helm-values.yaml"),
+            lambda: _merged(PRODUCTION, GCP / "tests" / "helm-values.yaml"),
             id="gcp",
         ),
     ],
@@ -3238,8 +3239,8 @@ def test_every_iki_container_keeps_its_pool_minimum_within_its_maximum() -> None
     )
     bases = [
         optional,
-        _merged(GCP / "values-production.yaml", GCP / "tests" / "helm-values.yaml"),
-        _merged(AWS / "values-production.yaml", AWS / "tests" / "helm-values.yaml"),
+        _merged(PRODUCTION, GCP / "tests" / "helm-values.yaml"),
+        _merged(PRODUCTION, AWS / "tests" / "helm-values.yaml"),
     ]
     seen: set[str] = set()
     for base in bases:

@@ -1,12 +1,16 @@
 # Iki's production deployment on AWS
 
-Every module in [`../modules`](../modules) put together, with the chart's
-production values beside it ([ADR 0097](../../../docs/adr/0097-reference-aws-infrastructure-in-opentofu.md)).
-Copy this directory and `../modules` into your own repository and change
-what you need: it's a starting point, not a module to call.
+Every module in [`../modules`](../modules) put together ([ADR 0097](../../../docs/adr/0097-reference-aws-infrastructure-in-opentofu.md)).
+The chart uses the [shared production values](../../helm/values-production.yaml)
+and the infrastructure values this deployment generates. Copy the production
+directory, `../modules` and the shared values into your repository as starting
+points for the deployment.
 
 You need OpenTofu 1.11 or later, Python 3, the AWS CLI, kubectl, Helm, jq and curl,
 credentials for the account, and an ACM certificate for Iki's host name.
+
+[Deployment cost floors](../../../docs/deployment-costs.md) gives a monthly
+base estimate for this deployment.
 
 ## 1. The state's bucket and key, once
 
@@ -210,7 +214,7 @@ master's access later, see
 ```console
 out helm_values > deploy/aws/production/values-aws.yaml
 helm upgrade --install iki deploy/helm/iki --namespace iki \
-  -f deploy/aws/production/values-production.yaml -f deploy/aws/production/values-aws.yaml
+  -f deploy/helm/values-production.yaml -f deploy/aws/production/values-aws.yaml
 ```
 
 `values-aws.yaml` is what the infrastructure decided: the bucket, the

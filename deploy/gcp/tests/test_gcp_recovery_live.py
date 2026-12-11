@@ -1265,7 +1265,7 @@ def install_restored(d: RecoveryDeployment, registry: str, ca: Path) -> tuple[st
         "--namespace",
         "iki",
         "-f",
-        str(values / "values-production.yaml"),
+        str(REPO / "deploy/helm/values-production.yaml"),
         "-f",
         str(values / "values-gcp.yaml"),
         "-f",
