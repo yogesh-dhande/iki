@@ -36,8 +36,8 @@ POSTGRES_IMAGE = (
 
 #: The development and CI object store (ADR 0022), pinned like deploy/dev/manifests/seaweedfs.yaml.
 SEAWEEDFS_IMAGE = (
-    "chrislusf/seaweedfs:4.52"
-    "@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59"
+    "chrislusf/seaweedfs:4.57"
+    "@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"
 )
 S3_ACCESS_KEY = "ikitestaccesskey0001"
 #: Each parallel worker's bucket of its own: servers under test set its CORS rule.

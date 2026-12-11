@@ -173,7 +173,7 @@ def test_lock_requires_qualified_restic_pins() -> None:
 
 def test_lock_refuses_an_image_tag_without_a_digest() -> None:
     lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
-    lock["seaweedfs"]["image"] = "docker.io/chrislusf/seaweedfs:4.54"
+    lock["seaweedfs"]["image"] = "docker.io/chrislusf/seaweedfs:4.57"
     with pytest.raises(ValueError, match="Pin installer images by OCI digest"):
         validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
 
