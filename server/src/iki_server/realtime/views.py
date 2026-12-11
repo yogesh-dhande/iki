@@ -22,28 +22,23 @@ the pool and returns it.
 import asyncio
 import json
 import random
-import time
-from collections.abc import AsyncIterator, Callable
-from concurrent.futures import ThreadPoolExecutor
-from functools import cache, partial
+from collections.abc import AsyncIterator, Awaitable, Callable
+from functools import partial
 from typing import Any
 from uuid import UUID
 
 import structlog
-from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.db import close_old_connections
-from django.db.models import Exists
 from django.http import HttpRequest, HttpResponseBase, StreamingHttpResponse
-from django.utils import timezone
 
-from iki_server.accounts.models import User, UserSession
+from iki_server.accounts.models import User
 from iki_server.accounts.session_policy import AUTHENTICATED_AT, passive
 from iki_server.api.problems import Problem, response
 from iki_server.api.security import ANONYMOUS_LIMIT, BearerAuth, _limit, limit_session, token_access
 from iki_server.entities import access, comments, resolve
 from iki_server.notifications import services as notifications
 from iki_server.org import permissions
+from iki_server.realtime.database import SessionCheck, db
 from iki_server.realtime.hub import Hub, Stream, hub, refusals
 from iki_server.runs import live
 from iki_server.runs import services as runs
@@ -60,30 +55,9 @@ RETRY_MS = 5000
 
 #: Checks the caller's credentials again, and decides afresh what they may see: False
 #: when the session or token is no longer valid.
-Check = Callable[[], bool]
+Check = Callable[[], Awaitable[bool]]
 
 logger = structlog.get_logger("iki.realtime")
-
-
-@cache
-def _stream_checks() -> ThreadPoolExecutor:
-    """Keep part of the database pool available for incoming requests."""
-    pool = settings.DATABASES["default"]["OPTIONS"].get("pool")
-    workers = max(1, pool["max_size"] // 2) if isinstance(pool, dict) else 5
-    return ThreadPoolExecutor(max_workers=workers, thread_name_prefix="live-updates")
-
-
-async def db[T](fn: Callable[..., T], *args: Any, streaming: bool = False) -> T:  # noqa: ANN401
-    """Runs database code in a worker thread, then returns its connection to the pool."""
-
-    def run() -> T:
-        try:
-            return fn(*args)
-        finally:
-            close_old_connections()
-
-    executor = _stream_checks() if streaming else None
-    return await sync_to_async(run, thread_sensitive=not streaming, executor=executor)()
 
 
 def _nothing() -> None:
@@ -92,6 +66,20 @@ def _nothing() -> None:
 
 def sse(event: str, data: dict[str, Any]) -> bytes:
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode()
+
+
+def _token_valid(request: HttpRequest, user: User) -> bool:
+    # As every API request does: the token, its person's consent now (narrowed,
+    # revoked or expired), and the person and any delegated service account active.
+    try:
+        _, found = token_access(request)
+    except Problem:
+        return False
+    if found.user.pk != user.pk or "read" not in found.limits.scopes:
+        return False
+    permissions.forget(user)
+    permissions.limit_to(user, found.limits)
+    return True
 
 
 def _bearer(request: HttpRequest, token: str) -> tuple[User, Check]:
@@ -105,20 +93,7 @@ def _bearer(request: HttpRequest, token: str) -> tuple[User, Check]:
             headers={"WWW-Authenticate": 'Bearer error="insufficient_scope", scope="read"'},
         )
 
-    def still_valid() -> bool:
-        # As every API request does: the token, its person's consent now (narrowed,
-        # revoked or expired), and the person and any delegated service account active.
-        try:
-            _, found = token_access(request)
-        except Problem:
-            return False
-        if found.user.pk != user.pk or "read" not in found.limits.scopes:
-            return False
-        permissions.forget(user)
-        permissions.limit_to(user, found.limits)
-        return True
-
-    return user, still_valid
+    return user, partial(db, _token_valid, request, user, streaming=True)
 
 
 def _session(request: HttpRequest, user: Any) -> tuple[User, Check]:  # noqa: ANN401
@@ -126,17 +101,13 @@ def _session(request: HttpRequest, user: Any) -> tuple[User, Check]:  # noqa: AN
         _limit(request, RateLimiter("api_anonymous", ANONYMOUS_LIMIT), client_key(request))
         raise Problem(401)
     limit_session(request, user.pk)
-    key = request.session.session_key
     started = request.session.get(AUTHENTICATED_AT, 0)
+    session = SessionCheck(
+        request.session.session_key, user.pk, started + settings.IKI_SESSION_MAX_AGE_SECONDS
+    )
 
-    def still_valid() -> bool:
-        if time.time() - started > settings.IKI_SESSION_MAX_AGE_SECONDS:
-            return False
-        valid = (
-            UserSession.objects.filter(session_key=key, expire_date__gt=timezone.now())
-            .filter(Exists(User.objects.filter(pk=user.pk, is_active=True)))
-            .exists()
-        )
+    async def still_valid() -> bool:
+        valid = await hub().sessions.active(session)
         # Roles are read again, as each request reads them: someone who lost a role stops
         # hearing of what it let them see.
         permissions.forget(user)
@@ -446,15 +417,6 @@ def _prepare_run(run_id: str, user: User, item: dict[str, Any]) -> bytes | None:
     return None
 
 
-def _checked_event(
-    still_valid: Check, prepare: Prepare, user: User, item: dict[str, Any]
-) -> tuple[bool, bytes | None]:
-    """Check credentials and prepare a visible event during one connection checkout."""
-    if not still_valid():
-        return False, None
-    return True, prepare(user, item)
-
-
 async def _run(
     streams: Hub, stream: Stream, user: User, still_valid: Check, ready: bytes, prepare: Prepare
 ) -> AsyncIterator[bytes]:
@@ -486,20 +448,18 @@ async def _run(
                 reason = "shutdown"
                 return
             if getting in done:
-                valid, message = await db(
-                    _checked_event, still_valid, prepare, user, getting.result(), streaming=True
-                )
-                if not valid:
+                if not await still_valid():
                     reason = "signed_out"
                     yield sse("signed_out", {})
                     return
+                message = await db(prepare, user, getting.result(), streaming=True)
                 if message is not None:
                     yield message
                 continue
             if loop.time() >= deadline:
                 reason = "lifetime"
                 return
-            if not await db(still_valid, streaming=True):
+            if not await still_valid():
                 reason = "signed_out"
                 yield sse("signed_out", {})
                 return

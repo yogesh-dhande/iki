@@ -27,6 +27,7 @@ from iki_server.oauth.models import Consent
 from iki_server.org.models import OrgRoleAssignment, Project, ProjectMembership, ProjectRole
 from iki_server.realtime import hub as hub_module
 from iki_server.realtime import views
+from iki_server.realtime.database import SessionCheck
 from iki_server.realtime.hub import Stream, hub
 from iki_server.runs import live
 
@@ -107,6 +108,26 @@ async def test_anonymous_callers_are_asked_to_sign_in() -> None:
     assert response.status_code == 401
     assert response["Content-Type"] == "application/problem+json"
     assert "WWW-Authenticate" in response
+
+
+async def test_session_checks_batch_keys_and_read_revocations_afresh(world: World) -> None:
+    viewer = world.users["viewer"]
+    client = await signed_in(viewer)
+    key = client.cookies[settings.SESSION_COOKIE_NAME].value
+    # Sessions created before the ownership column still have a valid signed-in person.
+    await UserSession.objects.filter(session_key=key).aupdate(user=None)
+    now = time.time()
+    current = SessionCheck(key, viewer.pk, now + 60)
+    expired = SessionCheck(key, viewer.pk, now - 1)
+    missing = SessionCheck(None, viewer.pk, now + 60)
+    checks = hub().sessions
+    assert await asyncio.gather(*(checks.active(s) for s in (current, expired, missing))) == [
+        True,
+        False,
+        False,
+    ]
+    await UserSession.objects.filter(session_key=key).adelete()
+    assert not await checks.active(current)
 
 
 async def test_the_stream_starts_with_the_unread_count_then_says_what_arrives(

@@ -57,7 +57,7 @@ from iki_server.files.collection_config import (
 )
 from iki_server.files.models import Upload, UploadState
 from iki_server.org.services import Refused
-from iki_server.realtime.views import db
+from iki_server.realtime.database import db
 from iki_server.runs import (
     artifacts,
     catalog,

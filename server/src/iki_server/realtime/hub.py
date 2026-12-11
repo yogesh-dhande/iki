@@ -20,6 +20,7 @@ import structlog
 from django.db import connection
 from opentelemetry import metrics
 
+from iki_server.realtime.database import SessionChecks
 from iki_server.realtime.events import CHANNEL
 
 logger = structlog.get_logger("iki.realtime")
@@ -61,6 +62,7 @@ class Stream:
 @dataclass(eq=False)
 class Hub:
     streams: dict[str, set[Stream]] = field(default_factory=lambda: defaultdict(set))
+    sessions: SessionChecks = field(default_factory=SessionChecks)
     #: Set when the server is shutting down: streams end so it can stop.
     closing: asyncio.Event = field(default_factory=asyncio.Event)
     #: Set while LISTEN is active (tests wait for it).

@@ -82,11 +82,12 @@ view, served by the same uvicorn processes as the rest of Iki.
 Production uses at least four web pods in AWS and Google Cloud, with at
 least three available during a voluntary disruption. At 5,000 signed-in
 users with one stream each, a balanced load uses 1,250 streams per pod or
-about 1,667 per pod after one pod stops. The 20-second heartbeat does about
-250 indexed session-and-user checks per second at that load. Established
-streams share a bounded executor sized to half the database pool, leaving
-capacity for incoming requests. An event's credential check and visibility
-reads share one pool checkout.
+about 1,667 per pod after one pod stops. The 20-second heartbeat asks for
+about 250 session checks per second at that load. Each web process reads
+the browser sessions waiting together in one database statement. An event
+or heartbeat requests a fresh check, and each event still checks its current
+record permissions. Established streams share a bounded executor sized to
+half the database pool, leaving capacity for incoming requests.
 `make check-scale-realtime` opens 5,000 authenticated HTTP streams against
 four production-settings server processes and PostgreSQL. It sends 100
 updates per second and requires each update within one heartbeat interval,
