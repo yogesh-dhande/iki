@@ -98,5 +98,6 @@ added the checks:
 - Each section date made a new date formatter. One formatter is now made and
   reused.
 
-Pages still over their budgets, such as a request's `/request` read of all
-1,000 samples it sent, show in the nightly report until they are fixed.
+The request overview needs record links for what it sent. The request response
+returns their titles, IDs and link metadata in shipment order. Opening a link
+loads its record. The request line table has its own paged reads.

@@ -215,7 +215,5 @@ FLOWS: dict[str, Callable[[Watched, dict[str, str]], None]] = {
     "plate": plate,
     "runs": runs,
     "plasmid": plasmid,
-    # Last: the request's page asks for all it sent, which takes the server seconds, and
-    # the server goes on with it after the page has gone (ADR 0381).
     "request lines": request_lines,
 }

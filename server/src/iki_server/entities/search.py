@@ -1481,7 +1481,6 @@ _LIMITED = (
     "from_collapse_limit",
     "enable_mergejoin",
     "enable_hashjoin",
-    "jit",
 )
 
 
@@ -1505,12 +1504,8 @@ def time_limit(
                     "SELECT " + ", ".join(f"current_setting('{name}')" for name in _LIMITED)
                 )
                 before = cursor.fetchone()
-                # Compiling a one-page query can take longer than the search timeout.
-                # The estimate for notebook passage and permission joins can trigger JIT
-                # even when the indexed query reads just a few rows.
                 cursor.execute(
-                    "SELECT set_config('statement_timeout', %s, true), "
-                    "set_config('jit', 'off', true)",
+                    "SELECT set_config('statement_timeout', %s, true)",
                     [f"{ms}ms"],
                 )
             if pages:
