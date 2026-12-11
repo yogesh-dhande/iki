@@ -92,8 +92,8 @@ author is.
     - each entity's place;
     - every storage event, with from and to, custodians, the handover and
       its confirmation.
-  - Receipts go with their requests (below). Reconciliations aren't carried
-    yet (see the inventory).
+  - Receipts go with their requests, and a container's counts in
+    `reconciliations.ndjson` (both below).
 - **`folders.ndjson`, the project's folder tree,** or, for picked
   records, the folders holding them with their ancestors. Each folder's
   ID, parent, name and position, and the entities placed in it.
@@ -342,7 +342,8 @@ foreign key to an entity, revision, run or project is classified in
   runs and their records, signatures, the audit events, comments,
   ledgers, folders, procedures and choices, notebook edits and
   snapshots, notebook result tables and step work, requests between
-  projects with their receipts, intakes, and a whole project's setup;
+  projects with their receipts, intakes, review assignments, container
+  counts, and a whole project's setup;
 - **rebuilt on import** from what is carried: search documents and
   values, unique and range values, graph edges, lineage indexes, rule
   breaches, holds and guard lapses, recalculations, and low-stock alerts
@@ -354,18 +355,15 @@ foreign key to an entity, revision, run or project is classified in
   - uploads in progress, unfinished runs and their jobs, run artifacts;
   - app drafts: a preview for one person, for a day, never a record
     (ADR 0090); the app saved from one goes;
+  - signings in progress (below);
+  - collection rules' dry-run listings, which a rule approved on the
+    target makes again;
   - run batches and workflows, which each run keeps as facts (ADR 0096);
-- **not carried yet, listed for a later slice**:
-  - reconciliations;
-  - signings and review assignments in progress;
-  - collection rules and links.
-  - saved searches, dashboards, app drafts;
-  - project calculations and triggers;
-  - spreadsheet imports and mappings.
-
-  A whole project's bundle lists how many rows the project has of each
-  (`not_carried` in `bundle.json`). `verify_bundle` and the import plan show
-  them, so nobody believes they moved.
+- **not carried yet**: none, since part 3a-2. The class stays for a table
+  added later and not carried yet: a whole project's bundle lists how many
+  rows the project has of each (`not_carried` in `bundle.json`), and
+  `verify_bundle` and the import plan show them, so nobody believes they
+  moved.
 
   The content-addressed run snapshots have no key to any of these and are
   listed apart (`UNKEYED`).
@@ -506,6 +504,77 @@ folders can make a rule's collections number in the hundreds of thousands.
   ID, or editions that went their own ways, is a conflict the plan names:
   Iki won't merge two collection histories. A rule in another project here
   is a conflict too.
+
+### Review assignments, counts, the trail and offline checks (part 3a-2)
+
+- **`assignments.ndjson`, who is to review each stage.** A line per record
+  with review assignments (ADR 0370): each assignment's ID, stage, reviewer,
+  who named them, when it's due, its version, whether it's active, why a
+  substitute is needed if one is, and the revision that completed it.
+  - It goes with its record. A record the import makes gets its assignments
+    as they were, people mapped as every author is. For a record here
+    already, a stage with no assignment here gets the bundle's; one with an
+    assignment here keeps it, and the plan counts those that differ. The
+    routing is the target's to change once the record is here, and the
+    source's changes to it are in `audit.ndjson`. A record in conflict
+    brings none.
+  - Each assignment's stage must be one of its record's pinned procedure,
+    which `procedures.ndjson` installs first, with the same digest. Applying
+    checks this once the records are written, and refuses an inconsistent
+    bundle rather than importing an assignment nobody can sign.
+  - Nothing is announced, and eligibility isn't worked out again. An imported
+    assignment is ready for its reviewer, but nobody is notified. A reviewer
+    who can't sign on the target is substituted as any reviewer who lost
+    eligibility is.
+- **`reconciliations.ndjson`, a container's counts (ADR 0180).** Each line
+  holds the count's status, note, who started, completed or cancelled it,
+  and when, and its operation. It also holds every line: what was recorded
+  in each position, what was scanned there, by whom, and what was decided.
+  Every observation goes too, oldest first, as recorded.
+  - The moves a completed count made are its records' storage events, in
+    `storage.ndjson`. Counts go with their container, and the records they
+    name are followed like a ledger's.
+  - The people an observation's snapshot names, as who scanned or decided,
+    are named as they are here, as a value naming a person is. The
+    observations' audit events go with a picked container too.
+  - The plan:
+    - a count that isn't here comes whole;
+    - one here as it is adds nothing;
+    - one still open here gets the rest when every observation here is where
+      the bundle's started: its count went on at the source;
+    - any other difference is a problem, since Iki never merges two counts.
+      An open count while the target counts the same container is a problem
+      too: a container is counted once at a time.
+- **Signings in progress stay with the deployment.** A signing (ADR 0124)
+  is a sign-in at the deployment's identity provider. It is bound to a
+  browser session there and expires in minutes. A finished one's signature
+  goes in `signatures.ndjson`. Its request and its failure are audit events
+  about the record, in `audit.ndjson`. A first signature's acknowledgment
+  belongs to the person, at the deployment where they signed. Nothing in a
+  signing is the lab's record beyond those.
+- **The trail CSV holds the record's whole life.** The record's audit-trail
+  CSV (ADR 0176) includes the imported events its page shows under "Before it
+  came here", oldest first.
+  - They come after the record's and its entry's revisions, and before what
+    happened here: the source's events, then the target's.
+  - Each is marked "Before it came here" in Of. Two columns are added at the
+    end, so the earlier ones keep their places: Source deployment, where it
+    happened, and Source event, its ID there.
+  - The actor's email address there is in Email, and who that is here is in
+    Who. The details it recorded, as recorded, are in After.
+  - A download holds the imports applied when its `entity.trail_exported`
+    event was recorded.
+- **Entry history is checked offline as an import checks it.** One check,
+  `bundles.entry_history`, runs both in the import's plan and in
+  `iki bundle verify`. Each entry that carries its history must have:
+  - revisions numbered 1 to N, each once;
+  - table values only for those revisions, each table once per revision;
+  - `values` that are its latest revision's.
+
+  A bundle that fails is refused, and the message names the entry and what's
+  wrong. A signature pinning an entry revision is checked offline against
+  that revision's values when the bundle carries the history, as the import
+  checks it on arrival.
 
 ## Consequences
 

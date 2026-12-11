@@ -56,7 +56,9 @@ MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.storage",
     # Requests join the project's records to another's: their receipts check in its tubes.
     "iki_server.bundles.members.requests",
+    "iki_server.bundles.members.reconciliations",
     "iki_server.bundles.members.procedures",
+    "iki_server.bundles.members.assignments",
     "iki_server.bundles.members.folders",
     "iki_server.bundles.members.edits",
     "iki_server.bundles.members.snapshots",

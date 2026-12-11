@@ -2418,9 +2418,16 @@ export interface paths {
          *     0127). For a record of a registry entry, its entry's revisions follow, as you're told
          *     them: one made through a project you can't read says what it set, not who, how or when.
          *
-         *     Organization events in readable projects follow the revisions with a blank revision number.
-         *     Discussion events follow them, each with the revision its thread is pinned to and, in
-         *     After, the thread, anchor and message text of that version (ADR 0362).
+         *     What happened to it before an import brought it here (ADR 0378) follows the revisions,
+         *     oldest first: the source deployment's audit events about it and its registry entry, as
+         *     ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
+         *     the deployment that recorded it in Source deployment, its ID there in Source event, the
+         *     actor's email address there in Email and who that is here in Who, and the details it
+         *     recorded, as recorded, in After. Then what happened here: organization events in
+         *     readable projects, with a blank revision number, and discussion events, each with the
+         *     revision its thread is pinned to and, in After, the thread, anchor and message text of
+         *     that version (ADR 0362). Source deployment and Source event are blank for what happened
+         *     here.
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones

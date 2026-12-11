@@ -155,6 +155,14 @@
           "description": "Its entities' places in storage, each with its ledger (ADR 0378).",
           "$ref": "#/$defs/count"
         },
+        "reconciliations": {
+          "description": "The counts of its containers in `reconciliations.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "assignments": {
+          "description": "Its records with review assignments, in `assignments.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
         "procedures": {
           "description": "The review procedure versions its records are pinned to, or its project's choices name, each with those choices (ADR 0378).",
           "$ref": "#/$defs/count"
@@ -2318,6 +2326,214 @@
               "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
               "reason": { "type": "string" },
               "created_at": { "$ref": "#/$defs/time" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "reconciliation": {
+      "description": "A line of `reconciliations.ndjson` (ADR 0378): a count of one of the bundle's containers (ADR 0180), what was recorded in each position when it started, what was scanned there, and what was decided, with every observation, oldest first. The moves its completion made are in `storage.ndjson`. The records its lines name are in the bundle, or listed in `outside.ndjson`.",
+      "type": "object",
+      "required": [
+        "id",
+        "container",
+        "status",
+        "plan_revision",
+        "note",
+        "started_by",
+        "started_at",
+        "completed_by",
+        "completed_at",
+        "cancelled_by",
+        "cancel_reason",
+        "operation",
+        "lines",
+        "observations"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "container": { "$ref": "#/$defs/uuid" },
+        "status": { "enum": ["open", "completed", "cancelled"] },
+        "plan_revision": { "type": "integer", "minimum": 1 },
+        "note": { "type": "string" },
+        "started_by": {
+          "description": "Who started it, by the bundle's person ID.",
+          "$ref": "#/$defs/uuid"
+        },
+        "started_at": { "$ref": "#/$defs/time" },
+        "completed_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "completed_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "cancelled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "cancel_reason": { "type": "string", "maxLength": 2000 },
+        "operation": {
+          "description": "The change its completion made, which its storage events share.",
+          "$ref": "#/$defs/uuid"
+        },
+        "lines": {
+          "description": "Each record, or code, it counted.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "entity",
+              "code",
+              "checked_out",
+              "expected_row",
+              "expected_column",
+              "found_row",
+              "found_column",
+              "scanned_by",
+              "scanned_at",
+              "line_revision",
+              "current_observation",
+              "resolved_finding",
+              "reviewed_observation",
+              "resolution",
+              "note",
+              "resolved_position",
+              "resolved_by",
+              "resolved_at"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "code": { "type": "string", "maxLength": 200 },
+              "checked_out": { "type": "boolean" },
+              "expected_row": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "expected_column": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "found_row": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "found_column": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "scanned_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "scanned_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "line_revision": { "type": "integer", "minimum": 1 },
+              "current_observation": {
+                "description": "The observation of its scan, one of `observations`.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "resolved_finding": {
+                "anyOf": [{ "type": "string", "maxLength": 32 }, { "type": "null" }]
+              },
+              "reviewed_observation": {
+                "description": "The observation its decision reviewed, one of `observations`.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "resolution": {
+                "anyOf": [{ "enum": ["moved", "removed", "placed", "kept"] }, { "type": "null" }]
+              },
+              "note": { "type": "string" },
+              "resolved_position": {
+                "anyOf": [{ "type": "string", "maxLength": 16 }, { "type": "null" }]
+              },
+              "resolved_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "resolved_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] }
+            },
+            "additionalProperties": false
+          }
+        },
+        "observations": {
+          "description": "Every scan, decision and change of status, oldest first, as recorded: kept even when the line it was about is gone. The people its snapshots name are the bundle's person IDs.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "line_id",
+              "kind",
+              "before",
+              "after",
+              "actor",
+              "created_at",
+              "operation",
+              "revision",
+              "previous",
+              "reason"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "line_id": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "kind": { "enum": ["scan", "resolution", "status"] },
+              "before": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+              "after": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+              "actor": { "$ref": "#/$defs/uuid" },
+              "created_at": { "$ref": "#/$defs/time" },
+              "operation": { "$ref": "#/$defs/uuid" },
+              "revision": { "type": "integer", "minimum": 1 },
+              "previous": {
+                "description": "The observation of the same line and kind before it.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "reason": { "type": "string", "maxLength": 2000 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "reviewAssignments": {
+      "description": "A line of `assignments.ndjson` (ADR 0378): the review assignments of one of the bundle's records: who was asked to sign each stage of its pinned procedure (ADR 0370), by whom and by when, and where it stands.",
+      "type": "object",
+      "required": ["entity", "assignments"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/uuid" },
+        "assignments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "stage",
+              "assignee",
+              "assigned_by",
+              "due_at",
+              "version",
+              "active",
+              "invalid_reason",
+              "completed_revision"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "stage": {
+                "description": "The stage of its pinned procedure: a state, or a seat of a state signed in parallel.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50
+              },
+              "assignee": {
+                "description": "Who is to sign it, by the bundle's person ID.",
+                "$ref": "#/$defs/uuid"
+              },
+              "assigned_by": { "$ref": "#/$defs/uuid" },
+              "due_at": { "$ref": "#/$defs/time" },
+              "version": {
+                "description": "One more with each reassignment or loss of eligibility.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "active": {
+                "description": "The record is at the stage before it: it's the reviewer's to do now.",
+                "type": "boolean"
+              },
+              "invalid_reason": {
+                "description": "Why its reviewer can no longer sign it, so a substitute is needed; empty if they can.",
+                "type": "string"
+              },
+              "completed_revision": {
+                "description": "The record's revision that signed it, this cycle.",
+                "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+              }
             },
             "additionalProperties": false
           }

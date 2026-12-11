@@ -60,8 +60,7 @@ CARRIED: dict[str, str] = {
     "iki_signatures.Withdrawal": "signatures.ndjson: a signature taken back, with it",
     "iki_signatures.ForeignSigningKey": "bundle.json's signing_keys: the keys its signatures "
     "were signed with, by deployment",
-    # The members below land in 62am part 3a (ADR 0378); until then a bundle doesn't hold
-    # them, so a move waits for them.
+    # The members of 62am part 3 (ADR 0378): a whole project's bundle carries them.
     "iki_audit.AuditEvent": "audit.ndjson: the events about what goes, or all of a whole project's",
     "iki_entities.CommentThread": "comments.ndjson: each thread, its pin and its anchor",
     "iki_entities.CommentMessage": "comments.ndjson: each message of a thread",
@@ -84,8 +83,8 @@ CARRIED: dict[str, str] = {
     "iki_entities.RequestLineResult": "requests.ndjson: the released results on each line",
     "iki_storage.Receipt": "requests.ndjson: each receipt of a request's material",
     "iki_storage.ReceiptLine": "requests.ndjson: what each receipt expected or found",
-    "iki_storage.ObservationEvent": "requests.ndjson: every observation of a receipt (a "
-    "reconciliation's go with it)",
+    "iki_storage.ObservationEvent": "requests.ndjson: every observation of a receipt; "
+    "reconciliations.ndjson: every observation of a count",
     "iki_entities.Intake": "intakes.ndjson: what the project takes as a service",
     "iki_entities.IntakeSource": "intakes.ndjson: the projects a service takes requests from",
     "iki_entities.NotebookCapture": "captures.ndjson: each result table an entry submitted",
@@ -112,6 +111,10 @@ CARRIED: dict[str, str] = {
     "iki_files.CollectionAcquisition": "collections.ndjson: what a rule's files are grouped in",
     "iki_files.CollectionFlag": "collections.ndjson: each collected file that changed or went",
     "iki_files.CollectionLink": "collections.ndjson: what a collected file is linked to",
+    "iki_storage.Reconciliation": "reconciliations.ndjson: each count of a container, as it "
+    "stands, with every observation (ADR 0180)",
+    "iki_storage.ReconciliationLine": "reconciliations.ndjson: what each count found and decided",
+    "iki_reviews.Assignment": "assignments.ndjson: who is to sign each review stage, by when",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -184,30 +187,12 @@ DEPLOYMENT: dict[str, str] = {
     "iki_bundles.ImportPerson": "with its import",
     "iki_bundles.ImportedEvent": "with its import: the source's events as it kept them; a later "
     "bundle of the records carries them in audit.ndjson, naming where they happened",
+    "iki_signatures.Signing": "a sign-in at this deployment's identity provider, bound to a "
+    "browser session here (ADR 0124): a finished one's signature goes in signatures.ndjson, and "
+    "the audit log says what happened to the rest",
 }
 
-NOT_YET: dict[str, str] = {
-    "iki_storage.Reconciliation": "reconciliations",
-    "iki_storage.ReconciliationLine": "with its reconciliation",
-    "iki_signatures.Signing": "a signing in progress (ADR 0124)",
-    "iki_reviews.Assignment": "review assignments in progress",
-    "iki_files.CollectionRule": "collection rules",
-    "iki_files.CollectionRuleVersion": "with its collection rule",
-    "iki_files.CollectionSource": "with its collection rule",
-    "iki_files.Collection": "with its collection rule",
-    "iki_files.CollectionAcquisition": "with its collection rule",
-    "iki_files.CollectionFlag": "with its collection rule",
-    "iki_files.CollectionPreviewEntry": "with its collection rule",
-    "iki_files.CollectionLink": "collection links",
-    "iki_searches.SavedSearch": "saved searches",
-    "iki_entities.ProjectDashboard": "the project's dashboard (ADR 0090)",
-    "iki_entities.AppDraft": "app drafts (ADR 0090)",
-    "iki_runs.ProjectCalculation": "project calculations (ADR 0310)",
-    "iki_runs.ProjectTrigger": "project triggers (ADR 0080)",
-    "iki_runs.TriggerFiring": "with project triggers",
-    "iki_spreadsheets.SpreadsheetImport": "spreadsheet imports (ADR 0178)",
-    "iki_spreadsheets.SavedMapping": "spreadsheet mappings",
-}
+NOT_YET: dict[str, str] = {}
 
 CLASSES = {
     "carried": CARRIED,
