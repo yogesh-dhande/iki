@@ -10324,6 +10324,30 @@
             "title": "Reason",
             "type": "string"
           },
+          "send_to": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `step`: the service project to send the request to, which must take its type from the entry's project.",
+            "title": "Send To"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookStepIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a request (ADR 0132) made from a notebook entry's step (ADR 0335): it's made in the entry's project and sent to `send_to` at once, and recorded against the step. A retry with the same key answers 200 with the request already sent, and `reused`."
+          },
           "type": {
             "description": "Qualified, such as iki/dna.DNASequence.",
             "title": "Type",
@@ -41646,6 +41670,17 @@
             "title": "Counts",
             "type": "object"
           },
+          "from_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentFromStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The notebook entry's step it was sent from (ADR 0335), if it was and you can read the entry."
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/RequestLineOut"
@@ -47186,6 +47221,34 @@
           "heading"
         ],
         "title": "SectionBlock",
+        "type": "object"
+      },
+      "SentFromStepOut": {
+        "properties": {
+          "block_id": {
+            "description": "Its step's block.",
+            "format": "uuid",
+            "title": "Block Id",
+            "type": "string"
+          },
+          "entry": {
+            "description": "The notebook entry, in `refs`.",
+            "format": "uuid",
+            "title": "Entry",
+            "type": "string"
+          },
+          "instruction": {
+            "description": "What the step says, in the entry as it is now.",
+            "title": "Instruction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "block_id",
+          "instruction"
+        ],
+        "title": "SentFromStepOut",
         "type": "object"
       },
       "SentInOut": {
@@ -52962,14 +53025,26 @@
             "type": "string"
           },
           "kind": {
-            "description": "`draw`: stock drawn for the step; `run`: an analysis launched from it; `batch`: an analysis launched on each of several records.",
+            "description": "`draw`: stock drawn for the step; `run`: an analysis launched from it; `batch`: an analysis launched on each of several records; `request`: its samples sent to a service.",
             "enum": [
               "draw",
               "run",
-              "batch"
+              "batch",
+              "request"
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepWorkRequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a request, if you can read it."
           },
           "run": {
             "anyOf": [
@@ -53007,7 +53082,8 @@
           "created_at",
           "draw",
           "run",
-          "batch"
+          "batch",
+          "request"
         ],
         "title": "StepWorkOut",
         "type": "object"
@@ -53047,6 +53123,45 @@
           "next_cursor"
         ],
         "title": "StepWorkPage",
+        "type": "object"
+      },
+      "StepWorkRequestOut": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many of its samples' lines are in each state (ADR 0335): `GET /entities/{ref}/request/lines` lists them.",
+            "title": "Counts",
+            "type": "object"
+          },
+          "hrid": {
+            "description": "Such as REQ-000123.",
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "service": {
+            "$ref": "#/components/schemas/ProjectRef",
+            "description": "The service it was sent to."
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "service",
+          "counts"
+        ],
+        "title": "StepWorkRequestOut",
         "type": "object"
       },
       "StepWorkRunOut": {

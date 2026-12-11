@@ -1401,6 +1401,7 @@ class StepWorkKind(models.TextChoices):
     DRAW = "draw", "Stock drawn"
     RUN = "run", "Analysis launched"
     BATCH = "batch", "Analyses launched"
+    REQUEST = "request", "Samples sent to a service"
 
 
 class NotebookStepWork(models.Model):
@@ -1427,6 +1428,8 @@ class NotebookStepWork(models.Model):
     batch = models.OneToOneField(
         "iki_runs.RunBatch", null=True, on_delete=models.PROTECT, related_name="+"
     )
+    #: The request it sent, in the entry's project.
+    request = models.OneToOneField(Entity, null=True, on_delete=models.PROTECT, related_name="+")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     #: The agent that did it for them, if one did (ADR 0072).
     agent = models.ForeignKey(
@@ -1453,18 +1456,28 @@ class NotebookStepWork(models.Model):
                         movement__isnull=False,
                         run__isnull=True,
                         batch__isnull=True,
+                        request__isnull=True,
                     )
                     | Q(
                         kind=StepWorkKind.RUN,
                         movement__isnull=True,
                         run__isnull=False,
                         batch__isnull=True,
+                        request__isnull=True,
                     )
                     | Q(
                         kind=StepWorkKind.BATCH,
                         movement__isnull=True,
                         run__isnull=True,
                         batch__isnull=False,
+                        request__isnull=True,
+                    )
+                    | Q(
+                        kind=StepWorkKind.REQUEST,
+                        movement__isnull=True,
+                        run__isnull=True,
+                        batch__isnull=True,
+                        request__isnull=False,
                     )
                 ),
                 name="iki_step_work_one_target",

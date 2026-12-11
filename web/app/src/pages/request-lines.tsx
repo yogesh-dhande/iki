@@ -234,6 +234,8 @@ export function RequestLines({ entity }: { entity: Entity }) {
     Ref
   >;
   const total = Object.values(first.counts).reduce((a, b) => a + b, 0);
+  const fromStep = first.from_step;
+  const fromEntry = fromStep ? refs[fromStep.entry] : undefined;
   const serving = first.can_set.length > 0;
   const picked = items.filter((l) => chosen.has(l.id));
   const fits = (state: Settable) =>
@@ -281,6 +283,15 @@ export function RequestLines({ entity }: { entity: Entity }) {
         Samples
       </h2>
       <p className="muted">{tally(first.counts, total)}</p>
+      {fromStep && fromEntry ? (
+        <p>
+          Sent from {fromStep.instruction ? `the step “${fromStep.instruction}” in ` : "a step of "}
+          <Link to="/entities/$ref/" params={{ ref: fromEntry.hrid }}>
+            {fromEntry.hrid}
+          </Link>
+          .
+        </p>
+      ) : null}
       {serving ? (
         <div className="toolbar" role="group" aria-label="Set where the chosen samples are">
           {ACTIONS.filter((a) => first.can_set.includes(a.state)).map((a) => {

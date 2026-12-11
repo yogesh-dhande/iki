@@ -20,7 +20,7 @@ from ninja import Field, Query, Router, Schema, Status
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import FieldOut, RunRefOut, field_out
-from iki_server.api.notebook_steps import NotebookStepIn, step_of
+from iki_server.api.notebook_steps import step_of
 from iki_server.api.pagination import PageParams, cursor_after, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
 from iki_server.api.schemas import (
@@ -28,6 +28,7 @@ from iki_server.api.schemas import (
     CalendarDateOut,
     FileScanOut,
     NotebookAmendmentChain,
+    NotebookStepIn,
     Page,
     PersonRef,
     ProjectRef,

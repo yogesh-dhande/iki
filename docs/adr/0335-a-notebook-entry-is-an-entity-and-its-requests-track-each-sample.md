@@ -555,6 +555,26 @@ carries the first page of that list. The request's page lists the lines in a Sam
 under the request. The service chooses lines there and marks them received, started,
 rejected or failed. A disabled action says why.
 
+### Sending a step's samples
+
+A step's samples go to a service from the step's own menu, through the request type's
+ordinary new-record form, offered for a request type with `materials`. The form's address
+carries the step and its key, as the run form's does. `POST /entities` with a `step` and
+`send_to` makes the request in the entry's project and sends it to that service in one
+transaction, and records it against the step as work of kind `request`, once per key. A
+retry with the same key answers 200 with the request already sent, marked `reused`, so a
+timeout never leaves a second request or a request made but not sent. Anything that would
+refuse the send, such as a service that doesn't take the type or a sample the project can't
+share, refuses the whole call, and nothing is made. The step's problems are reported at
+`#/step`, and the request's values' at `#/values` as for any new record.
+
+The step lists the request it sent, with its service and how many of its lines are in each
+state, so the entry shows where each sample is until its results are released. The request
+names the step it came from, to anyone who can read the entry: the Samples table on its
+page says "Sent from the step … in" and links to the entry, from the lines' `from_step`.
+Each released result is linked to its sample's line, so the result, the sample and the
+entry's step reach each other.
+
 ## Amendment of 2026-12-06 — working tables have text columns, and result tables say their decimal mark
 
 Browser QC found that a working table couldn't hold a label. A purification's
