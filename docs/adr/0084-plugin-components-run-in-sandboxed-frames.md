@@ -88,7 +88,10 @@ may read it, and offered to the run page as the grid's is.
   code is.
 - Plugin authors write an ordinary custom element. Libraries that fetch
   their own data, or load code from elsewhere, must be bundled and given
-  data instead. WebAssembly and workers work.
+  data instead. WebAssembly and workers work. The policy permits WebAssembly
+  compilation and blocks JavaScript string evaluation. The compound depiction
+  bundles the published RDKit.js loader and passes it the bundled WebAssembly
+  bytes in memory.
 - Each component costs a frame, so one per tab or panel, never one per grid
   cell: cells are formatted by expressions (step 42).
 - Components that need more from the page, such as files to read or
