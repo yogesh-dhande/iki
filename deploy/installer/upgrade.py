@@ -1620,7 +1620,8 @@ class Upgrade(install.ClusterTools):
                 "SELECT count(*) FROM iki_audit_event WHERE id = :'marker' "
                 "AND action = 'recovery.point_prepared';\n"
             )
-            with manager.database(target=target) as database:
+            # Iki is stopped: the point's major chooses the client, not Iki.
+            with self.database(target=target) as database:
                 restored = b"0"
                 if database.script(marker, database="target").strip() == b"1":
                     restored = database.script(found, database="target", marker=point["marker"])
@@ -1719,11 +1720,13 @@ class Upgrade(install.ClusterTools):
 
     # -- the database --
 
-    def database(self) -> contextlib.AbstractContextManager[Any]:
+    def database(self, target: str | None = None) -> contextlib.AbstractContextManager[Any]:
         """Iki's database (backup.Database): an external one's client is of the point's
         major once there is a point, as Iki may not be running to say it."""
         major = ((self.record.get("point") or {}).get("database") or {}).get("major")
-        found: contextlib.AbstractContextManager[Any] = self.backups().database(major=major)
+        found: contextlib.AbstractContextManager[Any] = self.backups().database(
+            major=major, target=target
+        )
         return found
 
     def psql(self, sql: str, *, database: str = "iki") -> bytes:

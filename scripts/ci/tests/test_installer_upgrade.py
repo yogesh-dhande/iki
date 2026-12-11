@@ -608,8 +608,9 @@ def test_a_failed_external_upgrade_restores_into_the_operators_database_and_move
     assert receipt["upgrade"]["rollback"] == {
         "database": "restored", "into": "iki_rollback", "failed": "iki_kinase"
     }  # fmt: skip
-    # Iki was down by then: the point's major chose the clients.
-    assert {"major": "17"} in machine.points.clients
+    # Iki was down by then: the point's major chose the clients, the restore's too.
+    assert {"major": "17", "target": None} in machine.points.clients
+    assert {"major": "17", "target": "iki_rollback"} in machine.points.clients
 
 
 def test_a_rollback_interrupted_after_its_restore_committed_doesnt_restore_twice(
