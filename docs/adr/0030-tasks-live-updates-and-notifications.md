@@ -89,8 +89,10 @@ capacity for incoming requests. An event's credential check and visibility
 reads share one pool checkout.
 `make check-scale-realtime` opens 5,000 authenticated HTTP streams against
 four production-settings server processes and PostgreSQL. It sends 100
-updates per second and checks delivery and two heartbeats on every stream
-both before and after redistributing the stopped process's clients.
+updates per second and requires each update within one heartbeat interval,
+recording the longest delivery and how many exceed five seconds. It checks
+two heartbeats on every stream both before and after redistributing the
+stopped process's clients.
 It also checks the web container's 768 MiB memory budget against peak resident
 memory. Additional tabs and record-specific streams count toward the same
 budget.

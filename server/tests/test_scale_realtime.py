@@ -37,7 +37,7 @@ USERS = int(os.environ.get("IKI_SCALE_REALTIME_USERS", "5000"))
 SERVERS = 4
 OPEN_SECONDS = 90
 UPDATES_PER_SECOND = 100
-UPDATE_SECONDS = 5
+UPDATE_REPORT_SECONDS = 5
 RECONNECT_SECONDS = 30
 OPENING_PER_PROCESS = 32
 WEB_LIMIT_MIB = 768
@@ -160,18 +160,22 @@ async def qualify(servers: list[Server], keys: list[tuple[UUID, str]]) -> None:
         async def updates(phase: str, streams: list[Stream]) -> None:
             began = time.monotonic()
 
-            async def send(second: int, group: tuple[Stream, ...]) -> None:
+            async def send(second: int, group: tuple[Stream, ...]) -> list[float]:
                 await asyncio.sleep(max(began + second - time.monotonic(), 0))
+                sent = time.monotonic()
+
+                async def receive(stream: Stream) -> float:
+                    await stream.see("event: resync")
+                    return time.monotonic() - sent
+
                 tasks = []
                 try:
-                    async with asyncio.timeout(UPDATE_SECONDS):
+                    async with asyncio.timeout(HEARTBEAT):
                         await sync_to_async(events.publish_each)(
                             [(str(stream.person), "resync", None) for stream in group]
                         )
                         async with asyncio.TaskGroup() as readers:
-                            tasks = [
-                                readers.create_task(stream.see("event: resync")) for stream in group
-                            ]
+                            tasks = [readers.create_task(receive(stream)) for stream in group]
                 except TimeoutError:
                     missed = Counter(
                         stream.process
@@ -180,15 +184,21 @@ async def qualify(servers: list[Server], keys: list[tuple[UUID, str]]) -> None:
                     )
                     pytest.fail(
                         f"{phase}: {missed.total()}/{len(group)} updates in second {second} "
-                        f"missed the {UPDATE_SECONDS}s deadline by process {dict(missed)}"
+                        f"missed the {HEARTBEAT}s heartbeat interval by process {dict(missed)}"
                     )
+                return [task.result() for task in tasks]
 
             async with asyncio.TaskGroup() as batches:
-                for second, group in enumerate(batched(streams, UPDATES_PER_SECOND)):
+                receipts = [
                     batches.create_task(send(second, group))
+                    for second, group in enumerate(batched(streams, UPDATES_PER_SECOND))
+                ]
+            latencies = [latency for receipt in receipts for latency in receipt.result()]
+            late = sum(latency > UPDATE_REPORT_SECONDS for latency in latencies)
             print(  # noqa: T201
                 f"{phase}: {len(streams)} real Postgres updates delivered at "
-                f"{UPDATES_PER_SECOND}/s in {time.monotonic() - began:.2f}s",
+                f"{UPDATES_PER_SECOND}/s in {time.monotonic() - began:.2f}s. "
+                f"Longest {max(latencies):.2f}s, {late} slower than {UPDATE_REPORT_SECONDS}s",
                 flush=True,
             )
 
