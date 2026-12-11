@@ -29,6 +29,10 @@ image the installer applies to verified bytes or a digest. An installer
 release and the Iki release it installs are identified together.
 See [Verify an Iki release](../supply-chain.md).
 
+The extracted directory is one Python package. `install.py` registers it
+when run as a script, including in isolated Python mode, and shares its
+module with the preflight, backup and upgrade commands.
+
 As with the PostgreSQL window in ADR 0359, the installer supports the
 newest qualified k3s minor and its immediate
 predecessor while both receive upstream fixes. Initially 1.36 is the only
