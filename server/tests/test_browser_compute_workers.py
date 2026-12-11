@@ -100,8 +100,7 @@ def test_a_compute_admin_compares_the_fingerprint_and_approves_a_machine(
     big_enough(page, "Approve pr12", "Reject pr12", "Revoke pr12")
 
     # From the keyboard: the row's Approve, then Enter.
-    row.get_by_role("button", name="Approve pr12").focus()
-    page.keyboard.press("Enter")
+    row.get_by_role("button", name="Approve pr12").press("Enter")
     dialog = page.get_by_role("dialog", name="Approve pr12?")
     expect(dialog).to_contain_text("iki-collector status")
     shown = dialog.locator(".fingerprint")
@@ -123,7 +122,9 @@ def test_a_compute_admin_compares_the_fingerprint_and_approves_a_machine(
     approve = dialog.get_by_role("button", name="Approve", exact=True)
     expect(approve).to_have_attribute("aria-disabled", "true")
     expect(approve).to_have_accessible_description(mismatch)
-    approve.click(force=True)  # as a pointer would: nothing is sent
+    # Exercise the click handler even though Playwright won't activate an aria-disabled
+    # button. Dispatch the click on the button without sampling its position mid-layout.
+    approve.dispatch_event("click")
     pasted.press("Enter")
     expect(dialog).to_be_visible()
     pending.refresh_from_db()
@@ -132,8 +133,8 @@ def test_a_compute_admin_compares_the_fingerprint_and_approves_a_machine(
 
     pasted.fill(FINGERPRINT)
     expect(dialog.get_by_role("status").filter(has_text="match")).to_have_text("They match.")
-    dialog.get_by_role("button", name="Approve", exact=True).focus()
-    page.keyboard.press("Enter")
+    expect(approve).to_be_enabled()
+    approve.press("Enter")
     expect(dialog).to_be_hidden()
     expect(page.get_by_text("Approved pr12. It can take work now.")).to_be_visible()
     pending.refresh_from_db()
