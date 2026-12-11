@@ -7439,6 +7439,47 @@
         "title": "CompositionDraft",
         "type": "object"
       },
+      "CompositionImportOut": {
+        "properties": {
+          "bundle_import": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The import that brought it, if you may see it: an Org Admin who is the project's Admin.",
+            "title": "Bundle Import"
+          },
+          "deployment": {
+            "description": "The deployment it was composed at.",
+            "title": "Deployment",
+            "type": "string"
+          },
+          "project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project it was imported into, for the import's link: null when `bundle_import` is.",
+            "title": "Project Slug"
+          }
+        },
+        "required": [
+          "deployment",
+          "bundle_import",
+          "project_slug"
+        ],
+        "title": "CompositionImportOut",
+        "type": "object"
+      },
       "CompositionOut": {
         "properties": {
           "can_edit": {
@@ -7766,6 +7807,17 @@
             "title": "Flow",
             "type": "string"
           },
+          "imported_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositionImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a version a bundle import brought (ADR 0378): where it was composed. Who composed it and when are as it was composed there."
+          },
           "procedure": {
             "description": "The procedure version it installed.",
             "title": "Procedure",
@@ -7789,7 +7841,8 @@
           "composed_by",
           "composed_at",
           "reason",
-          "changes"
+          "changes",
+          "imported_from"
         ],
         "title": "CompositionVersionOut",
         "type": "object"
@@ -18347,6 +18400,11 @@
             "title": "Action",
             "type": "string"
           },
+          "action_label": {
+            "description": "What the action did, as this deployment's audit log says it: the action itself for one this deployment doesn't record.",
+            "title": "Action Label",
+            "type": "string"
+          },
           "actor": {
             "anyOf": [
               {
@@ -18404,6 +18462,18 @@
             "title": "Id",
             "type": "string"
           },
+          "import_project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project that import brought it into, for the import's link: null when `bundle_import` is.",
+            "title": "Import Project Slug"
+          },
           "occurred_at": {
             "description": "When it happened there.",
             "format": "date-time",
@@ -18422,8 +18492,10 @@
           "id",
           "deployment",
           "bundle_import",
+          "import_project_slug",
           "occurred_at",
           "action",
+          "action_label",
           "actor_label",
           "actor",
           "agent",
@@ -18432,6 +18504,58 @@
           "data"
         ],
         "title": "ImportedEventOut",
+        "type": "object"
+      },
+      "ImportedHistoryParams": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only what the person they map to here did.",
+            "title": "Person"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose record, as for reading it.",
+            "title": "Project"
+          }
+        },
+        "title": "ImportedHistoryParams",
         "type": "object"
       },
       "ImportedInclusionOut": {
@@ -73593,7 +73717,7 @@
     },
     "/api/v1/entities/{ref}/imported-history": {
       "get": {
-        "description": "The audit events of the deployments it was imported from (ADR 0378), newest first:\nabout it, or about its registry entry. They're the source's record, kept as the bundle\nsigned them, never part of this deployment's audit log, whose trail starts with the\nimport (``bundle.imported``). An event brought by more than one import is listed once.\nAnyone who can read the record may read them, as its own audit trail.",
+        "description": "The audit events of the deployments it was imported from (ADR 0378), newest first:\nabout it, or about its registry entry. They're the source's record, kept as the bundle\nsigned them, never part of this deployment's audit log, whose trail starts with the\nimport (``bundle.imported``). An event brought by more than one import is listed once.\nAnyone who can read the record may read them, as its own audit trail, and narrow them\nto a person as it is narrowed.",
         "operationId": "iki_server_api_trails_list_imported_history",
         "parameters": [
           {
@@ -73654,6 +73778,25 @@
               ],
               "description": "Whose record, as for reading it.",
               "title": "Project"
+            }
+          },
+          {
+            "description": "Only what the person they map to here did.",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only what the person they map to here did.",
+              "title": "Person"
             }
           }
         ],

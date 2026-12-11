@@ -2514,8 +2514,9 @@ def test_importing_a_bundle_and_reading_its_plan(
     from django.db import transaction
 
     from iki_server.bundles import export
+    from iki_server.entities import comments
     from iki_server.entities import services as entities
-    from iki_server.entities.models import Entity
+    from iki_server.entities.models import CommentAnchor, Entity, Revision
     from iki_server.org.models import OrgRole, OrgRoleAssignment
 
     admin = world.users["admin"]
@@ -2535,6 +2536,15 @@ def test_importing_a_bundle_and_reading_its_plan(
         # Its registry entry's HRID, which its record has too (ADR 0115).
         Entity.objects.filter(pk__in=[made.pk, made.entry_id]).update(hrid="PRT-000900")
         made.refresh_from_db()
+        # Asked about there, so its history there goes with it (ADR 0378).
+        comments.open_thread(
+            Revision.objects.get(entity=made, number=1),
+            admin,
+            anchor=CommentAnchor.RECORD,
+            block_id=None,
+            row_id=None,
+            body="Which expression lot is this ABL1 prep from? The lot number is missing.",
+        )
         export.write(
             world.project, [made], out, by=admin, reason="For production", selection="ABL1"
         )
@@ -2561,6 +2571,19 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.get_by_role("link", name=re.compile(r"^PRT-\d+$")).click()
     page.get_by_role("link", name="the import").wait_for()
     page.get_by_text(re.compile("^test’s Kinase Atlas, where it’s PRT-")).wait_for()
+    assert_clean(page)
+
+    # Its audit trail has what happened there apart, labelled with where it happened.
+    page.get_by_role("link", name=re.compile("^Audit trail")).click()
+    before = page.get_by_role("region", name="Before it came here At test", exact=True)
+    expect(before).to_contain_text("before a bundle import brought this record here")
+    there = before.get_by_role("listitem")
+    expect(there).to_have_count(1)
+    expect(there).to_contain_text("Opened a comment thread")
+    expect(there).to_contain_text(f"By {admin.email}")
+    expect(there.get_by_role("link", name="Open the import")).to_have_attribute(
+        "href", re.compile(r"^/projects/kinase-atlas/imports/[0-9a-f-]+/$")
+    )
     assert_clean(page)
     after: Any = entities.create(
         admin, "acme/protein.Protein", world.project, {"sequence": "MKAFTER"}

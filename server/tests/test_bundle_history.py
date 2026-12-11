@@ -181,6 +181,8 @@ def test_a_records_source_history_arrives_as_provenance_with_its_people(
     assert not maria.is_active and maria.imported_from == SOURCE
     by_action = {e["action"]: e for e in events}
     opened = by_action["comment.opened"]
+    # Said as this deployment's audit log says the action, for the record's page.
+    assert opened["action_label"] == "Opened a comment thread"
     assert opened["actor_label"] == "maria.chen@lab-a.example"
     assert opened["actor"]["id"] == str(maria.pk)
     assert (opened["target"]["type"], opened["target"]["id"]) == ("entity", str(prep.pk))
@@ -189,7 +191,13 @@ def test_a_records_source_history_arrives_as_provenance_with_its_people(
     assert by_action["comment.replied"]["actor"]["id"] == str(world.users["editor"].pk)
     # A reader who isn't the import's admin isn't given the import to open.
     assert {e["bundle_import"] for e in events} == {None}
-    assert {e["bundle_import"] for e in history(admin, prep.hrid)} == {done["id"]}
+    assert {e["import_project_slug"] for e in events} == {None}
+    assert {(e["bundle_import"], e["import_project_slug"]) for e in history(admin, prep.hrid)} == {
+        (done["id"], world.project.slug)
+    }
+    # Narrowed to a person as the trail is: the one the source's actor is here.
+    hers = viewer.every(f"/entities/{prep.pk}/imported-history", person=str(maria.pk))
+    assert [e["action"] for e in hers] == ["comment.resolved", "comment.opened"]
     outsider = Api(world.browser("outsider"))
     problem(outsider.get(f"/entities/{prep.pk}/imported-history"), 404, "not_found")
 

@@ -168,6 +168,23 @@ def test_a_record_mid_review_arrives_with_its_procedure_and_goes_on(
     assert kept.composed_at == there["composed_at"]
     assert str(kept.bundle_import_id) == done["id"]
     assert kept.binding == there["binding"]
+    # Its editor says so: imported from Lab A, by that import, which only its Admin opens.
+    stages = f"/review-compositions/{PURITY}?project={target.pk}"
+    shown = api.get(stages).json()
+    [version] = shown["versions"]
+    assert (version["version"], version["reason"]) == (1, SOP)
+    assert version["imported_from"] == {
+        "deployment": SOURCE,
+        "bundle_import": done["id"],
+        "project_slug": target.slug,
+    }
+    assert shown["current"]["composed"]["imported_from"] == version["imported_from"]
+    [seen] = api_as(world, "viewer").get(stages).json()["versions"]
+    assert seen["imported_from"] == {
+        "deployment": SOURCE,
+        "bundle_import": None,
+        "project_slug": None,
+    }
     # The project here had no choice, so the study's is current, as chosen there.
     current = pins.chosen(target, PURITY)
     assert current is not None and current.procedure_id == qualified

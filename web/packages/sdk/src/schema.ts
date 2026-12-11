@@ -1920,7 +1920,8 @@ export interface paths {
          *     about it, or about its registry entry. They're the source's record, kept as the bundle
          *     signed them, never part of this deployment's audit log, whose trail starts with the
          *     import (``bundle.imported``). An event brought by more than one import is listed once.
-         *     Anyone who can read the record may read them, as its own audit trail.
+         *     Anyone who can read the record may read them, as its own audit trail, and narrow them
+         *     to a person as it is narrowed.
          */
         get: operations["iki_server_api_trails_list_imported_history"];
         put?: never;
@@ -11683,6 +11684,24 @@ export interface components {
              */
             summary: string;
         };
+        /** CompositionImportOut */
+        CompositionImportOut: {
+            /**
+             * Bundle Import
+             * @description The import that brought it, if you may see it: an Org Admin who is the project's Admin.
+             */
+            bundle_import: string | null;
+            /**
+             * Deployment
+             * @description The deployment it was composed at.
+             */
+            deployment: string;
+            /**
+             * Project Slug
+             * @description The project it was imported into, for the import's link: null when `bundle_import` is.
+             */
+            project_slug: string | null;
+        };
         /** CompositionOut */
         CompositionOut: {
             /** Can Edit */
@@ -11846,6 +11865,8 @@ export interface components {
             composed_by: components["schemas"]["CompositionPersonOut"];
             /** Flow */
             flow: string;
+            /** @description For a version a bundle import brought (ADR 0378): where it was composed. Who composed it and when are as it was composed there. */
+            imported_from: components["schemas"]["CompositionImportOut"] | null;
             /**
              * Procedure
              * @description The procedure version it installed.
@@ -16696,6 +16717,11 @@ export interface components {
              * @description The audit action there, such as comment.replied.
              */
             action: string;
+            /**
+             * Action Label
+             * @description What the action did, as this deployment's audit log says it: the action itself for one this deployment doesn't record.
+             */
+            action_label: string;
             /** @description Who the actor is here, as the import matched them: someone with their email address, or a placeholder who can't sign in. */
             actor: components["schemas"]["PersonRef"] | null;
             /**
@@ -16729,6 +16755,11 @@ export interface components {
              */
             id: string;
             /**
+             * Import Project Slug
+             * @description The project that import brought it into, for the import's link: null when `bundle_import` is.
+             */
+            import_project_slug: string | null;
+            /**
              * Occurred At
              * Format: date-time
              * @description When it happened there.
@@ -16737,6 +16768,30 @@ export interface components {
             target: components["schemas"]["ImportedTarget"];
             /** Via */
             via: string;
+        };
+        /** ImportedHistoryParams */
+        ImportedHistoryParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Person
+             * @description Only what the person they map to here did.
+             */
+            person?: string | null;
+            /**
+             * Project
+             * @description Whose record, as for reading it.
+             */
+            project?: string | null;
         };
         /** ImportedInclusionOut */
         ImportedInclusionOut: {
@@ -41953,6 +42008,8 @@ export interface operations {
                 limit?: number;
                 /** @description Whose record, as for reading it. */
                 project?: string | null;
+                /** @description Only what the person they map to here did. */
+                person?: string | null;
             };
             header?: never;
             path: {
