@@ -178,7 +178,11 @@ display:
   title: "{{ name or accession or hrid }}"
   # A tab with its bases, and its features as a track along them.
   viewers:
-    - { viewer: sequence, sequence: bases, features: features }
+    - viewer: sequence
+      sequence: bases
+      features: features
+      overlays:
+        - { field: library_features, label: Library features, source: library_annotated_with }
 # Downloads as GenBank and FASTA, written by Iki from these fields at any revision, for
 # anyone who can read it, each download audited (ADR 0171).
 exports:

@@ -90,9 +90,44 @@ const PROTEIN_REF = {
   purged: false,
 };
 
+/** A digest whose recorded fragments its type shows on a virtual gel, as Assembly's does. */
+const DIGEST = {
+  ...PROTEIN,
+  name: "acme/cloning.Digest",
+  plugin: "acme/cloning",
+  label: "Digest",
+  label_plural: "Digests",
+  hrid_prefix: "DIG",
+  fields: [
+    field({ name: "name", label: "Name", type: "string" }),
+    field({ name: "fragments", label: "Virtual digest", type: "list" }),
+  ],
+  viewers: [{ viewer: "gel" as const, label: "Gel", fragments: "fragments" }],
+};
+const DIGEST_ID = "0190f5c2-0000-7000-8000-00000000d0b1";
+const BACKBONE = { part: "Synthetic backbone", length: 2250 };
+const INSERT = { part: "Synthetic insert", length: 750 };
+
+function digest(revision: number, fragments: unknown[]) {
+  return entity({
+    id: DIGEST_ID,
+    hrid: "DIG-000001",
+    type: DIGEST.name,
+    revision,
+    values: { name: "Synthetic digest", fragments },
+  });
+}
+
 function onTypes() {
   withTypes();
-  answer("GET /api/v1/entity-types", page([SEQUENCED, PLASMID, VIEW]));
+  answer("GET /api/v1/entity-types", page([SEQUENCED, PLASMID, DIGEST, VIEW]));
+}
+
+/** The lanes a virtual gel draws for parts, by their labels. */
+function gelLanes(): string[] {
+  return [...document.querySelectorAll("iki-virtual-gel .virtual-gel__lane-label")]
+    .map((l) => l.textContent)
+    .filter((l) => l.startsWith("Synthetic"));
 }
 
 describe("saving a view", () => {
@@ -128,6 +163,35 @@ describe("saving a view", () => {
           version: 2,
           targets: [{ feature: { type: "CDS", name: "bla", start: 140, end: 160 } }],
         },
+      },
+    });
+  });
+
+  it("saves a virtual gel on the revision it shows", async () => {
+    onTypes();
+    answer("GET /api/v1/entities/DIG-000001", digest(4, [BACKBONE, INSERT]));
+    answer("POST /api/v1/entities/search", { items: [], next_cursor: null });
+    answer("POST /api/v1/entities", { id: "v1", hrid: "VIEW-000001", revision: 1 });
+    answer(
+      "GET /api/v1/entities/VIEW-000001",
+      entity({ hrid: "VIEW-000001", type: "iki/core.View" }),
+    );
+    const { user } = await renderApp("/entities/DIG-000001/viewers/gel/");
+    await screen.findByRole("img", { name: "Virtual gel band pattern" });
+    await user.click(screen.getByRole("button", { name: "Save view" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Save this view" });
+    expect(dialog).toHaveTextContent("on revision 4 of DIG-000001");
+    await user.click(within(dialog).getByRole("button", { name: "Save view" }));
+    await waitFor(() => {
+      expect(calls("POST", "/api/v1/entities")).toHaveLength(1);
+    });
+    expect(calls("POST", "/api/v1/entities")[0]?.body).toMatchObject({
+      values: {
+        name: "Gel of Synthetic digest",
+        targets: [DIGEST_ID],
+        target_revisions: [4],
+        viewers: ["gel"],
+        state: { version: 2, targets: [{}] },
       },
     });
   });
@@ -437,6 +501,56 @@ describe("a saved view's page", () => {
           targets: [{ feature: { type: "CDS", name: "tet", start: 5, end: 130 } }],
         },
       },
+    });
+  });
+
+  it("opens a virtual gel on the revision it saved, and on the latest when asked", async () => {
+    onTypes();
+    answer(
+      "GET /api/v1/entities/VIEW-000002",
+      entity({
+        id: VIEW_ID,
+        hrid: "VIEW-000002",
+        type: "iki/core.View",
+        revision: 1,
+        values: {
+          name: "Digest gel",
+          targets: [DIGEST_ID],
+          target_revisions: [2],
+          viewers: ["gel"],
+          state: { version: 2, targets: [{}] },
+        },
+        refs: {
+          [DIGEST_ID]: {
+            hrid: "DIG-000001",
+            title: "Synthetic digest",
+            type: DIGEST.name,
+            archived: false,
+            purged: false,
+          },
+        },
+      }),
+    );
+    // Revision 2 had only the backbone's fragment; now the insert's is recorded too.
+    answer(`GET /api/v1/entities/${DIGEST_ID}/revisions/2`, {
+      number: 2,
+      kind: "edited",
+      title: "Synthetic digest",
+      values: { name: "Synthetic digest", fragments: [BACKBONE] },
+      changes: {},
+      refs: {},
+      files: {},
+    });
+    answer(`GET /api/v1/entities/${DIGEST_ID}`, digest(3, [BACKBONE, INSERT]));
+    const { user } = await renderApp("/entities/VIEW-000002/");
+    expect(
+      await screen.findByText("Revision 2 of DIG-000001, as the view saved it."),
+    ).toBeVisible();
+    await screen.findByRole("img", { name: "Virtual gel band pattern" });
+    expect(gelLanes()).toEqual(["Synthetic backbone"]);
+    await user.click(screen.getByRole("switch", { name: "Show the latest revision" }));
+    await waitFor(() => {
+      expect(gelLanes()).toEqual(["Synthetic backbone", "Synthetic insert"]);
     });
   });
 

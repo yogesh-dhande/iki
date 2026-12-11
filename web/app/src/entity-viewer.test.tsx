@@ -297,11 +297,147 @@ describe("the sequence viewer", () => {
     expect(screen.getByText("It has no features yet.")).toBeInTheDocument();
   });
 
+  it("draws the layers its type declares beside its own features, each read-only and named", async () => {
+    // As iki/dna declares a library search's matches: a field of intervals and one saying
+    // which library found them. A second layer, with none recorded yet, follows it.
+    const LAYERED = {
+      ...PLASMID,
+      fields: [
+        ...PLASMID.fields,
+        field({ name: "library_features", label: "Library features", type: "json" }),
+        field({ name: "library_annotated_with", label: "Library annotated with", type: "string" }),
+        field({ name: "predicted_sites", label: "Predicted sites", type: "json" }),
+      ],
+      viewers: [
+        {
+          ...PLASMID.viewers[0],
+          overlays: [
+            { field: "library_features", label: "Library", source: "library_annotated_with" },
+            { field: "predicted_sites", label: "Predicted sites", source: null },
+          ],
+        },
+      ],
+    };
+    withTypes();
+    answer("GET /api/v1/entity-types", page([PROTEIN, LAYERED]));
+    answer(
+      "GET /api/v1/entities/DNA-000001",
+      entity({
+        hrid: "DNA-000001",
+        type: "iki/dna.DNASequence",
+        values: {
+          name: "pTest",
+          bases: BASES,
+          features: [{ type: "CDS", name: "tet", start: 5, end: 130, strand: "forward" }],
+          library_features: [
+            {
+              type: "promoter",
+              name: "Library promoter",
+              start: 140,
+              end: 158,
+              strand: "forward",
+              qualifiers: { source: "Synthetic vector 140..158" },
+            },
+          ],
+          library_annotated_with: "Synthetic feature library 1.0",
+        },
+      }),
+    );
+    const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
+    expect(await screen.findByText("160 bp · 2 features")).toBeInTheDocument();
+    const library = screen.getByRole("table", { name: "Library" });
+    expect(
+      within(library)
+        .getAllByRole("row")
+        .map((r) => r.textContent),
+    ).toEqual([
+      "NameTypeLocationStrandLengthSourceShow",
+      "Library promoterpromoter140..158forward19Synthetic vector 140..158Show",
+    ]);
+    expect(screen.getByText("Library annotated with: Synthetic feature library 1.0")).toBeVisible();
+    const predicted = screen.getByRole("heading", { name: "Predicted sites" }).closest("section");
+    expect(predicted).toHaveTextContent("None recorded yet.");
+    // The sequence's own features may be changed; a layer's may not.
+    expect(screen.getByRole("button", { name: "Edit tet" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit Library promoter" })).toBeNull();
+    await user.click(within(library).getByRole("button", { name: "Show Library promoter" }));
+    expect(
+      screen.getByRole("group", { name: "Shown feature: Library promoter" }),
+    ).toHaveTextContent("Library promoter: promoter, 140..158, forward strand, 19 bp · Library");
+    expect(screen.queryByRole("button", { name: /^Edit$/ })).toBeNull();
+    // What adds to a layer is run like any action, from the record's header.
+    expect(screen.getByRole("link", { name: "Run action" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Annotate/ })).toBeNull();
+  });
+
   it("isn't a tab of types without it", async () => {
     withTypes();
     answer("GET /api/v1/entities/PRT-000001", entity());
     await renderApp("/entities/PRT-000001/viewers/sequence/");
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
+  });
+});
+
+describe("the virtual gel", () => {
+  // As iki/plasmid's Assembly declares it: its recorded fragments, by part, in base pairs.
+  const DIGEST = {
+    ...PROTEIN,
+    name: "acme/cloning.Digest",
+    plugin: "acme/cloning",
+    label: "Digest",
+    label_plural: "Digests",
+    hrid_prefix: "DIG",
+    fields: [
+      field({ name: "name", label: "Name", type: "string" }),
+      field({ name: "fragments", label: "Virtual digest", type: "list" }),
+    ],
+    viewers: [{ viewer: "gel" as const, label: "Gel", fragments: "fragments" }],
+  };
+
+  function onDigest(fragments: unknown) {
+    withTypes();
+    answer("GET /api/v1/entity-types", page([PROTEIN, DIGEST]));
+    answer(
+      "GET /api/v1/entities/DIG-000001",
+      entity({
+        hrid: "DIG-000001",
+        type: DIGEST.name,
+        values: { name: "Synthetic digest", fragments },
+      }),
+    );
+  }
+
+  it("is a tab with a lane for each part's fragments beside a ladder, on the agarose chosen", async () => {
+    onDigest([
+      { part: "Synthetic backbone", length: 1500, start: 1, end: 1500 },
+      { part: "Synthetic backbone", length: 500, start: 1501, end: 2000 },
+      { part: "Synthetic insert", length: 750, start: 1, end: 750 },
+      { part: "", length: 300 },
+      { part: "Synthetic insert", length: 0 },
+    ]);
+    const { user } = await renderApp("/entities/DIG-000001/viewers/gel/");
+    const gel = await screen.findByRole("region", { name: "Gel of Synthetic digest" });
+    expect(screen.getByRole("link", { name: "Gel" })).toHaveAttribute("aria-current", "page");
+    expect(within(gel).getByRole("img", { name: "Virtual gel band pattern" })).toBeVisible();
+    const lanes = [...gel.querySelectorAll(".virtual-gel__lane-label")].map((l) => l.textContent);
+    expect(lanes.filter((l) => l.startsWith("Synthetic"))).toEqual([
+      "Synthetic backbone",
+      "Synthetic insert",
+    ]);
+    expect(gel.querySelectorAll('.virtual-gel__band[title^="Synthetic backbone"]')).toHaveLength(2);
+    const ladder = within(gel).getByRole("combobox", { name: "DNA ladder" });
+    expect(ladder).toHaveValue("neb-1-kb");
+    await user.selectOptions(ladder, "neb-100-bp");
+    expect(ladder).toHaveValue("neb-100-bp");
+    await user.selectOptions(within(gel).getByRole("combobox", { name: "Agarose (%)" }), "2");
+    expect(gel).toHaveTextContent("2% agarose");
+  });
+
+  it("says when it has no fragments yet", async () => {
+    onDigest(null);
+    await renderApp("/entities/DIG-000001/viewers/gel/");
+    expect(await screen.findByText("It has no virtual digest yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "DNA ladder" })).toBeNull();
   });
 });
 
