@@ -89,7 +89,7 @@ override_resource {
 }
 
 run "the_chart_gets_exactly_the_values_its_tests_use" {
-  # deploy/helm/iki/tests renders the chart with this file and values-production.yaml.
+  # deploy/helm/iki/tests renders the chart with this file and deploy/helm/values-production.yaml.
   assert {
     condition     = yamldecode(output.helm_values) == yamldecode(file("tests/helm-values.yaml"))
     error_message = "helm_values changed: update tests/helm-values.yaml to match, and the chart's tests will check it."

@@ -209,7 +209,7 @@ web-dev: ## Serve the web app with instant reloads at http://localhost:5173 (nee
 	$(PNPM) --filter @ikisci/app dev
 
 .PHONY: check-performance
-check-performance: ## Check the shared large performance dataset (run make test-wasm first)
+check-performance: ## Check endpoint SQL budgets on the shared large dataset (run test-wasm first)
 	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 --performance server/tests/test_performance_seed.py
 
 .PHONY: check-ui-performance
@@ -221,7 +221,7 @@ check-ui-timing: ## Check the web app's nightly timing budgets on the large seed
 	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s --performance server/tests/test_browser_performance.py -k timing_budgets
 
 .PHONY: check-scale
-check-scale: check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search ## Load tests: an import of 10M entities, the grid at 100M rows, the queue, 1M files, and notebook search over 100k entries
+check-scale: check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search check-scale-realtime ## Load tests for imports, grid, queue, files, notebook search and live updates
 
 .PHONY: check-scale-import
 check-scale-import: test-wasm ## Load test: import 10M entities, interrupted halfway (IKI_SCALE_RECORDS sets how many)
@@ -242,6 +242,10 @@ check-scale-files: test-wasm ## Load test: a project's Files at 1M files (IKI_SC
 .PHONY: check-scale-notebook-search
 check-scale-notebook-search: test-wasm ## Load test: backfill and search 100k notebook entries, with 1M sections and 1.2M captured scalar values (IKI_SCALE_NOTEBOOK_ENTRIES sets how many)
 	uv run pytest server/tests/test_scale_notebook_search.py --scale -s
+
+.PHONY: check-scale-realtime
+check-scale-realtime: test-wasm ## Load test: live updates for 5,000 signed-in users and one web process stopping
+	uv run --locked pytest server/tests/test_scale_realtime.py --scale -s
 
 .PHONY: check-slurm
 check-slurm: ## iki-worker on a Slurm cluster in a container (deploy/dev/slurm) against the real server: builds both (and iki-wasm, for plugins' rules), then runs server/tests/test_slurm_e2e.py

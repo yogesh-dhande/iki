@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/create-database-roles.sh"
+ROLES = SCRIPT.parents[2] / "sql/create-database-roles.sql"
 TOKEN = "iam-token-for-iki_admin"
 
 FAKE_AWS = r"""
@@ -154,6 +155,7 @@ def run(
     state_file.write_text(json.dumps(initial))
     done = subprocess.run(  # noqa: S603 - the script under test
         ["/bin/bash", str(SCRIPT), "iki-test-x"],
+        cwd=tmp_path,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -195,6 +197,10 @@ def test_a_master_already_granted_rds_iam_needs_no_password(tmp_path: Path, bin_
     assert done.returncode == 0, done.stderr
     assert not any(c[:2] == ["rds", "modify-db-instance"] for c in state["calls"])
     assert state["signed_in"] == ["token", "token"]
+    assert state["sql"][-1] == (
+        ROLES.read_text().rstrip("\n") + "\nSELECT pg_has_role(current_user, 'rds_iam', 'member') "
+        "AS master_signs_in_with_iam_only;"
+    )
     assert "Roles iki and iki_app are ready" in done.stdout
 
 

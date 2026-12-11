@@ -18,7 +18,7 @@ locals {
 }
 
 output "helm_values" {
-  description = "The chart's values this deployment decides, for beside values-production.yaml: tofu output -raw helm_values > values-gcp.yaml."
+  description = "The values this deployment decides. Generate them with `tofu output -raw helm_values > values-gcp.yaml` and layer them over deploy/helm/values-production.yaml."
   value = yamlencode({
     publicUrl      = "https://${var.public_host}"
     allowedHosts   = [var.public_host]

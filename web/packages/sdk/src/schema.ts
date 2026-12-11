@@ -108,6 +108,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/actions/{name}/runs/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check an action's inputs and launch rules
+         * @description Preview the launch checks on the current input revisions and params. This read-only
+         *     operation requires the same project role as launching the action. The launch checks
+         *     the actual inputs again when it queues the run.
+         */
+        post: operations["iki_server_api_runs_check_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/check": {
         parameters: {
             query?: never;
@@ -8574,6 +8596,11 @@ export interface components {
             environment: string;
             /** @description On the container and VM tiers, what a run may cost (ADR 0070). Null where runs cost nothing, or the templates have no price. */
             estimate: components["schemas"]["EstimateOut"] | null;
+            /**
+             * Has Launch Checks
+             * @description Whether this action declares launch checks.
+             */
+            has_launch_checks: boolean;
             /** Inputs */
             inputs: components["schemas"]["InputOut"][];
             /** Label */
@@ -27400,9 +27427,49 @@ export interface components {
             reproduce: boolean;
             /**
              * Run Again
-             * @description It reused another run's results, and you may launch its action in its project: launching it with `reuse: false` runs it after all.
+             * @description It reused another run's results, or failed with a `retryable` error, and you may launch its action in its project: launching it again on its inputs with `reuse: false` runs it after all.
              */
             run_again: boolean;
+        };
+        /** RunCheckIn */
+        RunCheckIn: {
+            /**
+             * Add To Project
+             * @description A run reads only what's in its project (ADR 0066). Set true to share inputs from other projects with its members. Launching adds the links and audits each as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.
+             * @default false
+             */
+            add_to_project: boolean;
+            /**
+             * Inputs
+             * @description Entity IDs for each input: one, or a list for inputs that take many.
+             */
+            inputs?: {
+                [key: string]: string | string[];
+            };
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Project
+             * Format: uuid
+             * @description Where it runs. Entities it creates belong to it.
+             */
+            project: string;
+            /**
+             * Reason
+             * @description The operator's reason. Required when changing an input whose lock was lifted.
+             * @default
+             */
+            reason: string;
+        };
+        /** RunCheckOut */
+        RunCheckOut: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
         };
         /** RunCostOut */
         RunCostOut: {
@@ -27532,7 +27599,7 @@ export interface components {
         RunIn: {
             /**
              * Add To Project
-             * @description A run reads only what's in its project (ADR 0066). Set true to add inputs from other projects to it first, which its members can then read; each is audited as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.
+             * @description A run reads only what's in its project (ADR 0066). Set true to share inputs from other projects with its members. Launching adds the links and audits each as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.
              * @default false
              */
             add_to_project: boolean;
@@ -29618,9 +29685,10 @@ export interface components {
             methods: string[];
             /**
              * Protocol
+             * @description How they signed in again: at the identity provider (OIDC or SAML), or, on a personal install, with their passkey (WebAuthn, its issuer the install's origin).
              * @enum {string}
              */
-            protocol: "oidc" | "saml";
+            protocol: "oidc" | "saml" | "webauthn";
             /**
              * Subject
              * @description Who the identity provider says signed in again.
@@ -34548,6 +34616,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunBatchOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_runs_check_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunCheckIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCheckOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
