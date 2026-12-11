@@ -1151,12 +1151,7 @@ def stand_up(d: Deployment) -> None:
     """The runbook, steps 1 to 5, in the work directory's copy of deploy/gcp."""
     s, gcp = d.settings, d.gcp
     work = s.workdir
-    shutil.copytree(
-        REPO / "deploy" / "gcp",
-        work / "deploy" / "gcp",
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns(".terraform", "*.tfstate*", "terraform.tfvars*"),
-    )
+    iki_live.copy_cloud_deployment("gcp", work)
 
     # 1. The APIs, and the state's bucket and key.
     boot = (

@@ -30,6 +30,16 @@ def command(tmp_path: Path, body: str) -> str:
     return f"{sys.executable} {script}"
 
 
+@pytest.mark.parametrize("cloud", ["aws", "gcp"])
+def test_a_copied_cloud_deployment_keeps_its_role_setup(cloud: str, tmp_path: Path) -> None:
+    iki_live.copy_cloud_deployment(cloud, tmp_path)
+    deploy = tmp_path / "deploy"
+    assert (deploy / cloud / "scripts/create-database-roles.sh").is_file()
+    assert (deploy / "sql/create-database-roles.sql").read_text() == (
+        iki_live.REPO / "deploy/sql/create-database-roles.sql"
+    ).read_text()
+
+
 def test_the_live_aws_check_rejects_a_short_dr_window() -> None:
     primary = {"BackupRetentionPeriod": 35}
     iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 35})

@@ -183,6 +183,9 @@ when the account first uses Auto Scaling; in a new account, make it with
 
 ## 4. Secrets and the database's roles, once
 
+Keep the [shared role setup SQL](../../sql/create-database-roles.sql) in
+`deploy/sql` if you copy the deployment scripts.
+
 ```console
 eval "$(out put_secrets)"
 deploy/aws/scripts/create-database-roles.sh iki-production
