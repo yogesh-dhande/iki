@@ -4536,7 +4536,7 @@ It's a `.tar.gz`:
 people.ndjson      # each person a record names, matched by email where it's imported
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
-entries.ndjson     # the registry entries its records are of, with their values (ADR 0115)
+entries.ndjson     # the registry entries its records are of, with their values and history (ADR 0115, ADR 0378)
 entities.ndjson    # each entity: its revisions, and each table's values at each
 outside.ndjson     # what the values, runs or ledgers refer to that isn't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage

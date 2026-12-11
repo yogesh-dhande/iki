@@ -857,8 +857,10 @@
             "archived",
             "restored",
             "moved",
-            "state_changed"
-          ]
+            "state_changed",
+            "curated"
+          ],
+          "description": "`curated` is a registrar's change to a registry entry's facts (ADR 0115), in `entries.ndjson` only."
         },
         "changed_fields": {
           "type": "array",
@@ -951,9 +953,9 @@
       "required": ["table", "revision", "values"],
       "properties": {
         "table": {
-          "description": "The type in the entity's chain whose table it is, such as `iki/dna.Sequence`, or for an extension, its plugin and the type it extends, such as `acme/lims:iki/dna.DNASequence`.",
+          "description": "The type in the entity's chain whose table it is, such as `iki/dna.Sequence`, or for an extension, its plugin and the type it extends, such as `acme/lims:iki/dna.DNASequence`. A registry entry's tables add `#entry`, such as `iki/small_molecule.Compound#entry`.",
           "type": "string",
-          "pattern": "^([a-z][a-z0-9_]*/[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*/[a-z][a-z0-9_]*\\.[A-Z][A-Za-z0-9]*$"
+          "pattern": "^([a-z][a-z0-9_]*/[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*/[a-z][a-z0-9_]*\\.[A-Z][A-Za-z0-9]*(#entry)?$"
         },
         "revision": {
           "type": "integer",
@@ -967,9 +969,15 @@
       "additionalProperties": false
     },
     "entry": {
-      "description": "A line of `entries.ndjson`: a registry entry the bundle's records are of (ADR 0115), with its identity, derived values and facts as they are now. Its history is its registry's, so it doesn't go: an import registers the identity in its project's registry, or finds it registered there.",
+      "description": "A line of `entries.ndjson`: a registry entry the bundle's records are of (ADR 0115), with its identity, derived values and facts as they are now, and its history as an entity's goes (ADR 0378): an import registers the identity in its project's registry with that history, or finds it registered there, keeping the history it has. An entry goes without its history when it's a lab list's option (ADR 0270), superseded, or has a revision made through a project other than the bundle's, which only that project is told of; a bundle made before ADR 0378 has none either.",
       "type": "object",
       "required": ["id", "type", "hrid", "values"],
+      "dependentRequired": {
+        "revisions": ["created_at", "created_by", "history"],
+        "history": ["revisions"],
+        "created_at": ["revisions"],
+        "created_by": ["revisions"]
+      },
       "properties": {
         "id": {
           "$ref": "#/$defs/uuid"
@@ -987,6 +995,35 @@
         "values": {
           "description": "Its fields, by name, as `history` gives them.",
           "type": "object"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "created_by": {
+          "description": "Who registered it: a line of `people.ndjson`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revisions": {
+          "description": "Every revision, 1 first: a registrar's is `curated`; the others were made through the bundle's project.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/revision"
+          }
+        },
+        "history": {
+          "description": "Each of its tables' values at each revision that changed it, as the source's history keeps them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/history"
+          }
         }
       },
       "additionalProperties": false

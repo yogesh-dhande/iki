@@ -821,6 +821,9 @@ class _Planner:
         revisions = [uuid.UUID(r["id"]) for r in sorted(line["revisions"], key=_number)]
         values = _current(line)
         entry = self.resolved.get(line.get("entry") or "")
+        # How many revisions of its entry's history the bundle has (ADR 0378): none from
+        # a bundle made before, or for an entry whose history didn't go.
+        entry_history = len(self.entries.get(line.get("entry") or "", {}).get("revisions") or ())
         if line.get("entry") and line["entry"] in self.entries:
             values = {**self.entries[line["entry"]]["values"], **values}
         row = ImportEntity(
@@ -863,11 +866,19 @@ class _Planner:
                     "same registry entry: a project has one record of each.",
                 )
             elif entry.here is not None:
-                row.why = f"Its registry entry here is {entry.hrid}."
+                row.why = f"Its registry entry here is {entry.hrid}." + (
+                    " It keeps its own history: the bundle's isn't merged into it."
+                    if entry_history
+                    else ""
+                )
             elif not entry.hrid:
                 row.why = (
-                    f"{line['hrid']} is another entity's HRID here: it's registered with a new one."
+                    f"{line['hrid']} is another entity's HRID here: it's registered with a new one"
+                    + (_with_history(entry_history) if entry_history else "")
+                    + "."
                 )
+            elif entry_history:
+                row.why = f"Its registry entry is registered here{_with_history(entry_history)}."
         else:
             row.action, row.adds = EntityPlan.NEW, len(revisions)
             if line["hrid"] in taken:
@@ -895,6 +906,8 @@ class _Planner:
             self.members["entries"][source["id"]] = {
                 "label": source["hrid"],
                 "registry": str(registry_of(self.made.project)),
+                # Registered with its history (ADR 0378): its revisions, as they were made.
+                **({"history": entry_history} if entry_history else {}),
             }
         setattr(self.counts, str(row.action), getattr(self.counts, str(row.action)) + 1)
         self.counts.revisions += row.adds
@@ -1000,6 +1013,10 @@ def sent_request(here: Entity) -> str:
         "import doesn't change a request once it's sent, as each side changes only its own "
         "fields. Change it here instead."
     )
+
+
+def _with_history(revisions: int) -> str:
+    return f", with its history ({revisions:,} revision{'' if revisions == 1 else 's'})"
 
 
 def _number(revision: dict[str, Any]) -> int:

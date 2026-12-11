@@ -37,7 +37,9 @@ ROOTS = ("iki_entities.Entity", "iki_entities.Revision", "iki_runs.ActionRun", "
 
 CARRIED: dict[str, str] = {
     "iki_entities.Entity": "entities.ndjson: each entity of the project, by its ID",
-    "iki_entities.Revision": "entities.ndjson: every revision, with who, when, how and why",
+    "iki_entities.Revision": (
+        "entities.ndjson and entries.ndjson: every revision, with who, when, how and why"
+    ),
     "iki_files.File": "files.ndjson, with the bytes of Iki's own files once each",
     "iki_files.Registration": "files.ndjson: a registered file's address and object version",
     "iki_runs.ActionRun": "runs.ndjson: the finished runs that made or changed its entities",
