@@ -14227,18 +14227,6 @@
           }
         },
         "states": {
-          "legacy": {
-            "name": "legacy",
-            "label": "Needs approval",
-            "description": "This form predates template approval and can seed a new draft.",
-            "set_by": [],
-            "locks": false,
-            "reason": null,
-            "on_edit": null,
-            "signature": null,
-            "maker": null,
-            "independent_of": []
-          },
           "recorded": {
             "name": "recorded",
             "label": "Draft",
@@ -14371,15 +14359,6 @@
                 "submitted"
               ]
             }
-          },
-          "legacy": {
-            "name": "legacy",
-            "label": "Existing unsigned templates",
-            "summary": "The migration preserves old forms so their managers can draft controlled editions.",
-            "route": [
-              "legacy"
-            ],
-            "moves": {}
           }
         },
         "file": "procedures/notebook_template_review.yaml"

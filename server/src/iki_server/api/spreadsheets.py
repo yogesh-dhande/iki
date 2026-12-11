@@ -514,11 +514,7 @@ def _out(me: User, imported: SpreadsheetImport) -> dict[str, Any]:
     ]
     state = services.state_of(imported)
     pinned = imported.applied_mapping
-    if pinned is not None or imported.state in (ImportState.COMMITTING, ImportState.COMMITTED):
-        # A legacy record's current template can no longer prove what it used.
-        shown_mapping = pinned["template"] if pinned is not None else None
-    else:
-        shown_mapping = imported.mapping_source
+    shown_mapping = pinned["template"] if pinned is not None else imported.mapping_source
     mine = imported.requested_by_id == me.pk and can(
         me, access.edit_action(imported.type), imported.project
     )

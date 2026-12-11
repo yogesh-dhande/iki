@@ -1,7 +1,9 @@
 """What the API sends and accepts."""
 
+from __future__ import annotations
+
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from ninja import Field, Schema
@@ -16,6 +18,10 @@ from iki_server.org.models import (
     Team,
     TeamRole,
 )
+
+if TYPE_CHECKING:
+    from iki_server.audit.log import AgentInfo
+    from iki_server.audit.models import Agent
 
 ProjectRoleName = Literal["viewer", "editor", "runner", "admin"]
 OrgRoleName = Literal["org_admin", "compute_admin", "auditor", "quarantine_admin"]
@@ -127,9 +133,7 @@ class AgentOut(Schema):
     """The agent that acted for the person (ADR 0072): an OAuth client, through one of
     the person's grants."""
 
-    client_id: str | None = Field(
-        description="The OAuth client's ID. Null for older records whose label doesn't name it."
-    )
+    client_id: str = Field(description="The OAuth client's ID.")
     name: str = Field(description="The client's name when it acted.")
     grant: UUID | None = Field(
         description="The person's grant to the client it acted under, if recorded."
@@ -138,27 +142,16 @@ class AgentOut(Schema):
     reported: AgentReportedOut
 
 
-def agent_out(agent: Any, label: str = "") -> dict[str, Any] | None:  # noqa: ANN401 - an Agent
-    """A record's agent, or for an older record, what its client label says."""
-    from iki_server.audit.log import legacy_agent
-
-    if agent is not None:
-        return {
-            "client_id": agent.client_id,
-            "name": agent.client_name,
-            "grant": agent.grant,
-            "mcp_session": agent.session or None,
-            "reported": {"software": agent.software or None, "model": agent.model or None},
-        }
-    if not label:
+def agent_out(agent: Agent | AgentInfo | None) -> dict[str, Any] | None:
+    """The stored or current agent’s attribution."""
+    if agent is None:
         return None
-    name, client_id = legacy_agent(label)
     return {
-        "client_id": client_id,
-        "name": name,
-        "grant": None,
-        "mcp_session": None,
-        "reported": {"software": None, "model": None},
+        "client_id": agent.client_id,
+        "name": agent.client_name,
+        "grant": agent.grant,
+        "mcp_session": agent.session or None,
+        "reported": {"software": agent.software or None, "model": agent.model or None},
     }
 
 

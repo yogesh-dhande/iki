@@ -9,10 +9,9 @@ from ninja import Field, Router, Schema
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller
-from iki_server.api.entities import _find
 from iki_server.api.problems import Problem
 from iki_server.api.storage import _container, _records
-from iki_server.entities import access
+from iki_server.entities import access, resolve
 from iki_server.entities.models import Entity
 from iki_server.storage import scan_identity
 from iki_server.storage import services as storage
@@ -140,7 +139,7 @@ def _confirmation(me: User, scan: ScanResolveIn) -> dict[str, Any]:
         records = _selection(me, scan.records)
         target = None
     else:
-        target = _find(me, scan.record)
+        target = resolve.find(me, scan.record)
         records = _records(me, scan.records) if scan.records is not None else [target]
         if all(record.pk != target.pk for record in records):
             raise _invalid_choice(

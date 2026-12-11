@@ -185,7 +185,7 @@ def _ignored_build_product(directory: Path, relative: Path) -> bool:
 def _measurement_resources(directory: Path, *, pinned: bool) -> dict[Path, bytes | None]:
     relative = Path("data", "oligo-measurement.wasm")
     generated = directory / relative
-    marker = generated.with_suffix(".sha256")
+    marker = generated.with_name(generated.name + DIGEST_SUFFIX)
     # Historical Git trees can carry their own module. Only discard an explicitly
     # ignored build product in a local checkout that no longer requests it.
     if (
@@ -237,10 +237,7 @@ def _annotation_resources(directory: Path) -> dict[Path, bytes | None]:
     is verified on every host, including for a local checkout."""
     relative = Path("data/dna-annotation.wasm")
     generated = directory / relative
-    marker = generated.with_name(generated.name + ".sha256")
-    if not marker.exists() and not marker.is_symlink():
-        # Older pinned plugin trees used the marker without the module suffix.
-        marker = generated.with_suffix(".sha256")
+    marker = generated.with_name(generated.name + DIGEST_SUFFIX)
     if not marker.exists() and not marker.is_symlink():
         return {}
     notice = generated.with_name("rust-standard-library.html")
@@ -390,7 +387,7 @@ def _digests_hold_here() -> bool:
 def _place_modules(directory: Path, files: Sequence[Path], *, pinned: bool) -> list[Path]:
     """Puts each compiled module `directory` asks for beside its digest, and checks it.
 
-    A plugin asks for one by tracking ``<module>.sha256``, which a ``git archive`` export
+    A plugin asks for one by tracking ``<name>.wasm.sha256``, which a ``git archive`` export
     carries while the module itself -- untracked, built -- is not there. The bytes come
     from :mod:`iki_spec.modules`, which iki-spec's wheel carries because its build backend
     and the server image's wasm stage build them into it. Either way the bytes are checked
@@ -407,12 +404,6 @@ def _place_modules(directory: Path, files: Sequence[Path], *, pinned: bool) -> l
         if digest.suffix != DIGEST_SUFFIX:
             continue
         module = digest.with_suffix("")
-        # Only this convention's digests, `<module>.wasm.sha256`. The annotation module's,
-        # `dna-annotation.wasm.sha256`, is one too, but :func:`prepared_source` has already
-        # staged and verified that module, so it is found in place here and checked again.
-        # The DNA measurement pins itself as `oligo-measurement.sha256`, which
-        # :func:`prepared_source` handles alone; without this check the name here would
-        # come out as `oligo-measurement`, which nothing builds.
         if module.suffix != ".wasm":
             continue
         relative = module.relative_to(directory).as_posix()

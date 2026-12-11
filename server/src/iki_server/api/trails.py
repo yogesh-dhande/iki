@@ -26,20 +26,12 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api import csvs
 from iki_server.api.common import caller
-from iki_server.api.entities import (
-    _find,
-    _holds_opened,
-    _lookup,
-    _people_out,
-    _runs_of,
-    _type_out,
-    refs_in,
-)
+from iki_server.api.entities import _holds_opened, _people_out, _runs_of, _type_out, refs_in
 from iki_server.api.folders import FolderCrumb
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.schemas import Page, ProjectRef, UserOut
 from iki_server.audit import log as audit
-from iki_server.entities import access, comments, folders, registry, services
+from iki_server.entities import access, comments, folders, registry, resolve, services
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.entities.search_exports import text
 from iki_server.entities.values import ids_in, shape, to_json
@@ -140,7 +132,7 @@ def list_contributors(
     revisions, of those you're told who made. ``project`` says whose record, as for
     reading it."""
     me = caller(request)
-    record = _find(me, ref, params.project)
+    record = resolve.find(me, ref, params.project)
     made = (
         Q(pk__in=Revision.objects.filter(entity=record).values("user_id"))
         | Q(pk__in=folders.events(me, record).values("actor_id"))
@@ -182,7 +174,7 @@ def list_organization_events(
     Only events from projects whose folders the caller can read are shown.
     """
     user = caller(request)
-    record = _find(user, ref, params.project)
+    record = resolve.find(user, ref, params.project)
     events = folders.events(user, record)
     if params.person is not None:
         events = events.filter(actor_id=params.person)
@@ -231,7 +223,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     before them, and nothing made after. No cell starts as a
     formula would (OWASP's CSV injection guidance): one that would starts with a quote."""
     me = caller(request)
-    record = _find(me, ref, project)
+    record = resolve.find(me, ref, project)
     entry, readable, curates = _entry_revisions(me, record)
     place = record.owner_project
     name = _file_name(record)
@@ -428,7 +420,7 @@ class _Trail:
                 for kind, ids in ids_in(dict(fields), {name: value}).items():
                     wanted[kind] |= ids
         owner = self.record.owner_project_id
-        refs, files = _lookup(self.user, wanted, projects={owner})
+        refs, files = resolve.lookup(self.user, wanted, projects={owner})
         row = {
             "refs": refs_in(refs, wanted["ref"], owner),
             "files": {str(i): f for i, f in files.items()},
@@ -495,14 +487,11 @@ def _signatures(revisions: Iterable[Revision]) -> dict[Any, list[str]]:
 
 def _hold_text(hold: Mapping[str, Any]) -> str:
     """What a revision added to a hold (ADR 0127) and how the hold was reviewed."""
-    if hold["legacy_gap"]:
-        how = "Earlier hold evidence is incomplete"
-    else:
-        how = "Saved anyway" if hold["held_by"] is not None else "Held by Iki’s check of its rules"
+    how = "Saved anyway" if hold["held_by"] is not None else "Held by Iki’s check of its rules"
     through = f", through {hold['agent']}" if hold["agent"] else ""
-    message = f" {hold['message']}" if hold["message"] is not None else ""
-    said = f"Held for review: {hold['label']}.{message} {how}{through}"
-    said += f": “{hold['reason']}”." if hold["reason"] is not None else ". Reason unavailable."
+    said = (
+        f"Held for review: {hold['label']}. {hold['message']} {how}{through}: “{hold['reason']}”."
+    )
     if hold["entry_revision"] is not None:
         said += f" Registry entry revision {hold['entry_revision']}."
     if hold["reviewer"] is not None and hold["reviewed_at"] is not None:

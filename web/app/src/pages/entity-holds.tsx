@@ -59,30 +59,16 @@ function Since({ lapse }: { lapse: Lapse }) {
 
 function Observations({ hold }: { hold: Hold }) {
   const evidence = hold.occurrences;
-  const latest = evidence.at(-1);
   return (
     <ul className="row-holds" aria-label="Failing observations">
       {evidence.map((o) => (
         <li key={o.id}>
-          {o.message ? (
-            <>
-              <span>{o.message}</span>{" "}
-            </>
-          ) : null}
-          {o.legacy_gap
-            ? "Earlier hold evidence is incomplete"
-            : o.held_by
-              ? personName(o.held_by)
-              : "Iki’s check of its plugins’ rules"}
-          {o.agent ? `, through ${o.agent}` : ""}
-          {o.held_at ? (
-            <>
-              , <RelativeTime value={o.held_at} />
-            </>
-          ) : null}{" "}
-          (revision {o.revision}
+          <span>{o.message}</span>{" "}
+          {o.held_by ? personName(o.held_by) : "Iki’s check of its plugins’ rules"}
+          {o.agent ? `, through ${o.agent}` : ""}, <RelativeTime value={o.held_at} /> (revision{" "}
+          {o.revision}
           {o.entry_revision == null ? "" : `, registry entry revision ${String(o.entry_revision)}`}
-          ): {o.reason === null ? "Reason unavailable." : <>“{o.reason}”</>}
+          ): “{o.reason}”
           {o.date_rule ? (
             <>
               {" "}
@@ -91,9 +77,6 @@ function Observations({ hold }: { hold: Hold }) {
           ) : null}
         </li>
       ))}
-      {!latest || latest.revision < hold.last_revision ? (
-        <li>Earlier hold evidence is incomplete.</li>
-      ) : null}
     </ul>
   );
 }

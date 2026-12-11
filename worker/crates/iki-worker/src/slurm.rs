@@ -38,8 +38,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use iki_protocol::{
-    FailInReason, HeartbeatIn, HeartbeatInState, HeartbeatOut, RunInput, RunInputJobSlurm, fill,
-    paths,
+    FailInReason, HeartbeatIn, HeartbeatInState, HeartbeatOut, RunInput, RunInputJobSlurm,
+    SlurmAllocIn, SlurmIn, SlurmInState, SlurmUsageIn, fill, paths,
 };
 use serde::{Deserialize, Serialize};
 
@@ -810,12 +810,13 @@ fn start(
     host.state(HeartbeatInState::Pending);
     report(
         host,
-        &serde_json::json!({
-            "slurm_id": id,
-            "state": "PENDING",
-            "submitted_at": now(),
-            "image_signer": pulled.signer,
-        }),
+        &SlurmIn {
+            slurm_id: Some(id.clone()),
+            state: Some(SlurmInState::PENDING),
+            submitted_at: Some(now()),
+            image_signer: Some(pulled.signer),
+            ..report_for(&host.lease_token)
+        },
     );
     Ok(id)
 }
@@ -916,15 +917,36 @@ fn now() -> String {
     commands::rfc3339(seconds)
 }
 
+fn report_for(lease_token: &str) -> SlurmIn {
+    SlurmIn {
+        lease_token: lease_token.to_owned(),
+        ended_at: None,
+        exit_code: None,
+        image_signer: None,
+        nodes: None,
+        reason: None,
+        slurm_id: None,
+        started_at: None,
+        state: None,
+        submitted_at: None,
+        usage: None,
+    }
+}
+
+/// Slurm can send states the worker's protocol doesn't know yet.
+fn report_state(state: &str) -> Option<SlurmInState> {
+    serde_json::from_value(state.into())
+        .ok()
+        .filter(|state| *state != SlurmInState::Unknown)
+}
+
 /// Says what Slurm reports of the job (`POST /jobs/{id}/slurm`). One the server doesn't
 /// take is noted, not fatal: the job goes on.
-fn report(host: &Job, fields: &serde_json::Value) {
-    let mut body = fields.clone();
-    body["lease_token"] = host.lease_token.clone().into();
+fn report(host: &Job, body: &SlurmIn) {
     let path = fill(paths::JOBS_SLURM, &[&host.id]);
     let deadline = Instant::now() + Duration::from_secs(60);
     match api::retrying(deadline, || {
-        host.api().post::<_, serde_json::Value>(&path, &body)
+        host.api().post::<_, serde_json::Value>(&path, body)
     }) {
         Ok(_) => {}
         Err(error @ (Error::Stale(_) | Error::Unauthorized(_))) => host.lost(&error),
@@ -1070,21 +1092,8 @@ enum Watched {
 
 /// Says what changed of the job as `squeue` lists it, since it was last seen doing `was`.
 fn seen(host: &Job, queued: &Queued, was: Option<Phase>) {
-    let mut fields = serde_json::json!({});
-    if commands::STATES.contains(&queued.state.as_str()) {
-        fields["state"] = queued.state.clone().into();
-    }
-    fields["reason"] = queued.reason.clone().into();
-    if !queued.nodes.is_empty() {
-        fields["nodes"] = queued.nodes.clone().into();
-    }
-    if let Some(started) = queued
-        .started
-        .filter(|_| commands::phase(&queued.state) == Phase::Running)
-    {
-        fields["started_at"] = commands::rfc3339(started).into();
-    }
-    if commands::phase(&queued.state) == Phase::Running && was != Some(Phase::Running) {
+    let phase = commands::phase(&queued.state);
+    if phase == Phase::Running && was != Some(Phase::Running) {
         host.state(HeartbeatInState::Running);
         host.line(&format!(
             "iki-worker: Slurm job {} started on {}.\n",
@@ -1096,7 +1105,19 @@ fn seen(host: &Job, queued: &Queued, was: Option<Phase>) {
             }
         ));
     }
-    report(host, &fields);
+    report(
+        host,
+        &SlurmIn {
+            state: report_state(&queued.state),
+            reason: Some(queued.reason.clone()),
+            nodes: (!queued.nodes.is_empty()).then(|| queued.nodes.clone()),
+            started_at: queued
+                .started
+                .filter(|_| phase == Phase::Running)
+                .map(commands::rfc3339),
+            ..report_for(&host.lease_token)
+        },
+    );
 }
 
 /// How the job ended, from `sacct` (or, on a cluster without accounting, the exit status
@@ -1139,7 +1160,7 @@ fn ended_as(
             )),
         };
     };
-    report(host, &accounting(&found));
+    report(host, &accounting(&host.lease_token, &found));
     let code = found.exit().or(noted).unwrap_or(1);
     let timeout = plan.timeout.as_secs();
     match found.state.as_str() {
@@ -1208,39 +1229,30 @@ fn interrupted(message: String) -> Ran {
 }
 
 /// What `sacct` says, as the server takes it.
-fn accounting(found: &Accounted) -> serde_json::Value {
-    let mut fields = serde_json::json!({
-        "usage": {
-            "elapsed": found.elapsed,
-            "cpu_seconds": found.cpu_seconds,
-            "max_rss": found.max_rss,
-            "alloc": {
-                "cpu": found.alloc_cpu,
-                "memory": found.alloc_memory,
-                "gpu_count": found.alloc_gpus,
-            },
-        },
-    });
-    if commands::STATES.contains(&found.state.as_str()) {
-        fields["state"] = found.state.clone().into();
+fn accounting(lease_token: &str, found: &Accounted) -> SlurmIn {
+    SlurmIn {
+        state: report_state(&found.state),
+        nodes: (!found.nodes.is_empty() && found.nodes != "None assigned")
+            .then(|| found.nodes.clone()),
+        submitted_at: found.submitted.map(commands::rfc3339),
+        started_at: found.started.map(commands::rfc3339),
+        ended_at: found.ended.map(commands::rfc3339),
+        exit_code: found
+            .exit_code
+            .contains(':')
+            .then(|| found.exit_code.clone()),
+        usage: Some(SlurmUsageIn {
+            elapsed: found.elapsed,
+            cpu_seconds: found.cpu_seconds,
+            max_rss: found.max_rss,
+            alloc: Some(SlurmAllocIn {
+                cpu: found.alloc_cpu,
+                memory: found.alloc_memory,
+                gpu_count: found.alloc_gpus,
+            }),
+        }),
+        ..report_for(lease_token)
     }
-    if !found.nodes.is_empty() && found.nodes != "None assigned" {
-        fields["nodes"] = found.nodes.clone().into();
-    }
-    for (key, at) in [
-        ("submitted_at", found.submitted),
-        ("started_at", found.started),
-        ("ended_at", found.ended),
-    ] {
-        if let Some(at) = at {
-            fields[key] = commands::rfc3339(at).into();
-        }
-    }
-    // `code:signal`, when sacct knows it.
-    if found.exit_code.contains(':') {
-        fields["exit_code"] = found.exit_code.clone().into();
-    }
-    fields
 }
 
 fn status(code: i32) -> ExitStatus {
@@ -1732,7 +1744,7 @@ mod tests {
     #[test]
     fn what_sacct_says_goes_to_the_server_as_it_takes_it() {
         let found = Accounted {
-            state: "COMPLETED".into(),
+            state: "OUT_OF_MEMORY".into(),
             cancelled_by: None,
             exit_code: "0:0".into(),
             elapsed: Some(42),
@@ -1746,18 +1758,25 @@ mod tests {
             started: Some(1_700_000_010),
             ended: Some(1_700_000_052),
         };
-        let fields = accounting(&found);
-        assert_eq!(fields["state"], "COMPLETED");
+        let fields = serde_json::to_value(accounting("lease", &found)).unwrap();
+        assert_eq!(fields["lease_token"], "lease");
+        assert_eq!(fields["state"], "OUT_OF_MEMORY");
         assert_eq!(fields["exit_code"], "0:0");
         assert_eq!(fields["usage"]["elapsed"], 42);
         assert_eq!(fields["usage"]["alloc"]["cpu"], 2.0);
         assert_eq!(fields["nodes"], "c1");
         assert_eq!(fields["started_at"], "2023-11-14T22:13:30Z");
-        // An exit code sacct didn't give isn't sent.
-        let unknown = accounting(&Accounted {
-            exit_code: String::new(),
-            ..found
-        });
+        let unknown = serde_json::to_value(accounting(
+            "lease",
+            &Accounted {
+                state: "NEW_SLURM_STATE".into(),
+                exit_code: String::new(),
+                ..found
+            },
+        ))
+        .unwrap();
+        assert!(unknown.get("state").is_none());
         assert!(unknown.get("exit_code").is_none());
+        assert_eq!(unknown["usage"], fields["usage"]);
     }
 }

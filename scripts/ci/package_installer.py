@@ -91,9 +91,18 @@ def validate_lock(lock: bytes, now: datetime) -> None:
     for chart in (database["chart"], certificates["chart"]):
         if not re.fullmatch(rf"oci://[^@\s]+@sha256:{SHA256}", chart):
             raise ValueError("Pin installer charts by OCI digest.")
+    # The previous PostgreSQL major, for an external database still on it (ADR 0359): its
+    # dumps and restore tests use its own client and server.
+    current = int(database["postgresql_version"].split(".")[0])
+    previous = database["previous_postgresql"]
+    if int(previous["version"].split(".")[0]) != current - 1:
+        raise ValueError("Pin the PostgreSQL major before the bundled one as the previous one.")
+    if not previous["image"].split("@")[0].endswith(f":{previous['version']}-standard-trixie"):
+        raise ValueError("Pin the previous PostgreSQL image at its version.")
     images = (
         database["image"],
         database["postgresql_image"],
+        previous["image"],
         data["seaweedfs"]["image"],
         *certificates["images"].values(),
     )

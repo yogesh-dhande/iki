@@ -521,19 +521,6 @@ export function unregisteredChoice(problem: Problem | undefined): UnregisteredCh
   return { index: problem.index, position: problem.position, sources: problem.observations };
 }
 
-/**
- * Whether a 409 is about the scan, not about a newer version of what's recorded: one that
- * can't identify a tube, one several readable tubes share, or an unregistered label that
- * needs the person to say which tube it is.
- */
-export function isScanConflict(problem: Problem | undefined): boolean {
-  return (
-    problem?.code === "scan_unavailable" ||
-    problem?.code === "scan_ambiguous" ||
-    problem?.code === "count_unregistered_choice"
-  );
-}
-
 /** Where a candidate is: “BOX-000014 Kinase retains, A2”, or that it isn't in a box. */
 export function candidatePlace(c: ScanCandidate): string {
   if (!c.box) return c.position ? `At ${c.position}` : "Not in a box you can open";

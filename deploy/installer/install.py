@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from base64 import b64encode, urlsafe_b64encode
@@ -304,6 +305,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     database = install.add_argument_group("external PostgreSQL")
     database.add_argument("--database-app-uri-file", type=Path, help="the app role's URI")
     database.add_argument("--database-migrator-uri-file", type=Path, help="the schema owner's URI")
+    database.add_argument(
+        "--database-preflight-uri-file",
+        type=Path,
+        help="URI of a role that reads every table and writes none, for upgrade checks",
+    )
     database.add_argument("--database-ca-file", type=Path, help="CA that signs the database")
     database.add_argument(
         "--database-network",
@@ -402,6 +408,17 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         type=Path,
         help="CA that signs Iki's HTTPS certificate, if the install's isn't kept in /etc/iki",
     )
+    external = upgrade.add_argument_group("external PostgreSQL")
+    external.add_argument(
+        "--rollback-database",
+        help="an empty database on the same server, owned by Iki's schema owner, that a "
+        "failed upgrade restores its recovery point into",
+    )
+    external.add_argument(
+        "--database-free-gib",
+        type=int,
+        help="free space on the database server, in GiB, as its operator measured it",
+    )
     args = parser.parse_args(argv)
     if args.command == "install":
         install.validating = True
@@ -474,13 +491,15 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
     external_db = (
         args.database_app_uri_file,
         args.database_migrator_uri_file,
+        args.database_preflight_uri_file,
         args.database_ca_file,
     )
     if args.database == "external":
         if not all(external_db) or not args.database_network:
             parser.error(
                 "Set --database-app-uri-file, --database-migrator-uri-file, "
-                "--database-ca-file and --database-network for external PostgreSQL."
+                "--database-preflight-uri-file, --database-ca-file and --database-network "
+                "for external PostgreSQL."
             )
     elif any(external_db) or args.database_network:
         parser.error("Set database files only with --database external.")
@@ -505,11 +524,6 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
         parser.error("Provide the ACME directory as an https:// URL.")
     if args.acme_email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", args.acme_email):
         parser.error("Provide an ACME contact email address.")
-    if args.backup_target and args.database != "bundled":
-        parser.error(
-            "The installer backs up the bundled database: an external one's backups are its "
-            "operator's."
-        )
     if args.registry_ca and not args.registry_mirror:
         parser.error("Use --registry-ca only with --registry-mirror.")
     if len({registry for registry, _ in args.registry_mirror}) != len(args.registry_mirror):
@@ -1180,6 +1194,87 @@ def local_volume(
     }
 
 
+#: The role and database names the installer puts in SQL and in CloudNativePG's specs.
+DATABASE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+
+
+@dataclass(frozen=True)
+class DatabaseURI:
+    """A postgres:// URI, read for what the installer needs from it."""
+
+    uri: str
+    role: str
+    host: str
+    database: str
+    port: int = 5432
+
+    def to(self, database: str) -> str:
+        """The same role and server, another database."""
+        parts = urllib.parse.urlsplit(self.uri)
+        return urllib.parse.urlunsplit(parts._replace(path="/" + database))
+
+    def checked(self, database: str | None = None) -> str:
+        """For the installer's own clients: verify-full TLS against Iki's database CA,
+        whatever the URI asks for."""
+        parts = urllib.parse.urlsplit(self.to(database or self.database))
+        query = [
+            (k, v)
+            for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+            if k not in {"sslmode", "sslrootcert"}
+        ]
+        query += [("sslmode", "verify-full"), ("sslrootcert", DATABASE_CA_PATH)]
+        return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
+
+
+#: Where the installer's database clients find Iki's database CA.
+DATABASE_CA_PATH = "/etc/iki-db-ca/ca.crt"
+
+
+def database_uri(uri: str, what: str) -> DatabaseURI:
+    try:
+        parts = urllib.parse.urlsplit(uri)
+        port = parts.port
+    except ValueError:
+        raise InstallError(f"The {what} must be a postgres:// URI.") from None
+    database = urllib.parse.unquote(parts.path.removeprefix("/"))
+    role = urllib.parse.unquote(parts.username or "")
+    if (
+        parts.scheme not in {"postgres", "postgresql"}
+        or not parts.hostname
+        or "," in (parts.netloc)
+    ):
+        raise InstallError(f"The {what} must be a postgres:// URI naming one server.")
+    for name, kind in ((role, "role"), (database, "database")):
+        if not DATABASE_NAME.fullmatch(name):
+            raise InstallError(
+                f"The {what} must name its {kind} in lowercase letters, digits and "
+                f"underscores: {name or 'none'} isn't."
+            )
+    return DatabaseURI(uri, role, f"{parts.hostname}:{port or 5432}", database, port or 5432)
+
+
+def database_ports(state: State | None) -> list[int]:
+    """The external database's ports, as the install recorded them from its URIs."""
+    step = (state.steps if state else {}).get("database") or {}
+    return [int(port) for port in step.get("ports", [])]
+
+
+def postgresql_image(pins: dict[str, Any], major: str) -> str:
+    """The pinned PostgreSQL image of a supported major: the bundled database's, or the
+    previous major's, for an external server still on it (ADR 0359)."""
+    images = {pins["postgresql_version"].split(".")[0]: pins["postgresql_image"]}
+    previous = pins.get("previous_postgresql")
+    if previous:
+        images[previous["version"].split(".")[0]] = previous["image"]
+    if major not in images:
+        raise InstallError(
+            f"The database runs PostgreSQL {major}, and Iki supports PostgreSQL "
+            f"{' and '.join(sorted(images))}. Upgrade the database first "
+            "(docs/postgresql-versions.md)."
+        )
+    return str(images[major])
+
+
 def database_cluster(
     image: str,
     capacity: str,
@@ -1187,10 +1282,14 @@ def database_cluster(
     name: str = DATABASE_CLUSTER,
     namespace: str = NAMESPACE,
     preflight_role: bool = False,
+    owner: str = "iki",
+    app_role: str = "iki_app",
 ) -> dict[str, Any]:
+    """``owner`` and ``app_role`` name the roles: a restore test of an external database's
+    point recreates its roles, so the dump's ownership and grants restore as they were."""
     roles: list[dict[str, Any]] = [
         {
-            "name": "iki_app",
+            "name": app_role,
             "ensure": "present",
             "login": True,
             "inherit": True,
@@ -1216,7 +1315,7 @@ def database_cluster(
         "spec": {
             "instances": 1,
             "imageName": image,
-            "bootstrap": {"initdb": {"database": "iki", "owner": "iki", "dataChecksums": True}},
+            "bootstrap": {"initdb": {"database": "iki", "owner": owner, "dataChecksums": True}},
             "managed": {"roles": roles},
             "storage": {"storageClass": STORAGE_CLASS, "size": capacity},
             "resources": {
@@ -1509,7 +1608,10 @@ def iki_values(
     stock_lock: str,
     file_ca: bool,
     key_versions: dict[str, str] | None = None,
+    database_ports: Sequence[int] = (),
 ) -> dict[str, Any]:
+    """``database_ports`` are an external database's, as its URIs name them: Iki's pods
+    reach it on those ports alone."""
     repository, digest = image_parts(release["server_image"])
     bundled_db = settings.database == "bundled"
     bundled_objects = settings.object_store == "bundled"
@@ -1554,6 +1656,8 @@ def iki_values(
     else:
         database_to = [{"ipBlock": {"cidr": cidr}} for cidr in settings.database_networks]
     egress: dict[str, Any] = {"database": {"to": database_to}}
+    if not bundled_db and database_ports:
+        egress["database"]["ports"] = sorted(set(database_ports))
     if bundled_objects and settings.loopback:
         egress["objectStorage"] = {
             "ports": [8333],
@@ -1913,13 +2017,7 @@ class Installer(ClusterTools):
             read_public_file(self.args.certificate, "certificate")
             read_secret_file(self.args.private_key, "private key")
         if self.settings.database == "external":
-            for path, what in (
-                (self.args.database_app_uri_file, "database app URI"),
-                (self.args.database_migrator_uri_file, "database migrator URI"),
-            ):
-                uri = read_secret_file(path, what).decode(errors="replace").strip()
-                if not re.fullmatch(r"postgres(ql)?://\S+", uri):
-                    raise InstallError(f"The {what} must be a postgres:// URI.")
+            self.external_uris()
             read_public_file(self.args.database_ca_file, "database CA")
         if self.settings.object_store == "external":
             self.object_credentials()
@@ -2257,12 +2355,7 @@ class Installer(ClusterTools):
 
     def install_database(self) -> dict[str, Any]:
         pins = self.dependencies["cloudnative_pg"]
-        chart, chart_digest = pins["chart"].split("@", 1)
-        reference, version = chart.rsplit(":", 1)
-        repository, digest = image_parts(pins["image"])
-        tag = pins["image"].split("@", 1)[0].rsplit(":", 1)[1]
-        values = {"image": {"repository": repository, "tag": f"{tag}@{digest}"}}
-        self.helm_install("cnpg", "cnpg-system", reference, version, chart_digest, values)
+        self.install_database_operator()
         if self.get("secret", "-n", NAMESPACE, "iki-db-runtime") is None:
             password = token(32).decode()
             role = secret(
@@ -2305,19 +2398,62 @@ class Installer(ClusterTools):
             "volume": str(self.data / "postgresql"),
         }
 
+    def external_uris(self) -> dict[str, str]:
+        """The three roles' URIs: one database on one server, each its own role."""
+        found = {
+            what: read_secret_file(path, f"database {what} URI").decode(errors="replace").strip()
+            for what, path in (
+                ("app", self.args.database_app_uri_file),
+                ("migrator", self.args.database_migrator_uri_file),
+                ("preflight", self.args.database_preflight_uri_file),
+            )
+        }
+        parts = {what: database_uri(uri, f"database {what} URI") for what, uri in found.items()}
+        roles = [part.role for part in parts.values()]
+        if len(set(roles)) != len(roles):
+            raise InstallError(
+                "The database app, migrator and preflight URIs must each name a role of its own."
+            )
+        if len({(part.host, part.database) for part in parts.values()}) != 1:
+            raise InstallError(
+                "The database app, migrator and preflight URIs must name the same server and "
+                "database."
+            )
+        return found
+
+    def install_database_operator(self) -> dict[str, Any]:
+        """CloudNativePG: the bundled database's operator, and the restore test's for both."""
+        pins = self.dependencies["cloudnative_pg"]
+        chart, chart_digest = pins["chart"].split("@", 1)
+        reference, version = chart.rsplit(":", 1)
+        repository, digest = image_parts(pins["image"])
+        tag = pins["image"].split("@", 1)[0].rsplit(":", 1)[1]
+        values = {"image": {"repository": repository, "tag": f"{tag}@{digest}"}}
+        self.helm_install("cnpg", "cnpg-system", reference, version, chart_digest, values)
+        return {"operator": pins["version"]}
+
     def external_database(self) -> dict[str, Any]:
-        app = read_secret_file(self.args.database_app_uri_file, "database app URI").strip()
-        migrator = read_secret_file(
-            self.args.database_migrator_uri_file, "database migrator URI"
-        ).strip()
+        """The institution's database, through Secrets; and the operator its restore tests
+        need. The preflight role's URI is the upgrade check's connection, as the bundled
+        database's read-only role is."""
+        uris = self.external_uris()
         ca = read_public_file(self.args.database_ca_file, "database CA")
         for name, data in (
-            ("iki-db-runtime", {"uri": app}),
-            ("iki-db-migrator", {"uri": migrator}),
+            ("iki-db-runtime", {"uri": uris["app"].encode()}),
+            ("iki-db-migrator", {"uri": uris["migrator"].encode()}),
+            (PREFLIGHT_SECRET, {"uri": uris["preflight"].encode()}),
             ("iki-db-ca", {"ca.crt": ca}),
         ):
             self.kubectl("apply", "-f", "-", stdin=json.dumps(secret(name, data)).encode())
-        return {"ca_sha256": sha256_bytes(ca), "networks": list(self.settings.database_networks)}
+        operator = self.install_database_operator()
+        ports = sorted({database_uri(uri, what).port for what, uri in uris.items()})
+        return {
+            "ca_sha256": sha256_bytes(ca),
+            "networks": list(self.settings.database_networks),
+            # Iki's egress to the database allows these ports alone (iki_values).
+            "ports": ports,
+            **operator,
+        }
 
     def preflight_role_secrets(self) -> None:
         """The read-only role's password, for CloudNativePG, and its connection, for the
@@ -2441,6 +2577,7 @@ class Installer(ClusterTools):
             lock["metadata"]["name"],
             self.trusted_ca() is not None,
             self.key_versions(),
+            database_ports(self.state),
         )
 
     def key_versions(self) -> dict[str, str]:
@@ -3044,10 +3181,12 @@ class Restart(ClusterTools):
                 return any(c["type"] == "Ready" and c["status"] == "True" for c in conditions)
 
             self.wait_until("the k3s node", node_ready, timeout=1200)
-            self.kubectl(
-                "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
-                "-l", f"cnpg.io/cluster={DATABASE_CLUSTER}", "--timeout=1200s", timeout=1260,
-            )  # fmt: skip
+            if Settings(**state.settings).database == "bundled":
+                self.kubectl(
+                    "-n", NAMESPACE, "wait", "--for=condition=Ready", "pod",
+                    "-l", f"cnpg.io/cluster={DATABASE_CLUSTER}", "--timeout=1200s",
+                    timeout=1260,
+                )  # fmt: skip
             self.kubectl(
                 "-n", NAMESPACE, "rollout", "status", f"deploy/{RELEASE}-web",
                 "--timeout=1200s", timeout=1260,

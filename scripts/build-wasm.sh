@@ -46,7 +46,7 @@ cp target/wasm32-unknown-unknown/release/iki_wasm.wasm "$root/spec/src/iki_spec/
 # built elsewhere can carry native rustc's Wasm bytes, which can differ by host.
 module="$root/spec/src/iki_spec/oligo-measurement.wasm"
 test -s "$module"
-digest=$(cat "$root/plugins/dna/data/oligo-measurement.sha256")
+digest=$(cat "$root/plugins/dna/data/oligo-measurement.wasm.sha256")
 if [ "${#digest}" -ne 64 ] || ! printf '%s\n' "$digest" | grep -Eq '^[0-9a-f]{64}$'; then
   echo "The DNA measurement marker must hold a SHA-256 digest." >&2
   exit 1

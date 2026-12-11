@@ -24,7 +24,9 @@ jobs:
       matrix:
         # server: a lab's installation on its own hostname, its backups and upgrades.
         # personal: one person's, on this machine only, with the sample data.
-        scenario: [server, personal]
+        # external-17 and external-18: on an institution's PostgreSQL of each supported
+        # major, its points, restore tests, and upgrades that pass and that roll back.
+        scenario: [server, personal, external-17, external-18]
         arch: [amd64, arm64]
         include:
           - arch: amd64

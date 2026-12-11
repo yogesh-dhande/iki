@@ -11,10 +11,10 @@ from ninja import Field, Query, Router, Schema, Status
 from pydantic import ConfigDict, StringConstraints, model_validator
 
 from iki_server.api.common import caller, project
-from iki_server.api.entities import _find, _referenced, _title
+from iki_server.api.entities import _referenced
 from iki_server.api.pagination import PageParams, page, page_by, page_union
 from iki_server.api.schemas import Page, ProjectRef
-from iki_server.entities import folders, registry, services
+from iki_server.entities import folders, registry, resolve, services
 from iki_server.entities.models import Folder, FolderPlacement
 from iki_server.entities.values import shape, to_json
 from iki_server.org.permissions import Action
@@ -254,7 +254,7 @@ def list_folder_contents(
                     "id": record.pk,
                     "type": record.type,
                     "hrid": record.hrid,
-                    "title": _title(record, shown),
+                    "title": resolve.title(record, shown),
                     "archived": record.archived_at is not None,
                     "locked": record.locked,
                     "updated_at": record.updated_at,
@@ -376,7 +376,7 @@ def list_record_folders(
     parameter resolves a record with an ambiguous HRID, and all its readable paths are returned.
     """
     user = caller(request)
-    record = _find(user, ref, params.project)
+    record = resolve.find(user, ref, params.project)
     found = page(folders.placements(user, record), params)
     return {**found, "items": placement_paths(found["items"])}
 

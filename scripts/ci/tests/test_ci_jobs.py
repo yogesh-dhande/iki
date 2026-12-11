@@ -47,11 +47,15 @@ LIGHT_JOB_CONDITIONS = {
 }
 
 
-def workflow(name: str) -> dict[str, Any]:
+def definition(path: Path) -> dict[str, Any]:
     # BaseLoader preserves the key "on", which YAML 1.1 treats as a boolean.
-    data = yaml.load((WORKFLOWS / name).read_text(), Loader=yaml.BaseLoader)  # noqa: S506
+    data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)  # noqa: S506
     assert isinstance(data, dict)
     return data
+
+
+def workflow(name: str) -> dict[str, Any]:
+    return definition(WORKFLOWS / name)
 
 
 def test_ci_job_selection() -> None:
@@ -153,6 +157,59 @@ def test_nightly_postgres_17_shards_cover_the_full_server_suite() -> None:
         "nightly-${{ github.run_attempt }}-postgres-17-${{ matrix.kind }}-${{ matrix.shard }}"
     )
     assert "postgres-17" in jobs["report"]["needs"]
+
+
+@pytest.mark.parametrize(
+    ("workflow_name", "job", "shard"),
+    [
+        ("post-merge.yml", "python-tests", "${{ matrix.python }}-${{ matrix.shard }}"),
+        ("nightly.yml", "tests", "nightly-${{ matrix.shard }}"),
+        ("nightly.yml", "postgres-17", "postgres-17-${{ matrix.shard }}"),
+    ],
+)
+def test_python_browser_shards_share_setup_and_upload_after_failures(
+    workflow_name: str, job: str, shard: str
+) -> None:
+    steps = workflow(workflow_name)["jobs"][job]["steps"]
+    setup = next(
+        i
+        for i, step in enumerate(steps)
+        if step.get("uses") == "./.github/actions/python-test-setup"
+    )
+    assert steps[setup]["with"]["kind"] == "${{ matrix.kind }}"
+    run = next(i for i, step in enumerate(steps) if "pytest " in step.get("run", ""))
+    upload = next(
+        i
+        for i, step in enumerate(steps)
+        if step.get("uses") == "./.github/actions/python-browser-traces"
+    )
+    assert setup < run < upload
+    assert steps[setup]["id"] == "python"
+    path = "${{ steps.python.outputs.trace-path }}"
+    assert steps[run]["env"]["IKI_BROWSER_ARTIFACTS"] == path
+    assert steps[upload]["if"] == "always() && matrix.kind == 'browser'"
+    assert steps[upload]["with"] == {"path": path, "shard": shard}
+
+
+def test_browser_traces_use_the_run_and_attempt_and_keep_three_days() -> None:
+    actions = WORKFLOWS.parent / "actions"
+    setup = definition(actions / "python-test-setup" / "action.yml")
+    assert setup["outputs"]["trace-path"]["value"] == (
+        "${{ inputs.kind == 'browser' && format('{0}/browser-failures/{1}/{2}', "
+        "runner.temp, github.run_id, github.run_attempt) || '' }}"
+    )
+
+    (upload,) = definition(actions / "python-browser-traces" / "action.yml")["runs"]["steps"]
+    assert upload["if"] == "always() && inputs.path != ''"
+    assert upload["with"] == {
+        "name": (
+            "browser-failures-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.shard }}"
+        ),
+        "path": "${{ inputs.path }}",
+        "if-no-files-found": "ignore",
+        "compression-level": "0",
+        "retention-days": "3",
+    }
 
 
 @pytest.mark.parametrize(
