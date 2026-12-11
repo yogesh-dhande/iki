@@ -28,7 +28,7 @@ from iki_server.runs.models import (
     Lineage,
     RunEffect,
 )
-from iki_spec.model import LaunchCheck
+from iki_spec.model import Field, LaunchCheck
 
 pytestmark = pytest.mark.django_db
 
@@ -419,6 +419,10 @@ def test_launch_checks_refuse_a_run_or_whole_batch(
     assert action is not None
     checked = replace(
         action,
+        params={
+            **action.params,
+            "seed": Field(name="seed", type="int", has_default=True, default=0),
+        },
         checks={
             "seed": LaunchCheck(
                 when='inputs.protein[0].values.sequence.startsWith("MKVSRC")',
