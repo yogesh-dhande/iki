@@ -353,8 +353,8 @@ describe("confirmations over what has focus", () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        observe() {}
-        disconnect() {}
+        observe = vi.fn();
+        disconnect = vi.fn();
       },
     );
     const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);

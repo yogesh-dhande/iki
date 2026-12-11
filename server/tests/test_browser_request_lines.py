@@ -143,9 +143,12 @@ def test_the_core_sets_where_each_sample_is(open_as: Any, world: World, color_sc
     # and its release land on it).
     tube = card.get_by_role("checkbox", name=f"Choose {tubes[0].hrid}")
     page.evaluate(AT_THE_NOTICES, f"Choose {tubes[0].hrid}")
-    pressed_at = top_of(tube)
-    tube.check()
-    assert abs(top_of(tube) - pressed_at) <= 1
+    at = tube.bounding_box()
+    assert at is not None
+    # Pressed where it is, at its middle, as a person would: not scrolled first.
+    page.mouse.click(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+    expect(tube).to_be_checked()
+    assert abs(top_of(tube) - at["y"]) <= 1
     expect(card.get_by_role("button", name="Mark received")).to_have_attribute(
         "aria-disabled", "true"
     )
