@@ -55,6 +55,13 @@ MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.folders",
     "iki_server.bundles.members.edits",
     "iki_server.bundles.members.snapshots",
+    # A whole project's own setup: what its lab configured, after the records it names.
+    "iki_server.bundles.members.searches",
+    "iki_server.bundles.members.dashboard",
+    "iki_server.bundles.members.calculations",
+    "iki_server.bundles.members.triggers",
+    "iki_server.bundles.members.mappings",
+    "iki_server.bundles.members.spreadsheets",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.
@@ -172,6 +179,13 @@ class Member:
     #: Applied before the entities, whose rows need its: the review procedures they're
     #: pinned to (ADR 0378). Others are applied after the entities and runs.
     first: bool = False
+    #: For a whole project's bundle, the project's runs its lines will name, asked before the
+    #: export finds what goes: the finished ones go, as the runs notebook documents name do,
+    #: such as a trigger's firing's whose run changed nothing.
+    runs: Callable[[Project], Iterable[uuid.UUID]] | None = None
+    #: Likewise, the project's files its lines will name: they go, as a run's files do, such as
+    #: the workbook a spreadsheet import read.
+    files: Callable[[Project], Iterable[uuid.UUID]] | None = None
 
     @property
     def path(self) -> str:

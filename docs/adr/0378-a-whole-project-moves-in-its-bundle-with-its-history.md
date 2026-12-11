@@ -213,6 +213,67 @@ target's.**
 - The procedures are written before the records, since a record's state
   names its procedure's flow.
 
+**A whole project's own setup goes with it.** What its lab configured goes
+in six more members, each only in a whole project's bundle: they're the
+project's, not a record's, so records picked from it go without them.
+
+- **`searches.ndjson`**: its saved searches, each its owner's (ADR 0037).
+  A search of every project is its owner's alone and stays.
+- **`dashboard.ndjson`**: the app its page opens with (ADR 0090), which is
+  one of its records.
+- **`calculations.ndjson`**: the calculations its Admin turned off, or on
+  again (ADR 0310), with who and why. A calculation's definition is its
+  plugin's action, and what needs working out again is rebuilt.
+- **`triggers.ndjson`**: its triggers (ADR 0080), on or off, each with its
+  settled firings: the record of what its automation did. A pending
+  firing, or one whose run hasn't finished, is still at work and stays
+  with its run. The runs the firings launched go, even one that changed
+  nothing: a member names the runs and files its lines need, and a whole
+  project's finished runs and its own files among them go.
+- **`mappings.ndjson`** and **`spreadsheets.ndjson`**: its saved
+  spreadsheet mappings, and each committed import whose run goes (ADR
+  0178): which workbook and sheet, its columns, the mapping it applied,
+  who imported it and why. The workbook and the rows the run wrote go
+  with it. A draft, or an import that failed or was discarded,
+  wrote nothing and stays. Its preview's rows don't go: the run's creates
+  file is what was written.
+
+Where it's imported:
+
+- **The target's own setup is kept.** A row the project has by its ID
+  (an earlier import's) is the same row. So is a trigger or calculation
+  setting of the same name, a saved search its owner has by that name
+  with the same query, or a mapping of that type and name with the same
+  columns. The target's own is kept as it is, and the plan says where the
+  bundle's differs, as a project's review choices are (above). A
+  dashboard arrives only if the project has none. A search or mapping
+  whose name is taken by a different one arrives as `<name> (imported)`,
+  so no one's search is lost or overwritten.
+- **People are matched as every author is**: a search's owner, who turned a
+  trigger on, the account it runs as, who saved a mapping or imported a
+  sheet. Recorded attribution and times are kept.
+- **What the target lacks makes a row inert, not a problem.** A search
+  naming a type or field the target hasn't still arrives, and the plan
+  says what it can't find, as running it does. A mapping to a type the
+  target hasn't, or a setting of a calculation it hasn't installed,
+  arrives and applies once the plugin is deployed.
+- **Nothing fires on the import's own writes.** The records an import makes
+  fire no trigger, the triggers are written after them, and firings
+  arrive settled, so nothing launches them again. A trigger that was on
+  keeps its state, unless it can't run here: its trigger or action isn't
+  installed, or the person or service account it ran as has no account
+  here. Then it arrives paused, as Iki pauses one: off, by nobody, saying
+  what's missing, with an audit event by the importer. An Admin turns it
+  on again once the target has it. A scheduled trigger that's on next
+  runs at its next time after the import, never for times it missed while
+  it moved. Whether the person it runs as may still run it here is checked
+  as it fires, as everywhere.
+- **A firing comes once**, by its ID, and joins the target's trigger of
+  its name if the project has one. A firing that names a record, file or
+  run that's neither in the bundle nor here (a request another project
+  sent, say) waits: the plan names that project by its slug and ID, and
+  importing the bundle again once it's here brings the firing.
+
 **What moves, what stays, and what is rebuilt.** Every table with a
 foreign key to an entity, revision, run or project is classified in
 `bundles/coverage.py`, and a test fails when one isn't. The classes are:
@@ -220,7 +281,7 @@ foreign key to an entity, revision, run or project is classified in
 - **carried**: entities, revisions and their parts, files and their uses,
   runs and their records, signatures, the audit events, comments,
   ledgers, folders, procedures and choices, notebook edits and
-  snapshots;
+  snapshots, and a whole project's setup;
 - **rebuilt on import** from what is carried: search documents and
   values, unique and range values, graph edges, lineage indexes, rule
   breaches, holds and guard lapses, recalculations, and low-stock alerts
@@ -230,15 +291,14 @@ foreign key to an entity, revision, run or project is classified in
   - webhooks, budgets, quotas, Slurm accounts, cost records;
   - legal holds (the target's admins place their own);
   - uploads in progress, unfinished runs and their jobs, run artifacts;
+  - app drafts: a preview for one person, for a day, never a record
+    (ADR 0090); the app saved from one goes;
   - run batches and workflows, which each run keeps as facts (ADR 0096);
 - **not carried yet, listed for a later slice**:
   - service requests, receipts and reconciliations;
   - notebook captures and step work;
   - signings and review assignments in progress;
-  - saved searches, dashboards, app drafts;
-  - project calculations and triggers;
-  - collection rules and links;
-  - spreadsheet imports and mappings.
+  - collection rules and links.
 
   A whole project's bundle lists how many rows the project has of each
   (`not_carried` in `bundle.json`). `verify_bundle` and the import plan show

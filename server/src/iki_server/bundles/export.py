@@ -229,7 +229,18 @@ def _collect(
         picked = list(
             Entity.objects.filter(owner_project=project, purged_at__isnull=True).order_by("pk")
         )
-    found = _find(project, picked)
+    found = _find(
+        project,
+        picked,
+        # What a whole project's setup names: its triggers' runs, say (ADR 0378).
+        {r for m in members.registered() if m.runs for r in m.runs(project)} if whole else (),
+    )
+    if whole:
+        # And the files a whole project's setup names (ADR 0378), of those that are its.
+        named = {f for m in members.registered() if m.files for f in m.files(project)}
+        found.files |= set(
+            access.project_files(project).filter(pk__in=named).values_list("pk", flat=True)
+        )
     entry_histories = _entry_histories(project, found)
     amendments = notebook_amendments.chains(by, found.entities.values())
     if not found.entities:
@@ -423,10 +434,12 @@ def _collect(
 # --- What goes ----------------------------------------------------------------------------------
 
 
-def _find(project: Project, picked: list[Entity]) -> _Found:
+def _find(project: Project, picked: list[Entity], runs: Iterable[uuid.UUID] = ()) -> _Found:
+    """What goes: ``picked``, what they refer to and the runs that made or changed them, and
+    of ``runs``, the project's finished ones."""
     from iki_plugin_iki__core.models import NotebookEntry_amendment
 
-    found = _Found()
+    found = _Found(named_runs=set(runs))
     for entity in picked:
         if entity.owner_project_id != project.pk:
             raise ExportError(

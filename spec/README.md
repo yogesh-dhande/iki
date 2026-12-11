@@ -4560,6 +4560,12 @@ procedures.ndjson  # the review procedure versions its records are pinned to, ap
 folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
 edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
 snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
+searches.ndjson    # a whole project's saved searches, each its owner's
+dashboard.ndjson   # the app a whole project's page opens with, one of its records
+calculations.ndjson # the calculations a whole project's Admin turned off, or on again
+triggers.ndjson    # a whole project's triggers, on or off, each with its settled firings
+mappings.ndjson    # a whole project's saved spreadsheet mappings
+spreadsheets.ndjson # a whole project's committed spreadsheet imports, each naming its workbook and run
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s

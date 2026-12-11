@@ -77,6 +77,19 @@ CARRIED: dict[str, str] = {
     "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
     "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
     "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
+    # A whole project's own setup (ADR 0378): what its lab configured.
+    "iki_searches.SavedSearch": "searches.ndjson: a whole project's saved searches, each its "
+    "owner's",
+    "iki_entities.ProjectDashboard": "dashboard.ndjson: the app a whole project's page opens with",
+    "iki_runs.ProjectCalculation": "calculations.ndjson: the calculations a whole project's Admin "
+    "turned off, or on again (ADR 0310)",
+    "iki_runs.ProjectTrigger": "triggers.ndjson: a whole project's triggers, on or off (ADR 0080)",
+    "iki_runs.TriggerFiring": "triggers.ndjson: each trigger's settled firings; one pending, or "
+    "whose run hasn't finished, is still at work and stays with its run",
+    "iki_spreadsheets.SavedMapping": "mappings.ndjson: a whole project's saved spreadsheet "
+    "mappings",
+    "iki_spreadsheets.SpreadsheetImport": "spreadsheets.ndjson: each committed import whose run "
+    "goes; a draft, or one that failed or was discarded, wrote nothing and stays (ADR 0178)",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -117,6 +130,8 @@ DEPLOYMENT: dict[str, str] = {
     "iki_webhooks.Webhook": "where this deployment sends events",
     "iki_webhooks.Delivery": "what this deployment sent",
     "iki_files.Upload": "a file on its way in here",
+    "iki_entities.AppDraft": "a preview for one person, for a day, never a record (ADR 0090): "
+    "the app saved from it goes",
     "iki_files.ScanRelease": "an operator's exception to a finding here (ADR 0217)",
     "iki_entities.Tombstone": "a purge here: a purged record doesn't go, and a reference to it "
     "is listed as outside the bundle",
@@ -163,12 +178,6 @@ NOT_YET: dict[str, str] = {
     "iki_entities.NotebookStepWork": "notebook step work (ADR 0335)",
     "iki_signatures.Signing": "a signing in progress (ADR 0124)",
     "iki_reviews.Assignment": "review assignments in progress",
-    "iki_searches.SavedSearch": "saved searches",
-    "iki_entities.ProjectDashboard": "the project's dashboard (ADR 0090)",
-    "iki_entities.AppDraft": "app drafts (ADR 0090)",
-    "iki_runs.ProjectCalculation": "project calculations (ADR 0310)",
-    "iki_runs.ProjectTrigger": "project triggers (ADR 0080)",
-    "iki_runs.TriggerFiring": "with project triggers",
     "iki_files.CollectionRule": "collection rules",
     "iki_files.CollectionRuleVersion": "with its collection rule",
     "iki_files.CollectionSource": "with its collection rule",
@@ -177,8 +186,6 @@ NOT_YET: dict[str, str] = {
     "iki_files.CollectionFlag": "with its collection rule",
     "iki_files.CollectionPreviewEntry": "with its collection rule",
     "iki_files.CollectionLink": "collection links",
-    "iki_spreadsheets.SpreadsheetImport": "spreadsheet imports (ADR 0178)",
-    "iki_spreadsheets.SavedMapping": "spreadsheet mappings",
 }
 
 CLASSES = {
