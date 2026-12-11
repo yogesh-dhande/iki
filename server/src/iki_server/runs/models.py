@@ -32,7 +32,6 @@ from iki_server.core.ids import uuid7
 from iki_server.entities.models import Entity
 from iki_server.files.models import Upload
 from iki_server.org.models import Project, Team
-from iki_server.runs.stored_specs import RunSpecField
 from iki_server.status import DescribedStatus
 from iki_spec.model import TRIGGER_EVENTS
 
@@ -382,7 +381,9 @@ class WorkflowRun(models.Model):
     plugin_version = models.CharField(max_length=100)
     plugin_sha = models.CharField(max_length=40, blank=True, default="")
     #: The workflow as installed when it started: its steps run as it said then.
-    spec = RunSpecField()
+    spec = models.JSONField()
+    #: Older servers can still read spec and leave this marker empty on their own writes.
+    format_version = models.PositiveSmallIntegerField(default=1, null=True)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -434,6 +435,10 @@ class WorkflowRun(models.Model):
             ),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(format_version__isnull=True) | Q(format_version=1),
+                name="iki_workflow_run_spec_format",
+            ),
             models.CheckConstraint(
                 condition=Q(status__in=WorkflowStatus.values), name="iki_workflow_run_status"
             ),
@@ -578,7 +583,9 @@ class ActionRun(models.Model):
     #: The plugin's commit, when it was built from a lockfile.
     plugin_sha = models.CharField(max_length=40, blank=True, default="")
     #: The action as installed at launch: inputs, effects, command, environment and more.
-    spec = RunSpecField()
+    spec = models.JSONField()
+    #: Older servers can still read spec and leave this marker empty on their own writes.
+    format_version = models.PositiveSmallIntegerField(default=1, null=True)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -743,6 +750,10 @@ class ActionRun(models.Model):
             ),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(format_version__isnull=True) | Q(format_version=1),
+                name="iki_action_run_spec_format",
+            ),
             models.CheckConstraint(
                 condition=Q(status__in=RunStatus.values), name="iki_action_run_status"
             ),

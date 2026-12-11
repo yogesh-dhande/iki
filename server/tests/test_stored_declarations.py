@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from django.apps import apps
-from django.db import models
+from django.db import IntegrityError, connection, transaction
 from org_world import World
 from test_workflows import started, world
 
@@ -83,7 +83,8 @@ def test_read_deployment_baseline(explicit: bool, monkeypatch: pytest.MonkeyPatc
         pk=1,
         defaults={
             "revision": revision,
-            "manifests": {"format_version": 1, **snapshot} if explicit else snapshot,
+            "manifests": snapshot,
+            "format_version": 1 if explicit else None,
         },
     )
     saved = baseline.current()
@@ -95,15 +96,39 @@ def test_read_deployment_baseline(explicit: bool, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(registry, "plugins", lambda: saved[1])
     monkeypatch.setattr(registry, "installed", lambda: {"lockfile_sha256": revision})
     baseline.keep()
-    assert PluginBaseline.objects.get(pk=1).manifests == {"format_version": 1, **snapshot}
+    deployment = PluginBaseline.objects.get(pk=1)
+    assert deployment.format_version == 1
+    assert deployment.manifests == snapshot
+
+
+@pytest.mark.django_db
+def test_candidate_reads_baseline_before_database_migration() -> None:
+    revision = "b" * 64
+    PluginBaseline.objects.update_or_create(
+        pk=1, defaults={"revision": revision, "manifests": _fixture("plugin-baseline.json")}
+    )
+    # The test transaction rolls back this DDL. A candidate preflights the table as
+    # it existed in the previous image, before its own migration adds the column.
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE iki_plugin_baseline DROP COLUMN format_version")
+
+    saved = baseline.current()
+    assert saved is not None
+    assert saved[0] == revision
+    assert saved[1][PLUGIN].types[TYPE].schema_version == 1
 
 
 @pytest.mark.django_db
 def test_rejects_unknown_baseline_format() -> None:
-    snapshot = {"format_version": 2, **_fixture("plugin-baseline.json")}
-    PluginBaseline.objects.update_or_create(pk=1, defaults={"revision": "a", "manifests": snapshot})
-    with pytest.raises(ValueError, match="plugin baseline format_version 2"):
-        baseline.current()
+    with pytest.raises(IntegrityError, match="iki_plugin_baseline_format"), transaction.atomic():
+        PluginBaseline.objects.update_or_create(
+            pk=1,
+            defaults={
+                "revision": "a",
+                "manifests": _fixture("plugin-baseline.json"),
+                "format_version": 2,
+            },
+        )
 
 
 @pytest.mark.django_db
@@ -111,17 +136,16 @@ def test_read_saved_action_and_workflow_specs(world: World) -> None:
     launched = started(world)
     workflow = WorkflowRun.objects.filter(hrid=launched["hrid"])
     action = ActionRun.objects.filter(workflow=workflow.get())
-    assert workflow.values_list("spec__format_version", flat=True).get() == 1
-    assert action.values_list("spec__format_version", flat=True).get() == 1
+    assert workflow.values_list("format_version", flat=True).get() == 1
+    assert action.values_list("format_version", flat=True).get() == 1
 
+    assert "format_version" not in workflow.get().spec
+    assert "format_version" not in action.get().spec
     action_spec = _fixture("action-run.spec.json")
     workflow_spec = _fixture("workflow-run.spec.json")
-    for header in ({}, {"format_version": 1}):
-        # Use a plain JSON expression to restore the exact snapshot, as a database restore would.
-        action.update(spec=models.Value({**header, **action_spec}, output_field=models.JSONField()))
-        workflow.update(
-            spec=models.Value({**header, **workflow_spec}, output_field=models.JSONField())
-        )
+    for version in (None, 1):
+        action.update(spec=action_spec, format_version=version)
+        workflow.update(spec=workflow_spec, format_version=version)
         stored_action = action.get()
         stored_workflow = workflow.get()
         assert stored_action.spec == action_spec
@@ -138,6 +162,5 @@ def test_read_saved_action_and_workflow_specs(world: World) -> None:
         assert decoded_workflow.steps["align"].inputs["target"] == "$inputs.target"
 
     for saved in (action, workflow):
-        saved.update(spec=models.Value({"format_version": 2}, output_field=models.JSONField()))
-        with pytest.raises(ValueError, match=r"Run.spec format_version 2"):
-            saved.get()
+        with pytest.raises(IntegrityError, match="_spec_format"), transaction.atomic():
+            saved.update(format_version=2)

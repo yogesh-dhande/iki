@@ -14,3 +14,7 @@ its absence as format 1 under ADR 0383.
 
 Keep these snapshots when a new layout ships. Add fixtures for the new
 layout and exercise both through the current readers.
+
+The database stores the format marker beside each JSON payload. A database
+row without a marker still uses format 1. The separate column keeps the
+payload readable by an older server during a deployment or rollback.
